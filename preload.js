@@ -606,5 +606,21 @@ contextBridge.exposeInMainWorld('grokbot', {
   escalationTestWebhook: (input) => ipcRenderer.invoke('escalation:test-webhook', input),
   escalationTestFeishuApp: (input) => ipcRenderer.invoke('escalation:test-feishu-app', input),
   escalationTestAll: (input) => ipcRenderer.invoke('escalation:test-all', input || {}),
-  onEscalationChanged: (cb) => subscribe('escalation:changed', cb)
+  onEscalationChanged: (cb) => subscribe('escalation:changed', cb),
+  sessionHealthGet: (input) => ipcRenderer.invoke('session-health:get', input),
+  sessionHandoffPrepare: (input) => ipcRenderer.invoke('session-handoff:prepare', input),
+  sessionHandoffCommit: (input) => ipcRenderer.invoke('session-handoff:commit', input),
+  sessionHandoffCancel: (input) => ipcRenderer.invoke('session-handoff:cancel', input),
+  sessionHandoffRecover: (input) => ipcRenderer.invoke('session-handoff:recover', input),
+  sessionAdviceRequest: (input) => ipcRenderer.invoke('session-advice:request', input),
+  worktreeL1Status: (input) => ipcRenderer.invoke('worktree-l1:status', input),
+  worktreeL1Dispatch: (input) => ipcRenderer.invoke('worktree-l1:dispatch', input),
+  worktreeL1Accept: (input) => ipcRenderer.invoke('worktree-l1:accept', input),
+  worktreeL1Discard: (input) => ipcRenderer.invoke('worktree-l1:discard', input),
+  supervisorScenarioPreset: (input) => ipcRenderer.invoke('supervisor-scenario:preset', input),
+  appTrayGet: () => ipcRenderer.invoke('app-tray:get'),
+  appTraySet: (input) => ipcRenderer.invoke('app-tray:set', input),
+  onAppTrayChanged: (cb) => subscribe('app-tray:changed', cb),
+  onSessionHealthChanged: (cb) => subscribe('session-health:changed', cb),
+  onWorktreeL1Changed: (cb) => subscribe('worktree-l1:changed', cb)
 });

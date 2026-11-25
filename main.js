@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage, net, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, Tray, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage, net, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -109,6 +109,8 @@ const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
+const { getSupervisorBotScenarioPreset } = require('./src/supervisor-bot-scenario');
+const { SUPERVISION_ACTIONS } = require('./src/unified-workspace-store');
 const { sha: unifiedDigest, projectAgentSessionThreadId } = require('./src/unified-provenance');
 const { prepareUnifiedProfile, preflightUnifiedProfile, preflightUnifiedProfileWhenReady, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 const { createWorkspacePlanImport } = require('./src/workspace-plan-import');
@@ -4268,9 +4270,139 @@ function saveState() {
   if (unifiedProfileShutdownFence) return;
   if (!win || win.isDestroyed()) return;
   try {
-    fs.writeFileSync(stateFile(), JSON.stringify(win.getBounds()));
+    const bounds = win.getBounds();
+    const existing = readWindowStateRaw();
+    const payload = existing && typeof existing.closeToTray === 'boolean'
+      ? { ...bounds, closeToTray: existing.closeToTray }
+      : bounds;
+    fs.writeFileSync(stateFile(), JSON.stringify(payload));
   } catch (e) {}
 }
+
+/* FOCUSED_SUPERVISION_TRAY_START */
+let appTray = null;
+let appTrayEnabledCache = null;
+
+function readWindowStateRaw() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getAppTrayEnabled() {
+  if (typeof appTrayEnabledCache === 'boolean') return appTrayEnabledCache;
+  const raw = readWindowStateRaw();
+  appTrayEnabledCache = raw?.closeToTray === true;
+  return appTrayEnabledCache;
+}
+
+function writeAppTrayEnabled(enabled) {
+  if (typeof enabled !== 'boolean') {
+    throw Object.assign(new Error('托盘常驻开关必须为布尔值'), { code: 'TRAY_INVALID_INPUT' });
+  }
+  const existing = readWindowStateRaw() || { width: 1280, height: 820 };
+  const next = { ...existing, closeToTray: enabled };
+  fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+  fs.writeFileSync(stateFile(), JSON.stringify(next));
+  appTrayEnabledCache = enabled;
+  return enabled;
+}
+
+function shouldHideWindowOnClose({
+  executionClosing: closing = false,
+  shutdownStarted: shuttingDown = false,
+  isSmoke = false,
+  hardwareKeepAlive = false,
+  trayEnabled = false,
+} = {}) {
+  if (closing || shuttingDown || isSmoke) return false;
+  return Boolean(hardwareKeepAlive || trayEnabled === true);
+}
+
+function createTrayIconImage() {
+  if (!nativeImage || typeof nativeImage.createFromPath !== 'function') return null;
+  const candidates = [
+    path.join(__dirname, 'renderer', 'assets', 'openbot-mark-ink.svg'),
+    path.join(__dirname, 'renderer', 'assets', 'openbot-mark.png'),
+    path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      let img = nativeImage.createFromPath(candidate);
+      if (!img || (typeof img.isEmpty === 'function' && img.isEmpty())) continue;
+      if (process.platform === 'darwin' && typeof img.resize === 'function') {
+        img = img.resize({ width: 18, height: 18 });
+        if (candidate.endsWith('openbot-mark-ink.svg') && typeof img.setTemplateImage === 'function') {
+          img.setTemplateImage(true);
+        }
+      }
+      return img;
+    } catch (_) { /* try next icon candidate */ }
+  }
+  return typeof nativeImage.createEmpty === 'function' ? nativeImage.createEmpty() : null;
+}
+
+function disposeAppTray() {
+  if (!appTray) return;
+  try {
+    if (typeof appTray.isDestroyed !== 'function' || !appTray.isDestroyed()) {
+      appTray.destroy();
+    }
+  } catch (_) {}
+  appTray = null;
+}
+
+function getAppTrayStatus() {
+  const enabled = getAppTrayEnabled();
+  const supported = typeof Tray === 'function';
+  const active = Boolean(appTray && (typeof appTray.isDestroyed !== 'function' || !appTray.isDestroyed()));
+  return { ok: true, enabled, active, supported };
+}
+
+function syncAppTray() {
+  const enabled = getAppTrayEnabled();
+  if (!enabled) {
+    disposeAppTray();
+    return getAppTrayStatus();
+  }
+  if (typeof Tray !== 'function') {
+    throw Object.assign(new Error('当前桌面环境不支持系统托盘图标'), { code: 'TRAY_UNAVAILABLE' });
+  }
+  if (!appTray || (typeof appTray.isDestroyed === 'function' && appTray.isDestroyed())) {
+    const icon = createTrayIconImage();
+    appTray = new Tray(icon);
+    appTray.setToolTip?.(typeof APP_NAME === 'string' ? APP_NAME : 'Bot Studio');
+    if (Menu && typeof Menu.buildFromTemplate === 'function') {
+      const menu = Menu.buildFromTemplate([
+        {
+          label: uiText('显示主窗口', 'Show Bot Studio'),
+          click: () => { focusStudioWindow(); },
+        },
+        { type: 'separator' },
+        {
+          label: uiText('退出 Bot Studio', 'Quit Bot Studio'),
+          click: () => { app.quit(); },
+        },
+      ]);
+      appTray.setContextMenu?.(menu);
+    }
+    appTray.on?.('click', () => {
+      if (process.platform !== 'darwin') focusStudioWindow();
+    });
+    appTray.on?.('double-click', () => { focusStudioWindow(); });
+  }
+  return getAppTrayStatus();
+}
+
+function setAppTrayEnabled(enabled) {
+  writeAppTrayEnabled(enabled);
+  return syncAppTray();
+}
+/* FOCUSED_SUPERVISION_TRAY_END */
 
 // 防止窗口被拖到屏幕外
 function ensureOnScreen(bounds) {
@@ -5560,6 +5692,39 @@ function getProjectWatchDesktop() {
     getProjectCollaboration: () => getProjectCollaborationHost(),
     getTeamAsync: () => projectCollaborationTeamPromise,
     getState: () => currentState, getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
+    getJarvisReview: () => jarvisDeliveryReview,
+    getReviewer: ({ workerBotId } = {}) => {
+      try {
+        const reviewer = currentHarvisReviewer({ allowSpace: true });
+        if (!reviewer || reviewer.id === workerBotId) return null;
+        return reviewer;
+      } catch (_) { return null; }
+    },
+    invokeReviewer: (reviewer, messages, signal) => trackExecution(llm.chatOnce({
+      ...reviewer.api, temperature: 0, maxTokens: 1600, timeoutMs: 25_000, rejectRedirect: true, signal, messages
+    })),
+    authorizeReviewText: (botId, text) => {
+      if (typeof text !== 'string') return false;
+      const result = guardBotGeneratedOutput(botId, text);
+      return !result.blocked && result.text === text;
+    },
+    resolveCodexOptions: async ({ bot } = {}) => {
+      const binding = bot?.executorBinding || {};
+      const prepared = await executorCatalog.preflight({
+        executorId: 'agent:codex',
+        transport: 'appserver',
+        ...(bot?.agent?.model ? { model: bot.agent.model } : {}),
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}),
+      }, { purpose: 'run', bot });
+      assertExecutionOpen();
+      assertExecutorExecutable(prepared.executableIdentity);
+      const warmRuntime = codexWarmRuntime();
+      return {
+        bin: prepared.executableIdentity.path,
+        ...(prepared.codexHome ? { codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity } : {}),
+        ...(warmRuntime?.pool && !prepared.codexHome ? { sessionPool: warmRuntime.pool } : {}),
+      };
+    },
     assertOpen: assertExecutionOpen, onChanged: event => sendWorkbench('project-watch:changed', event),
     onError: error => console.warn('工程关注：' + (error.code || 'WATCH_FAILED')),
     notify: async (watch, event) => {
@@ -13992,6 +14157,897 @@ function registerIpc() {
     } catch (error) { return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
       code: error.code || 'WATCH_FAILED', message: error.code ? error.message : '工程关注操作失败，请刷新核查。' }; }
   });
+  /* FOCUSED_SUPERVISION_IPC_START */
+  function registerFocusedSupervisionIpc(deps) {
+    const {
+      handle: registerHandle,
+      assertExecutionOpen: checkOpen,
+      validBotId: checkBotId,
+      botById: findBotById,
+      config: hostConfig,
+      botApiSettings: resolveBotApiSettings,
+      llm: hostLlm,
+      withBotActivity: runWithBotActivity,
+      trackExecution: trackExec,
+      currentState: hostStateRef,
+      primaryIdentity: resolvePrimaryIdentity,
+      getUnifiedWorkspaceService: getWorkspaceSvc,
+      getProjectWatchDesktop: getWatchDesktop,
+      sendWorkbench: emitWorkbench,
+      redactSecrets: redactText,
+      shell: hostShell,
+      fs: hostFs,
+      path: hostPath,
+      os: hostOs,
+      app: hostApp,
+      crypto: hostCrypto,
+      getAppTrayStatus: readTrayStatus,
+      setAppTrayEnabled: writeTrayStatus,
+      getSupervisorBotScenarioPreset: buildScenarioPreset,
+      SUPERVISION_ACTIONS: l1Actions,
+    } = deps;
+
+    const SAFE_SCOPE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
+    const SAFE_ENTITY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,511}$/;
+    const FORBIDDEN_IPC_KEYS = new Set([
+      '__proto__', 'constructor', 'prototype',
+      'callModel', 'advise', 'generateDraft', 'confirmColdStart',
+      'runCodexTurn', 'resolveCodexOptions', 'registeredChecks',
+      'worktreePath', 'repoPath', 'repoCommonDir', 'invokeReviewer', 'getReviewer',
+    ]);
+    const POSIX_ERR_RE = /^(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|EEXIST|EBUSY|EINVAL|EMFILE|ENAMETOOLONG|ENOSPC|EROFS|EIO|ELOOP)$/;
+
+    function isPlainObj(value) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      if (Object.prototype.toString.call(value) !== '[object Object]') return false;
+      const proto = Object.getPrototypeOf(value);
+      return proto === null || proto === Object.prototype || Object.getPrototypeOf(proto) === null;
+    }
+
+    function assertSafePayload(value, { allowUndefined = false, label = '请求参数' } = {}) {
+      if (value === undefined && allowUndefined) return {};
+      if (!isPlainObj(value)) {
+        throw Object.assign(new Error(`${label}格式无效`), { code: 'UW_INVALID_INPUT' });
+      }
+      const stack = [value];
+      const seen = new Set();
+      while (stack.length) {
+        const cur = stack.pop();
+        if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+        seen.add(cur);
+        for (const key of Reflect.ownKeys(cur)) {
+          if (typeof key !== 'string' || FORBIDDEN_IPC_KEYS.has(key)) {
+            throw Object.assign(new Error(`IPC 参数包含未允许字段：${String(key)}`), { code: 'IPC_FUNCTION_FORBIDDEN' });
+          }
+          const desc = Object.getOwnPropertyDescriptor(cur, key);
+          if (!desc || !Object.hasOwn(desc, 'value')) {
+            throw Object.assign(new Error(`${label}包含无效属性描述符`), { code: 'UW_INVALID_INPUT' });
+          }
+          const v = desc.value;
+          if (typeof v === 'function') {
+            throw Object.assign(new Error('IPC 不允许传递回调或函数'), { code: 'IPC_FUNCTION_FORBIDDEN' });
+          }
+          if (v && typeof v === 'object') stack.push(v);
+        }
+      }
+      return value;
+    }
+
+    function sanitizeMessageText(raw, maxLen = 500) {
+      let text = String(raw == null ? '' : raw);
+      const userDataDir = (() => { try { return hostApp?.getPath?.('userData') || ''; } catch (_) { return ''; } })();
+      const homeDir = (() => { try { return hostOs?.homedir?.() || ''; } catch (_) { return ''; } })();
+      if (userDataDir) text = text.split(userDataDir).join('<userData>');
+      if (homeDir) text = text.split(homeDir).join('~');
+      text = text
+        .replace(/(?:\/Users\/|\/home\/|\/Volumes\/|\/private\/var\/|\/var\/folders\/|[A-Za-z]:\\Users\\)[^\s"'`),;\]]+/g, '[路径已脱敏]')
+        .replace(/\n\s+at\s+[\s\S]*$/g, '');
+      if (typeof redactText === 'function') {
+        try {
+          text = redactText(text, {
+            includeBroadAuth: true,
+            includeBroadKv: true,
+            includeQueryParams: true,
+            includeXai: true,
+          }).text;
+        } catch (_) {}
+      }
+      text = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim();
+      return text.length > maxLen ? text.slice(0, maxLen - 1) + '…' : text;
+    }
+
+    function sanitizeDisplayPath(value) {
+      if (typeof value !== 'string' || !value.trim()) return null;
+      let normalized = value.trim();
+      const userDataDir = (() => { try { return hostApp?.getPath?.('userData') || ''; } catch (_) { return ''; } })();
+      const homeDir = (() => { try { return hostOs?.homedir?.() || ''; } catch (_) { return ''; } })();
+      if (userDataDir && normalized.startsWith(userDataDir)) {
+        normalized = '<userData>' + normalized.slice(userDataDir.length);
+      } else if (homeDir && normalized.startsWith(homeDir)) {
+        normalized = '~' + normalized.slice(homeDir.length);
+      } else {
+        const wtMarker = `${hostPath.sep}worktrees${hostPath.sep}`;
+        const idx = normalized.indexOf(wtMarker);
+        if (idx >= 0) normalized = 'worktrees' + hostPath.sep + normalized.slice(idx + wtMarker.length);
+      }
+      return sanitizeMessageText(normalized, 300);
+    }
+
+    function sanitizeLeaseForRenderer(lease) {
+      if (!lease || typeof lease !== 'object') return lease;
+      const cloned = structuredClone(lease);
+      if (typeof cloned.worktreePath === 'string') {
+        cloned.worktreeDisplayPath = sanitizeDisplayPath(cloned.worktreePath);
+        cloned.worktreePath = cloned.worktreeDisplayPath;
+      }
+      if (typeof cloned.repoCommonDir === 'string') {
+        cloned.repoDisplayDir = sanitizeDisplayPath(cloned.repoCommonDir);
+        cloned.repoCommonDir = cloned.repoDisplayDir;
+      }
+      if (typeof cloned.outcomeUnknownReason === 'string') {
+        cloned.outcomeUnknownReason = sanitizeMessageText(cloned.outcomeUnknownReason, 400);
+      }
+      if (cloned.verificationSummary && Array.isArray(cloned.verificationSummary.checks)) {
+        cloned.verificationSummary.checks = cloned.verificationSummary.checks.map(check => ({
+          ...check,
+          ...(typeof check?.outputExcerpt === 'string' ? { outputExcerpt: sanitizeMessageText(check.outputExcerpt, 600) } : {}),
+          ...(typeof check?.error === 'string' ? { error: sanitizeMessageText(check.error, 300) } : {}),
+        }));
+      }
+      return cloned;
+    }
+
+    function sanitizeDeliveryForRenderer(delivery) {
+      if (!delivery || typeof delivery !== 'object') return delivery;
+      const next = { ...delivery };
+      if (next.lease) next.lease = sanitizeLeaseForRenderer(next.lease);
+      if (next.run && next.run.executionScope && typeof next.run.executionScope === 'object') {
+        next.run = {
+          ...next.run,
+          ...(typeof next.run.cwd === 'string' ? { cwd: sanitizeDisplayPath(next.run.cwd) } : {}),
+          executionScope: {
+            ...next.run.executionScope,
+            ...(typeof next.run.executionScope.worktreePath === 'string'
+              ? { worktreePath: sanitizeDisplayPath(next.run.executionScope.worktreePath) }
+              : {}),
+            ...(typeof next.run.executionScope.repoIdentity === 'string'
+              ? { repoIdentity: sanitizeDisplayPath(next.run.executionScope.repoIdentity) }
+              : {}),
+          },
+        };
+      }
+      if (next.verifierReceipt && Array.isArray(next.verifierReceipt.checks)) {
+        next.verifierReceipt = {
+          ...next.verifierReceipt,
+          checks: next.verifierReceipt.checks.map(check => ({
+            ...check,
+            ...(typeof check?.outputExcerpt === 'string' ? { outputExcerpt: sanitizeMessageText(check.outputExcerpt, 600) } : {}),
+          })),
+        };
+      }
+      return next;
+    }
+
+    function buildErrorSolutions(code, error) {
+      const custom = Array.isArray(error?.remediationOptions)
+        ? error.remediationOptions
+            .filter(item => item && typeof item === 'object')
+            .map((item, idx) => ({
+              id: typeof item.id === 'string' ? item.id : `remedy_${idx + 1}`,
+              title: sanitizeMessageText(item.title || item.label || '核查并继续', 120),
+              detail: sanitizeMessageText(item.detail || item.label || '请按提示处理后重试。', 260),
+              ...(typeof item.action === 'string' ? { action: item.action } : {}),
+            }))
+        : [];
+
+      const byCode = {
+        APP_SHUTTING_DOWN: [
+          { id: 'reopen_app', title: '重新打开 Bot Studio 后重试', detail: '应用正在执行退出归档，请待进程完全退出并重新启动后再操作。' },
+          { id: 'verify_data_dir', title: '核对工作区恢复状态', detail: '重新打开后检查会话健康状态与未提交的交接或 worktree 记录。' },
+        ],
+        BOT_ID_INVALID: [
+          { id: 'select_valid_bot', title: '在左侧栏重新选择有效 Bot', detail: '请确认当前选中的 Bot 标识有效且未被移除。' },
+          { id: 'switch_other_bot', title: '改派目录内其他可用 Bot', detail: '也可新建「项目监督官」或选用其他已就绪的本地 Bot 继续。', action: 'open-create-bot' },
+        ],
+        BOT_NOT_FOUND: [
+          { id: 'refresh_bot_list', title: '刷新 Bot 列表后重试', detail: '目标 Bot 可能已被删除或隐藏，请刷新列表或切换其他 Bot。' },
+          { id: 'create_supervisor_bot', title: '创建项目监督官 Bot 接手', detail: '可使用「项目监督官」场景模板快速创建一个普通协作者 Bot。', action: 'open-create-bot' },
+        ],
+        UW_STALE_CONTROL_EPOCH: [
+          { id: 'refresh_session_health', title: '刷新会话状态以获取最新控制代次', detail: '原会话已被冻结或交接，刷新后可看到最新的控制代次与跳转目标。', action: 'refresh-health' },
+          { id: 'open_handoff_target', title: '前往交接后的新对话继续', detail: '若交接已提交，请点击「前往新对话」在目标会话中继续任务。', action: 'jump-target' },
+        ],
+        UW_THREAD_BUSY: [
+          { id: 'wait_or_stop_run', title: '等待当前任务结束或先停止运行', detail: '源会话正在运行任务时不可发起交接，需先静止后再整理交接。' },
+          { id: 'request_readonly_advice', title: '先请贾维斯只读看一眼', detail: '在不打断当前执行的前提下获取只读建议与推进判断。', action: 'session-advice:request' },
+        ],
+        UW_OUTCOME_UNKNOWN: [
+          { id: 'inspect_scene_first', title: '先核查现场与最近改动记录', detail: '上一轮执行结果未知，请点击「查看现场」核对文件与执行记录后再决定。', action: 'inspect-worktree' },
+          { id: 'discard_or_advice', title: '确认无误后手动废弃隔离现场或只读咨询', detail: '禁止自动重发；核实安全后可人工废弃旧租约，或请贾维斯给出只读诊断。', action: 'session-advice:request' },
+        ],
+        WT_LEASE_QUARANTINED: [
+          { id: 'inspect_quarantined', title: '点击「查看现场」人工核对隔离目录', detail: '异常中断的 worktree 已被隔离保留，请先检查目录和 git diff 现状。', action: 'inspect-worktree' },
+          { id: 'manual_discard', title: '核查后点击「废弃」释放隔离分支', detail: '确认现场改动不需要保留或已手动转移后，再显式废弃并新建任务。', action: 'discard-worktree' },
+        ],
+        WT_TASK_BLOCKED_BY_LEASE: [
+          { id: 'resolve_existing_lease', title: '先处理当前任务未释放的隔离 worktree', detail: '请先对已有交付执行「采纳」或「废弃」，再发起新执行。', action: 'refresh-worktree' },
+          { id: 'create_new_task', title: '改用新任务单或切换其他 Bot 继续', detail: '若旧现场需保留核查，可新建任务单并在新分支中推进。' },
+        ],
+        WT_HUMAN_CONFIRMATION_REQUIRED: [
+          { id: 'review_and_confirm', title: '核验测试回执与贾维斯证据后点击人工确认', detail: '当前处于 L1 人工确认模式，请在核对 diff 与检查结果后点击「采纳」或「废弃」。' },
+          { id: 'ask_jarvis_review', title: '先请贾维斯只读复核细节', detail: '对结果拿不准时，可先发起只读旁路建议辅助判断。', action: 'session-advice:request' },
+        ],
+        WT_L2_DISABLED: [
+          { id: 'use_l1_confirm', title: '使用 L1 人工确认完成当前动作', detail: '本版本未启用 L2 自动推进，所有关键动作均需由你显式点击确认。' },
+          { id: 'split_local_steps', title: '先在隔离工作树中分步验证', detail: '可通过预登记测试命令与人工「采纳 / 查看现场 / 废弃」稳步推进。' },
+        ],
+        PW_L2_FORBIDDEN: [
+          { id: 'keep_l1_mode', title: '保持 L1 人工确认模式重试', detail: '请将请求中的 autonomyLevel 保持为 L1 并重试。' },
+          { id: 'use_supervisor_preset', title: '使用「项目监督官」默认 L1 配置', detail: '该预设默认配置为只读观察与 L1 人工确认编码槽。', action: 'open-create-bot' },
+        ],
+        SCENARIO_L2_FORBIDDEN: [
+          { id: 'use_l1_mode', title: '切换为 L1 人工确认模板参数', detail: '项目监督官模板仅允许 L1 人工确认，请勿开启 L2 自动推进。' },
+          { id: 'create_default_preset', title: '直接按默认监督官模板创建', detail: '默认参数已配置为无特权普通 Bot + 只读旁路 + L1。', action: 'open-create-bot' },
+        ],
+        UW_ADVISOR_UNAVAILABLE: [
+          { id: 'configure_advisor_model', title: '在设置中为贾维斯或主 Bot 配置可用模型连接', detail: '打开「设置 → 模型接入」登录或填入有效的 API Key 与模型。', action: 'open-settings-model' },
+          { id: 'specify_other_advisor', title: '切换指定目录内其他已配置模型的 Bot 作为旁路顾问', detail: '可在建议入口中选择另一个已连通 API 模型的伙伴 Bot 给出只读建议。' },
+        ],
+        TRAY_UNAVAILABLE: [
+          { id: 'keep_default_close', title: '保持默认退出模式（关闭窗口即退出）', detail: '当前运行环境不支持系统托盘时，保持关闭即可正常退出且不影响数据保存。' },
+          { id: 'use_dock_window', title: '通过程序坞或应用菜单恢复窗口', detail: '在 macOS 上可通过程序坞图标重新显示主窗口。' },
+        ],
+      };
+
+      const defaults = [
+        { id: 'retry_after_check', title: '核对当前状态、权限或登录后重试', detail: '请检查目标会话/工作区状态及对应模型账号登录态，修正后再次尝试。' },
+        { id: 'switch_bot_or_channel', title: '更换当前 Bot 执行器或改派其他可用 Bot', detail: '可在设置中更换本机执行器、切换已登录账号，或改派目录内其他空闲 Bot 完成任务。' },
+        { id: 'ask_jarvis_readonly', title: '请贾维斯只读看一眼协助诊断', detail: '使用只读旁路建议梳理当前卡点与可行的替代方案，不会改写任何文件。', action: 'session-advice:request' },
+      ];
+
+      const merged = [...custom, ...(byCode[code] || []), ...defaults];
+      const unique = [];
+      const seenIds = new Set();
+      for (const item of merged) {
+        if (!item?.id || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        unique.push(item);
+        if (unique.length >= 4) break;
+      }
+      return unique.length >= 2 ? unique : defaults.slice(0, 2);
+    }
+
+    function supervisionErrorReply(error, fallbackCode = 'UW_FAILED', fallbackMessage = '操作未完成，请核查后重试。') {
+      const rawCode = typeof error?.code === 'string' ? error.code.trim() : '';
+      const isPosix = POSIX_ERR_RE.test(rawCode);
+      const code = rawCode && !isPosix && /^[A-Za-z0-9_.:-]{1,120}$/.test(rawCode)
+        ? rawCode
+        : (isPosix ? 'UW_IO_FAILED' : fallbackCode);
+      const message = isPosix
+        ? sanitizeMessageText(fallbackMessage)
+        : sanitizeMessageText(error?.message || fallbackMessage);
+      return {
+        ok: false,
+        code,
+        message: message || fallbackMessage,
+        solutions: buildErrorSolutions(code, error),
+        ...(typeof error?.targetThreadId === 'string' ? { targetThreadId: error.targetThreadId } : {}),
+        ...(error?.lease && typeof error.lease === 'object' ? { lease: sanitizeLeaseForRenderer(error.lease) } : {}),
+        ...(error?.transaction && typeof error.transaction === 'object' ? { transaction: structuredClone(error.transaction) } : {}),
+      };
+    }
+
+    function validateSpaceId(raw) {
+      const spaceId = raw === undefined || raw === null || raw === '' ? 'personal' : raw;
+      if (typeof spaceId !== 'string' || !SAFE_SCOPE_ID_RE.test(spaceId)) {
+        throw Object.assign(new Error('工作空间标识无效'), { code: 'UW_INVALID_SCOPE' });
+      }
+      return spaceId;
+    }
+
+    function validateRequiredId(raw, name) {
+      if (typeof raw !== 'string' || !raw.trim() || !SAFE_ENTITY_ID_RE.test(raw.trim())) {
+        throw Object.assign(new Error(`${name} 无效`), { code: 'UW_INVALID_INPUT' });
+      }
+      return raw.trim();
+    }
+
+    function validateOptionalBotId(raw, spaceId) {
+      if (raw === undefined || raw === null || raw === '') return null;
+      if (typeof raw !== 'string' || !checkBotId(raw)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'BOT_ID_INVALID' });
+      }
+      if (spaceId === 'personal' && typeof findBotById === 'function' && !findBotById(raw)) {
+        throw Object.assign(new Error('找不到目标 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      return raw;
+    }
+
+    function validateOptionalNonNegativeInt(raw, name) {
+      if (raw === undefined || raw === null) return null;
+      if (!Number.isSafeInteger(raw) || raw < 0) {
+        throw Object.assign(new Error(`${name} 必须是非负安全整数`), { code: 'UW_INVALID_INPUT' });
+      }
+      return raw;
+    }
+
+    function newOperationId(prefix) {
+      const rand = typeof hostCrypto?.randomUUID === 'function'
+        ? hostCrypto.randomUUID()
+        : (Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+      return `${prefix}_${rand}`;
+    }
+
+    function resolveBotApiForReadOnly(spaceId, preferredBotId = null) {
+      const state = typeof hostStateRef === 'function' ? hostStateRef() : hostStateRef;
+      const bots = Array.isArray(state?.bots) ? state.bots : [];
+      const primaryId = typeof resolvePrimaryIdentity === 'function' ? resolvePrimaryIdentity(state)?.primaryBotId : state?.primaryBotId;
+      const candidates = [];
+      if (preferredBotId) {
+        const b = (typeof findBotById === 'function' ? findBotById(preferredBotId) : null) || bots.find(item => item?.id === preferredBotId);
+        if (b) candidates.push(b);
+      }
+      if (!preferredBotId) {
+        const jarvis = bots.find(b => b && (b.id === primaryId || b.id === 'jarvis' || b.isJarvis === true || b.name === '贾维斯'));
+        if (jarvis) candidates.push(jarvis);
+        for (const b of bots) {
+          if (b && !candidates.includes(b)) candidates.push(b);
+        }
+      }
+      for (const bot of candidates) {
+        if (!bot || bot.agent?.id || ['node', 'remote'].includes(bot.executionLocation)) continue;
+        try {
+          const eff = hostConfig?.effective ? hostConfig.effective(bot.providerId) : {};
+          const api = typeof resolveBotApiSettings === 'function' ? resolveBotApiSettings(bot, eff) : eff;
+          if (api?.apiKey && api?.model) return { bot, api };
+        } catch (_) {}
+      }
+      if (!preferredBotId && hostConfig?.effective) {
+        try {
+          const eff = hostConfig.effective();
+          if (eff?.apiKey && eff?.model) {
+            return {
+              bot: candidates[0] || { id: primaryId || 'jarvis', name: '贾维斯' },
+              api: eff,
+            };
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    const hostGenerateDraft = async ({ spaceId, sourceThread, messages, fallbackExcerpt }) => {
+      checkOpen();
+      const resolved = resolveBotApiForReadOnly(spaceId, null);
+      if (!resolved || typeof hostLlm?.chatOnce !== 'function') {
+        throw Object.assign(new Error('暂无可用于生成交接草稿的模型连接，已改用脱敏摘录'), { code: 'UW_HANDOFF_DRAFT_UNAVAILABLE' });
+      }
+      const promptMessages = [
+        {
+          role: 'system',
+          content: '请将以下已脱敏的会话内容整理成简洁、客观的交接摘要（包含当前目标、已完成进展、未决事项与约束）。不要输出任何密钥或系统路径，不要调用任何工具。',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            threadId: sourceThread.id,
+            title: sourceThread.title,
+            messages: (messages || []).slice(-16),
+            fallbackExcerpt,
+          }),
+        },
+      ];
+      const exec = () => hostLlm.chatOnce({
+        apiKey: resolved.api.apiKey,
+        baseUrl: resolved.api.baseUrl,
+        model: resolved.api.model,
+        messages: promptMessages,
+        maxTokens: 1200,
+        temperature: 0.2,
+        timeoutMs: 25_000,
+      });
+      const reply = typeof runWithBotActivity === 'function'
+        ? await runWithBotActivity({ bot: resolved.bot, source: 'session-handoff', kind: 'model-request', spaceId, threadId: sourceThread.id }, () => (typeof trackExec === 'function' ? trackExec(exec()) : exec()))
+        : await (typeof trackExec === 'function' ? trackExec(exec()) : exec());
+      return reply?.text || '';
+    };
+
+    const hostConfirmColdStart = async ({ targetThread }) => {
+      checkOpen();
+      return Boolean(targetThread && targetThread.id && targetThread.continuedFromThreadId);
+    };
+
+    const hostSidecarAdviseFor = (explicitAdvisorBotId) => async ({ spaceId, threadId, advisorBotId, messages, signal }) => {
+      checkOpen();
+      const resolved = resolveBotApiForReadOnly(spaceId, explicitAdvisorBotId || null)
+        || (!explicitAdvisorBotId ? resolveBotApiForReadOnly(spaceId, advisorBotId) : null);
+      if (!resolved || typeof hostLlm?.chatOnce !== 'function') {
+        throw Object.assign(new Error('当前环境未配置只读旁路顾问模型通道'), { code: 'UW_ADVISOR_UNAVAILABLE' });
+      }
+      const exec = () => hostLlm.chatOnce({
+        apiKey: resolved.api.apiKey,
+        baseUrl: resolved.api.baseUrl,
+        model: resolved.api.model,
+        messages,
+        maxTokens: 1024,
+        temperature: 0.2,
+        timeoutMs: 25_000,
+        rejectRedirect: true,
+        signal,
+      });
+      return typeof runWithBotActivity === 'function'
+        ? await runWithBotActivity({ bot: resolved.bot, source: 'sidecar-advice', kind: 'model-request', spaceId, threadId, signal }, () => (typeof trackExec === 'function' ? trackExec(exec()) : exec()))
+        : await (typeof trackExec === 'function' ? trackExec(exec()) : exec());
+    };
+
+    registerHandle('session-health:get', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: '会话健康查询参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        const botId = validateOptionalBotId(input.botId, spaceId);
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        let threadId = null;
+        if (input.threadId !== undefined && input.threadId !== null && input.threadId !== '') {
+          threadId = validateRequiredId(input.threadId, 'threadId');
+        } else if (botId) {
+          const threads = service.repository.listEntities({ spaceId, type: 'Thread' })
+            .filter(t => !t.deletedAt && !t.archivedAt && (
+              t.botRef?.id === botId || t.botRef?.id === `botref_${botId}` ||
+              (() => { try { return service.botId(spaceId, t.botRef) === botId; } catch (_) { return false; } })()
+            ))
+            .sort((a, b) => (b.revision || 0) - (a.revision || 0));
+          threadId = threads[0]?.id || null;
+        } else {
+          throw Object.assign(new Error('缺少 threadId 或 botId'), { code: 'UW_INVALID_INPUT' });
+        }
+        if (!threadId) {
+          return {
+            ok: true,
+            hasThread: false,
+            spaceId,
+            botId,
+            threadId: null,
+            compactionCount: 0,
+            thresholds: { warn: 2, recommend: 3 },
+            level: 'ok',
+            warn: false,
+            recommendHandoff: false,
+            controlEpoch: 0,
+            frozen: false,
+            hasActiveRun: false,
+            hasOutcomeUnknown: false,
+            canHandoff: false,
+            handoffBlockedReason: 'UW_NO_ACTIVE_THREAD',
+            handoffTargetThreadId: null,
+            continuedFromThreadId: null,
+            activeHandoff: null,
+            latestHandoff: null,
+            usageOverview: {
+              uniqueRuns: 0,
+              rounds: null,
+              unknownRuns: 0,
+              conflictingRuns: 0,
+              hasUnknownUsage: false,
+              tokens: { input: null, output: null, total: null },
+            },
+          };
+        }
+        const health = service.getThreadHealth({ spaceId, threadId });
+        return { ok: true, hasThread: true, botId, ...health };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SESSION_HEALTH_FAILED', '读取会话健康状态失败，请刷新核查。');
+      }
+    });
+
+    registerHandle('session-handoff:prepare', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: '交接准备参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        validateOptionalBotId(input.botId, spaceId);
+        const sourceThreadId = validateRequiredId(input.sourceThreadId, 'sourceThreadId');
+        const operationId = input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('handoff_prep');
+        const expectedControlEpoch = validateOptionalNonNegativeInt(input.expectedControlEpoch, 'expectedControlEpoch');
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        const prep = service.prepareHandoff({
+          spaceId,
+          sourceThreadId,
+          operationId,
+          ...(input.targetExecutionChoice !== undefined ? { targetExecutionChoice: input.targetExecutionChoice } : {}),
+          ...(input.targetRootId !== undefined ? { targetRootId: input.targetRootId } : {}),
+          ...(input.targetTransport !== undefined ? { targetTransport: input.targetTransport } : {}),
+          ...(expectedControlEpoch !== null ? { expectedControlEpoch } : {}),
+        });
+        let finalResult = prep;
+        if (input.advanceDraft !== false && prep.transaction && ['prepared', 'drafting', 'failed_retryable'].includes(prep.transaction.status)) {
+          const drafted = await service.handoffs.advanceDraft({
+            spaceId,
+            transactionId: prep.transaction.id,
+            operationId: `${operationId}:draft`,
+            generateDraft: hostGenerateDraft,
+            allowFallback: true,
+          });
+          finalResult = {
+            ...prep,
+            transaction: drafted.transaction,
+            usedFallback: drafted.usedFallback,
+          };
+        }
+        emitWorkbench?.('session-health:changed', { spaceId, threadId: sourceThreadId, transactionId: finalResult.transaction?.id });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return { ok: true, ...finalResult };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SESSION_HANDOFF_PREPARE_FAILED', '准备会话交接失败，请刷新会话状态后重试。');
+      }
+    });
+
+    registerHandle('session-handoff:commit', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: '交接提交参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        validateOptionalBotId(input.botId, spaceId);
+        const transactionId = validateRequiredId(input.transactionId, 'transactionId');
+        const operationId = input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('handoff_commit');
+        const draftSummary = typeof input.draftSummary === 'string' ? input.draftSummary : null;
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        const committed = await service.handoffs.commitHandoff({
+          spaceId,
+          transactionId,
+          operationId,
+          draftSummary,
+          autoDraft: input.autoDraft !== false,
+          generateDraft: hostGenerateDraft,
+          confirmColdStart: hostConfirmColdStart,
+        });
+        emitWorkbench?.('session-health:changed', {
+          spaceId,
+          threadId: committed.sourceThread?.id,
+          targetThreadId: committed.targetThread?.id,
+          transactionId,
+        });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return { ok: true, ...committed };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SESSION_HANDOFF_COMMIT_FAILED', '提交会话交接失败，原会话与草稿已保留。');
+      }
+    });
+
+    registerHandle('session-handoff:cancel', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: '交接取消参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        validateOptionalBotId(input.botId, spaceId);
+        const transactionId = validateRequiredId(input.transactionId, 'transactionId');
+        const operationId = input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('handoff_cancel');
+        const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 300) : 'canceled_by_user';
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        const canceled = service.cancelHandoff({ spaceId, transactionId, operationId, reason });
+        emitWorkbench?.('session-health:changed', { spaceId, threadId: canceled.sourceThread?.id, transactionId });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return { ok: true, ...canceled };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SESSION_HANDOFF_CANCEL_FAILED', '取消会话交接失败，请刷新后核查。');
+      }
+    });
+
+    registerHandle('session-handoff:recover', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: true, label: '交接恢复参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        validateOptionalBotId(input.botId, spaceId);
+        const transactionId = input.transactionId !== undefined && input.transactionId !== null ? validateRequiredId(input.transactionId, 'transactionId') : null;
+        const sourceThreadId = input.sourceThreadId !== undefined && input.sourceThreadId !== null ? validateRequiredId(input.sourceThreadId, 'sourceThreadId') : null;
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        const recovered = await service.handoffs.recoverHandoff({
+          spaceId,
+          transactionId,
+          sourceThreadId,
+          confirmColdStart: hostConfirmColdStart,
+          autoCommit: input.autoCommit !== false,
+        });
+        emitWorkbench?.('session-health:changed', { spaceId, threadId: sourceThreadId, transactionId });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return { ok: true, ...recovered };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SESSION_HANDOFF_RECOVER_FAILED', '恢复未完成的会话交接失败，原记录已保留。');
+      }
+    });
+
+    registerHandle('session-advice:request', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: '只读建议参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        validateOptionalBotId(input.botId, spaceId);
+        const advisorBotId = validateOptionalBotId(input.advisorBotId, spaceId);
+        const threadId = validateRequiredId(input.threadId, 'threadId');
+        const operationId = input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('sidecar_advice');
+        const question = typeof input.question === 'string' && input.question.trim() ? input.question.trim().slice(0, 2000) : null;
+        const service = await getWorkspaceSvc();
+        checkOpen();
+        const adviceResult = await service.handoffs.requestSidecarAdvice({
+          spaceId,
+          threadId,
+          operationId,
+          advisorBotId,
+          question,
+          advise: hostSidecarAdviseFor(advisorBotId),
+        });
+        emitWorkbench?.('session-health:changed', { spaceId, threadId });
+        return { ok: true, ...adviceResult };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SIDECAR_ADVICE_FAILED', '获取只读旁路建议失败，请检查模型配置或改用其他可用 Bot。');
+      }
+    });
+
+    registerHandle('worktree-l1:status', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: true, label: 'L1 工作树状态查询参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        if (spaceId !== 'personal') {
+          throw Object.assign(new Error('个人 L1 工作树状态仅支持个人空间'), { code: 'PW_PERSONAL_ONLY' });
+        }
+        validateOptionalBotId(input.botId, spaceId);
+        const projectId = input.projectId !== undefined && input.projectId !== null && input.projectId !== ''
+          ? validateRequiredId(input.projectId, 'projectId') : null;
+        const taskId = input.taskId !== undefined && input.taskId !== null && input.taskId !== ''
+          ? validateRequiredId(input.taskId, 'taskId') : null;
+        const leaseId = input.leaseId !== undefined && input.leaseId !== null && input.leaseId !== ''
+          ? validateRequiredId(input.leaseId, 'leaseId') : null;
+        const desktop = getWatchDesktop();
+        const status = await desktop.personalL1Status({
+          spaceId,
+          scopeRevision: Number.isSafeInteger(input.scopeRevision) && input.scopeRevision >= 0 ? input.scopeRevision : 0,
+          projectId,
+          taskId,
+          leaseId,
+        });
+        let revealed = false;
+        if (input.reveal === true && leaseId) {
+          const targetLease = (status.leases || []).find(item => item.id === leaseId);
+          if (!targetLease) {
+            throw Object.assign(new Error('找不到目标隔离工作树租约'), { code: 'WT_LEASE_NOT_FOUND' });
+          }
+          if (typeof targetLease.worktreePath === 'string' && hostFs?.existsSync?.(targetLease.worktreePath) && typeof hostShell?.openPath === 'function') {
+            const openErr = await hostShell.openPath(targetLease.worktreePath);
+            if (openErr) {
+              throw Object.assign(new Error('无法打开隔离目录，请检查本地目录是否存在'), { code: 'WT_REVEAL_FAILED' });
+            }
+            revealed = true;
+          }
+        }
+        return {
+          ok: true,
+          ...status,
+          ...(input.reveal === true ? { revealed } : {}),
+          leases: (status.leases || []).map(sanitizeLeaseForRenderer),
+          deliveries: (status.deliveries || []).map(sanitizeDeliveryForRenderer),
+        };
+      } catch (error) {
+        return supervisionErrorReply(error, 'WORKTREE_L1_STATUS_FAILED', '读取个人 L1 隔离工作树状态失败，请刷新核查。');
+      }
+    });
+
+    registerHandle('worktree-l1:dispatch', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: 'L1 工作树派发参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        if (spaceId !== 'personal') {
+          throw Object.assign(new Error('个人 L1 编码槽仅支持个人空间'), { code: 'PW_PERSONAL_ONLY' });
+        }
+        if (input.requestedAutonomyLevel !== undefined && input.requestedAutonomyLevel !== null && input.requestedAutonomyLevel !== 'L1') {
+          throw Object.assign(new Error('当前版本仅支持 L1 人工确认，严禁开启 L2 自动推进'), { code: 'PW_L2_FORBIDDEN' });
+        }
+        const projectId = validateRequiredId(input.projectId, 'projectId');
+        const workerBotId = validateOptionalBotId(input.workerBotId ?? input.botId, spaceId);
+        const reviewerBotId = validateOptionalBotId(input.reviewerBotId, spaceId) || 'jarvis';
+        const taskId = input.taskId !== undefined && input.taskId !== null ? validateRequiredId(input.taskId, 'taskId') : null;
+        const threadId = input.threadId !== undefined && input.threadId !== null ? validateRequiredId(input.threadId, 'threadId') : null;
+        const expectedControlEpoch = validateOptionalNonNegativeInt(input.expectedControlEpoch, 'expectedControlEpoch');
+        const checkIds = Array.isArray(input.checkIds)
+          ? input.checkIds.filter(id => typeof id === 'string' && SAFE_ENTITY_ID_RE.test(id))
+          : null;
+        const result = await getWatchDesktop().personalL1Dispatch({
+          spaceId,
+          scopeRevision: Number.isSafeInteger(input.scopeRevision) && input.scopeRevision >= 0 ? input.scopeRevision : 0,
+          projectId,
+          ...(taskId ? { taskId } : {}),
+          ...(typeof input.goal === 'string' && input.goal.trim() ? { goal: input.goal.trim().slice(0, 1000) } : {}),
+          ...(typeof input.acceptanceCriteria === 'string' && input.acceptanceCriteria.trim() ? { acceptanceCriteria: input.acceptanceCriteria.trim().slice(0, 1000) } : {}),
+          ...(typeof input.prompt === 'string' && input.prompt.trim() ? { prompt: input.prompt.trim().slice(0, 8000) } : {}),
+          ...(workerBotId ? { workerBotId } : {}),
+          reviewerBotId,
+          ...(threadId ? { threadId } : {}),
+          ...(expectedControlEpoch !== null ? { expectedControlEpoch } : {}),
+          ...(checkIds ? { checkIds } : {}),
+          requestedAutonomyLevel: 'L1',
+          operationId: input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('l1_dispatch'),
+        });
+        emitWorkbench?.('worktree-l1:changed', { spaceId, projectId });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return {
+          ok: true,
+          ...result,
+          ...(result?.lease ? { lease: sanitizeLeaseForRenderer(result.lease) } : {}),
+        };
+      } catch (error) {
+        return supervisionErrorReply(error, 'WORKTREE_L1_DISPATCH_FAILED', '个人 L1 隔离执行未完成，请核查现场或改派其他可用 Bot。');
+      }
+    });
+
+    registerHandle('worktree-l1:accept', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: 'L1 采纳参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        if (spaceId !== 'personal') {
+          throw Object.assign(new Error('个人 L1 采纳仅支持个人空间'), { code: 'PW_PERSONAL_ONLY' });
+        }
+        validateOptionalBotId(input.botId, spaceId);
+        const leaseId = validateRequiredId(input.leaseId, 'leaseId');
+        const action = typeof input.action === 'string' && input.action.trim() ? input.action.trim() : 'continue_local';
+        if (!Array.isArray(l1Actions) || !l1Actions.includes(action)) {
+          throw Object.assign(new Error('未知的 L1 监督动作'), { code: 'WT_ACTION_INVALID' });
+        }
+        if (input.requestedAutonomyLevel !== undefined && input.requestedAutonomyLevel !== null && input.requestedAutonomyLevel !== 'L1') {
+          throw Object.assign(new Error('当前版本仅支持 L1 人工确认，严禁开启 L2 自动推进'), { code: 'WT_L2_DISABLED' });
+        }
+        if (input.humanConfirmed !== true) {
+          throw Object.assign(new Error('L1 采纳需要显式人工确认（humanConfirmed: true）'), { code: 'WT_HUMAN_CONFIRMATION_REQUIRED' });
+        }
+        const expectedRevision = validateOptionalNonNegativeInt(input.expectedRevision, 'expectedRevision');
+        const expectedControlEpoch = validateOptionalNonNegativeInt(input.expectedControlEpoch, 'expectedControlEpoch');
+        const result = await getWatchDesktop().personalL1Accept({
+          spaceId,
+          scopeRevision: Number.isSafeInteger(input.scopeRevision) && input.scopeRevision >= 0 ? input.scopeRevision : 0,
+          ...(input.projectId !== undefined && input.projectId !== null ? { projectId: validateRequiredId(input.projectId, 'projectId') } : {}),
+          ...(input.taskId !== undefined && input.taskId !== null ? { taskId: validateRequiredId(input.taskId, 'taskId') } : {}),
+          leaseId,
+          action,
+          humanConfirmed: true,
+          requestedAutonomyLevel: 'L1',
+          ...(expectedRevision !== null ? { expectedRevision } : {}),
+          ...(expectedControlEpoch !== null ? { expectedControlEpoch } : {}),
+          cleanupWorktree: input.cleanupWorktree === true,
+          ...(typeof input.commitMessage === 'string' && input.commitMessage.trim() ? { commitMessage: input.commitMessage.trim().slice(0, 500) } : {}),
+          operationId: input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('l1_accept'),
+        });
+        emitWorkbench?.('worktree-l1:changed', { spaceId, leaseId });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return {
+          ...result,
+          ok: true,
+          ...(result?.lease ? { lease: sanitizeLeaseForRenderer(result.lease) } : {}),
+        };
+      } catch (error) {
+        return supervisionErrorReply(error, 'WORKTREE_L1_ACCEPT_FAILED', '采纳 L1 隔离交付失败，请核对检查回执与人工确认状态。');
+      }
+    });
+
+    registerHandle('worktree-l1:discard', async (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: false, label: 'L1 废弃参数' });
+        const spaceId = validateSpaceId(input.spaceId);
+        if (spaceId !== 'personal') {
+          throw Object.assign(new Error('个人 L1 废弃仅支持个人空间'), { code: 'PW_PERSONAL_ONLY' });
+        }
+        validateOptionalBotId(input.botId, spaceId);
+        const leaseId = validateRequiredId(input.leaseId, 'leaseId');
+        if (input.requestedAutonomyLevel !== undefined && input.requestedAutonomyLevel !== null && input.requestedAutonomyLevel !== 'L1') {
+          throw Object.assign(new Error('当前版本仅支持 L1 人工确认，严禁开启 L2 自动推进'), { code: 'WT_L2_DISABLED' });
+        }
+        if (input.humanConfirmed !== true) {
+          throw Object.assign(new Error('L1 废弃隔离现场需要显式人工确认（humanConfirmed: true）'), { code: 'WT_HUMAN_CONFIRMATION_REQUIRED' });
+        }
+        const expectedRevision = validateOptionalNonNegativeInt(input.expectedRevision, 'expectedRevision');
+        const expectedControlEpoch = validateOptionalNonNegativeInt(input.expectedControlEpoch, 'expectedControlEpoch');
+        const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 300) : 'human_discarded';
+        const result = await getWatchDesktop().personalL1Discard({
+          spaceId,
+          scopeRevision: Number.isSafeInteger(input.scopeRevision) && input.scopeRevision >= 0 ? input.scopeRevision : 0,
+          ...(input.projectId !== undefined && input.projectId !== null ? { projectId: validateRequiredId(input.projectId, 'projectId') } : {}),
+          ...(input.taskId !== undefined && input.taskId !== null ? { taskId: validateRequiredId(input.taskId, 'taskId') } : {}),
+          leaseId,
+          humanConfirmed: true,
+          requestedAutonomyLevel: 'L1',
+          ...(expectedRevision !== null ? { expectedRevision } : {}),
+          ...(expectedControlEpoch !== null ? { expectedControlEpoch } : {}),
+          reason,
+          operationId: input.operationId !== undefined ? validateRequiredId(input.operationId, 'operationId') : newOperationId('l1_discard'),
+        });
+        emitWorkbench?.('worktree-l1:changed', { spaceId, leaseId });
+        emitWorkbench?.('unified-workspace:changed', { spaceId });
+        return {
+          ...result,
+          ok: true,
+          ...(result?.lease ? { lease: sanitizeLeaseForRenderer(result.lease) } : {}),
+        };
+      } catch (error) {
+        return supervisionErrorReply(error, 'WORKTREE_L1_DISCARD_FAILED', '废弃 L1 隔离工作树失败，原目录仍保留供人工核查。');
+      }
+    });
+
+    registerHandle('supervisor-scenario:preset', (_event, rawInput) => {
+      try {
+        checkOpen();
+        const input = assertSafePayload(rawInput, { allowUndefined: true, label: '项目监督官模板参数' });
+        const preset = buildScenarioPreset(input);
+        return { ok: true, preset };
+      } catch (error) {
+        return supervisionErrorReply(error, 'SUPERVISOR_SCENARIO_FAILED', '加载项目监督官 Bot 场景模板失败。');
+      }
+    });
+
+    registerHandle('app-tray:get', () => {
+      try {
+        checkOpen();
+        return readTrayStatus();
+      } catch (error) {
+        return supervisionErrorReply(error, 'TRAY_STATUS_FAILED', '读取顶部菜单栏常驻状态失败。');
+      }
+    });
+
+    registerHandle('app-tray:set', (_event, rawInput) => {
+      try {
+        checkOpen();
+        let enabled;
+        if (typeof rawInput === 'boolean') {
+          enabled = rawInput;
+        } else {
+          const input = assertSafePayload(rawInput, { allowUndefined: false, label: '托盘常驻参数' });
+          if (typeof input.enabled !== 'boolean' || Object.keys(input).some(key => key !== 'enabled')) {
+            throw Object.assign(new Error('托盘常驻参数必须是 { enabled: boolean }'), { code: 'TRAY_INVALID_INPUT' });
+          }
+          enabled = input.enabled;
+        }
+        const status = writeTrayStatus(enabled);
+        emitWorkbench?.('app-tray:changed', status);
+        return status;
+      } catch (error) {
+        return supervisionErrorReply(error, 'TRAY_SET_FAILED', '更新顶部菜单栏常驻设置失败。');
+      }
+    });
+  }
+  /* FOCUSED_SUPERVISION_IPC_END */
+  registerFocusedSupervisionIpc({
+    handle,
+    assertExecutionOpen,
+    validBotId,
+    botById,
+    config,
+    botApiSettings,
+    llm,
+    withBotActivity,
+    trackExecution,
+    currentState: () => currentState,
+    primaryIdentity,
+    getUnifiedWorkspaceService,
+    getProjectWatchDesktop,
+    sendWorkbench,
+    redactSecrets,
+    shell,
+    fs,
+    path,
+    os,
+    app,
+    crypto,
+    getAppTrayStatus,
+    setAppTrayEnabled,
+    getSupervisorBotScenarioPreset,
+    SUPERVISION_ACTIONS,
+  });
   handle('project-collaboration:enable', async (_event, input) => {
     try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }
     catch (error) { return { ok: false, code: error.code || 'PC_FAILED', message: error.message }; }
@@ -17913,9 +18969,15 @@ function createWindow() {
   win.on('minimize', () => browserWorkbench?.detachAll());
   win.on('close', event => {
     browserWorkbench?.detachAll();
-    // A paired device's active/ready voice path still owns this renderer.
+    // A paired device's active/ready voice path or opt-in tray keeps this window alive until explicit quit.
     // Explicit App quit keeps its existing bounded shutdown path.
-    if (!executionClosing && !shutdownStarted && hardwareRuntime?.keepWorkbenchAlive()) {
+    if (shouldHideWindowOnClose({
+      executionClosing,
+      shutdownStarted,
+      isSmoke: Boolean(process.env.GROKBOT_SMOKE),
+      hardwareKeepAlive: Boolean(hardwareRuntime?.keepWorkbenchAlive()),
+      trayEnabled: getAppTrayEnabled(),
+    })) {
       event.preventDefault(); win.hide();
     }
   });
@@ -19039,6 +20101,9 @@ app.whenReady().then(async () => {
   }
   reportStartupProgress({ phase: 'ready', title: '正在打开 Bot Studio', detail: '加载会话、Bot 与布局' });
   createWindow();
+  if (!process.env.GROKBOT_SMOKE && getAppTrayEnabled()) {
+    try { syncAppTray(); } catch (_) {}
+  }
   botHealthScheduler?.start();
   desktopCompanion.restore();
   // The owner CLI bridge is a convenience entry: desktop stays fully usable
@@ -19082,6 +20147,7 @@ app.on('before-quit', (event) => {
   // Startup was refused before any Store or business runtime was initialized.
   // Preserve the recovery failure; there are no business writers to archive.
   if ((!ownsInstanceLock && !store) || (profileWriteBlocked && !store && !unifiedProfileStartupFence)) {
+    disposeAppTray();
     executionClosing = true; shutdownStarted = true; shutdownComplete = true;
     return;
   }
@@ -19294,6 +20360,7 @@ app.on('before-quit', (event) => {
         detail: '原资料与失败记录已保留；请检查磁盘空间或目录后再次退出。\n' + error.message, buttons: ['知道了'] });
       return;
     }
+    disposeAppTray();
     shutdownComplete = true;
     app.quit();
   })().catch((e) => {
@@ -19304,5 +20371,5 @@ app.on('before-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin' && !getAppTrayEnabled()) app.quit();
 });

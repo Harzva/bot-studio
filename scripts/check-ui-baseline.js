@@ -620,7 +620,9 @@ const FILES = Object.freeze([
   "renderer/seeduplex-voice-audio.js",
   "renderer/voice-web-client.js",
   "renderer/openbot-app-rpa.css",
-  "renderer/openbot-app-rpa.js"
+  "renderer/openbot-app-rpa.js",
+  "renderer/openbot-session-health.css",
+  "renderer/openbot-session-health.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

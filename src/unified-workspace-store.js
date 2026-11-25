@@ -31,8 +31,44 @@ const SCHEMA_MIGRATIONS = Object.freeze([
       COMMIT;`) }),
 ]);
 const SCHEMA_VERSION = SCHEMA_MIGRATIONS[SCHEMA_MIGRATIONS.length - 1].version;
-const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage', 'ProjectLivingBrief']);
+const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage', 'ProjectLivingBrief', 'WorktreeLease', 'HandoffTransaction']);
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
+const WORKTREE_LEASE_STATUSES = Object.freeze(['active', 'settled', 'quarantined', 'released']);
+const WORKTREE_LEASE_TRANSITIONS = Object.freeze({
+  active: new Set(['active', 'settled', 'quarantined', 'released']),
+  settled: new Set(['settled', 'quarantined', 'released']),
+  quarantined: new Set(['quarantined', 'released']),
+  released: new Set(['released']),
+});
+const WORKTREE_LEASE_FIELDS = new Set([
+  'type', 'id', 'accessSourceRef',
+  'projectId', 'taskId', 'runId', 'threadId', 'rootId', 'botRef',
+  'repoCommonDir', 'worktreePath', 'branch', 'baseCommit',
+  'status', 'controlEpoch',
+  'outcomeUnknownReason', 'quarantinedAt', 'settledAt', 'releasedAt',
+  'resolutionReason', 'autonomyLevel', 'verificationSummary', 'reviewSummary',
+]);
+const HANDOFF_STATUSES = Object.freeze(['prepared', 'drafting', 'ready', 'committing', 'committed', 'canceled', 'failed_retryable']);
+const HANDOFF_TRANSITIONS = Object.freeze({
+  prepared: new Set(['prepared', 'drafting', 'ready', 'canceled', 'failed_retryable']),
+  drafting: new Set(['drafting', 'ready', 'canceled', 'failed_retryable']),
+  ready: new Set(['ready', 'committing', 'canceled', 'failed_retryable']),
+  committing: new Set(['committing', 'committed', 'canceled', 'failed_retryable']),
+  failed_retryable: new Set(['failed_retryable', 'drafting', 'ready', 'committing', 'canceled']),
+  committed: new Set(['committed']),
+  canceled: new Set(['canceled']),
+});
+const HANDOFF_TRANSACTION_FIELDS = new Set([
+  'type', 'id', 'accessSourceRef',
+  'sourceThreadId', 'targetThreadId', 'sourceControlEpoch', 'targetControlEpoch',
+  'rootBindingId', 'transport', 'status',
+  'draftSummary', 'fallbackExcerpt', 'draftSource',
+  'coldStartConfirmed', 'errorCode', 'errorMessage',
+  'targetExecutionChoice', 'operationId',
+  'preparedAt', 'readyAt', 'committedAt', 'canceledAt', 'cancelReason',
+]);
+const EXECUTION_SCOPE_FIELDS = new Set(['repoIdentity', 'worktreePath', 'baseCommit', 'branch', 'nativeSessionId']);
+const SUPERVISION_ACTIONS = Object.freeze(['continue_local', 'commit_bot_branch', 'push', 'create_pr', 'comment_external', 'merge']);
 const RELATION_TYPES = Object.freeze({
   bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
   bot_links_project_root: ['BotInstanceRef', 'RootBinding'],
@@ -64,6 +100,36 @@ function clone(value) { return JSON.parse(canonical(value)); }
 function digest(value) { return createHash('sha256').update(canonical(value)).digest('hex'); }
 function revision(value, name = 'revision') {
   if (!Number.isSafeInteger(value) || value < 0) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+function isoTimestamp(value, name) {
+  string(value, name, 64);
+  if (!Number.isFinite(Date.parse(value))) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+function absPath(value, name) {
+  string(value, name, 4096);
+  if (!path.posix.isAbsolute(value) && !path.win32.isAbsolute(value)) fail('INVALID_ARGUMENT', `${name} must be absolute.`);
+  if (value.split(/[\\/]/).includes('..')) fail('INVALID_ARGUMENT', `${name} cannot contain parent traversal.`);
+  return value;
+}
+function gitBranch(value, name) {
+  string(value, name, 512);
+  if (/[\x00-\x1f\x7f\s]/.test(value) || value.startsWith('-') || value.includes('..')) {
+    fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  }
+  return value;
+}
+function gitCommit(value, name) {
+  string(value, name, 128);
+  if (!/^[A-Za-z0-9._-]{4,128}$/.test(value) || value.includes('..')) {
+    fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  }
+  return value;
+}
+function boundedOptionalText(value, name, max = 65536) {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== 'string' || value.length > max || value.includes('\0')) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
   return value;
 }
 function normalizeRef(value) {
@@ -269,6 +335,24 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
           if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Thread ${key} is immutable.`);
         }
         if (previous?.nativeContinuation && canonical(entity.nativeContinuation ?? null) !== canonical(previous.nativeContinuation)) fail('IMMUTABLE', 'The native continuation source is immutable.');
+        if (entity.controlEpoch !== undefined && entity.controlEpoch !== null) revision(entity.controlEpoch, 'controlEpoch');
+        if (previous?.controlEpoch != null) {
+          if (entity.controlEpoch == null) fail('IMMUTABLE', 'Thread controlEpoch cannot be cleared.');
+          if (entity.controlEpoch < previous.controlEpoch) fail('STALE_REVISION', 'Thread controlEpoch cannot regress.');
+        }
+        if (entity.compactionCount !== undefined && entity.compactionCount !== null) revision(entity.compactionCount, 'compactionCount');
+        if (previous?.compactionCount != null) {
+          if (entity.compactionCount == null) fail('IMMUTABLE', 'Thread compactionCount cannot be cleared.');
+          if (entity.compactionCount < previous.compactionCount) fail('STALE_REVISION', 'Thread compactionCount cannot regress.');
+        }
+        if (entity.handoffTargetThreadId !== undefined && entity.handoffTargetThreadId !== null) {
+          string(entity.handoffTargetThreadId, 'handoffTargetThreadId', 512);
+          if (entity.handoffTargetThreadId === entity.id) fail('INVALID_ARGUMENT', 'Thread handoffTargetThreadId cannot reference itself.');
+          reference(spaceId, { type: 'Thread', id: entity.handoffTargetThreadId });
+        }
+        if (previous?.handoffTargetThreadId != null && entity.handoffTargetThreadId !== previous.handoffTargetThreadId) {
+          fail('IMMUTABLE', 'Thread handoffTargetThreadId is immutable.');
+        }
         if (entity.continuedFromThreadId) reference(spaceId, { type: 'Thread', id: entity.continuedFromThreadId }); break;
       case 'Run':
         required('threadId', 'adapterId', 'hostId', 'status');
@@ -284,6 +368,45 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
           if (entity.nativeSessionId != null && entity.nativeSessionId !== link.nativeSessionId) fail('INVALID_ARGUMENT', 'Run native session id must match its immutable link.');
         }
         if (previous?.nativeSessionId != null && entity.nativeSessionId !== previous.nativeSessionId) fail('IMMUTABLE', 'A resolved Run native session id cannot change.');
+        if (entity.worktreeLeaseId !== undefined && entity.worktreeLeaseId !== null) {
+          string(entity.worktreeLeaseId, 'worktreeLeaseId', 512);
+          reference(spaceId, { type: 'WorktreeLease', id: entity.worktreeLeaseId });
+        }
+        if (previous && canonical(entity.worktreeLeaseId ?? null) !== canonical(previous.worktreeLeaseId ?? null)) {
+          fail('IMMUTABLE', 'Run worktreeLeaseId is immutable.');
+        }
+        if (entity.executionScope !== undefined && entity.executionScope !== null) {
+          const scopeObj = object(entity.executionScope, 'executionScope');
+          if (Object.keys(scopeObj).some(k => !EXECUTION_SCOPE_FIELDS.has(k))) fail('INVALID_ARGUMENT', 'Unexpected Run executionScope field.');
+          string(scopeObj.repoIdentity, 'executionScope.repoIdentity', 512);
+          absPath(scopeObj.worktreePath, 'executionScope.worktreePath');
+          gitCommit(scopeObj.baseCommit, 'executionScope.baseCommit');
+          gitBranch(scopeObj.branch, 'executionScope.branch');
+          if (scopeObj.nativeSessionId !== undefined && scopeObj.nativeSessionId !== null) {
+            string(scopeObj.nativeSessionId, 'executionScope.nativeSessionId', 512);
+          }
+        }
+        if (previous) {
+          if ((entity.executionScope == null) !== (previous.executionScope == null)) fail('IMMUTABLE', 'Run executionScope presence is immutable.');
+          if (previous.executionScope != null) {
+            for (const key of ['repoIdentity', 'worktreePath', 'baseCommit', 'branch']) {
+              if (canonical(entity.executionScope[key] ?? null) !== canonical(previous.executionScope[key] ?? null)) {
+                fail('IMMUTABLE', `Run executionScope.${key} is immutable.`);
+              }
+            }
+            if (previous.executionScope.nativeSessionId != null && entity.executionScope.nativeSessionId !== previous.executionScope.nativeSessionId) {
+              fail('IMMUTABLE', 'Run executionScope.nativeSessionId cannot change once resolved.');
+            }
+          }
+        }
+        if (entity.executionScope?.nativeSessionId != null && entity.nativeSessionId != null &&
+            entity.executionScope.nativeSessionId !== entity.nativeSessionId) {
+          fail('INVALID_ARGUMENT', 'Run executionScope.nativeSessionId must match Run.nativeSessionId.');
+        }
+        if (entity.controlEpoch !== undefined && entity.controlEpoch !== null) revision(entity.controlEpoch, 'controlEpoch');
+        if (previous && canonical(entity.controlEpoch ?? null) !== canonical(previous.controlEpoch ?? null)) {
+          fail('IMMUTABLE', 'Run controlEpoch is immutable.');
+        }
         break;
       case 'NativeSessionLink':
         required('threadId', 'adapterId', 'hostId'); reference(spaceId, { type: 'Thread', id: entity.threadId });
@@ -311,6 +434,120 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         if (typeof entity.editedByUser !== 'boolean') fail('INVALID_ARGUMENT', 'Invalid brief editedByUser.');
         if (!Array.isArray(entity.sessionBacklinks) || entity.sessionBacklinks.length > 100) fail('INVALID_ARGUMENT', 'Invalid brief sessionBacklinks.');
         if (!Array.isArray(entity.sourceEngines) || entity.sourceEngines.length > 32) fail('INVALID_ARGUMENT', 'Invalid brief sourceEngines.');
+        break;
+      case 'WorktreeLease':
+        if (Object.keys(entity).some(key => !RESERVED.has(key) && !WORKTREE_LEASE_FIELDS.has(key))) {
+          fail('INVALID_ARGUMENT', 'Unexpected WorktreeLease field.');
+        }
+        absPath(entity.repoCommonDir, 'repoCommonDir');
+        absPath(entity.worktreePath, 'worktreePath');
+        if (entity.worktreePath === entity.repoCommonDir) fail('INVALID_ARGUMENT', 'worktreePath cannot equal repoCommonDir.');
+        gitBranch(entity.branch, 'branch');
+        gitCommit(entity.baseCommit, 'baseCommit');
+        if (!WORKTREE_LEASE_STATUSES.includes(entity.status)) fail('INVALID_ARGUMENT', 'Invalid WorktreeLease status.');
+        revision(entity.controlEpoch, 'controlEpoch');
+        for (const optId of ['projectId', 'taskId', 'runId', 'threadId', 'rootId']) {
+          if (entity[optId] !== undefined && entity[optId] !== null) string(entity[optId], optId, 512);
+        }
+        optionalRef('botRef', 'BotInstanceRef');
+        if (entity.autonomyLevel !== undefined && entity.autonomyLevel !== null && entity.autonomyLevel !== 'L1') {
+          fail('INVALID_ARGUMENT', 'Only L1 autonomyLevel is permitted.');
+        }
+        boundedOptionalText(entity.outcomeUnknownReason, 'outcomeUnknownReason', 2000);
+        boundedOptionalText(entity.resolutionReason, 'resolutionReason', 1024);
+        for (const tsKey of ['quarantinedAt', 'settledAt', 'releasedAt']) {
+          if (entity[tsKey] !== undefined && entity[tsKey] !== null) isoTimestamp(entity[tsKey], tsKey);
+        }
+        for (const summaryKey of ['verificationSummary', 'reviewSummary']) {
+          if (entity[summaryKey] !== undefined && entity[summaryKey] !== null) {
+            object(entity[summaryKey], summaryKey);
+            if (Buffer.byteLength(canonical(entity[summaryKey])) > 16384) fail('LIMIT_EXCEEDED', `WorktreeLease ${summaryKey} exceeds 16 KiB.`);
+          }
+        }
+        if (previous?.status === 'released') fail('IMMUTABLE', 'Released WorktreeLease is terminal.');
+        if (entity.status === 'active') {
+          if (entity.quarantinedAt != null || entity.settledAt != null || entity.releasedAt != null) {
+            fail('INVALID_ARGUMENT', 'Active WorktreeLease cannot carry terminal timestamps.');
+          }
+        } else if (entity.status === 'settled') {
+          isoTimestamp(entity.settledAt, 'settledAt');
+        } else if (entity.status === 'quarantined') {
+          string(entity.outcomeUnknownReason, 'outcomeUnknownReason', 2000);
+          isoTimestamp(entity.quarantinedAt, 'quarantinedAt');
+        } else if (entity.status === 'released') {
+          isoTimestamp(entity.releasedAt, 'releasedAt');
+        }
+        if (!previous) {
+          if (entity.status !== 'active') fail('INVALID_ARGUMENT', 'New WorktreeLease must start active.');
+        } else {
+          if (!WORKTREE_LEASE_TRANSITIONS[previous.status]?.has(entity.status)) {
+            fail('INVALID_ARGUMENT', `Invalid WorktreeLease transition: ${previous.status} -> ${entity.status}.`);
+          }
+          if (previous.status === 'quarantined' && entity.status === 'released') {
+            string(entity.resolutionReason, 'resolutionReason', 1024);
+          }
+          for (const key of ['projectId', 'taskId', 'threadId', 'rootId', 'botRef', 'repoCommonDir', 'worktreePath', 'branch', 'baseCommit']) {
+            if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `WorktreeLease ${key} is immutable.`);
+          }
+          if (previous.runId != null && entity.runId !== previous.runId) {
+            fail('IMMUTABLE', 'WorktreeLease runId can be bound once, then remains fixed.');
+          }
+          if (previous.quarantinedAt != null && entity.quarantinedAt !== previous.quarantinedAt) {
+            fail('IMMUTABLE', 'WorktreeLease quarantinedAt is immutable.');
+          }
+          if (previous.settledAt != null && entity.settledAt !== previous.settledAt) {
+            fail('IMMUTABLE', 'WorktreeLease settledAt is immutable.');
+          }
+          if (entity.controlEpoch < previous.controlEpoch) fail('STALE_REVISION', 'WorktreeLease controlEpoch cannot regress.');
+        }
+        break;
+      case 'HandoffTransaction':
+        if (Object.keys(entity).some(key => !RESERVED.has(key) && !HANDOFF_TRANSACTION_FIELDS.has(key))) {
+          fail('INVALID_ARGUMENT', 'Unexpected HandoffTransaction field.');
+        }
+        required('sourceThreadId', 'targetThreadId', 'transport');
+        if (entity.sourceThreadId === entity.targetThreadId) fail('INVALID_ARGUMENT', 'Handoff source and target threads must differ.');
+        if (/[\x00-\x1f\x7f\s]/.test(entity.transport) || entity.transport.length > 64) fail('INVALID_ARGUMENT', 'Invalid HandoffTransaction transport.');
+        revision(entity.sourceControlEpoch, 'sourceControlEpoch');
+        if (entity.targetControlEpoch !== undefined && entity.targetControlEpoch !== null) revision(entity.targetControlEpoch, 'targetControlEpoch');
+        if (!HANDOFF_STATUSES.includes(entity.status)) fail('INVALID_ARGUMENT', 'Invalid HandoffTransaction status.');
+        if (entity.rootBindingId !== undefined && entity.rootBindingId !== null) string(entity.rootBindingId, 'rootBindingId', 512);
+        if (!previous) {
+          reference(spaceId, { type: 'Thread', id: entity.sourceThreadId });
+          if (entity.rootBindingId != null) reference(spaceId, { type: 'RootBinding', id: entity.rootBindingId });
+          if (entity.status !== 'prepared') fail('INVALID_ARGUMENT', 'New HandoffTransaction must start in prepared status.');
+        } else {
+          if (['committed', 'canceled'].includes(previous.status)) fail('IMMUTABLE', `Terminal HandoffTransaction (${previous.status}) cannot be modified.`);
+          if (!HANDOFF_TRANSITIONS[previous.status]?.has(entity.status)) {
+            fail('INVALID_ARGUMENT', `Invalid HandoffTransaction transition: ${previous.status} -> ${entity.status}.`);
+          }
+          for (const key of ['sourceThreadId', 'targetThreadId', 'sourceControlEpoch', 'rootBindingId', 'transport']) {
+            if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `HandoffTransaction ${key} is immutable.`);
+          }
+        }
+        boundedOptionalText(entity.draftSummary, 'draftSummary', 65536);
+        boundedOptionalText(entity.fallbackExcerpt, 'fallbackExcerpt', 65536);
+        if (entity.draftSource !== undefined && entity.draftSource !== null && !['model', 'fallback-excerpt'].includes(entity.draftSource)) {
+          fail('INVALID_ARGUMENT', 'Invalid HandoffTransaction draftSource.');
+        }
+        if (entity.coldStartConfirmed !== undefined && entity.coldStartConfirmed !== null && typeof entity.coldStartConfirmed !== 'boolean') {
+          fail('INVALID_ARGUMENT', 'HandoffTransaction coldStartConfirmed must be boolean.');
+        }
+        if (entity.errorCode !== undefined && entity.errorCode !== null) {
+          string(entity.errorCode, 'errorCode', 128);
+          if (/[\x00-\x1f\x7f\s]/.test(entity.errorCode)) fail('INVALID_ARGUMENT', 'Invalid HandoffTransaction errorCode.');
+        }
+        boundedOptionalText(entity.errorMessage, 'errorMessage', 1024);
+        boundedOptionalText(entity.targetExecutionChoice, 'targetExecutionChoice', 512);
+        boundedOptionalText(entity.operationId, 'operationId', 200);
+        boundedOptionalText(entity.cancelReason, 'cancelReason', 1024);
+        for (const tsKey of ['preparedAt', 'readyAt', 'committedAt', 'canceledAt']) {
+          if (entity[tsKey] !== undefined && entity[tsKey] !== null) isoTimestamp(entity[tsKey], tsKey);
+        }
+        if (entity.status === 'committed') {
+          if (entity.coldStartConfirmed !== true) fail('INVALID_ARGUMENT', 'Committed HandoffTransaction requires coldStartConfirmed=true.');
+          reference(spaceId, { type: 'Thread', id: entity.targetThreadId });
+        }
         break;
       default: break;
     }
@@ -365,6 +602,11 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     if (entity.type === 'Run' && entity.projectRef) linked.push(entity.projectRef);
     if (entity.type === 'FileRef') linked.push({ type: 'RootBinding', id: entity.rootId });
     if (entity.type === 'ActivityEvent') linked.push(...[entity.objectRef, entity.taskRef, entity.runRef].filter(Boolean));
+    if (entity.type === 'HandoffTransaction') {
+      linked.push({ type: 'Thread', id: entity.sourceThreadId });
+      if (entity.rootBindingId) linked.push({ type: 'RootBinding', id: entity.rootBindingId });
+      if (entity.status === 'committed') linked.push({ type: 'Thread', id: entity.targetThreadId });
+    }
     if (!linked.every(ref => visible(spaceId, raw(spaceId, ref), visited))) return false;
     if (entity.type === 'Thread') return allowed(spaceId, 'read', { sourceRef: entity.messageSourceRef });
     if (entity.type === 'RootBinding') return allowed(spaceId, 'read', { sourceRef: entity.authorizationRef });
@@ -717,4 +959,4 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
   };
   return Object.freeze(api);
 }
-module.exports = { openUnifiedWorkspaceStore, normalizeSourceRef, normalizeRef, ENTITY_TYPES, RELATION_TYPES, TASK_STATUSES, SCHEMA_VERSION, SCHEMA_MIGRATIONS };
+module.exports = { openUnifiedWorkspaceStore, normalizeSourceRef, normalizeRef, ENTITY_TYPES, RELATION_TYPES, TASK_STATUSES, WORKTREE_LEASE_STATUSES, HANDOFF_STATUSES, SUPERVISION_ACTIONS, SCHEMA_VERSION, SCHEMA_MIGRATIONS };

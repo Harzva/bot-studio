@@ -41,6 +41,7 @@ const { planContextBudget, estimateMessagesTokens } = require('./context-budget'
 const { captureRunBudget, budgetSnapshot, runtimeBudgetSample } = require('./execution-budget');
 const botServiceContract = require('./bot-service-contract');
 const { summarizeRunUsage } = require('./usage-accounting');
+const { SessionHandoffService } = require('./session-handoff-service');
 const { agentMcpStrategy } = require('./agents');
 const {
   MAX_DELEGATION_DEPTH,
@@ -120,7 +121,7 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, codexSubagents = null, agentConnections = null, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null, delegationRegistry = null, worktreeLockRegistry = null, agentMcpChecker = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, codexSubagents = null, agentConnections = null, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null, delegationRegistry = null, worktreeLockRegistry = null, agentMcpChecker = null, handoffDraftGenerator = null, handoffColdStartConfirmer = null, sidecarAdvise = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.prewarm = prewarm; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
@@ -150,6 +151,12 @@ class UnifiedWorkspaceService {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.repository = openUnifiedWorkspaceStore({ file: path.join(dir, 'workspace.db'), authorize: input => this.authorize(input) });
     this.transcripts = openUnifiedThreadStore({ dir: path.join(dir, 'transcripts'), authorize: input => this.authorize(input) });
+    this.handoffs = new SessionHandoffService({
+      service: this,
+      generateDraft: handoffDraftGenerator,
+      confirmColdStart: handoffColdStartConfirmer,
+      advise: sidecarAdvise,
+    });
     try { this.startupRecovery = this.reconcileStartup(startupSpaceIds); }
     catch (error) { this.repository.close(); throw error; }
     this._worktreeConflictChecker = ({ realCwd, excludeOwnerId }) =>
@@ -2071,6 +2078,8 @@ class UnifiedWorkspaceService {
     }
     const thread = this.thread(spaceId, threadId);
     if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '仅工程内会话支持切换执行引擎');
+    this._assertCommandControlEpoch(spaceId, thread, { expectedControlEpoch: arguments[0]?.expectedControlEpoch, controlEpoch: arguments[0]?.controlEpoch });
+    this.handoffs.assertThreadExecutable(spaceId, thread);
     this.validateThreadProject(spaceId, thread);
     if (this.threadRuns.has(spaceId + ':' + thread.id)) fail('UW_THREAD_BUSY', '会话正在执行，待其结束后再切换执行引擎');
     if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
@@ -2818,6 +2827,8 @@ class UnifiedWorkspaceService {
       case 'scheduleThreadContinuation': {
         // M2：登记续办意图——本会话下一次运行结算时自动派发下一轮（事件驱动，无计时器）。
         const thread = this.thread(spaceId, input.threadId);
+        this._assertCommandControlEpoch(spaceId, thread, input);
+        this.handoffs.assertThreadExecutable(spaceId, thread);
         const intent = { text: text(input.text || '继续未完成的任务', 32000), reason: String(input.reason || 'manual').slice(0, 120),
           sourceOperationId: operationId,
           // scopeRevision 缺失时存 null（store 的 canonical 校验拒绝 undefined 字段；
@@ -3126,7 +3137,7 @@ class UnifiedWorkspaceService {
         if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0) {
           fail('UW_INVALID_SCOPE', '工作空间范围或版本无效');
         }
-        if (Object.keys(input).some(k => !['action', 'spaceId', 'scopeRevision', 'operationId', 'threadId', 'enabled'].includes(k))) {
+        if (Object.keys(input).some(k => !['action', 'spaceId', 'scopeRevision', 'operationId', 'threadId', 'enabled', 'expectedControlEpoch', 'controlEpoch'].includes(k))) {
           fail('UW_INVALID_INPUT', '包含不支持的字段');
         }
         if (typeof input.threadId !== 'string' || !input.threadId || input.threadId.length > 200 || input.threadId.includes('\0')) {
@@ -3136,13 +3147,15 @@ class UnifiedWorkspaceService {
           fail('UW_INVALID_INPUT', 'openbot-mcp 开关必须是布尔值');
         }
         const opMeta = { schema: 'openbot.thread-mcp-toggle/1', threadId: input.threadId, enabled: input.enabled };
+        const thread = this.thread(spaceId, input.threadId);
+        this._assertCommandControlEpoch(spaceId, thread, input);
+        this.handoffs.assertThreadExecutable(spaceId, thread);
         const prior = this.repository.getOperation({ spaceId, operationId });
         if (prior) {
           if (sha(prior.operationMetadata || null) !== sha(opMeta)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
           const savedThread = prior.results?.[0]?.entity;
           return reply({ thread: savedThread, entity: savedThread, duplicate: true });
         }
-        const thread = this.thread(spaceId, input.threadId);
         if (this.threadRuns.has(spaceId + ':' + thread.id)) {
           fail('UW_THREAD_BUSY', '会话正在执行，请等待结束后再切换 openbot-mcp');
         }
@@ -3181,6 +3194,14 @@ class UnifiedWorkspaceService {
         const current = this.read(spaceId, 'Run', run.id);
         return reply({ entity: this.put(spaceId, operationId, { ...fields(current), ...returned, returnStatus: 'returned', returnError: null }, current) });
       }
+      case 'getThreadHealth': return this.getThreadHealth(input);
+      case 'bumpControlEpoch': return this.bumpControlEpoch(input);
+      case 'prepareHandoff': return this.prepareHandoff(input);
+      case 'advanceHandoffDraft': return this.advanceHandoffDraft(input);
+      case 'commitHandoff': return this.commitHandoff(input);
+      case 'cancelHandoff': return this.cancelHandoff(input);
+      case 'recoverHandoff': return this.recoverHandoff(input);
+      case 'requestSidecarAdvice': return this.requestSidecarAdvice(input);
       default: fail('UW_UNKNOWN_ACTION', '不支持的工作空间操作');
     }
   }
@@ -3577,9 +3598,45 @@ class UnifiedWorkspaceService {
     this.changed(spaceId);
     return { ok: true, spaceId, scopeRevision, entity: result.results[0].entity, relation: result.results[1].entity };
   }
+  _assertCommandControlEpoch(spaceId, thread, input) {
+    if (!input || typeof input !== 'object') return;
+    const hasExpected = Object.hasOwn(input, 'expectedControlEpoch') && input.expectedControlEpoch !== undefined && input.expectedControlEpoch !== null;
+    const hasRaw = Object.hasOwn(input, 'controlEpoch') && input.controlEpoch !== undefined && input.controlEpoch !== null;
+    if (!hasExpected && !hasRaw) return;
+    if (hasExpected && hasRaw && input.expectedControlEpoch !== input.controlEpoch) {
+      fail('UW_INVALID_INPUT', '控制代次参数不一致');
+    }
+    const supplied = hasExpected ? input.expectedControlEpoch : input.controlEpoch;
+    this.handoffs.assertControlEpoch({ spaceId, threadId: thread.id, expectedEpoch: supplied });
+  }
+  _recordTurnCompaction(spaceId, threadId, operationId, contextCompaction) {
+    try {
+      const currentThread = this.thread(spaceId, threadId);
+      const nextCount = (Number.isSafeInteger(currentThread.compactionCount) ? currentThread.compactionCount : 0) + 1;
+      this.put(spaceId, operationId + ':compact-state', {
+        ...fields(currentThread),
+        contextCompaction,
+        compactionCount: nextCount,
+      }, currentThread);
+    } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+  }
+  recordCompaction(input) { return this.handoffs.recordCompaction(input); }
+  getThreadHealth(input) { return this.handoffs.getThreadHealth(input); }
+  assertControlEpoch(input) { return this.handoffs.assertControlEpoch(input); }
+  bumpControlEpoch(input) { return this.handoffs.bumpControlEpoch(input); }
+  prepareHandoff(input) { return this.handoffs.prepareHandoff(input); }
+  advanceHandoffDraft(input) { return this.handoffs.advanceDraft(input); }
+  advanceDraft(input) { return this.handoffs.advanceDraft(input); }
+  commitHandoff(input) { return this.handoffs.commitHandoff(input); }
+  cancelHandoff(input) { return this.handoffs.cancelHandoff(input); }
+  recoverHandoff(input) { return this.handoffs.recoverHandoff(input); }
+  requestSidecarAdvice(input) { return this.handoffs.requestSidecarAdvice(input); }
   continueThread(input) {
     const { spaceId, operationId, scopeRevision } = input;
-    const prior = this.thread(spaceId, input.threadId); this.botId(spaceId, input.botRef);
+    const prior = this.thread(spaceId, input.threadId);
+    this._assertCommandControlEpoch(spaceId, prior, input);
+    this.handoffs.assertThreadExecutable(spaceId, prior);
+    this.botId(spaceId, input.botRef);
     const contextRefs = this.contextRefs(input.contextRefs || []);
     const id = stableId('thread', operationId);
     const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || prior.title, 160), botRef: input.botRef,
@@ -3624,6 +3681,8 @@ class UnifiedWorkspaceService {
       'botService', 'botServiceAdmission', 'admission', 'executionBudget', 'planHash', 'requestDigest', 'caller', 'authority'].some(key => Object.hasOwn(input, key)))
       fail('EXECUTOR_FIXED_BINDING', '单次请求不能覆盖会话的固定执行配置');
     const frozenThread = this.thread(spaceId, threadId);
+    this._assertCommandControlEpoch(spaceId, frozenThread, input);
+    this.handoffs.assertThreadExecutable(spaceId, frozenThread);
     const continuation = input[BOT_SERVICE_CONTINUATION];
     if (continuation && (!continuationAdmissions.has(continuation) || continuation.threadId !== threadId ||
         continuation.spaceId !== spaceId || continuation.revision !== frozenThread.revision ||
@@ -3642,10 +3701,16 @@ class UnifiedWorkspaceService {
     if (task?.asyncTeam || task?.asyncParent || thread.kind === 'team-attempt') fail('UW_TEAM_COORDINATOR_REQUIRED', '团队会话仅由受限协作模块执行');
     const userText = text(input.text || (input.action === 'startTask' ? task?.goal : ''), 32000);
     const effectiveContextRefs = [...new Map(this.contextRefs([...(task?.delegationContextRefs || []), ...(thread.handoffContextRefs || []), ...(input.contextRefs || [])]).map(source => [sha(source), source])).values()];
+    const controlEpoch = Number.isSafeInteger(frozenThread.controlEpoch) ? frozenThread.controlEpoch : 0;
+    const hasExpectedEpoch = Object.hasOwn(input, 'expectedControlEpoch') && input.expectedControlEpoch !== undefined && input.expectedControlEpoch !== null;
+    const hasRawEpoch = Object.hasOwn(input, 'controlEpoch') && input.controlEpoch !== undefined && input.controlEpoch !== null;
     return { input, spaceId, scopeRevision, operationId, threadId, frozenThread, thread, taskId, task,
+      controlEpoch,
       userText, effectiveContextRefs, intent: { threadId, taskId: taskId || null,
         requestDigest: sha([userText, effectiveContextRefs, input.rootId || null]),
         runId: stableId('run', spaceId, operationId),
+        ...(hasExpectedEpoch ? { expectedControlEpoch: input.expectedControlEpoch } : {}),
+        ...(hasRawEpoch ? { controlEpoch: input.controlEpoch } : {}),
         ...(continuation ? { continuationSource: { parentRunId: continuation.parentRunId,
           intentDigest: continuation.intentDigest, sourceOperationId: continuation.sourceOperationId } } : {}) } };
   }
@@ -4161,6 +4226,7 @@ class UnifiedWorkspaceService {
     }
     const controller = new AbortController();
     const runtime = { runId, spaceId, threadId, controller, descriptor, identity, dispatchIdentity, bot, thread, task, root, cwd, operationId,
+      controlEpoch: prepared.controlEpoch,
       worktreeLease,
       input: { ...input, contextRefs: effectiveContextRefs }, sent: false,
       ...(runtimeBotService ? { botService: runtimeBotService } : {}) };
@@ -4367,7 +4433,13 @@ class UnifiedWorkspaceService {
 
   guard(runtime) {
     if (this.closed || runtime.controller.signal.aborted) fail('ABORTED', '已停止');
-    const thread = this.threadForExecution(this.thread(runtime.spaceId, runtime.threadId));
+    const rawThread = this.thread(runtime.spaceId, runtime.threadId);
+    this.handoffs.assertThreadExecutable(runtime.spaceId, rawThread);
+    if (Number.isSafeInteger(runtime.controlEpoch)) {
+      const currentEpoch = Number.isSafeInteger(rawThread.controlEpoch) ? rawThread.controlEpoch : 0;
+      if (currentEpoch !== runtime.controlEpoch) fail('UW_STALE_CONTROL_EPOCH', '会话控制代次在执行期间发生变化，本轮已停止');
+    }
+    const thread = this.threadForExecution(rawThread);
     if (!runtime.sent) this.assertVaultContinuation(thread, runtime.root);
     if (runtime.task?.delegationHistoryThreadId) {
       const source = this.profileDelegationHistory(runtime.spaceId, { botRef: runtime.task.ownerBotRef,
@@ -4515,7 +4587,8 @@ class UnifiedWorkspaceService {
       const claudeStatefulResume = Boolean(claudeSource || (descriptor.adapterId === 'claude' && descriptor.transport === 'cli' && previousNativeLink?.canResume === true));
       const messages = descriptor.transport === 'appserver' || kimiSource || claudeStatefulResume
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
-          (message.kind === 'history-handoff' && message.id === historySnapshotId)) : allMessages;
+          (message.kind === 'history-handoff' && message.id === historySnapshotId) ||
+          (message.kind === 'session-handoff' && !previousNativeLink)) : allMessages;
       const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
       const marketKnowledge = this.getMarketKnowledge?.({ spaceId, bot, query, includeLocal: !runtime.task?.parentWorkTaskId && !thread.primaryProjectId });
       runtime.marketKnowledgeLocalRefs = localDocumentRefs(marketKnowledge);
@@ -4608,9 +4681,7 @@ class UnifiedWorkspaceService {
               contextBudget.compactedMessages = contextCompaction.compactedMessages;
               contextBudget.keptMessages = contextCompaction.keptMessages;
               contextBudget.uncompressed = false;
-              try {
-                this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction }, thread);
-              } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+              this._recordTurnCompaction(spaceId, threadId, operationId, contextCompaction);
             }
           }
         }
@@ -4654,9 +4725,7 @@ class UnifiedWorkspaceService {
             contextCompaction = { compactedAt: new Date().toISOString(), reason: 'context-threshold', mode: 'char-fallback',
               fallbackReason: contextBudget.fallbackReason, thresholdChars: contextBudget.thresholdChars, totalChars,
               submittedChars: contextBudget.submittedChars, compactedMessages, keptMessages: kept.length };
-            try {
-              this.put(spaceId, operationId + ':compact-state', { ...fields(thread), contextCompaction }, thread);
-            } catch (_) { /* 压缩记录失败不阻断本轮执行 */ }
+            this._recordTurnCompaction(spaceId, threadId, operationId, contextCompaction);
           } catch (_) { contextBudget.summaryPersisted = false; }
         }
         if (contextBudget.uncompressed !== false) {

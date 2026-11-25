@@ -3,15 +3,41 @@ const { ProjectWatchService } = require('./project-watch-service');
 const { createProjectSupervisorHost } = require('./project-supervisor-host');
 const { createProjectWatchAttention } = require('./project-watch-attention');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-const CREATE_FIELDS = new Set(['action', 'spaceId', 'scopeRevision', 'projectId', 'supervisorBotId', 'objective', 'criteria', 'mode', 'taskIds', 'memberBotIds', 'contextRefs', 'expiresAt', 'intervalMs', 'stalledAfterMs', 'restartAllowed', 'rootBudget', 'quietHours', 'notificationsEnabled', 'attention']);
+const CREATE_FIELDS = new Set([
+  'action', 'spaceId', 'scopeRevision', 'projectId', 'supervisorBotId', 'objective', 'criteria', 'mode',
+  'taskIds', 'memberBotIds', 'contextRefs', 'expiresAt', 'intervalMs', 'stalledAfterMs', 'restartAllowed',
+  'rootBudget', 'quietHours', 'notificationsEnabled', 'attention',
+  'executionSlot', 'autonomyLevel', 'workerBotId', 'allowPersonalWatch', 'controlEpoch',
+]);
 
 // Desktop lifecycle only. Contracts live in the workspace DB and execution
-// stays in the existing project facade and its single TeamAsyncService.
+// stays in the existing project facade / single TeamAsyncService for team spaces,
+// or UnifiedWorkspaceService + WorktreeLifecycleService + Codex App Server (L1) for personal space.
 function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaboration, getTeamAsync, getState, getApi,
-  assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000, algorithmLab = null }) {
+  assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000, algorithmLab = null,
+  allowPersonalWatch = false, worktreeLifecycle = null, getWorktreeLifecycle = null, worktreeRoot = null,
+  registeredChecks = [], jarvisReview = null, getJarvisReview = null, runCodexTurn = null, resolveCodexOptions = null,
+  getReviewer = null, invokeReviewer = null, authorizeReviewText = null }) {
   let readyPromise, workspace, org, host, service, attentionPort, timer, closing = false, pending = null, calls = 0;
   const pendingCommands = new Set();
-  function spaces() { return org ? org.state().spaces.map(s => s.id) : []; }
+  function spaces() {
+    const list = org ? org.state().spaces.map(s => s.id) : [];
+    const seen = new Set(list);
+    if (!seen.has('personal') && workspace?.repository) {
+      let includePersonal = allowPersonalWatch === true;
+      if (!includePersonal) {
+        try {
+          includePersonal =
+            workspace.repository.listEntities({ spaceId: 'personal', type: 'ProjectWatch' }).length > 0 ||
+            workspace.repository.listEntities({ spaceId: 'personal', type: 'WorktreeLease' }).length > 0;
+        } catch (_) {
+          includePersonal = false;
+        }
+      }
+      if (includePersonal) list.push('personal');
+    }
+    return list;
+  }
   function start() {
     if (timer || closing) return;
     timer = setInterval(() => {
@@ -26,6 +52,8 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       assertOpen(); workspace = await getWorkspace(); org = await getOrg(); assertOpen();
       host = createProjectSupervisorHost({ getWorkspace: async () => workspace, getProjectCollaboration, getTeamAsync,
         getState, getApi, assertOpen, notify, ...(attentionNotifications && typeof notify === 'function' ? { recoverNotice: notify } : {}),
+        allowPersonalWatch, worktreeLifecycle, getWorktreeLifecycle, worktreeRoot, registeredChecks,
+        jarvisReview, getJarvisReview, runCodexTurn, resolveCodexOptions, getReviewer, invokeReviewer, authorizeReviewText,
         getWatch: ({ spaceId, watchId }) => workspace.repository.getEntity({ spaceId, ref: { type: 'ProjectWatch', id: watchId } }) });
       if (attentionNotifications) attentionPort = createProjectWatchAttention({ notifications: attentionNotifications,
         getWatch: input => workspace.repository.getEntity({ spaceId: input.spaceId, ref: { type: 'ProjectWatch', id: input.watchId } }),
@@ -66,7 +94,8 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       await ready(); selection(input); assertOpen();
       if (input.action === 'create') {
         if (Object.keys(input).some(k => !CREATE_FIELDS.has(k))) fail('WATCH_INVALID_FIELD');
-        await (await getProjectCollaboration()).enable(true);
+        const collab = getProjectCollaboration ? await getProjectCollaboration() : null;
+        if (collab) await collab.enable(true);
         return await service.create(await host.prepareCreate(input));
       }
       if (!['pause', 'stop', 'resume', 'resolve', 'revoke'].includes(input.action)) fail('WATCH_INVALID_ACTION');
@@ -132,24 +161,100 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
     if (!attentionPort || closing) fail('WATCH_ATTENTION_UNAVAILABLE');
     return attentionPort.notify(watch, event, options);
   }
-  function close() { closing = true; clearInterval(timer); timer = null; service?.close(); }
-  async function drain() { close(); await Promise.allSettled([...pendingCommands, ...(pending ? [pending] : [])]); }
+  function trackCommand(fn) {
+    calls++;
+    const work = Promise.resolve().then(fn);
+    pendingCommands.add(work);
+    const settled = () => { pendingCommands.delete(work); calls--; };
+    work.then(settled, settled);
+    return work;
+  }
+  function personalScope(input = {}) {
+    return {
+      spaceId: input.spaceId || 'personal',
+      scopeRevision: Number.isSafeInteger(input.scopeRevision) ? input.scopeRevision : 0,
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+    };
+  }
+  async function personalL1Status(input = {}) {
+    await ready();
+    const scope = personalScope(input);
+    selection(scope, false);
+    return await host.personalL1Status({ ...input, spaceId: scope.spaceId });
+  }
+  function personalL1Dispatch(input = {}) {
+    return trackCommand(async () => {
+      await ready();
+      const scope = personalScope(input);
+      selection(scope, true);
+      assertOpen();
+      return await host.personalL1Dispatch({ ...input, spaceId: scope.spaceId });
+    });
+  }
+  function personalL1Accept(input = {}) {
+    return trackCommand(async () => {
+      await ready();
+      const scope = personalScope(input);
+      selection(scope, Boolean(scope.projectId));
+      assertOpen();
+      return await host.personalL1Accept({ ...input, spaceId: scope.spaceId });
+    });
+  }
+  function personalL1Discard(input = {}) {
+    return trackCommand(async () => {
+      await ready();
+      const scope = personalScope(input);
+      selection(scope, Boolean(scope.projectId));
+      assertOpen();
+      return await host.personalL1Discard({ ...input, spaceId: scope.spaceId });
+    });
+  }
+  function recoverWorktrees(input = {}) {
+    return trackCommand(async () => {
+      await ready();
+      assertOpen();
+      return await host.recoverWorktrees(input);
+    });
+  }
+  function close() {
+    closing = true;
+    clearInterval(timer);
+    timer = null;
+    host?.close?.();
+    service?.close();
+  }
+  async function drain() {
+    close();
+    await Promise.allSettled([
+      ...pendingCommands,
+      ...(pending ? [pending] : []),
+      ...(host?.waitPersonalL1Idle ? [host.waitPersonalL1Idle({ abortInFlight: true })] : []),
+    ]);
+  }
   async function restore() {
     await ready();
-    const hasRecoverable = spaces().some(spaceId => {
+    const checkSpaces = spaces();
+    let recoveredWorktrees = null;
+    if (checkSpaces.includes('personal')) {
+      try { recoveredWorktrees = await host.recoverWorktrees({ spaceId: 'personal' }); }
+      catch (error) { if (!isScopeUnavailable(error) && error?.code !== 'UW_UNKNOWN_TYPE') throw error; }
+    }
+    const hasRecoverable = checkSpaces.some(spaceId => {
       let watches;
       try { watches = workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }); }
       catch (error) { if (isScopeUnavailable(error)) return false; throw error; }
       return watches.some(w =>
         !['completed', 'stopped', 'paused'].includes(w.status) || Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)));
     });
-    if (hasRecoverable) {
+    if (hasRecoverable && typeof getProjectCollaboration === 'function') {
       // The saved watch is the user's durable opt-in. Enable the same guarded
       // facade before observing recovered tasks; it otherwise defaults off.
       await (await getProjectCollaboration()).enable(true);
     }
+    return recoveredWorktrees ? { recoveredWorktrees } : undefined;
   }
   return { ready, state, command, bindExecutionPorts, assertExecution, reserveUsage, invalidate, authorityChanged,
-    notificationTarget, noticeCurrent, notifyAttention, restore, close, drain, isBusy: () => !!pending || calls > 0 };
+    notificationTarget, noticeCurrent, notifyAttention, personalL1Status, personalL1Dispatch, personalL1Accept,
+    personalL1Discard, recoverWorktrees, restore, close, drain, isBusy: () => !!pending || calls > 0 };
 }
 module.exports = { createProjectWatchDesktop };
