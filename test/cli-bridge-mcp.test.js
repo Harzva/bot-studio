@@ -827,3 +827,207 @@ test('targeted UI polish: DSH PROFILE_NOT_FOUND maps to friendly Chinese copy an
   const toastFontSizes = Array.from(toastCss.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/gi)).map(m => Number(m[1]));
   assert.ok(toastFontSizes.length > 0 && toastFontSizes.every(px => px >= 11));
 });
+
+test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and compact filters while staying backward-compatible', options, async t => {
+  const sampleBots = [
+    {
+      id: 'grok-gitopsbot',
+      name: 'GitOpsBot',
+      title: 'GitOps',
+      capabilitySummary: '执行构建打包、外置构建卷与空间核验、代码签名校验、正式安装、备份及安全回退。',
+      skillCount: 1,
+      skills: [{
+        id: 'build-release-storage-guard',
+        slug: 'build-release-storage-guard',
+        name: '构建发布与存储守卫操作规程',
+        summary: '执行构建发布、存储核验、签名校验、安装备份与安全回退。 [关键词: 构建打包, 正式安装]',
+      }],
+      harness: 'dsh',
+      model: 'deepseek-flash',
+      providerId: 'deepseek',
+      agentId: null,
+      nativeModel: '',
+      executionLocation: 'local',
+      textAvailable: true,
+      workspaceAvailable: false,
+      available: true,
+      reason: null,
+      workspacePolicy: 'owner-only; existing directory',
+      workspaceSessionMode: null,
+    },
+    {
+      id: 'supervisor',
+      name: '任务监督 BOT',
+      title: '任务监督',
+      capabilitySummary: '执行器健康诊断与任务巡检',
+      skillCount: 1,
+      skills: [{
+        id: 'bot-forge',
+        slug: 'bot-forge',
+        name: 'Bot Forge',
+        summary: '巡检并生成 Bot 能力摘要与自迭代改进建议。',
+      }],
+      harness: 'dsh',
+      model: 'deepseek-flash',
+      providerId: 'deepseek',
+      agentId: null,
+      nativeModel: '',
+      executionLocation: 'local',
+      textAvailable: true,
+      workspaceAvailable: false,
+      available: true,
+      reason: null,
+      workspacePolicy: 'owner-only',
+      workspaceSessionMode: null,
+    },
+    {
+      id: 'codex-ws-only',
+      name: 'Codex Workspace Bot',
+      title: '原生 Codex 工作区',
+      capabilitySummary: '在本地工程工作区执行代码修改',
+      skillCount: 0,
+      skills: [],
+      harness: '',
+      model: '',
+      providerId: '',
+      agentId: 'codex',
+      nativeModel: 'gpt-6.1-sol',
+      executionLocation: 'local',
+      textAvailable: false,
+      workspaceAvailable: true,
+      available: true,
+      reason: 'CLI_ACP_UNSUPPORTED',
+      workspacePolicy: 'owner-only; existing directory',
+      workspaceSessionMode: 'oneshot',
+    },
+    {
+      id: 'dead-bot',
+      name: 'Broken Bot',
+      title: '不可用',
+      capabilitySummary: '未配置模型',
+      skillCount: 0,
+      skills: [],
+      harness: 'dsh',
+      model: '',
+      providerId: '',
+      agentId: null,
+      nativeModel: '',
+      executionLocation: 'local',
+      textAvailable: false,
+      workspaceAvailable: false,
+      available: false,
+      reason: 'MISSING_KEY',
+      workspacePolicy: 'owner-only',
+      workspaceSessionMode: null,
+    },
+  ];
+
+  let bridgeCalls = 0;
+  const server = createOpenBotMcpServer({
+    client: {
+      call: async (method, route) => {
+        bridgeCalls++;
+        if (method === 'GET' && route === '/v1/bots') {
+          return { bots: sampleBots };
+        }
+        throw new Error(`unexpected call ${method} ${route}`);
+      },
+    },
+  });
+  const client = await connect(t, server, 'mcp-bots-filters');
+
+  // 1. Unfiltered `{}` preserves exact legacy shape `{ bots }` + structuredContent
+  const legacyRes = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  assert.equal(legacyRes.isError, undefined);
+  const legacyParsed = JSON.parse(legacyRes.content[0].text);
+  assert.deepEqual(Object.keys(legacyParsed), ['bots']);
+  assert.equal(legacyParsed.bots.length, 4);
+  assert.deepEqual(legacyRes.structuredContent, legacyParsed);
+
+  // 2. Exact case-insensitive match by name or id
+  const byName = await client.callTool({ name: 'openbot_bots', arguments: { bot: ' gitopsbot ' } });
+  const byNameParsed = JSON.parse(byName.content[0].text);
+  assert.equal(byNameParsed.total, 4);
+  assert.equal(byNameParsed.matched, 1);
+  assert.equal(byNameParsed.returned, 1);
+  assert.equal(byNameParsed.truncated, undefined);
+  assert.equal(byNameParsed.bots[0].id, 'grok-gitopsbot');
+
+  const byId = await client.callTool({ name: 'openbot_bots', arguments: { bot: 'GROK-GITOPSBOT' } });
+  const byIdParsed = JSON.parse(byId.content[0].text);
+  assert.equal(byIdParsed.matched, 1);
+  assert.equal(byIdParsed.bots[0].name, 'GitOpsBot');
+
+  // 3. Query by skill slug, multi-token capabilitySummary, and zero-match
+  const bySlug = await client.callTool({ name: 'openbot_bots', arguments: { query: 'build-release-storage-guard' } });
+  const bySlugParsed = JSON.parse(bySlug.content[0].text);
+  assert.equal(bySlugParsed.matched, 1);
+  assert.equal(bySlugParsed.bots[0].name, 'GitOpsBot');
+
+  const byMultiToken = await client.callTool({ name: 'openbot_bots', arguments: { query: 'GitOps 构建' } });
+  const byMultiParsed = JSON.parse(byMultiToken.content[0].text);
+  assert.equal(byMultiParsed.matched, 1);
+  assert.equal(byMultiParsed.bots[0].id, 'grok-gitopsbot');
+
+  const byMiss = await client.callTool({ name: 'openbot_bots', arguments: { query: 'nonexistent-xyz' } });
+  const byMissParsed = JSON.parse(byMiss.content[0].text);
+  assert.deepEqual(byMissParsed, { bots: [], total: 4, matched: 0, returned: 0 });
+
+  // 4. onlyDispatchable excludes workspace-only (`available: true, textAvailable: false`) and broken bots
+  const dispatchable = await client.callTool({ name: 'openbot_bots', arguments: { onlyDispatchable: true } });
+  const dispatchableParsed = JSON.parse(dispatchable.content[0].text);
+  assert.equal(dispatchableParsed.total, 4);
+  assert.equal(dispatchableParsed.matched, 2);
+  assert.equal(dispatchableParsed.returned, 2);
+  assert.deepEqual(dispatchableParsed.bots.map(b => b.id), ['grok-gitopsbot', 'supervisor']);
+
+  // 5. limit truncates and sets truncated=true while preserving matched count
+  const limited = await client.callTool({ name: 'openbot_bots', arguments: { onlyDispatchable: true, limit: 1 } });
+  const limitedParsed = JSON.parse(limited.content[0].text);
+  assert.equal(limitedParsed.total, 4);
+  assert.equal(limitedParsed.matched, 2);
+  assert.equal(limitedParsed.returned, 1);
+  assert.equal(limitedParsed.truncated, true);
+  assert.equal(limitedParsed.bots.length, 1);
+
+  // 6. compact strips verbose fields & skill summaries while preserving UI-compatible skill objects
+  const compacted = await client.callTool({ name: 'openbot_bots', arguments: { bot: 'codex-ws-only', compact: true } });
+  const compactedParsed = JSON.parse(compacted.content[0].text);
+  assert.equal(compactedParsed.returned, 1);
+  const compactWsBot = compactedParsed.bots[0];
+  assert.equal(compactWsBot.model, 'gpt-6.1-sol');
+  assert.equal(compactWsBot.workspacePolicy, undefined);
+  assert.equal(compactWsBot.workspaceSessionMode, undefined);
+  assert.equal(compactWsBot.executionLocation, undefined);
+  assert.equal(compactWsBot.providerId, undefined);
+  assert.equal(compactWsBot.agentId, undefined);
+  assert.equal(compactWsBot.reason, 'CLI_ACP_UNSUPPORTED');
+
+  const compactSkillBot = JSON.parse((await client.callTool({
+    name: 'openbot_bots',
+    arguments: { bot: 'GitOpsBot', compact: true },
+  })).content[0].text).bots[0];
+  assert.equal(compactSkillBot.reason, undefined);
+  assert.deepEqual(compactSkillBot.skills, [{
+    slug: 'build-release-storage-guard',
+    name: '构建发布与存储守卫操作规程',
+  }]);
+  assert.equal(compactSkillBot.skills[0].summary, undefined);
+
+  // 7. Reject malformed / unexpected arguments before bridge dispatch
+  const callsBeforeValidation = bridgeCalls;
+  for (const badArgs of [
+    { extra: 1 },
+    { bot: '   ' },
+    { query: '   ' },
+    { limit: 0 },
+    { limit: 101 },
+    { limit: 1.5 },
+    { compact: 'yes' },
+    { onlyDispatchable: 'true' },
+  ]) {
+    const res = await client.callTool({ name: 'openbot_bots', arguments: badArgs });
+    assert.equal(res.isError, true);
+  }
+  assert.equal(bridgeCalls, callsBeforeValidation);
+});

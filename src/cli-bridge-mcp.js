@@ -51,6 +51,110 @@ async function waitForTerminal(client, id, timeoutSeconds) {
   }
 }
 
+/**
+ * Strip verbose per-bot policy boilerplate and long skill summaries while preserving
+ * fields required by callers and the `ui://openbot/bot-directory` MCP App view.
+ */
+function compactBotEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const skills = Array.isArray(entry.skills)
+    ? entry.skills.map(sk => {
+      if (!sk || typeof sk !== 'object') return sk;
+      return {
+        ...(sk.slug ? { slug: sk.slug } : (sk.id ? { id: sk.id } : {})),
+        ...(sk.name ? { name: sk.name } : {}),
+      };
+    })
+    : [];
+  return {
+    id: entry.id,
+    name: entry.name,
+    title: entry.title,
+    capabilitySummary: entry.capabilitySummary,
+    skillCount: entry.skillCount,
+    skills,
+    harness: entry.harness || '',
+    model: entry.model || entry.nativeModel || '',
+    available: Boolean(entry.available),
+    textAvailable: entry.textAvailable === undefined ? Boolean(entry.available) : Boolean(entry.textAvailable),
+    workspaceAvailable: Boolean(entry.workspaceAvailable),
+    ...(entry.reason ? { reason: entry.reason } : {}),
+  };
+}
+
+/**
+ * Filter and optionally compact `/v1/bots` payload while keeping unfiltered `{}` backward-compatible.
+ */
+function filterBotsPayload(bots, params = {}) {
+  const all = Array.isArray(bots) ? bots : [];
+  const hasOptions = Boolean(
+    params && (
+      params.bot !== undefined
+      || params.query !== undefined
+      || params.onlyDispatchable !== undefined
+      || params.compact !== undefined
+      || params.limit !== undefined
+    )
+  );
+  if (!hasOptions) return { bots: all };
+
+  let list = all;
+  if (typeof params.bot === 'string' && params.bot.trim()) {
+    const wanted = params.bot.trim().toLowerCase();
+    list = list.filter(entry => entry && (
+      String(entry.id || '').toLowerCase() === wanted
+      || String(entry.name || '').toLowerCase() === wanted
+    ));
+  }
+  if (params.onlyDispatchable === true) {
+    list = list.filter(entry => entry && (
+      entry.textAvailable === true
+      || (entry.textAvailable === undefined && entry.available === true)
+    ));
+  }
+  if (typeof params.query === 'string' && params.query.trim()) {
+    const tokens = params.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list = list.filter(entry => {
+      if (!entry || typeof entry !== 'object') return false;
+      const parts = [
+        entry.id,
+        entry.name,
+        entry.title,
+        entry.capabilitySummary,
+        entry.harness,
+        entry.model,
+        entry.nativeModel,
+      ];
+      if (Array.isArray(entry.skills)) {
+        for (const sk of entry.skills) {
+          if (sk && typeof sk === 'object') {
+            parts.push(sk.id, sk.slug, sk.name, sk.summary);
+          }
+        }
+      }
+      const haystack = parts.filter(Boolean).join(' ').toLowerCase();
+      return tokens.every(token => haystack.includes(token));
+    });
+  }
+
+  const matched = list.length;
+  let truncated = false;
+  if (typeof params.limit === 'number' && Number.isInteger(params.limit) && params.limit > 0 && list.length > params.limit) {
+    truncated = true;
+    list = list.slice(0, params.limit);
+  }
+  if (params.compact === true) {
+    list = list.map(compactBotEntry);
+  }
+  return {
+    bots: list,
+    total: all.length,
+    matched,
+    returned: list.length,
+    ...(truncated ? { truncated: true } : {}),
+  };
+}
+
 function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = process.env.CODEX_THREAD_ID, delegationToken = process.env.OPENBOT_DELEGATION_TOKEN } = {}) {
   if (dsh2agent) return createDshWorkbenchMcpServer(client);
   const resolved = client || { call: (...args) => resolveClient().call(...args) };
@@ -64,7 +168,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
   };
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
     '通过本机 OpenBot CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
-    + '先 openbot_bots 确认可用 Bot；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
+    + '先 openbot_bots 确认可用 Bot（建议传入 bot、query、onlyDispatchable=true 或 compact=true 避免目录过长被截断）；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
   server.registerResource(
     'openbot-bot-directory',
     BOT_DIRECTORY_URI,
@@ -101,12 +205,18 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
   );
   server.registerTool('openbot_bots', {
     title: 'OpenBot Bot 列表',
-    description: '列出本机 OpenBot 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。派发前先用它确认最匹配领域的目标 Bot。',
-    inputSchema: z.object({}).strict(),
+    description: '列出本机 OpenBot 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。支持可选筛选/压缩参数（bot、query、onlyDispatchable、compact、limit）以避免返回体积过大被截断；派发前先用它确认最匹配领域的目标 Bot。',
+    inputSchema: z.object({
+      bot: z.string().trim().min(1).max(120).optional().describe('按 Bot 名称或 ID 精确筛选（不区分大小写）'),
+      query: z.string().trim().min(1).max(200).optional().describe('按名称、职责摘要、模型或已启用技能关键词筛选（空格分隔多词须同时命中）'),
+      onlyDispatchable: z.boolean().optional().describe('为 true 时仅返回当前可经 openbot_dispatch 派发文字任务的 Bot（textAvailable=true）'),
+      compact: z.boolean().optional().describe('为 true 时省略冗余策略字段与长技能摘要，压缩返回体积'),
+      limit: z.number().int().positive().max(100).optional().describe('最多返回的 Bot 数量（1-100）'),
+    }).strict(),
     _meta: { ui: { resourceUri: BOT_DIRECTORY_URI } },
-  }, async () => {
+  }, async (args = {}) => {
     const { bots } = await resolved.call('GET', '/v1/bots');
-    return textPayload({ bots }, { structured: true });
+    return textPayload(filterBotsPayload(bots, args), { structured: true });
   });
   server.registerTool('openbot_dispatch', {
     title: 'OpenBot 派发任务',
@@ -246,7 +356,7 @@ MCP 客户端配置示例（Kimi/codex/ZCode 等通用）：
   // Keep the process alive until the client closes stdio; errors surface on stderr.
 }
 
-module.exports = { createOpenBotMcpServer, waitForTerminal, main };
+module.exports = { createOpenBotMcpServer, waitForTerminal, main, compactBotEntry, filterBotsPayload };
 
 if (require.main === module) {
   main().catch(error => {
