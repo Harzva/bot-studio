@@ -568,6 +568,7 @@ test('MCP Apps tools expose _meta.ui.resourceUri and resources/list + resources/
     assert.match(html, /ui\/initialize/);
     assert.match(html, /ui\/notifications\/tool-result/);
     assert.match(html, /tools\/call/);
+    assert.match(html, /window\.parent\s*&&\s*window\.parent\s*!==\s*window\s*&&\s*ev\.source\s*!==\s*window\.parent/);
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(scriptMatch, `${uri} must contain an inline script`);
     assert.doesNotThrow(() => new vm.Script(scriptMatch[1], { filename: uri }));
@@ -584,6 +585,74 @@ test('MCP Apps tools expose _meta.ui.resourceUri and resources/list + resources/
   const parsedTask = JSON.parse(dispatchRes.content[0].text);
   assert.equal(parsedTask.task.status, 'completed');
   assert.deepEqual(dispatchRes.structuredContent, parsedTask);
+});
+
+test('MCP Apps iframe listener rejects spoofed messages from non-parent sources', options, async t => {
+  const { client } = await fixture(t);
+  const { contents } = await client.readResource({ uri: 'ui://openbot/task-status' });
+  const scriptText = contents[0].text.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  const listeners = [];
+  const fakeElements = Object.fromEntries(['task-container', 'status-note', 'error-box', 'btn-refresh', 'btn-cancel'].map(id => [id, {
+    id,
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    children: [],
+    replaceChildren(...nodes) { this.children = nodes; },
+    appendChild(node) { this.children.push(node); return node; },
+    addEventListener() {},
+  }]));
+  const fakeParent = { postMessage() {} };
+  const fakeSibling = { postMessage() {} };
+  const sandbox = {
+    window: null,
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: id => fakeElements[id],
+      createElement: () => ({ className: '', textContent: '', children: [], setAttribute() {}, appendChild(c) { this.children.push(c); return c; } }),
+    },
+    setTimeout,
+    clearTimeout,
+    Map,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    Promise,
+    Error,
+  };
+  sandbox.window = {
+    parent: fakeParent,
+    addEventListener(type, fn) { if (type === 'message') listeners.push(fn); },
+  };
+  vm.runInNewContext(scriptText, sandbox, { filename: 'task-status-spoof-check.js' });
+  assert.equal(listeners.length, 1);
+
+  // Spoofed sibling frame event must be ignored
+  listeners[0]({
+    source: fakeSibling,
+    data: {
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: { structuredContent: { task: { id: 'spoofed', botName: 'SpoofBot', status: 'completed' } } },
+    },
+  });
+  assert.equal(fakeElements['status-note'].textContent.includes('SpoofBot'), false);
+
+  // Genuine parent event must be processed
+  listeners[0]({
+    source: fakeParent,
+    data: {
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: { structuredContent: { task: { id: 'real_1', botName: 'RealBot', status: 'completed' } } },
+    },
+  });
+  assert.equal(fakeElements['status-note'].textContent.includes('RealBot'), true);
 });
 
 test('CliBridge emits sanitized onExternalTaskEvent transitions (running -> completed) and isolates listener errors', options, async t => {
