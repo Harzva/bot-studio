@@ -77,10 +77,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified 5-thread release adding native macOS System Permissions authorization guide & floating drag card (4560d09 + 6cd8342) at 5c1fdd50be8f0242dd3f325baa290c4252b078b7.
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-unified-5thread-mcpapps-20261125",
-  "uiSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
-  "kernelSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
-  "installedSourceSha256": "757f5c7838472a68879b22ea5dd823443aaed75b2b158c6903f7bd9876391fc9"
+  "id": "bot-studio-1.0.33-evo-signing-mcp-20261125",
+  "uiSourceCommit": "08793210099664069cb85ad88682191a28466a71",
+  "kernelSourceCommit": "08793210099664069cb85ad88682191a28466a71",
+  "installedSourceSha256": "80ea7e136745e9b61dc4a9f72efca7734e6f89ca567dda0db93c740bb3f33601"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
