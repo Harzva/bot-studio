@@ -73,11 +73,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Skill System 2.0 (3-layer Bot skill registry, progressive disclosure, Codex extraRoots/SkillUserInput & /skill composer) at 33c35e49992386a8930108175099a0894d2dc630.
 // Full-app UI & interaction craft polish across chat composer, steer tray, relationships graph, health center, global hub, workbench pane, local discovery & skin workshop verified across 4 Kimi rounds at 296d3ec6addba6dfd18dfdc959537d9e53947979.
 // 26-item deep UI/UX polish & dark-mode overhaul (D01-D26, zero <11px fonts, zero emojis, unified controls/disclosures & recovery flows) verified across 3 Kimi rounds at c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e.
+// macOS System Permissions authorization guide (native Swift NSPanel drag card + per-item TCC repair + Settings/Health/RPA/CUA/Pet touchpoints) at 4560d094f3c135c6b8a7283e7727ce9cb1e2eb9d.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-ui-deep-polish-26-kimi-20261125",
-  "uiSourceCommit": "c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e",
-  "kernelSourceCommit": "c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e",
-  "installedSourceSha256": "66b37468dc4e041a4d1716e20ae7d3aa668d14624b821d4e35240332b05982c5"
+  "id": "bot-studio-1.0.33-system-permissions-guide-20261125",
+  "uiSourceCommit": "4560d094f3c135c6b8a7283e7727ce9cb1e2eb9d",
+  "kernelSourceCommit": "4560d094f3c135c6b8a7283e7727ce9cb1e2eb9d",
+  "installedSourceSha256": "cf4b8da2a5479e3b051daa33f2bfb0d9f15f5217b15dee6c19f063f2ac57113a"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
