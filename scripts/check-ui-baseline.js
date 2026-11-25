@@ -78,9 +78,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-evo-signing-mcp-20261125",
-  "uiSourceCommit": "08793210099664069cb85ad88682191a28466a71",
-  "kernelSourceCommit": "08793210099664069cb85ad88682191a28466a71",
-  "installedSourceSha256": "80ea7e136745e9b61dc4a9f72efca7734e6f89ca567dda0db93c740bb3f33601"
+  "uiSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
+  "kernelSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
+  "installedSourceSha256": "5a87b0bd5169ead60caf073b7bd63feafdc165e74766ebce8330b5ed56f1972b"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

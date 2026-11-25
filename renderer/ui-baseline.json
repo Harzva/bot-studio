@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-evo-signing-mcp-20261125",
-  "uiSourceCommit": "08793210099664069cb85ad88682191a28466a71",
-  "kernelSourceCommit": "08793210099664069cb85ad88682191a28466a71",
-  "installedSourceSha256": "80ea7e136745e9b61dc4a9f72efca7734e6f89ca567dda0db93c740bb3f33601",
+  "uiSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
+  "kernelSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
+  "installedSourceSha256": "5a87b0bd5169ead60caf073b7bd63feafdc165e74766ebce8330b5ed56f1972b",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -17,7 +17,7 @@
     "renderer/openbot-knowledge.css": "088aaec9a82303308c4cf27face79f9439c56de1fe22544d95fc4f99637af91e",
     "renderer/openbot-shortcuts.css": "cb0190f321e411d1b16bd0120d834d2e1085c5c57d467cb3aabf276f369fcc82",
     "renderer/openbot-bot-workbench-pane.css": "fb397ba1386560d6126444c81a5142d3380b5198ba34db936e1c54e705e3f8a6",
-    "renderer/openbot-bot-workbench-pane.js": "76e89cfae2aa1b1e958d1fe876550f79e1164fac9e929ac1a687c453308a01d7",
+    "renderer/openbot-bot-workbench-pane.js": "285499b5310fc46e7b8d1c1907b7b13af9020672ff79fa0c67b391bbfa6face3",
     "renderer/openbot-office-runtime.js": "0522cfa652170818da9a56b323ede843c935ff6cce5be34004222f81c42cce06",
     "renderer/openbot-account-sidebar.js": "ad69f3cf5146d7f5700163baf345bcc6e5a1dd490fb957ac95baea739ff978ca",
     "renderer/openbot-account-sidebar.css": "71275ef5a9794a5901e64466c11f3a4b0b03f57503b5b4910053171f615bcfd4",
