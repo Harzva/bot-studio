@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('openbotSkinMaterials', {
 contextBridge.exposeInMainWorld('grokbot', {
   isDesktop: true,
   platform: process.platform,
+  hasNativePermissionGuide: process.platform === 'darwin',
   uiLanguage: process.argv.filter(value => value.startsWith('--openbot-ui-language=')).pop()?.split('=')[1] === 'en' ? 'en' : 'zh-CN',
 
   info: () => ipcRenderer.invoke('app:info'),
@@ -271,6 +272,12 @@ contextBridge.exposeInMainWorld('grokbot', {
   cancelAppRecording: req => ipcRenderer.invoke('app-recording:cancel', req),
   readAppRecording: req => ipcRenderer.invoke('app-recording:read', req),
   openAppRecordingPermissions: req => ipcRenderer.invoke('app-recording:permissions', req),
+  getSystemPermissions: () => ipcRenderer.invoke('system-permissions:status'),
+  openSystemPermissionGuide: req => ipcRenderer.invoke('system-permissions:open-guide', req),
+  closeSystemPermissionGuide: () => ipcRenderer.invoke('system-permissions:close-guide'),
+  repairSystemPermissions: req => ipcRenderer.invoke('system-permissions:repair', req),
+  relaunchForPermissions: () => ipcRenderer.invoke('system-permissions:relaunch'),
+  onSystemPermissionsChanged: cb => subscribe('system-permissions:changed', cb),
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
   listBotPages: botId => ipcRenderer.invoke('bot-pages:list', botId),
   openBotPage: (botId, id) => ipcRenderer.invoke('bot-pages:get', botId, id),

@@ -1469,6 +1469,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <input type="checkbox" role="switch" id="set-auto-relay-switch" checked aria-labelledby="set-auto-relay-label" aria-describedby="set-auto-relay-note">
       </label>
     </section>
+    <section class="settings-section" id="set-system-permissions-section" aria-labelledby="set-system-permissions-heading" data-setting="macOS 系统权限" data-setting-keywords="系统权限 辅助功能 屏幕录制 录屏 系统事件控制 麦克风 重新登记 accessibility screen recording microphone permissions">
+      <h4 aria-level="3" id="set-system-permissions-heading" data-i18n-zh="macOS 系统权限" data-i18n-en="macOS System Permissions">macOS 系统权限</h4>
+      <p class="sidebar-views-intro" data-i18n-zh="应用控制、窗口截图、录屏与桌面参会需要本机系统授权；仅在你点击「去授权」或「重新登记」时打开对应设置面板。" data-i18n-en="App control, window capture, screen recording, and companion meetings require macOS permissions; settings panes open only when you click Authorize or Re-register.">应用控制、窗口截图、录屏与桌面参会需要本机系统授权；仅在你点击「去授权」或「重新登记」时打开对应设置面板。</p>
+      <div id="set-system-permissions-root"></div>
+    </section>
     <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 会话 文件 tabs dropdown sidebar views">
       <h4 aria-level="3" id="set-sidebar-views-heading" data-i18n-zh="侧边栏视角" data-i18n-en="Sidebar views">侧边栏视角</h4>
       <p class="sidebar-views-intro" data-i18n-zh="选择侧边栏提供的工作视角，以及它们的切换方式。" data-i18n-en="Choose which work views appear in the sidebar and how to switch between them.">选择侧边栏提供的工作视角，以及它们的切换方式。</p>
@@ -2882,7 +2887,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         link.href = href;
         head.appendChild(link);
       });
-      ['openbot-skin-market.js', 'openbot-session-health.js'].forEach(function(src){
+      ['openbot-skin-market.js', 'openbot-session-health.js', 'openbot-system-permissions.js'].forEach(function(src){
         var s = document.createElement('script');
         s.src = src;
         s.async = false;
@@ -10695,7 +10700,7 @@ function renderConfig(){
     var priorDetails = capabilityBox.querySelector('details');
     var keepOpen = priorDetails && priorDetails.open;
     var keepFocus = priorDetails && priorDetails.querySelector('summary') === document.activeElement;
-    window.OpenBotComputerCapabilities.render(capabilityBox, snapshot, {tr:tr});
+    window.OpenBotComputerCapabilities.render(capabilityBox, snapshot, {tr:tr, bridge:bridge});
     var nextDetails = capabilityBox.querySelector('details');
     if (nextDetails && keepOpen) nextDetails.open = true;
     if (nextDetails && keepFocus) nextDetails.querySelector('summary').focus({preventScroll:true});
@@ -14898,6 +14903,63 @@ function syncBotPermissionSettings() {
 
 var disposeMobileWebSettings = null;
 var disposeNativeVoiceSettings = null;
+var latestSettingsSystemPermissions = null;
+var subscribedSettingsSystemPermissions = false;
+function renderSettingsSystemPermissions(snapshot) {
+  var section = $('#set-system-permissions-section');
+  var container = $('#set-system-permissions-root');
+  if (!section || !container) return;
+  if (!bridge || typeof bridge.getSystemPermissions !== 'function') {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  if (!window.OpenBotSystemPermissions || typeof window.OpenBotSystemPermissions.renderPermissionsPanel !== 'function') {
+    return;
+  }
+  window.OpenBotSystemPermissions.renderPermissionsPanel(container, snapshot, {
+    tr: tr,
+    bridge: bridge,
+    onRefresh: refreshSettingsSystemPermissions,
+  });
+}
+function refreshSettingsSystemPermissions() {
+  var section = $('#set-system-permissions-section');
+  if (!section) return;
+  if (!bridge || typeof bridge.getSystemPermissions !== 'function') {
+    section.hidden = true;
+    return;
+  }
+  if (!subscribedSettingsSystemPermissions && typeof bridge.onSystemPermissionsChanged === 'function') {
+    subscribedSettingsSystemPermissions = true;
+    bridge.onSystemPermissionsChanged(function(snapshot) {
+      latestSettingsSystemPermissions = snapshot;
+      var mask = $('#set-mask');
+      if (mask && !mask.classList.contains('hidden')) renderSettingsSystemPermissions(snapshot);
+    });
+  }
+  renderSettingsSystemPermissions(latestSettingsSystemPermissions);
+  Promise.resolve().then(function(){ return bridge.getSystemPermissions(); }).then(function(snapshot){
+    if (snapshot && snapshot.ok !== false) {
+      latestSettingsSystemPermissions = snapshot;
+      renderSettingsSystemPermissions(snapshot);
+    }
+  }).catch(function(){});
+}
+window.addEventListener('openbot-system-permissions-ready', function() {
+  var mask = $('#set-mask');
+  if (mask && !mask.classList.contains('hidden')) renderSettingsSystemPermissions(latestSettingsSystemPermissions);
+});
+window.OpenBotOpenSystemPermissionsSettings = function() {
+  openSettings('general');
+  setTimeout(function() {
+    var s = $('#set-system-permissions-section');
+    if (s) {
+      s.hidden = false;
+      s.scrollIntoView({ block: 'start' });
+    }
+  }, 60);
+};
 function openSettings(section){
   rememberFocus();
   var target = activeBot();
@@ -14910,6 +14972,7 @@ function openSettings(section){
   syncDisplayPreferences();
   syncBotPermissionSettings();
   syncSettingsAutoRelaySwitch();
+  refreshSettingsSystemPermissions();
   renderRoleLabelSettings();
   refreshSettingsBotHealthSummary();
   renderAppConnections();

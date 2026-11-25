@@ -1408,7 +1408,7 @@ function platformAccount() {
   return platformAccountClient;
 }
 app.whenReady().then(() => {
-  if (officialAccountUrl) setTimeout(() => {
+  if (!permissionCardSelfTest && officialAccountUrl) setTimeout(() => {
     try { platformAccount().snapshot().then(state => state.connected ? platformAccountClient.syncNow() : null).catch(() => {}); } catch (_) {}
   }, 5000).unref();
 });
@@ -4317,8 +4317,107 @@ protocol.registerSchemesAsPrivileged([
   { scheme: MCP_APP_SCHEME, privileges: { standard: true, secure: true } }
 ]);
 
-// 单实例：再次打开时聚焦已有窗口
-const ownsInstanceLock = app.requestSingleInstanceLock();
+let systemPermissionsService;
+function broadcastSystemPermissions(status) {
+  try { sendWorkbench('system-permissions:changed', status); } catch (_) {}
+  try { desktopCompanion?.notifySystemPermissionsChanged?.(status); } catch (_) {}
+}
+function getSystemPermissionsService() {
+  if (!systemPermissionsService) {
+    const { createSystemPermissionsService } = require('./src/system-permissions-service');
+    systemPermissionsService = createSystemPermissionsService({
+      platform: process.platform,
+      execPath: process.execPath,
+      isPackaged: app.isPackaged,
+      systemPreferences,
+      shell,
+      onChanged: broadcastSystemPermissions,
+    });
+  }
+  return systemPermissionsService;
+}
+function parsePermissionCardArgv(argv) {
+  if (!Array.isArray(argv)) return null;
+  let found = false;
+  let service = '';
+  let appPath = '';
+  let requestRegistration = true;
+  let openSettings = true;
+  let lang = 'zh-CN';
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = String(argv[i] || '');
+    if (arg === '--permission-card') {
+      found = true;
+      if (i + 1 < argv.length && !String(argv[i + 1] || '').startsWith('--')) {
+        service = String(argv[i + 1]);
+        i += 1;
+      }
+    } else if (arg.startsWith('--permission-card=')) {
+      found = true;
+      service = arg.slice('--permission-card='.length);
+    } else if (arg === '--app-path' && i + 1 < argv.length) {
+      appPath = String(argv[i + 1]);
+      i += 1;
+    } else if (arg.startsWith('--app-path=')) {
+      appPath = arg.slice('--app-path='.length);
+    } else if (arg === '--no-register') {
+      requestRegistration = false;
+    } else if (arg === '--no-open-settings') {
+      openSettings = false;
+    } else if (arg === '--lang' && i + 1 < argv.length) {
+      lang = String(argv[i + 1]);
+      i += 1;
+    } else if (arg.startsWith('--lang=')) {
+      lang = arg.slice('--lang='.length);
+    }
+  }
+  if (!found) return null;
+  return {
+    service: service.trim() || 'accessibility',
+    appPath: appPath.trim(),
+    requestRegistration,
+    openSettings,
+    lang: lang.trim() || 'zh-CN',
+  };
+}
+async function runPermissionCardSelfTest(options) {
+  const { spawn } = require('node:child_process');
+  const helperPath = path
+    .join(__dirname, 'native', 'app-rpa-helper')
+    .replace(/\.asar([/\\])/g, '.asar.unpacked$1');
+  if (!fs.existsSync(helperPath)) {
+    process.stderr.write(JSON.stringify({ ok: false, code: 'HELPER_MISSING', error: 'app-rpa-helper binary not found' }) + '\n');
+    return 1;
+  }
+  const resolvedAppPath = options.appPath || getSystemPermissionsService().resolveTargetApp().appPath;
+  const payload = {
+    mode: 'permission_card',
+    service: options.service,
+    ...(resolvedAppPath ? { appPath: resolvedAppPath } : {}),
+    requestRegistration: options.requestRegistration,
+    openSettings: options.openSettings,
+    lang: options.lang,
+  };
+  return new Promise(resolve => {
+    const child = spawn(helperPath, [JSON.stringify(payload)], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    child.stdout?.on('data', chunk => { process.stdout.write(chunk); });
+    child.stderr?.on('data', chunk => { process.stderr.write(chunk); });
+    child.on('error', err => {
+      process.stderr.write(JSON.stringify({ ok: false, code: 'SPAWN_FAILED', error: String(err?.message || err) }) + '\n');
+      resolve(1);
+    });
+    child.on('close', code => {
+      resolve(typeof code === 'number' ? code : 0);
+    });
+  });
+}
+
+// 单实例：再次打开时聚焦已有窗口（--permission-card 自检入口跳过单实例锁，避免影响运行中的正式主窗）
+const permissionCardSelfTest = parsePermissionCardArgv(process.argv);
+const ownsInstanceLock = permissionCardSelfTest ? false : app.requestSingleInstanceLock();
 let pendingHistoryLink = null;
 let historyLinkHostReady = false;
 function acceptHistoryLink(value) {
@@ -4334,7 +4433,7 @@ function openExternalHistory(ids) {
   });
 }
 if (!ownsInstanceLock) {
-  app.quit();
+  if (!permissionCardSelfTest) app.quit();
 } else {
   app.on('open-url', (event, url) => { if (acceptHistoryLink(url)) event.preventDefault(); });
   process.argv.find(acceptHistoryLink);
@@ -12865,7 +12964,7 @@ function registerIpc() {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
     if ((unifiedProfileShutdownFence && !['reply-speech:stop','native-voice:action','hardware:cancellation-ack','hardware:ptt-cancel'].includes(channel)) || (executionClosing && !['reply-speech:stop','native-voice:action','seeduplex-voice:action','external-meeting:action','mobile-web:action','app-use:manage','android-phone:stop','llm:abort','hardware:cancellation-ack','hardware:ptt-cancel','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['reply-speech:stop','native-voice:action','seeduplex-voice:action','external-meeting:action','mobile-web:action','app-use:manage', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'hardware:cancellation-ack', 'hardware:ptt-cancel', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if (profileWriteBlocked && !['reply-speech:stop','native-voice:action','seeduplex-voice:action','external-meeting:action','mobile-web:action','app-use:manage', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'system-permissions:status', 'llm:abort', 'hardware:cancellation-ack', 'hardware:ptt-cancel', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -17249,14 +17348,25 @@ function registerIpc() {
     if (req?.audioMode !== undefined && !['system','system-and-microphone'].includes(req.audioMode)) throw new Error('录制音频模式无效');
     if (!capturePlugins().status().enabled) return { ok: false, code: 'CAPTURE_PLUGIN_NOT_ENABLED', message: '请先安装并启用采集插件。' };
     if (process.platform !== 'darwin') return { ok: false, message: '录制当前需要 macOS 15 或更新版本。' };
-    if (microphone && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') await systemPreferences.askForMediaAccess('microphone');
-    if (systemPreferences.getMediaAccessStatus('screen') === 'not-determined') {
-      try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }); } catch (_) {}
+    const svc = getSystemPermissionsService();
+    if (microphone && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+      await svc.requestRegistration({ only: 'microphone', openSettings: false });
     }
-    const screenPermission = systemPreferences.getMediaAccessStatus('screen'), microphonePermission = systemPreferences.getMediaAccessStatus('microphone');
-    if (microphone && microphonePermission !== 'granted') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
-    else if (screenPermission !== 'granted') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
-    return { ok: true, screenPermission, microphonePermission };
+    const status = await svc.getStatus();
+    const screenItem = (status.items || []).find(item => item.id === 'screen_capture');
+    const microphonePermission = systemPreferences.getMediaAccessStatus('microphone');
+    const screenPermission = screenItem?.granted ? 'granted' : systemPreferences.getMediaAccessStatus('screen');
+    if (microphone && microphonePermission !== 'granted') {
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+    } else if (screenPermission !== 'granted') {
+      await svc.openGuide({ service: 'screen_capture', lang: appearance?.activeLanguage || 'zh-CN' });
+    }
+    return {
+      ok: true,
+      screenPermission,
+      microphonePermission,
+      needsRestart: Boolean(status.screenCaptureNeedsRestart)
+    };
   });
   handle('app-use:manage', (_event, req) => {
     if (req?.action !== 'stop') assertExecutionOpen();
@@ -17282,12 +17392,59 @@ function registerIpc() {
     if (process.platform !== 'darwin') return { ok: false, message: '外部截图当前仅支持 macOS。' };
     // Only this explicit UI action may initiate the system consent flow. Bot
     // capture calls report missing permission and never open system settings.
-    if (systemPreferences.getMediaAccessStatus('screen') === 'not-determined') {
-      try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }); } catch (_) {}
+    const svc = getSystemPermissionsService();
+    const status = await svc.getStatus();
+    const screenItem = (status.items || []).find(item => item.id === 'screen_capture');
+    if (screenItem?.granted) {
+      return { ok: true, granted: true, needsRestart: Boolean(status.screenCaptureNeedsRestart) };
     }
-    if (systemPreferences.getMediaAccessStatus('screen') === 'granted') return { ok: true, granted: true };
-    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
-    return { ok: true, granted: false };
+    await svc.openGuide({ service: 'screen_capture', lang: appearance?.activeLanguage || 'zh-CN' });
+    return { ok: true, granted: false, needsRestart: Boolean(status.screenCaptureNeedsRestart) };
+  });
+  handle('system-permissions:status', async () => {
+    try { return await getSystemPermissionsService().getStatus(); }
+    catch (error) { return { ok: false, code: error.code || 'SYSTEM_PERMISSIONS_FAILED', message: error.message }; }
+  });
+  handle('system-permissions:open-guide', async (_event, req) => {
+    assertExecutionOpen();
+    const r = req && typeof req === 'object' ? req : {};
+    try {
+      return await getSystemPermissionsService().openGuide({
+        service: typeof r.service === 'string' ? r.service : 'accessibility',
+        chainNext: Boolean(r.chainNext),
+        requestRegistration: r.requestRegistration !== false,
+        lang: appearance?.activeLanguage || 'zh-CN',
+      });
+    } catch (error) {
+      return { ok: false, code: error.code || 'SYSTEM_PERMISSIONS_GUIDE_FAILED', message: error.message };
+    }
+  });
+  handle('system-permissions:close-guide', () => {
+    try { return getSystemPermissionsService().closeGuide(); }
+    catch (error) { return { ok: false, code: error.code || 'SYSTEM_PERMISSIONS_FAILED', message: error.message }; }
+  });
+  handle('system-permissions:repair', async (_event, req) => {
+    assertExecutionOpen();
+    const r = req && typeof req === 'object' ? req : {};
+    try {
+      return await getSystemPermissionsService().repairPermissions({
+        services: r.services,
+        confirm: r.confirm === true,
+        openGuideAfter: r.openGuideAfter !== false,
+        lang: appearance?.activeLanguage || 'zh-CN',
+      });
+    } catch (error) {
+      return { ok: false, code: error.code || 'SYSTEM_PERMISSIONS_REPAIR_FAILED', message: error.message };
+    }
+  });
+  handle('system-permissions:relaunch', async () => {
+    assertExecutionOpen();
+    try { systemPermissionsService?.closeGuide(); } catch (_) {}
+    setImmediate(() => {
+      app.relaunch();
+      app.quit();
+    });
+    return { ok: true, relaunching: true };
   });
   handle('llm:chat', (event, req) => acceptDesktopChat(event, req));
   handle('bot-pages:list', async (_event, botId) => assertPageOutput(botId, await localBotPages().list(botId)));
@@ -19257,6 +19414,14 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  if (permissionCardSelfTest) {
+    if (process.platform === 'darwin' && app.dock) {
+      try { app.dock.hide(); } catch (_) {}
+    }
+    const exitCode = await runPermissionCardSelfTest(permissionCardSelfTest);
+    app.exit(exitCode);
+    return;
+  }
   if (!ownsInstanceLock) return;
   scheduleStartupSplash();
   app.on('before-quit', dismissStartupSplash);
@@ -20148,6 +20313,10 @@ app.whenReady().then(async () => {
       return { ok: true };
     },
     onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
+    openPermissionGuide: service => getSystemPermissionsService().openGuide({
+      service: typeof service === 'string' ? service : 'screen_capture',
+      lang: appearance?.activeLanguage || 'zh-CN',
+    }),
     meetingManager: getExternalMeetingManager(),
     meetingCloud: request => {
       const allowed = new Set(['status', 'list-meetings', 'create-meeting', 'save-token', 'open-auth-page', 'cli-login', 'open-login-url']);
@@ -20342,6 +20511,7 @@ app.on('before-quit', (event) => {
   stopMeetingScheduleTimer();
   stopLocalDeliveryTimer();
   projectWatchDesktop?.close();
+  try { systemPermissionsService?.closeGuide(); } catch (_) {}
   if (desktopCompanion) desktopCompanion.dispose();
   const meetingCleanup = Promise.resolve(externalMeetingManager?.close()).catch(() => {});
   const seeduplexVoiceCleanup = Promise.resolve(seeduplexVoiceHost?.close()).catch(() => {});

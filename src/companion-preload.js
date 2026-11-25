@@ -34,5 +34,7 @@ contextBridge.exposeInMainWorld('openbotPet',{
   meetingPlaybookDemo:input=>ipcRenderer.invoke('companion:meeting-playbook-demo',input&&typeof input==='object'?input:{}),
   meetingVoiceCall:botId=>ipcRenderer.invoke('companion:meeting-voice-call',typeof botId==='string'?botId:''),
   meetingCloud:input=>ipcRenderer.invoke('companion:meeting-cloud',input&&typeof input==='object'?input:{}),
+  openPermissionGuide:service=>ipcRenderer.invoke('companion:open-permission-guide',typeof service==='string'?service:'screen_capture'),
+  onSystemPermissionsChanged:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,status)=>cb(status);ipcRenderer.on('system-permissions:changed',handler);return ()=>ipcRenderer.removeListener('system-permissions:changed',handler);},
   onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
 });

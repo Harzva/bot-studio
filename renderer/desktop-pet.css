@@ -332,6 +332,8 @@ body:not([data-meeting-open="true"]) #pet-meeting-title{display:none}
 .pet-meeting-phase[data-needs-check="true"]::before{background:var(--danger)}
 #pet-meeting-check{align-self:flex-start;border:1px solid var(--border);color:var(--text)}
 #pet-meeting-check:hover:not(:disabled){background:var(--bg-hover)}
+#pet-meeting-grant-screen{align-self:flex-start;border:1px solid color-mix(in srgb,var(--mac-action) 42%,var(--border));color:var(--mac-action);font-weight:600}
+#pet-meeting-grant-screen:hover:not(:disabled){background:color-mix(in srgb,var(--mac-action) 10%,transparent)}
 #pet-meeting-live-bot{width:auto;max-width:100%;flex:1}
 .pet-meeting #pet-meeting-stop-takeover{color:var(--danger)}
 .pet-meeting-cue{

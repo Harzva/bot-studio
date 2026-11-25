@@ -721,12 +721,15 @@
       try{
         var result=operation==='record'&&recording?await recording.openPermissions(botId,selectedAudioMode):await options.bridge.openAppCapturePermissions();
         if(!result||result.ok!==true)operationError=safeText(result&&result.message,300)||tr('无法打开屏幕录制权限设置。','Could not open Screen Recording settings.');
+        else if(result.needsRestart===true){
+          operationError=tr('系统设置里已允许 Bot Studio 录制屏幕；请退出并重新打开 Bot Studio 后即可使用。','Screen Recording is enabled in System Settings; quit and reopen Bot Studio to apply.');
+        }
       }catch(error){operationError=String(error&&error.message||error||tr('无法打开屏幕录制权限设置。','Could not open Screen Recording settings.'));}
       finally{
         permissionsBusy=false;sync();
         if(currentSelection(botId,version)&&menuOpen&&menuEpoch===epoch){
           await loadMenuStatus(botId,version,epoch);
-          if(operationError&&menuOpen&&currentSelection(botId,version)&&menuEpoch===epoch)setMenuMessage(operationError,true);
+          if(operationError&&menuOpen&&currentSelection(botId,version)&&menuEpoch===epoch)setMenuMessage(operationError,Boolean(!result||result.ok!==true));
         }
       }
     }
