@@ -200,3 +200,69 @@
   #set-panel-apps .feishu-request-dialog>header{align-items:flex-start}
 }
 @media(prefers-reduced-motion:reduce){#set-panel-apps .apps-feishu-card *{scroll-behavior:auto}}
+
+#set-panel-apps .apps-weixin-card,
+#set-panel-apps .apps-escalation-card{grid-column:1 / -1}
+#set-panel-apps .weixin-native-panel,
+#set-panel-apps .escalation-controls{display:flex;flex-direction:column;gap:12px}
+#set-panel-apps .weixin-message{min-height:18px;margin:0;font-size:12px;line-height:1.45;color:var(--settings-muted,var(--text-2));white-space:pre-line}
+#set-panel-apps .weixin-message[data-state="ok"]{color:var(--ok,#2e8555)}
+#set-panel-apps .weixin-message[data-state="error"]{color:var(--danger,#c84b4b)}
+#set-panel-apps .weixin-message[data-state="pending"]{color:var(--accent,#007aff)}
+#set-panel-apps .weixin-import-box:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:10px;border:1px solid var(--settings-line,rgba(128,128,128,.22));background:var(--settings-control,rgba(128,128,128,.06))}
+#set-panel-apps .weixin-import-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+#set-panel-apps .weixin-import-copy strong{font-size:13px;font-weight:600;color:var(--text)}
+#set-panel-apps .weixin-import-copy span{font-size:12px;color:var(--settings-muted,var(--text-2));overflow-wrap:anywhere}
+#set-panel-apps .weixin-qr-box:not([hidden]){display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px;border-radius:10px;border:1px solid var(--settings-line,rgba(128,128,128,.22));background:var(--settings-control,rgba(128,128,128,.05))}
+#set-panel-apps .weixin-qr-box img{width:176px;height:176px;border-radius:8px;background:#fff;padding:6px;image-rendering:pixelated;object-fit:contain}
+#set-panel-apps .weixin-qr-hint{margin:0;font-size:12px;color:var(--settings-muted,var(--text-2));text-align:center}
+#set-panel-apps .weixin-form-grid{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:end;gap:12px}
+#set-panel-apps .weixin-check-field{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);cursor:pointer;min-height:28px}
+#set-panel-apps .weixin-check-field input[type="checkbox"]{margin:0;accent-color:var(--accent,#007aff)}
+#set-panel-apps .weixin-check-field input[type="checkbox"]:focus-visible,
+#set-panel-apps .apps-weixin-card :is(select,button):focus-visible,
+#set-panel-apps .apps-escalation-card :is(input,select,button):focus-visible,
+#set-panel-apps .feishu-webhooks :is(input,select,button):focus-visible{outline:2px solid var(--accent,#007aff);outline-offset:2px}
+#set-panel-apps .feishu-webhooks{display:flex;flex-direction:column;gap:10px;padding-top:12px;margin-top:4px;border-top:1px solid var(--settings-line,rgba(128,128,128,.2))}
+#set-panel-apps .feishu-webhooks-list,
+#set-panel-apps .escalation-routes-list,
+#set-panel-apps .escalation-history-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#set-panel-apps .feishu-webhook-row,
+#set-panel-apps .escalation-route-row,
+#set-panel-apps .escalation-history-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--settings-line,rgba(128,128,128,.2));background:var(--settings-control,rgba(128,128,128,.05))}
+#set-panel-apps .escalation-history-row{flex-direction:column;align-items:stretch;gap:4px}
+#set-panel-apps .feishu-webhook-info{display:flex;flex-direction:column;gap:3px;min-width:0}
+#set-panel-apps .feishu-webhook-head,
+#set-panel-apps .escalation-history-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#set-panel-apps .feishu-webhook-meta,
+#set-panel-apps .escalation-history-meta,
+#set-panel-apps .escalation-route-copy{font-size:12px;color:var(--settings-muted,var(--text-2));overflow-wrap:anywhere}
+#set-panel-apps .feishu-webhook-row-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}
+#set-panel-apps .feishu-webhook-form{display:flex;flex-direction:column;gap:10px}
+#set-panel-apps .feishu-webhook-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+#set-panel-apps .escalation-events-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px}
+#set-panel-apps .escalation-policy-grid{display:grid;grid-template-columns:1fr minmax(150px,200px);align-items:end;gap:12px}
+#set-panel-apps .escalation-quiet-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#set-panel-apps .escalation-quiet-times{display:inline-flex;align-items:center;gap:6px}
+#set-panel-apps .escalation-quiet-times input,
+#set-panel-apps .apps-weixin-card select,
+#set-panel-apps .apps-escalation-card :is(input[type="number"],select,input[type="text"]),
+#set-panel-apps .feishu-webhooks :is(input[type="text"],input[type="url"],input[type="password"],select){padding:7px 10px;border-radius:8px;border:1px solid var(--settings-line,rgba(128,128,128,.25));background:var(--settings-control,rgba(128,128,128,.06));color:var(--text)}
+#set-panel-apps .escalation-quiet-times input{width:76px;text-align:center}
+#set-panel-apps .escalation-subblock{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--settings-line,rgba(128,128,128,.18))}
+#set-panel-apps .escalation-subblock h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
+#set-panel-apps .escalation-channel-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#set-panel-apps .escalation-webhook-toggles{display:flex;flex-direction:column;gap:6px}
+#set-panel-apps .escalation-add-route-row{display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,1.2fr) auto auto;align-items:center;gap:8px}
+#set-panel-apps .escalation-empty{margin:0;padding:8px 2px;font-size:12px;color:var(--settings-muted,var(--text-2))}
+#set-panel-apps .apps-status[data-state="ok"]{color:var(--ok,#2e8555)}
+#set-panel-apps .apps-status[data-state="error"]{color:var(--danger,#c84b4b)}
+#set-panel-apps .apps-status[data-state="pending"]{color:var(--accent,#007aff)}
+@media(max-width:720px){
+  #set-panel-apps .weixin-form-grid,
+  #set-panel-apps .escalation-policy-grid,
+  #set-panel-apps .escalation-add-route-row{grid-template-columns:1fr}
+  #set-panel-apps .weixin-import-box,
+  #set-panel-apps .feishu-webhook-row,
+  #set-panel-apps .escalation-route-row{flex-direction:column;align-items:flex-start}
+}

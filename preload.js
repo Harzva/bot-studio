@@ -586,5 +586,25 @@ contextBridge.exposeInMainWorld('grokbot', {
   rollbackBotForgeSync: (input) => ipcRenderer.invoke('bot-forge:rollback-sync', input || {}),
   sopPlaybooksList: (input) => ipcRenderer.invoke('sop-playbooks:list', input || {}),
   sopPlaybooksSaveFromDelivery: (input) => ipcRenderer.invoke('sop-playbooks:save-from-delivery', input || {}),
-  sopPlaybooksRemove: (input) => ipcRenderer.invoke('sop-playbooks:remove', input || {})
+  sopPlaybooksRemove: (input) => ipcRenderer.invoke('sop-playbooks:remove', input || {}),
+
+  weixinClawbotStatus: () => ipcRenderer.invoke('weixin-clawbot:status'),
+  weixinClawbotSaveSettings: (input) => ipcRenderer.invoke('weixin-clawbot:save-settings', input),
+  weixinClawbotImportAgy: (input) => ipcRenderer.invoke('weixin-clawbot:import-agy', input || {}),
+  weixinClawbotStartLogin: (input) => ipcRenderer.invoke('weixin-clawbot:start-login', input || {}),
+  weixinClawbotCancelLogin: () => ipcRenderer.invoke('weixin-clawbot:cancel-login'),
+  weixinClawbotConnect: () => ipcRenderer.invoke('weixin-clawbot:connect'),
+  weixinClawbotDisconnect: () => ipcRenderer.invoke('weixin-clawbot:disconnect'),
+  weixinClawbotLogout: () => ipcRenderer.invoke('weixin-clawbot:logout'),
+  weixinClawbotTestNotify: (input) => ipcRenderer.invoke('weixin-clawbot:test-notify', input || {}),
+  onWeixinClawbotChanged: (cb) => subscribe('weixin-clawbot:changed', cb),
+
+  escalationStatus: () => ipcRenderer.invoke('escalation:status'),
+  escalationSavePolicy: (input) => ipcRenderer.invoke('escalation:save-policy', input),
+  escalationSaveWebhook: (input) => ipcRenderer.invoke('escalation:save-webhook', input),
+  escalationRemoveWebhook: (input) => ipcRenderer.invoke('escalation:remove-webhook', input),
+  escalationTestWebhook: (input) => ipcRenderer.invoke('escalation:test-webhook', input),
+  escalationTestFeishuApp: (input) => ipcRenderer.invoke('escalation:test-feishu-app', input),
+  escalationTestAll: (input) => ipcRenderer.invoke('escalation:test-all', input || {}),
+  onEscalationChanged: (cb) => subscribe('escalation:changed', cb)
 });
