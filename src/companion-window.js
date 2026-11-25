@@ -339,6 +339,11 @@ class DesktopCompanion {
       try{return await this.meetingCloud(input&&typeof input==='object'?input:{});}
       catch(error){return {ok:false,code:error?.code||'TMEET_ACTION_FAILED',message:error?.message||'腾讯会议云端操作失败'};}
     });
+    handle('companion:open-permission-guide',async (_slot,service)=>{
+      if(typeof this.openPermissionGuide!=='function')return {ok:false,code:'PERMISSION_GUIDE_UNAVAILABLE',message:'系统权限引导暂未就绪'};
+      try{return await this.openPermissionGuide(typeof service==='string'?service:'screen_capture');}
+      catch(error){return {ok:false,code:error?.code||'PERMISSION_GUIDE_FAILED',message:error?.message||'无法打开系统权限引导'};}
+    });
 
     this.displayChanged=()=>{
       const displays=this.screen.getAllDisplays();
@@ -1126,6 +1131,14 @@ class DesktopCompanion {
     for(const slot of Array.from(this.petWindows.keys())){
       if(!neededSlots.has(slot)){
         this.destroyWindowForSlot(slot);
+      }
+    }
+  }
+
+  notifySystemPermissionsChanged(status){
+    for(const win of this.petWindows.values()){
+      if(win&&!win.isDestroyed()){
+        try{win.webContents.send('system-permissions:changed',status);}catch(_){}
       }
     }
   }

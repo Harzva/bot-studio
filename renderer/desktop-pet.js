@@ -156,6 +156,8 @@
         : '';
       if(noteEl.textContent!==note)noteEl.textContent=note;
     }
+    var grantBtn=$('pet-meeting-grant-screen');
+    if(grantBtn)grantBtn.hidden=data.screenPermission!==false;
   }
   function refreshMeetingTargets(){
     if(meetingTargetsRequest)return meetingTargetsRequest;
@@ -1345,6 +1347,21 @@
     toggleMeetingPanel(true);
   });
   $('pet-meeting-refresh')?.addEventListener('click',refreshMeetingTargets);
+  $('pet-meeting-grant-screen')?.addEventListener('click',function(){
+    if(api&&typeof api.openPermissionGuide==='function'){
+      Promise.resolve(api.openPermissionGuide('screen_capture')).catch(function(){});
+    }
+  });
+  if(api&&typeof api.onSystemPermissionsChanged==='function'){
+    api.onSystemPermissionsChanged(function(snapshot){
+      var sc=(snapshot&&Array.isArray(snapshot.items))?snapshot.items.find(function(i){return i&&i.id==='screen_capture';}):null;
+      if(sc&&sc.granted){
+        var grantBtn=$('pet-meeting-grant-screen');
+        if(grantBtn)grantBtn.hidden=true;
+        refreshMeetingTargets();
+      }
+    });
+  }
   $('pet-meeting-mode-copilot')?.addEventListener('click',function(){
     meetingModeChoice='copilot';syncMeetingSetupMode();showMeetingMsg('');
   });
@@ -1436,6 +1453,8 @@
       if(!info||!view?.meeting?.active)return;
       var targetPid=view.meeting.target?.pid;
       if(info.screenPermission===false){
+        var grantBtn=$('pet-meeting-grant-screen');
+        if(grantBtn)grantBtn.hidden=false;
         showMeetingMsg(tr('请先在系统设置中允许录屏与系统录音，再检查会议窗口。','Allow Screen & System Audio Recording in System Settings, then check again.'),true);
       }else if(targetPid&&!info.apps?.some(function(app){return app.pid===targetPid;})){
         showMeetingMsg(tr('找不到当前会议窗口。请打开原会议窗口，然后再次检查。','Reopen the meeting window and check again.'),true);

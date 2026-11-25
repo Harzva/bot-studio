@@ -20,6 +20,8 @@
     let summary = null;
     let statusText = '';
     let statusError = false;
+    let sysPermissions = null;
+    let sysPermLoading = false;
     let inspectionByBundle = new Map();
     let renderEpoch = 0;
 
@@ -56,6 +58,19 @@
       } catch (_) {}
     }
 
+    async function refreshSystemPermissions() {
+      if (sysPermLoading || typeof bridge?.getSystemPermissions !== 'function') return;
+      sysPermLoading = true;
+      try {
+        const res = await bridge.getSystemPermissions();
+        if (res && res.ok !== false) {
+          sysPermissions = res;
+        }
+      } catch (_) {}
+      sysPermLoading = false;
+      if (visible) draw();
+    }
+
     async function ensureCatalog(force = false) {
       if ((catalogLoaded && !force) || catalogLoading || typeof bridge?.appRpaAction !== 'function') return;
       catalogLoading = true;
@@ -64,6 +79,22 @@
         if (res && res.ok) {
           installedApps = Array.isArray(res.apps) ? res.apps : [];
           localAgents = Array.isArray(res.localAgents) ? res.localAgents : [];
+          if (!sysPermissions && typeof res.axPermission === 'boolean') {
+            const ax = Boolean(res.axPermission);
+            const post = typeof res.postEventPermission === 'boolean' ? res.postEventPermission : ax;
+            const sc = Boolean(res.screenPermission);
+            sysPermissions = {
+              ok: true,
+              supported: true,
+              allCoreGranted: ax && post && sc,
+              screenCaptureNeedsRestart: false,
+              items: [
+                { id: 'accessibility', granted: ax, needsRestart: false },
+                { id: 'post_event', granted: post, needsRestart: false },
+                { id: 'screen_capture', granted: sc, needsRestart: false },
+              ],
+            };
+          }
           catalogLoaded = true;
         }
       } catch (_) {}
@@ -283,6 +314,25 @@
       head.append(titleBox, addBtn);
       shell.append(head);
 
+      if (window.OpenBotSystemPermissions && sysPermissions && sysPermissions.supported !== false) {
+        const permHost = el('div', 'app-rpa-sysperm');
+        window.OpenBotSystemPermissions.renderCompactBanner(permHost, sysPermissions, {
+          tr,
+          bridge,
+          hideWhenAllGranted: true,
+          allowRepair: true,
+          onRefresh: refreshSystemPermissions,
+          onOpenSettings: () => {
+            if (typeof window.OpenBotOpenSystemPermissionsSettings === 'function') {
+              window.OpenBotOpenSystemPermissionsSettings();
+            }
+          },
+        });
+        if (!permHost.hidden) {
+          shell.append(permHost);
+        }
+      }
+
       if (statusText) {
         const st = el('p', 'app-rpa-status', statusText);
         st.setAttribute('role', 'status');
@@ -455,6 +505,13 @@
         })
       : null;
 
+    const unsubscribePermissions = typeof bridge?.onSystemPermissionsChanged === 'function'
+      ? bridge.onSystemPermissionsChanged(snapshot => {
+          sysPermissions = snapshot;
+          if (visible) draw();
+        })
+      : null;
+
     return {
       render(bot, show) {
         const prevId = currentBot ? String(currentBot.id) : '';
@@ -477,10 +534,14 @@
         if (!catalogLoaded && !catalogLoading) {
           ensureCatalog();
         }
+        if (!sysPermLoading) {
+          refreshSystemPermissions();
+        }
         draw();
       },
       dispose() {
         if (typeof unsubscribeChanged === 'function') unsubscribeChanged();
+        if (typeof unsubscribePermissions === 'function') unsubscribePermissions();
         if (root) {
           root.replaceChildren();
           root.hidden = true;

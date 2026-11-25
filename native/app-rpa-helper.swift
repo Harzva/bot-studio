@@ -33,6 +33,12 @@ struct RpaRequest: Decodable {
     let mode: String
     let bundleId: String?
     let step: RpaStep?
+    let only: String?
+    let openSettings: Bool?
+    let service: String?
+    let appPath: String?
+    let requestRegistration: Bool?
+    let lang: String?
 }
 
 struct AppBundleMeta {
@@ -204,6 +210,7 @@ func runListApps() {
     emit([
         "ok": true,
         "axPermission": AXIsProcessTrusted(),
+        "postEventPermission": CGPreflightPostEventAccess(),
         "screenPermission": CGPreflightScreenCaptureAccess(),
         "apps": Array(sorted.prefix(160))
     ])
@@ -793,11 +800,820 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
     }
 }
 
+// MARK: - System Permissions & Drag-and-Drop Guide Card
+
+struct PermissionSnapshot {
+    let accessibility: Bool
+    let postEvent: Bool
+    let screenCapture: Bool
+}
+
+func currentPermissionSnapshot() -> PermissionSnapshot {
+    PermissionSnapshot(
+        accessibility: AXIsProcessTrusted(),
+        postEvent: CGPreflightPostEventAccess(),
+        screenCapture: CGPreflightScreenCaptureAccess()
+    )
+}
+
+func runPermissionsStatus() {
+    let snap = currentPermissionSnapshot()
+    emit([
+        "ok": true,
+        "accessibility": snap.accessibility,
+        "postEvent": snap.postEvent,
+        "screenCapture": snap.screenCapture
+    ])
+}
+
+func runRequestPermissions(only: String?, openSettings: Bool) {
+    let cleanOnly = (only ?? "all").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let wantAX = cleanOnly == "all" || cleanOnly == "accessibility"
+    let wantPost = cleanOnly == "all" || cleanOnly == "accessibility" || cleanOnly == "post_event" || cleanOnly == "post-event"
+    let wantScreen = cleanOnly == "all" || cleanOnly == "screen_capture" || cleanOnly == "screen-capture"
+    guard wantAX || wantPost || wantScreen else {
+        failOut("INVALID_ARGS", "Unsupported permission target: \(cleanOnly)")
+    }
+
+    var ax = AXIsProcessTrusted()
+    var promptedAX = false
+    if wantAX && !ax {
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        ax = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+        promptedAX = true
+    }
+
+    var postEvent = CGPreflightPostEventAccess()
+    var promptedPostEvent = false
+    if wantPost && !postEvent {
+        postEvent = CGRequestPostEventAccess()
+        promptedPostEvent = true
+    }
+
+    var screenCapture = CGPreflightScreenCaptureAccess()
+    var promptedScreenCapture = false
+    if wantScreen && !screenCapture {
+        // 辅助功能与屏幕录制的系统弹窗不能在同一瞬间发出，否则后者可能被系统丢弃。
+        if cleanOnly == "all" && (promptedAX || promptedPostEvent) {
+            usleep(2_500_000)
+        }
+        screenCapture = CGRequestScreenCaptureAccess()
+        promptedScreenCapture = true
+    }
+
+    if promptedAX || promptedPostEvent || promptedScreenCapture {
+        // tccd 异步完成登记；等待约 0.6 秒后再退出进程。
+        usleep(600_000)
+    }
+
+    var openedSystemSettings = false
+    if openSettings {
+        let pane: String?
+        if wantScreen && !wantAX && !wantPost {
+            pane = "Privacy_ScreenCapture"
+        } else if (wantAX || wantPost) && (!ax || !postEvent) {
+            pane = "Privacy_Accessibility"
+        } else if wantScreen && !screenCapture {
+            pane = "Privacy_ScreenCapture"
+        } else {
+            pane = nil
+        }
+        if let pane, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            openedSystemSettings = NSWorkspace.shared.open(url)
+        }
+    }
+
+    emit([
+        "ok": true,
+        "only": cleanOnly,
+        "accessibility": ax,
+        "postEvent": postEvent,
+        "screenCapture": screenCapture,
+        "prompted": [
+            "accessibility": promptedAX,
+            "postEvent": promptedPostEvent,
+            "screenCapture": promptedScreenCapture
+        ],
+        "openedSystemSettings": openedSystemSettings
+    ])
+}
+
+private final class PermissionChipView: NSView, NSDraggingSource {
+    var appURL: URL?
+    var onDragEnded: (() -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let appURL = appURL, window != nil else { return }
+        let item = NSPasteboardItem()
+        item.setData(appURL.dataRepresentation, forType: .fileURL)
+        let draggingItem = NSDraggingItem(pasteboardWriter: item)
+        let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+        icon.size = NSSize(width: 44, height: 44)
+        let p = convert(event.locationInWindow, from: nil)
+        draggingItem.setDraggingFrame(
+            NSRect(x: p.x - 22, y: p.y - 22, width: 44, height: 44),
+            contents: icon
+        )
+        beginDraggingSession(with: [draggingItem], event: event, source: self)
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        [.copy]
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    func draggingSession(
+        _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) {
+        onDragEnded?()
+    }
+}
+
+private final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PermissionDragCardController: NSObject, NSWindowDelegate {
+    enum Service: String {
+        case accessibility = "accessibility"
+        case screenCapture = "screen_capture"
+
+        init?(rawService: String) {
+            let clean = rawService.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            switch clean {
+            case "accessibility", "post_event", "post-event":
+                self = .accessibility
+            case "screen_capture", "screen-capture", "screen":
+                self = .screenCapture
+            default:
+                return nil
+            }
+        }
+
+        var panePath: String {
+            self == .accessibility ? "Privacy_Accessibility" : "Privacy_ScreenCapture"
+        }
+
+        func title(isEn: Bool) -> String {
+            if isEn {
+                return self == .accessibility ? "Accessibility & Event Control" : "Screen Recording"
+            }
+            return self == .accessibility ? "辅助功能（含系统事件控制）" : "屏幕录制"
+        }
+
+        func paneTitle(isEn: Bool) -> String {
+            if isEn {
+                return self == .accessibility ? "Accessibility" : "Screen & System Audio Recording"
+            }
+            return self == .accessibility ? "辅助功能" : "录屏与系统录音"
+        }
+
+        func hintText(isEn: Bool) -> String {
+            if isEn {
+                if self == .accessibility {
+                    return "In Settings > Accessibility: if Bot Studio is listed, turn it on; if not, drag Bot Studio below into the list (covers Event Control)."
+                }
+                return "In Settings > Screen & System Audio Recording: turn Bot Studio on, or drag it below into the list; click Quit & Reopen if prompted."
+            }
+            if self == .accessibility {
+                return "「\(paneTitle(isEn: false))」已有 Bot Studio → 直接打开开关；没有 → 把下方 Bot Studio 拖进列表再开开关（同步覆盖系统事件控制）。"
+            }
+            return "「\(paneTitle(isEn: false))」已有 Bot Studio → 直接打开开关；没有 → 把下方 Bot Studio 拖进列表；若提示「退出并重新打开」点它即可。"
+        }
+    }
+
+    private let service: Service
+    private let appURL: URL?
+    private let helperPath: String
+    private let isEn: Bool
+    private let cardWidth: CGFloat = 388.0
+    private let cardHeight: CGFloat = 232.0
+
+    private var panel: NSPanel?
+    private var timer: Timer?
+    private var appearanceObserver: NSKeyValueObservation?
+    private var openedAt = Date()
+    private var hadSettingsWindow = false
+    private var settingsMissingTicks = 0
+    private var finished = false
+    private var isProbing = false
+    private var lastReportedState: String = ""
+
+    private var iconView: NSImageView!
+    private var titleLabel: NSTextField!
+    private var hintLabel: NSTextField!
+    private var statusIconView: NSImageView!
+    private var statusLabel: NSTextField!
+    private var chip: PermissionChipView!
+    private var chipIconView: NSImageView!
+    private var appPathHint: NSTextField!
+
+    init(service: Service, appURL: URL?, helperPath: String, lang: String) {
+        self.service = service
+        self.appURL = appURL
+        self.helperPath = helperPath
+        self.isEn = lang.lowercased().hasPrefix("en")
+        super.init()
+    }
+
+    deinit {
+        timer?.invalidate()
+        appearanceObserver?.invalidate()
+    }
+
+    private func t(_ zh: String, _ en: String) -> String {
+        isEn ? en : zh
+    }
+
+    func start(requestRegistration: Bool, openSettings: Bool) {
+        let panel = ensurePanel()
+        openedAt = Date()
+        settingsMissingTicks = 0
+        finished = false
+        chip.appURL = appURL
+        let icon = appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSApp.applicationIconImage
+        iconView.image = icon
+        chipIconView.image = icon
+        titleLabel.stringValue = service.title(isEn: isEn)
+        hintLabel.stringValue = service.hintText(isEn: isEn)
+        appPathHint.stringValue = appURL?.path ?? ""
+        setStatus(
+            t("每秒自动检测；打开开关后自动收起", "Checking every second; closes automatically once enabled"),
+            color: .secondaryLabelColor,
+            symbolName: nil
+        )
+        anchorNearSettings()
+        panel.orderFrontRegardless()
+
+        emit([
+            "event": "shown",
+            "service": service.rawValue,
+            "appPath": appURL?.path ?? ""
+        ])
+
+        if requestRegistration {
+            triggerChildRegistration(openSettings: openSettings)
+        } else if openSettings {
+            openPane()
+        }
+
+        timer?.invalidate()
+        let nextTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(nextTimer, forMode: .common)
+        timer = nextTimer
+        refreshStatus(promptOnFailure: false)
+    }
+
+    func dismiss(reason: String) {
+        timer?.invalidate()
+        timer = nil
+        appearanceObserver?.invalidate()
+        appearanceObserver = nil
+        panel?.orderOut(nil)
+        emit([
+            "event": "dismissed",
+            "service": service.rawValue,
+            "reason": reason
+        ])
+        DispatchQueue.main.async {
+            NSApp.stop(nil)
+            Darwin._exit(0)
+        }
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let panel { return panel }
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: cardWidth, height: cardHeight),
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.animationBehavior = .utilityWindow
+
+        let card = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: cardWidth, height: cardHeight))
+        card.material = .popover
+        card.state = .active
+        card.blendingMode = .behindWindow
+        card.wantsLayer = true
+        card.maskImage = Self.roundedMask(size: card.frame.size, radius: 16)
+        panel.contentView = card
+
+        let width = cardWidth
+        func place(_ view: NSView, top: CGFloat, height: CGFloat, left: CGFloat, right: CGFloat) {
+            view.frame = NSRect(x: left, y: cardHeight - top - height, width: width - left - right, height: height)
+            card.addSubview(view)
+        }
+
+        iconView = NSImageView()
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        place(iconView, top: 14, height: 22, left: 16, right: width - 38)
+
+        titleLabel = NSTextField(labelWithString: "")
+        titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        place(titleLabel, top: 14, height: 22, left: 44, right: 48)
+
+        let closeButton = FirstMouseButton(
+            image: NSImage(systemSymbolName: "xmark", accessibilityDescription: t("关闭", "Close")) ?? NSImage(),
+            target: self, action: #selector(onClose)
+        )
+        closeButton.isBordered = false
+        closeButton.toolTip = t("关闭", "Close")
+        place(closeButton, top: 12, height: 24, left: width - 40, right: 12)
+
+        hintLabel = NSTextField(wrappingLabelWithString: "")
+        hintLabel.font = NSFont.systemFont(ofSize: 11.5)
+        hintLabel.textColor = .secondaryLabelColor
+        hintLabel.maximumNumberOfLines = 3
+        place(hintLabel, top: 42, height: 46, left: 16, right: 16)
+
+        chip = PermissionChipView()
+        chip.onDragEnded = { [weak self] in self?.dragEnded() }
+        chip.wantsLayer = true
+        chip.layer?.cornerRadius = 10
+        chip.layer?.borderWidth = 1
+        place(chip, top: 94, height: 46, left: 16, right: 72)
+
+        let chipIcon = NSImageView(frame: NSRect(x: 12, y: 11, width: 24, height: 24))
+        chipIcon.imageScaling = .scaleProportionallyUpOrDown
+        chip.addSubview(chipIcon)
+        chipIconView = chipIcon
+
+        let chipTitle = NSTextField(labelWithString: "Bot Studio")
+        chipTitle.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        chipTitle.frame = NSRect(x: 44, y: 13, width: 126, height: 20)
+        chip.addSubview(chipTitle)
+
+        let chipGripIcon = NSImageView(frame: NSRect(x: chip.frame.width - 78, y: 15, width: 14, height: 14))
+        chipGripIcon.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)
+        chipGripIcon.contentTintColor = .secondaryLabelColor
+        chip.addSubview(chipGripIcon)
+
+        let chipGrip = NSTextField(labelWithString: t("拖进列表", "Drag me"))
+        chipGrip.font = NSFont.systemFont(ofSize: 11.5)
+        chipGrip.textColor = .secondaryLabelColor
+        chipGrip.alignment = .right
+        chipGrip.frame = NSRect(x: chip.frame.width - 62, y: 14, width: 52, height: 18)
+        chip.addSubview(chipGrip)
+
+        let autoButton = FirstMouseButton(
+            image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: t("让系统自动加入", "Ask system to register")) ?? NSImage(),
+            target: self, action: #selector(onAutoRegister)
+        )
+        autoButton.bezelStyle = .circular
+        autoButton.toolTip = t("让系统自动把 Bot Studio 加进列表", "Ask macOS to add Bot Studio to the list")
+        place(autoButton, top: 94, height: 46, left: width - 62, right: 16)
+
+        appPathHint = NSTextField(labelWithString: "")
+        appPathHint.font = NSFont.systemFont(ofSize: 11)
+        appPathHint.textColor = .tertiaryLabelColor
+        appPathHint.lineBreakMode = .byTruncatingMiddle
+        place(appPathHint, top: 144, height: 15, left: 16, right: 16)
+
+        statusIconView = NSImageView()
+        statusIconView.imageScaling = .scaleProportionallyUpOrDown
+        statusIconView.isHidden = true
+        place(statusIconView, top: 163, height: 16, left: 16, right: width - 32)
+
+        statusLabel = NSTextField(wrappingLabelWithString: "")
+        statusLabel.font = NSFont.systemFont(ofSize: 11.5)
+        statusLabel.maximumNumberOfLines = 2
+        place(statusLabel, top: 162, height: 28, left: 16, right: 16)
+
+        let confirmButton = FirstMouseButton(
+            title: t("我已打开开关 → 完成并生效", "I turned it on -> Verify"),
+            target: self, action: #selector(onConfirm)
+        )
+        confirmButton.bezelStyle = .rounded
+        confirmButton.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        place(confirmButton, top: 192, height: 30, left: 16, right: 16)
+
+        self.panel = panel
+        applyColors()
+        appearanceObserver = card.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applyColors() }
+        }
+        return panel
+    }
+
+    private func setStatus(_ text: String, color: NSColor, symbolName: String?) {
+        statusLabel.stringValue = text
+        statusLabel.textColor = color
+        if let symbolName, let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+            statusIconView.image = img
+            statusIconView.contentTintColor = color
+            statusIconView.isHidden = false
+            statusLabel.frame = NSRect(x: 36, y: cardHeight - 162 - 28, width: cardWidth - 52, height: 28)
+        } else {
+            statusIconView.isHidden = true
+            statusLabel.frame = NSRect(x: 16, y: cardHeight - 162 - 28, width: cardWidth - 32, height: 28)
+        }
+    }
+
+    private func applyColors() {
+        guard let panel, let card = panel.contentView else { return }
+        card.effectiveAppearance.performAsCurrentDrawingAppearance {
+            chip?.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            chip?.layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    private static func roundedMask(size: NSSize, radius: CGFloat) -> NSImage {
+        NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+    }
+
+    private func anchorNearSettings() {
+        guard let panel else { return }
+        let cardSize = NSSize(width: cardWidth, height: cardHeight)
+        var candidates: [NSPoint] = []
+        if let settings = Self.settingsWindowRect() {
+            hadSettingsWindow = true
+            settingsMissingTicks = 0
+            candidates += [
+                NSPoint(x: settings.maxX - cardSize.width, y: settings.minY - cardSize.height - 14),
+                NSPoint(x: settings.maxX + 14, y: settings.minY),
+                NSPoint(x: settings.maxX - cardSize.width - 20, y: settings.minY + 28)
+            ]
+        } else {
+            settingsMissingTicks += 1
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { mouse.x >= $0.frame.minX && mouse.x <= $0.frame.maxX }
+                ?? NSScreen.main ?? NSScreen.screens.first
+            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            candidates = [NSPoint(x: visible.maxX - cardSize.width - 24, y: visible.minY + 24)]
+        }
+        let visible = (NSScreen.screens.first { $0.frame.contains(NSPoint(x: candidates[0].x + 10, y: candidates[0].y + 10)) }
+            ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let fits: (NSPoint) -> Bool = { origin in
+            origin.x >= visible.minX + 8 && origin.x + cardSize.width <= visible.maxX - 8
+                && origin.y >= visible.minY + 8 && origin.y + cardSize.height <= visible.maxY - 8
+        }
+        var origin = candidates.first(where: fits) ?? candidates[0]
+        origin.x = min(max(origin.x, visible.minX + 8), max(visible.minX + 8, visible.maxX - cardSize.width - 8))
+        origin.y = min(max(origin.y, visible.minY + 8), max(visible.minY + 8, visible.maxY - cardSize.height - 8))
+        panel.setFrame(NSRect(origin: origin, size: cardSize), display: false)
+    }
+
+    private static func settingsWindowRect() -> NSRect? {
+        guard let list = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] else { return nil }
+        var best: (Double, NSRect)?
+        for entry in list {
+            guard let ownerPID = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  NSRunningApplication(processIdentifier: ownerPID)?.bundleIdentifier == "com.apple.systempreferences",
+                  (entry[kCGWindowLayer as String] as? Int) == 0,
+                  let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+                  let x = (bounds["X"] as? NSNumber)?.doubleValue,
+                  let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                  let w = (bounds["Width"] as? NSNumber)?.doubleValue,
+                  let h = (bounds["Height"] as? NSNumber)?.doubleValue,
+                  w >= 400, h >= 300 else { continue }
+            let area = w * h
+            if best == nil || area > best!.0 {
+                best = (area, NSRect(x: x, y: y, width: w, height: h))
+            }
+        }
+        guard let (_, cgRect) = best, let primary = NSScreen.screens.first else { return nil }
+        return NSRect(
+            x: cgRect.minX,
+            y: primary.frame.height - cgRect.maxY,
+            width: cgRect.width,
+            height: cgRect.height
+        )
+    }
+
+    static func resolveAppURL(explicitPath: String?) -> URL? {
+        let fm = FileManager.default
+        if let explicitPath {
+            let trimmed = explicitPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed.hasSuffix(".app"), !trimmed.contains("/AppTranslocation/"), fm.fileExists(atPath: trimmed) {
+                return URL(fileURLWithPath: trimmed)
+            }
+        }
+        var cursor = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+        while cursor.path != "/" {
+            if cursor.pathExtension == "app",
+               !cursor.path.contains("/AppTranslocation/"),
+               cursor.lastPathComponent != "Electron.app",
+               fm.fileExists(atPath: cursor.path) {
+                return cursor
+            }
+            cursor = cursor.deletingLastPathComponent()
+        }
+        let installed = [
+            fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Bot Studio.app"),
+            URL(fileURLWithPath: "/Applications/Bot Studio.app")
+        ]
+        if let found = installed.first(where: { fm.fileExists(atPath: $0.path) }) {
+            return found
+        }
+        let bundle = Bundle.main.bundleURL
+        if bundle.pathExtension == "app", bundle.lastPathComponent != "Electron.app", !bundle.path.contains("/AppTranslocation/") {
+            return bundle
+        }
+        return nil
+    }
+
+    @objc private func onClose() {
+        dismiss(reason: "closed")
+    }
+
+    @objc private func onAutoRegister() {
+        emit(["event": "auto_register", "service": service.rawValue])
+        triggerChildRegistration(openSettings: true)
+        setStatus(
+            t("已请求系统自动登记；若列表仍没有 Bot Studio，请把左边的 Bot Studio 拖进列表",
+              "Requested registration; if Bot Studio is still missing, drag it into the list"),
+            color: .secondaryLabelColor,
+            symbolName: nil
+        )
+    }
+
+    @objc private func onConfirm() {
+        refreshStatus(promptOnFailure: true)
+    }
+
+    private func openPane() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(service.panePath)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func dragEnded() {
+        emit(["event": "drag_ended", "service": service.rawValue])
+        setStatus(
+            t("已放下。若列表里出现 Bot Studio 且开关关闭，请打开它",
+              "Dropped. If Bot Studio appears in the list with its switch off, turn it on"),
+            color: .secondaryLabelColor,
+            symbolName: nil
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.refreshStatus(promptOnFailure: false)
+        }
+    }
+
+    private func triggerChildRegistration(openSettings: Bool) {
+        let exe = self.helperPath
+        let svc = self.service.rawValue
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: exe)
+            let payload: [String: Any] = [
+                "mode": "request_permissions",
+                "only": svc,
+                "openSettings": openSettings
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload),
+               let arg = String(data: data, encoding: .utf8) {
+                proc.arguments = [arg]
+                proc.standardOutput = Pipe()
+                proc.standardError = Pipe()
+                try? proc.run()
+                proc.waitUntilExit()
+            }
+        }
+    }
+
+    private func tick() {
+        if Date().timeIntervalSince(openedAt) > 15 * 60 {
+            dismiss(reason: "timeout")
+            return
+        }
+        anchorNearSettings()
+        if hadSettingsWindow && settingsMissingTicks >= 3 {
+            dismiss(reason: "settings_closed")
+            return
+        }
+        refreshStatus(promptOnFailure: false)
+    }
+
+    private func probeFreshPermissions() -> PermissionSnapshot {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: helperPath)
+        proc.arguments = ["{\"mode\":\"permissions_status\"}"]
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0,
+               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ax = obj["accessibility"] as? Bool,
+               let post = obj["postEvent"] as? Bool,
+               let sc = obj["screenCapture"] as? Bool {
+                return PermissionSnapshot(accessibility: ax, postEvent: post, screenCapture: sc)
+            }
+        } catch {}
+        return currentPermissionSnapshot()
+    }
+
+    private func refreshStatus(promptOnFailure: Bool) {
+        if finished || isProbing { return }
+        isProbing = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let snap = self.probeFreshPermissions()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isProbing = false
+                self.settle(snapshot: snap, promptOnFailure: promptOnFailure)
+            }
+        }
+    }
+
+    private func settle(snapshot: PermissionSnapshot, promptOnFailure: Bool) {
+        let granted: Bool
+        switch service {
+        case .accessibility:
+            granted = snapshot.accessibility && snapshot.postEvent
+        case .screenCapture:
+            granted = snapshot.screenCapture
+        }
+
+        let stateKey = "\(snapshot.accessibility):\(snapshot.postEvent):\(snapshot.screenCapture):\(granted)"
+        if stateKey != lastReportedState || promptOnFailure {
+            lastReportedState = stateKey
+            emit([
+                "event": "status",
+                "service": service.rawValue,
+                "accessibility": snapshot.accessibility,
+                "postEvent": snapshot.postEvent,
+                "screenCapture": snapshot.screenCapture,
+                "granted": granted
+            ])
+        }
+
+        if granted {
+            guard !finished else { return }
+            finished = true
+            setStatus(
+                service == .screenCapture
+                    ? t("已授权。屏幕录制需退出并重新打开 Bot Studio 后完全生效",
+                        "Granted. Restart Bot Studio for Screen Recording to take full effect")
+                    : t("已授权", "Granted"),
+                color: .systemGreen,
+                symbolName: "checkmark.circle.fill"
+            )
+            emit([
+                "event": "granted",
+                "service": service.rawValue,
+                "accessibility": snapshot.accessibility,
+                "postEvent": snapshot.postEvent,
+                "screenCapture": snapshot.screenCapture
+            ])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                self?.dismiss(reason: "granted")
+            }
+            return
+        }
+
+        if service == .accessibility && snapshot.accessibility && !snapshot.postEvent {
+            setStatus(
+                t("辅助功能已开但系统事件控制未生效，请尝试重新打开开关或重新登记",
+                  "Accessibility is on but Event Control is still off; toggle off/on or re-register"),
+                color: .systemOrange,
+                symbolName: nil
+            )
+            return
+        }
+
+        setStatus(
+            promptOnFailure
+                ? t("还没检测到授权：请确认列表里 Bot Studio 的开关已经打开",
+                    "Still waiting: confirm Bot Studio is switched on in the list")
+                : t("每秒自动检测；打开开关后自动收起",
+                    "Checking every second; closes automatically once enabled"),
+            color: promptOnFailure ? .systemOrange : .secondaryLabelColor,
+            symbolName: nil
+        )
+    }
+}
+
+func runPermissionCard(serviceRaw: String, appPath: String?, requestRegistration: Bool, openSettings: Bool, lang: String) -> Never {
+    guard let service = PermissionDragCardController.Service(rawService: serviceRaw) else {
+        failOut("INVALID_ARGS", "Unsupported permission card service: \(serviceRaw)")
+    }
+    let resolvedExe = Bundle.main.executablePath
+        ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
+    let appURL = PermissionDragCardController.resolveAppURL(explicitPath: appPath)
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+
+    let controller = PermissionDragCardController(
+        service: service,
+        appURL: appURL,
+        helperPath: resolvedExe,
+        lang: lang
+    )
+
+    signal(SIGTERM, SIG_IGN)
+    signal(SIGINT, SIG_IGN)
+    let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    termSource.setEventHandler { controller.dismiss(reason: "terminated") }
+    termSource.resume()
+    let intSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+    intSource.setEventHandler { controller.dismiss(reason: "terminated") }
+    intSource.resume()
+
+    DispatchQueue.main.async {
+        controller.start(requestRegistration: requestRegistration, openSettings: openSettings)
+    }
+    app.run()
+    Darwin._exit(0)
+}
+
+func parsePermissionCardCli(_ args: [String]) -> (service: String, appPath: String?, requestRegistration: Bool, openSettings: Bool, lang: String)? {
+    var service: String?
+    var appPath: String?
+    var requestRegistration = true
+    var openSettings = true
+    var lang = "zh-CN"
+    var i = 1
+    var foundFlag = false
+    while i < args.count {
+        let arg = args[i]
+        if arg == "--permission-card" {
+            foundFlag = true
+            if i + 1 < args.count {
+                service = args[i + 1]
+                i += 2
+                continue
+            }
+        } else if arg.hasPrefix("--permission-card=") {
+            foundFlag = true
+            service = String(arg.dropFirst("--permission-card=".count))
+        } else if arg == "--app-path", i + 1 < args.count {
+            appPath = args[i + 1]
+            i += 2
+            continue
+        } else if arg.hasPrefix("--app-path=") {
+            appPath = String(arg.dropFirst("--app-path=".count))
+        } else if arg == "--no-register" {
+            requestRegistration = false
+        } else if arg == "--no-open-settings" {
+            openSettings = false
+        } else if arg == "--lang", i + 1 < args.count {
+            lang = args[i + 1]
+            i += 2
+            continue
+        } else if arg.hasPrefix("--lang=") {
+            lang = String(arg.dropFirst("--lang=".count))
+        }
+        i += 1
+    }
+    guard foundFlag else { return nil }
+    guard let service, !service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        failOut("INVALID_ARGS", "--permission-card requires <accessibility|screen_capture>")
+    }
+    return (service, appPath, requestRegistration, openSettings, lang)
+}
+
 @main
 struct AppRpaHelperMain {
     static func main() {
         guard #available(macOS 15.0, *) else {
             failOut("UNSUPPORTED_OS", "macOS 15.0 or newer required")
+        }
+        if let cli = parsePermissionCardCli(CommandLine.arguments) {
+            runPermissionCard(
+                serviceRaw: cli.service,
+                appPath: cli.appPath,
+                requestRegistration: cli.requestRegistration,
+                openSettings: cli.openSettings,
+                lang: cli.lang
+            )
         }
         guard CommandLine.arguments.count == 2, CommandLine.arguments[1].utf8.count <= 32768 else {
             failOut("INVALID_ARGS", "Expected single JSON argument <= 32768 bytes")
@@ -807,6 +1623,19 @@ struct AppRpaHelperMain {
             switch req.mode {
             case "list_apps":
                 runListApps()
+            case "permissions_status":
+                runPermissionsStatus()
+            case "request_permissions":
+                runRequestPermissions(only: req.only, openSettings: req.openSettings ?? false)
+            case "permission_card":
+                let svc = req.service ?? req.only ?? "accessibility"
+                runPermissionCard(
+                    serviceRaw: svc,
+                    appPath: req.appPath,
+                    requestRegistration: req.requestRegistration ?? true,
+                    openSettings: req.openSettings ?? true,
+                    lang: req.lang ?? "zh-CN"
+                )
             case "inspect":
                 guard let bid = req.bundleId?.trimmingCharacters(in: .whitespacesAndNewlines), !bid.isEmpty else {
                     failOut("INVALID_ARGS", "inspect requires bundleId")

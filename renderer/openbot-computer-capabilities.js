@@ -55,6 +55,41 @@
       : value.requestRequired
       ? tr('在“工具与权限”里选择下一条消息的电脑操作方式；仍需相应工具权限。此信息不会更改权限。', 'Choose a computer control mode for the next message under Tools and permissions. The relevant tool permissions still apply. Viewing these details does not change permissions.')
       : tr('工具开关与每步授权继续生效。此信息不会更改权限。', 'The tool setting and action approvals still apply. Viewing these details does not change permissions.'), 'cfg-note');
+
+    var bridge = options && options.bridge;
+    var needsPermBanner = Boolean(
+      bridge && typeof bridge.getSystemPermissions === 'function' &&
+      root && root.OpenBotSystemPermissions &&
+      ((value.macComputer && ['MAC_PERMISSION_DENIED', 'MAC_PERMISSION_UNCHECKED'].includes(value.macComputer.code)) ||
+       (value.cuaComputer && value.cuaComputer.code === 'CUA_PERMISSION_UNCHECKED'))
+    );
+    if (needsPermBanner) {
+      var permBox = add('div', container, undefined, 'ob-compcap-sysperm');
+      permBox.hidden = true;
+      var renderLive = function (snap) {
+        if (!permBox.isConnected || !root.OpenBotSystemPermissions) return;
+        root.OpenBotSystemPermissions.renderCompactBanner(permBox, snap, {
+          tr: tr,
+          bridge: bridge,
+          hideWhenAllGranted: true,
+          onRefresh: refreshLive,
+        });
+      };
+      var refreshLive = function () {
+        if (!permBox.isConnected) return;
+        Promise.resolve().then(function () { return bridge.getSystemPermissions(); }).then(renderLive).catch(function () {});
+      };
+      if (typeof bridge.onSystemPermissionsChanged === 'function') {
+        var unsub = bridge.onSystemPermissionsChanged(function (snap) {
+          if (!permBox.isConnected) {
+            if (typeof unsub === 'function') unsub();
+            return;
+          }
+          renderLive(snap);
+        });
+      }
+      refreshLive();
+    }
     return { overview: overview, details: details };
   }
   return { render: render };

@@ -1010,3 +1010,70 @@ body.dark ::-webkit-scrollbar-thumb:hover {
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) [tabindex]:focus-visible {
   outline-color: var(--accent);
 }
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-pill.is-ok {
+  background: rgba(91, 211, 154, 0.14);
+  border-color: rgba(91, 211, 154, 0.3);
+  color: #79d3a5;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-pill.is-missing {
+  background: rgba(230, 174, 68, 0.15);
+  border-color: rgba(230, 174, 68, 0.32);
+  color: #f0c36d;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-pill.is-restart {
+  background: rgba(91, 140, 255, 0.16);
+  border-color: rgba(91, 140, 255, 0.34);
+  color: #9ec0ff;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-restart-bar {
+  background: rgba(91, 140, 255, 0.11);
+  border-color: rgba(91, 140, 255, 0.32);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-banner.is-attention {
+  background: rgba(230, 174, 68, 0.11);
+  border-color: rgba(230, 174, 68, 0.28);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-banner.is-ready {
+  background: rgba(91, 211, 154, 0.1);
+  border-color: rgba(91, 211, 154, 0.26);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-sysperm-repair-btn.is-armed {
+  background: rgba(240, 124, 116, 0.16);
+  border-color: rgba(240, 124, 116, 0.45);
+  color: #f8a59f;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .ob-sysperm-pill.is-ok {
+    background: rgba(91, 211, 154, 0.14);
+    border-color: rgba(91, 211, 154, 0.3);
+    color: #79d3a5;
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-pill.is-missing {
+    background: rgba(230, 174, 68, 0.15);
+    border-color: rgba(230, 174, 68, 0.32);
+    color: #f0c36d;
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-pill.is-restart {
+    background: rgba(91, 140, 255, 0.16);
+    border-color: rgba(91, 140, 255, 0.34);
+    color: #9ec0ff;
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-restart-bar {
+    background: rgba(91, 140, 255, 0.11);
+    border-color: rgba(91, 140, 255, 0.32);
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-banner.is-attention {
+    background: rgba(230, 174, 68, 0.11);
+    border-color: rgba(230, 174, 68, 0.28);
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-banner.is-ready {
+    background: rgba(91, 211, 154, 0.1);
+    border-color: rgba(91, 211, 154, 0.26);
+  }
+  :where(:root:not([data-theme="light"])) .ob-sysperm-repair-btn.is-armed {
+    background: rgba(240, 124, 116, 0.16);
+    border-color: rgba(240, 124, 116, 0.45);
+    color: #f8a59f;
+  }
+}

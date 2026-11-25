@@ -278,8 +278,10 @@
     subScans: Object.create(null), subScanning: false, subBusy: Object.create(null), subStatus: Object.create(null),
     apiDrawerOpen: Object.create(null), apiSaving: Object.create(null), apiDrafts: Object.create(null),
     historySource: Object.create(null), requestSequence: 0, receiptSequence: 0, batchSequence: 0,
+    sysPermissions: null,
   };
   var dom = {};
+  var sysPermSubscribed = false;
   var office = { availability: null, readAt: 0 };
   var focusBefore = null;
   var keyHandler = null;
@@ -3282,6 +3284,53 @@
     });
   }
 
+  function renderSystemPermissionsBanner() {
+    if (!dom.sysPerm) return;
+    if (!root.OpenBotSystemPermissions || !state.sysPermissions || state.sysPermissions.supported === false) {
+      dom.sysPerm.hidden = true;
+      dom.sysPerm.replaceChildren();
+      return;
+    }
+    root.OpenBotSystemPermissions.renderCompactBanner(dom.sysPerm, state.sysPermissions, {
+      tr: tr,
+      bridge: root.grokbot,
+      includeMicrophone: true,
+      hideWhenAllGranted: false,
+      onRefresh: loadSystemPermissions,
+      onOpenSettings: function () {
+        closeDialog({ restoreFocus: false });
+        if (typeof root.OpenBotOpenSystemPermissionsSettings === 'function') {
+          root.OpenBotOpenSystemPermissionsSettings();
+        }
+      },
+    });
+  }
+
+  function loadSystemPermissions() {
+    var api = root.grokbot;
+    if (!api || typeof api.getSystemPermissions !== 'function') {
+      if (dom.sysPerm) dom.sysPerm.hidden = true;
+      return Promise.resolve(null);
+    }
+    if (!sysPermSubscribed && typeof api.onSystemPermissionsChanged === 'function') {
+      sysPermSubscribed = true;
+      api.onSystemPermissionsChanged(function (snapshot) {
+        state.sysPermissions = snapshot;
+        if (dom.overlay && !dom.overlay.hidden) renderSystemPermissionsBanner();
+      });
+    }
+    return Promise.resolve()
+      .then(function () { return api.getSystemPermissions(); })
+      .then(function (snapshot) {
+        if (snapshot && snapshot.ok !== false) {
+          state.sysPermissions = snapshot;
+          renderSystemPermissionsBanner();
+        }
+        return snapshot;
+      })
+      .catch(function () { return null; });
+  }
+
   function closeDialog(options) {
     if (!dom.overlay || dom.overlay.hidden) return;
     dom.overlay.hidden = true;
@@ -3362,6 +3411,9 @@
     actions.appendChild(refresh);
     toolbar.appendChild(summary);
     toolbar.appendChild(actions);
+    var sysPerm = el('div', 'ob-health-sysperm');
+    sysPerm.id = 'ob-health-sysperm';
+    sysPerm.hidden = true;
     var note = el('p', 'ob-health-note', tr('仅模型连接证据可以共享；Bot 绑定与执行状态分别判断。检测可能发出真实模型请求；统计与建议读取本地记录。自动检测默认关闭。',
       'Only model connection evidence is shared; Bot binding and execution state are judged separately. Checks may make real model requests; statistics and suggestions use local records. Auto-check is off by default.'));
     note.title = tr('手动批次按真实模型请求计入共享预算；失败会按回执退避。远端或原生执行器缺少受权探测能力时显示未验证，不会以本机模型请求代替。',
@@ -3401,6 +3453,7 @@
     win.appendChild(header);
     win.appendChild(tabs);
     win.appendChild(toolbar);
+    win.appendChild(sysPerm);
     win.appendChild(note);
     win.appendChild(progress);
     win.appendChild(controls);
@@ -3411,7 +3464,7 @@
       overlay: overlay, win: win, body: body, summary: summary, actions: actions, progress: progress,
       filters: filters, sorts: sorts, search: search, runAll: runAll, runIssues: runIssues,
       quickDiagnose: quickDiagnose, oneClickFix: oneClickFix, hideFailed: hideFailed, unhideBots: unhideBots,
-      refresh: refresh, close: close, views: views, tabs: tabs, toolbar: toolbar, note: note,
+      refresh: refresh, close: close, views: views, tabs: tabs, toolbar: toolbar, sysPerm: sysPerm, note: note,
       controls: controls, scheduler: scheduler,
     };
     close.addEventListener('click', closeDialog);
@@ -3432,7 +3485,7 @@
         root.OpenBotOrgWorkspaces.open({ view: 'dashboard', botId: targetBotId, opener: openerEl });
       }
     });
-    refresh.addEventListener('click', function () { loadOfficeAvailability(); loadScheduler(); load(); });
+    refresh.addEventListener('click', function () { loadOfficeAvailability(); loadScheduler(); loadSystemPermissions(); load(); });
     openOffice.addEventListener('click', function () {
       var ctx = officeBridge();
       if (!ctx || typeof ctx.openOffice !== 'function') return;
@@ -3460,6 +3513,7 @@
     setProgress('');
     loadOfficeAvailability();
     loadScheduler();
+    loadSystemPermissions();
     var loaded = load();
     if (state.tab === 'providers') loadProviders();
     if (state.tab === 'harness') loadHarnesses();

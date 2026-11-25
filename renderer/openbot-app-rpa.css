@@ -352,3 +352,11 @@
 #bot-app-rpa-panel .app-rpa-subtitle {
   font-size: 11px;
 }
+#bot-app-rpa-panel .app-rpa-sysperm[hidden] {
+  display: none;
+}
+#bot-app-rpa-panel .app-rpa-sysperm .ob-sysperm-btn {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+}

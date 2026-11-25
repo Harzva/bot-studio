@@ -821,3 +821,180 @@ button.studio-vault-row:disabled { cursor:default; opacity:.65; }
 .transcript-share-status { margin-block:10px 0; }
 .transcript-share-status:empty { margin:0; }
 .transcript-share-revoke-step { margin-block:10px; padding-block:10px; border-block:1px solid var(--border-soft,#dddde1); }
+
+/* macOS System Permissions panel & shared compact banners */
+.ob-sysperm-panel {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.ob-sysperm-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 12px;
+}
+.ob-sysperm-summary {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  min-width:0;
+}
+.ob-sysperm-bundle {
+  font-size:11.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:var(--settings-muted,var(--text-3,#666a73));
+}
+.ob-sysperm-head-actions,
+.ob-sysperm-row-actions,
+.ob-sysperm-banner-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.ob-sysperm-btn {
+  min-height:28px;
+  padding:4px 10px;
+  font-size:12px;
+  border-radius:7px;
+  white-space:nowrap;
+}
+.ob-sysperm-pill {
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-weight:550;
+  line-height:1.4;
+  background:var(--bg-soft,rgba(127,127,127,.1));
+  color:var(--text-2,#51515a);
+  border:1px solid var(--border-soft,rgba(127,127,127,.18));
+}
+.ob-sysperm-pill.is-ok {
+  background:rgba(22,163,74,.11);
+  border-color:rgba(22,163,74,.24);
+  color:#15803d;
+}
+.ob-sysperm-pill.is-missing {
+  background:rgba(217,119,6,.11);
+  border-color:rgba(217,119,6,.28);
+  color:#9a5804;
+}
+.ob-sysperm-pill.is-restart {
+  background:rgba(8,102,213,.11);
+  border-color:rgba(8,102,213,.26);
+  color:#0a58b8;
+}
+.ob-sysperm-restart-bar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 12px;
+  padding:9px 11px;
+  border-radius:9px;
+  border:1px solid rgba(8,102,213,.26);
+  background:rgba(8,102,213,.07);
+}
+.ob-sysperm-restart-text {
+  flex:1 1 220px;
+  font-size:12px;
+  line-height:1.45;
+  color:var(--text,#222226);
+}
+.ob-sysperm-list {
+  display:flex;
+  flex-direction:column;
+  border:1px solid var(--settings-line,var(--border-soft,#e0e0e5));
+  border-radius:10px;
+  background:var(--settings-control,var(--mac-control,#fff));
+  overflow:hidden;
+}
+.ob-sysperm-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 12px;
+  padding:10px 12px;
+}
+.ob-sysperm-row + .ob-sysperm-row {
+  border-top:1px solid var(--settings-line,var(--border-soft,#e0e0e5));
+}
+.ob-sysperm-copy {
+  flex:1 1 240px;
+  min-width:0;
+}
+.ob-sysperm-title-row {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:7px;
+}
+.ob-sysperm-name {
+  font-size:13px;
+  font-weight:600;
+  color:var(--text,#222226);
+}
+.ob-sysperm-desc {
+  margin:3px 0 0;
+  font-size:12px;
+  line-height:1.45;
+  color:var(--settings-muted,var(--text-3,#666a73));
+}
+.ob-sysperm-repair-btn.is-armed {
+  border-color:rgba(171,48,57,.55);
+  background:rgba(171,48,57,.12);
+  color:#ab3039;
+  font-weight:600;
+}
+.ob-sysperm-status:empty,
+.ob-sysperm-status[hidden] {
+  display:none;
+}
+.ob-sysperm-banner {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 12px;
+  padding:9px 11px;
+  border-radius:9px;
+  border:1px solid var(--border-soft,rgba(127,127,127,.2));
+  background:var(--bg-soft,rgba(127,127,127,.06));
+}
+.ob-sysperm-banner.is-attention {
+  border-color:rgba(217,119,6,.3);
+  background:rgba(217,119,6,.07);
+}
+.ob-sysperm-banner.is-ready {
+  border-color:rgba(22,163,74,.25);
+  background:rgba(22,163,74,.06);
+}
+.ob-sysperm-banner-info {
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+  flex:1 1 220px;
+}
+.ob-sysperm-banner-title {
+  font-size:12.5px;
+  font-weight:600;
+  line-height:1.4;
+  color:var(--text,#222226);
+}
+.ob-sysperm-banner-chips {
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.ob-sysperm-note {
+  margin:0;
+  font-size:12px;
+  line-height:1.5;
+}
