@@ -300,6 +300,7 @@ function extractToolPayload(raw) {
 
 function installHostListener(handlers) {
   window.addEventListener('message', function(ev) {
+    if (window.parent && window.parent !== window && ev.source !== window.parent) return;
     var msg = ev && ev.data;
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0') return;
     if (msg.id !== undefined && !msg.method && pendingRpc.has(msg.id)) {
