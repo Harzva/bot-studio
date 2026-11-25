@@ -26,9 +26,25 @@ const TEXT_LIMIT = 20000;
 const MAX_JOBS = 200;
 const ACTIVE = new Set(['queued', 'running']);
 const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
+const EXTERNAL_EVENT_STATUSES = new Set(['running', 'completed', 'failed', 'canceled']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 const WORKBENCH_INPUT = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
+
+function sanitizeExternalPreview(raw) {
+  if (typeof raw !== 'string') return '';
+  let cleaned = raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\b(?:obcli|obdel|sk|ghp|gho|glpat)_[A-Za-z0-9_-]{6,}\b/gi, '[REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{10,}\b/gi, '[REDACTED]')
+    .replace(/\bAIza[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
+    .replace(/\b(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (cleaned.length > 120) cleaned = cleaned.slice(0, 117) + '...';
+  return cleaned;
+}
 
 function summarizeBotCapabilities(bot) {
   const title = typeof bot?.title === 'string' ? bot.title.trim().slice(0, 80) : '';
@@ -160,6 +176,8 @@ class CliBridge {
       : (typeof options.resolveDelegationChain === 'function' ? options.resolveDelegationChain : null);
     this.delegationRegistry = options.delegationRegistry || null;
     this.onSubagentChanged = typeof options.onSubagentChanged === 'function' ? options.onSubagentChanged : () => {};
+    this.onExternalTaskEvent = typeof options.onExternalTaskEvent === 'function' ? options.onExternalTaskEvent : () => {};
+    this.lastExternalTaskStatus = new Map();
     this.maxDelegationDepth = Number.isInteger(options.maxDelegationDepth) && options.maxDelegationDepth > 0
       ? options.maxDelegationDepth : MAX_DELEGATION_DEPTH;
     this.assertOpen = options.assertOpen || (() => {});
@@ -381,6 +399,33 @@ class CliBridge {
     };
   }
 
+  emitExternalTaskEvent(task, rawPreview = '') {
+    if (!task || typeof task !== 'object') return;
+    const status = String(task.status || '');
+    if (!EXTERNAL_EVENT_STATUSES.has(status)) return;
+    const id = String(task.id || '');
+    if (!id) return;
+    if (this.lastExternalTaskStatus.get(id) === status) return;
+    this.lastExternalTaskStatus.set(id, status);
+    if (this.lastExternalTaskStatus.size > MAX_JOBS * 2) {
+      const oldestKey = this.lastExternalTaskStatus.keys().next().value;
+      if (oldestKey !== undefined) this.lastExternalTaskStatus.delete(oldestKey);
+    }
+    const payload = {
+      id,
+      botId: String(task.botId || ''),
+      botName: String(task.botName || task.botId || ''),
+      status,
+      errorCode: task.errorCode || null,
+      createdAt: Number.isFinite(task.createdAt) ? task.createdAt : Date.now(),
+      updatedAt: Number.isFinite(task.updatedAt) ? task.updatedAt : Date.now(),
+      preview: sanitizeExternalPreview(rawPreview),
+    };
+    try {
+      this.onExternalTaskEvent(payload);
+    } catch (_) {}
+  }
+
   emitSubagentChanged(task) {
     if (!task || task.acceptedCommand?.ownerNamespace !== SUBAGENT_NAMESPACE) return;
     const snap = this.subagentSnapshot(task);
@@ -399,6 +444,12 @@ class CliBridge {
         task: snap,
       });
     } catch (_) {}
+    const previewSource = snap.status === 'completed'
+      ? (snap.result?.text || task.title || task.prompt || '')
+      : (['failed', 'canceled'].includes(snap.status)
+        ? (task.errorMessage || snap.errorCode || task.title || '')
+        : (task.title || task.prompt || ''));
+    this.emitExternalTaskEvent(snap, previewSource);
   }
 
   async dispatch({ bot, text, workspace, requestId, parentThreadId }, principal = { kind: 'owner' }, { delegationToken, codexThreadId } = {}) {
@@ -460,10 +511,15 @@ class CliBridge {
       controller: new AbortController() };
     this.jobs.set(id, job);
     this.journal(job);
+    this.emitExternalTaskEvent(job, text);
     const finish = (status, extra = {}) => {
       if (TERMINAL.has(job.status)) return;
       job.status = status; job.updatedAt = Date.now(); Object.assign(job, extra);
       this.journal(job);
+      const previewSource = status === 'completed'
+        ? (extra?.result?.text || text)
+        : (extra?.errorMessage || extra?.errorCode || text);
+      this.emitExternalTaskEvent(job, previewSource);
     };
     const guard = () => {
       this.ready();

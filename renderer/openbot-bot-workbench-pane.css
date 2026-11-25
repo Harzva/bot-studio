@@ -221,12 +221,13 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 #bot-workbench-panel .bot-workbench-forge-diff-details summary { cursor:pointer; font-size:11.5px; color:var(--text-2,#525866); user-select:none; }
 #bot-workbench-panel .bot-workbench-forge-diff-pre { margin:6px 0 0; padding:8px; border-radius:6px; background:var(--bg-soft,rgba(127,127,127,0.08)); border:1px solid var(--border-soft,rgba(127,127,127,0.14)); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; max-width:100%; box-sizing:border-box; max-height:170px; overflow-y:auto; color:var(--text,inherit); }
 #bot-workbench-panel ul.bot-workbench-forge-skill-list { list-style:none; margin:0; padding-inline-start:0; display:grid; gap:6px; }
-#bot-workbench-panel .bot-workbench-forge-skill-row { padding:6px 7px; border-radius:7px; background:var(--bg-soft,rgba(127,127,127,0.04)); border:1px solid var(--border-soft,rgba(127,127,127,0.14)); }
-#bot-workbench-panel .bot-workbench-forge-skill-meta { display:grid; gap:2px; min-width:0; }
+#bot-workbench-panel .bot-workbench-forge-skill-row,
+#bot-workbench-panel .bot-workbench-forge-skill-item { padding:8px 9px 10px; border-radius:7px; background:var(--bg-soft,rgba(127,127,127,0.04)); border:1px solid var(--border-soft,rgba(127,127,127,0.14)); }
+#bot-workbench-panel .bot-workbench-forge-skill-meta { display:grid; gap:3px; min-width:0; padding-bottom:2px; }
 #bot-workbench-panel .bot-workbench-forge-skill-top { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 #bot-workbench-panel .bot-workbench-forge-skill-name { font-size:12px; font-weight:600; color:var(--text,inherit); }
 #bot-workbench-panel .bot-workbench-forge-skill-desc,
-#bot-workbench-panel .bot-workbench-forge-empty-inline { margin:0; font-size:11.5px; line-height:1.4; color:var(--text-2,#525866); overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-forge-empty-inline { margin:0; padding-bottom:1px; font-size:11.5px; line-height:1.45; color:var(--text-2,#525866); overflow-wrap:anywhere; }
 #bot-workbench-panel .bot-workbench-forge-empty { display:grid; gap:6px; font-size:11.5px; color:var(--text-2,#525866); }
 #bot-workbench-panel .bot-workbench-forge-empty p { margin:0; overflow-wrap:anywhere; }
 #bot-workbench-panel .bot-workbench-forge-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-top:2px; }
@@ -291,4 +292,259 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-receipt-pill { color:var(--text-2,#c7c7c7); background:rgba(255,255,255,0.06); border-color:var(--border-soft,rgba(255,255,255,0.12)); }
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-advisory { background:rgba(255,255,255,0.04); border-color:var(--border-soft,rgba(255,255,255,0.14)); color:var(--text,#f2f2f2); }
 .ob-slash-option-badge { font-size:11px; }
+
+/* Live External MCP Subagent Activity Toast */
+#mcp-activity-toast.ob-mcp-activity-toast {
+  --mcp-toast-bg: var(--bg-panel, #ffffff);
+  --mcp-toast-item-bg: var(--bg-soft, rgba(15, 23, 42, 0.04));
+  --mcp-toast-border: var(--border-soft, rgba(15, 23, 42, 0.14));
+  --mcp-toast-text: var(--text, #18181b);
+  --mcp-toast-muted: var(--text-2, #52525b);
+  --mcp-toast-subtle: var(--text-3, #71717a);
+  --mcp-toast-accent: var(--accent, #0b66d6);
+  --mcp-toast-accent-bg: var(--accent-soft, rgba(11, 102, 214, 0.12));
+  --mcp-toast-ok: var(--ok, #15803d);
+  --mcp-toast-ok-bg: rgba(22, 163, 74, 0.12);
+  --mcp-toast-danger: var(--danger, #dc2626);
+  --mcp-toast-danger-bg: rgba(220, 38, 38, 0.12);
+  --mcp-toast-warn: #9a5b08;
+  --mcp-toast-warn-bg: rgba(217, 119, 6, 0.12);
+  --mcp-toast-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+
+  position: fixed;
+  right: 18px;
+  bottom: 132px;
+  z-index: 70;
+  width: min(340px, calc(100vw - 36px));
+  max-height: min(320px, 44vh);
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--mcp-toast-border);
+  background: var(--mcp-toast-bg);
+  color: var(--mcp-toast-text);
+  box-shadow: var(--mcp-toast-shadow);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+#mcp-activity-toast[hidden] { display: none !important; }
+.ob-mcp-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ob-mcp-activity-head-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ob-mcp-activity-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mcp-toast-text);
+}
+.ob-mcp-activity-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mcp-toast-accent-bg);
+  color: var(--mcp-toast-accent);
+  font-size: 11px;
+  font-weight: 550;
+}
+.ob-mcp-activity-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mcp-toast-subtle);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ob-mcp-activity-dismiss:hover {
+  background: var(--bg-hover, rgba(127, 127, 127, 0.14));
+  color: var(--mcp-toast-text);
+}
+.ob-mcp-activity-list {
+  display: grid;
+  gap: 6px;
+}
+.ob-mcp-activity-item {
+  display: grid;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--mcp-toast-border);
+  background: var(--mcp-toast-item-bg);
+}
+.ob-mcp-activity-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.ob-mcp-activity-bot-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mcp-toast-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ob-mcp-activity-bot-btn:hover {
+  color: var(--mcp-toast-accent);
+  text-decoration: underline;
+}
+.ob-mcp-activity-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--mcp-toast-border);
+  background: var(--mcp-toast-bg);
+  color: var(--mcp-toast-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ob-mcp-activity-status-pill[data-tone="running"] {
+  background: var(--mcp-toast-accent-bg);
+  border-color: transparent;
+  color: var(--mcp-toast-accent);
+}
+.ob-mcp-activity-status-pill[data-tone="completed"] {
+  background: var(--mcp-toast-ok-bg);
+  border-color: transparent;
+  color: var(--mcp-toast-ok);
+}
+.ob-mcp-activity-status-pill[data-tone="failed"] {
+  background: var(--mcp-toast-danger-bg);
+  border-color: transparent;
+  color: var(--mcp-toast-danger);
+}
+.ob-mcp-activity-status-pill[data-tone="canceled"],
+.ob-mcp-activity-status-pill[data-tone="unknown"] {
+  background: var(--mcp-toast-warn-bg);
+  border-color: transparent;
+  color: var(--mcp-toast-warn);
+}
+.ob-mcp-activity-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.ob-mcp-activity-status-pill[data-tone="running"] .ob-mcp-activity-dot {
+  animation: ob-mcp-dot-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ob-mcp-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-mcp-activity-status-pill[data-tone="running"] .ob-mcp-activity-dot { animation: none; }
+}
+.ob-mcp-activity-preview {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--mcp-toast-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ob-mcp-activity-detail {
+  display: grid;
+  gap: 2px;
+  padding-top: 4px;
+  margin-top: 2px;
+  border-top: 1px solid var(--mcp-toast-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--mcp-toast-subtle);
+  overflow-wrap: anywhere;
+}
+.ob-mcp-activity-detail-line.is-error {
+  color: var(--mcp-toast-danger);
+}
+.ob-mcp-activity-dismiss:focus-visible,
+.ob-mcp-activity-bot-btn:focus-visible,
+.ob-mcp-activity-status-pill:focus-visible {
+  outline: 2px solid var(--focus, var(--mcp-toast-accent));
+  outline-offset: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #mcp-activity-toast.ob-mcp-activity-toast {
+    --mcp-toast-bg: var(--bg-panel, #22252c);
+    --mcp-toast-item-bg: rgba(255, 255, 255, 0.05);
+    --mcp-toast-border: var(--border-soft, rgba(255, 255, 255, 0.14));
+    --mcp-toast-text: var(--text, #f3f4f6);
+    --mcp-toast-muted: var(--text-2, #c2c8d2);
+    --mcp-toast-subtle: var(--text-3, #9aa2b1);
+    --mcp-toast-accent: var(--accent, #60a5fa);
+    --mcp-toast-accent-bg: rgba(96, 165, 250, 0.16);
+    --mcp-toast-ok: #4ade80;
+    --mcp-toast-ok-bg: rgba(74, 222, 128, 0.14);
+    --mcp-toast-danger: #f87171;
+    --mcp-toast-danger-bg: rgba(248, 113, 113, 0.14);
+    --mcp-toast-warn: #fbbf24;
+    --mcp-toast-warn-bg: rgba(251, 191, 36, 0.14);
+    --mcp-toast-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #mcp-activity-toast.ob-mcp-activity-toast {
+  --mcp-toast-bg: var(--bg-panel, #22252c);
+  --mcp-toast-item-bg: rgba(255, 255, 255, 0.05);
+  --mcp-toast-border: var(--border-soft, rgba(255, 255, 255, 0.14));
+  --mcp-toast-text: var(--text, #f3f4f6);
+  --mcp-toast-muted: var(--text-2, #c2c8d2);
+  --mcp-toast-subtle: var(--text-3, #9aa2b1);
+  --mcp-toast-accent: var(--accent, #60a5fa);
+  --mcp-toast-accent-bg: rgba(96, 165, 250, 0.16);
+  --mcp-toast-ok: #4ade80;
+  --mcp-toast-ok-bg: rgba(74, 222, 128, 0.14);
+  --mcp-toast-danger: #f87171;
+  --mcp-toast-danger-bg: rgba(248, 113, 113, 0.14);
+  --mcp-toast-warn: #fbbf24;
+  --mcp-toast-warn-bg: rgba(251, 191, 36, 0.14);
+  --mcp-toast-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 720px) {
+  #mcp-activity-toast.ob-mcp-activity-toast {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    bottom: 128px;
+  }
+}
 

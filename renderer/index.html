@@ -2887,7 +2887,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         link.href = href;
         head.appendChild(link);
       });
-      ['openbot-skin-market.js', 'openbot-session-health.js', 'openbot-system-permissions.js'].forEach(function(src){
+      ['openbot-skin-market.js', 'openbot-session-health.js', 'openbot-system-permissions.js', 'openbot-mcp-activity.js'].forEach(function(src){
         var s = document.createElement('script');
         s.src = src;
         s.async = false;
@@ -2895,6 +2895,12 @@ node integrations/channels/weixin.mjs login</code></pre>
           s.onload = function(){
             if (typeof window.__onOpenBotSessionHealthLoaded === 'function') {
               window.__onOpenBotSessionHealthLoaded();
+            }
+          };
+        } else if (src === 'openbot-mcp-activity.js') {
+          s.onload = function(){
+            if (typeof window.__onOpenBotMcpActivityLoaded === 'function') {
+              window.__onOpenBotMcpActivityLoaded();
             }
           };
         }
@@ -16166,6 +16172,29 @@ function syncSessionHealthBindings(ctrl){
 window.__onOpenBotSessionHealthLoaded = function(){
   if (bootStateReady) initSessionHealthUi();
 };
+function initMcpActivityUi(){
+  if (!bridge || !window.OpenBotMcpActivity) return null;
+  return window.OpenBotMcpActivity.init({
+    bridge: bridge,
+    onSelectBot: function(botId){
+      if (!botId || !botById(botId)) return false;
+      if (state.botMode === 'jarvis' && botId !== (jarvisPrimary() && jarvisPrimary().id)) {
+        setBotMode('all', { restore: false });
+      } else if (state.botMode === 'space') {
+        var proj = botScopeProjection();
+        if (!proj.visibleBotIds || proj.visibleBotIds.indexOf(botId) < 0) {
+          setBotMode('all', { restore: false });
+        }
+      }
+      state.view = 'chat';
+      closeOrgDrawer();
+      return selectVisibleBot(botId);
+    }
+  });
+}
+window.__onOpenBotMcpActivityLoaded = function(){
+  if (bootStateReady) initMcpActivityUi();
+};
 function syncSessionHealthContext(forceRefresh){
   var ctrl = window.OpenBotSessionHealth && window.OpenBotSessionHealth.getController();
   if (!ctrl) return;
@@ -21764,6 +21793,7 @@ function init(){
     if (bridge && bridge.openPrimaryInbox) bridge.openPrimaryInbox().catch(function(){});
     initUnifiedWorkspace();
     initSessionHealthUi();
+    initMcpActivityUi();
     refreshRecentProjectsCache();
     window.addEventListener('openbot:projects-updated', function(){
       updateRecentProjectsButton();

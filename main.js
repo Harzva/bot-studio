@@ -1282,6 +1282,7 @@ function cliBridgeHost() {
     resolveStudioThreadByNativeId: async nativeThreadId => (await getUnifiedWorkspaceService()).resolveDelegationChainByNativeThreadId(nativeThreadId),
     delegationRegistry: getDelegationRegistry(),
     onSubagentChanged: payload => sendWorkbench('unified-workspace:changed', payload),
+    onExternalTaskEvent: payload => { try { sendWorkbench('cli-bridge:task-event', payload); } catch (_) {} },
     grantAuthorizations: () => botServices().grantAuthorizations(),
     publicationAdmin: (action, input) => botServices()[action](input),
     benchmarkAction,
