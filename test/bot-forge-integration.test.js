@@ -551,7 +551,7 @@ test('loadDistillationEvolution & redactTraceText load bounded funnel/trace/eval
     sessions: [
       { sourceAgent: 'codex' },
       { sourceAgent: 'codex' },
-      { sourceAgent: 'claude' }
+      { sourceAgent: 'claude sk-1234567890abcdef1234' }
     ]
   }), 'utf8');
   fs.writeFileSync(path.join(runRoot, 'forge', 'evidence.jsonl'), [
@@ -593,7 +593,7 @@ test('loadDistillationEvolution & redactTraceText load bounded funnel/trace/eval
   const benchDir = path.join(tmp, 'closed-loop-exp-20261125');
   fs.mkdirSync(benchDir, { recursive: true });
   fs.writeFileSync(path.join(benchDir, 'eval-summary.json'), JSON.stringify({
-    suiteId: 'bot-forge-closed-loop-20261125',
+    suiteId: 'bot-forge-closed-loop-20261125 Bearer mysecrettoken99',
     generatedAt: '2026-11-25T01:02:34.958Z',
     harnessV2: { version: 2, activePersona: 3, activeRules: 43, activeSkills: 6 },
     arms: [
@@ -611,12 +611,14 @@ test('loadDistillationEvolution & redactTraceText load bounded funnel/trace/eval
   assert.equal(preview.evolution?.available, true);
   assert.equal(preview.evolution.runId, 'multisource-20261125');
   assert.equal(preview.evolution.funnel.sessionCount, 30);
-  assert.deepEqual(preview.evolution.funnel.bySource, { codex: 2, claude: 1 });
+  assert.deepEqual(preview.evolution.funnel.bySource, { codex: 2, 'claude [SECRET_REDACTED]': 1 });
   assert.equal(preview.evolution.evidenceSummary.totalAtoms, 3);
   assert.equal(preview.evolution.roleTrace.rules.length, 1);
   assert.equal(preview.evolution.roleTrace.rules[0].text.includes('sk-'), false);
   assert.equal(preview.evolution.roleTrace.rules[0].text.includes('/Users/alice'), false);
   assert.equal(preview.evolution.roleTrace.rules[0].evidence[0].excerpt.includes('supersecrettoken123'), false);
+  assert.equal(preview.evolution.benchmark.suiteId.includes('mysecrettoken99'), false);
+  assert.match(preview.evolution.benchmark.suiteId, /Bearer \[REDACTED\]/);
   assert.equal(preview.evolution.benchmark.arms.length, 3);
   assert.equal(preview.evolution.benchmark.arms[2].avgScore, 89);
   assert.equal(preview.evolution.governance.hasSnapshot, false);
@@ -764,9 +766,17 @@ for (const theme of ['light', 'dark']) {
 
       const evo = root.querySelector('[data-testid="bot-forge-evolution"]');
       const funnelText = evo.textContent;
-      const funnelSelected = root.querySelector('[data-forge-evo-tab="funnel"]').getAttribute('aria-selected');
+      const funnelTabEl = root.querySelector('[data-forge-evo-tab="funnel"]');
+      const funnelSelected = funnelTabEl.getAttribute('aria-selected');
+      const funnelControls = funnelTabEl.getAttribute('aria-controls');
+      const funnelTabIndex = funnelTabEl.tabIndex;
+      const traceInitialTabIndex = root.querySelector('[data-forge-evo-tab="trace"]').tabIndex;
+      const panelLabelledBy = root.querySelector('#bot-forge-evo-panel').getAttribute('aria-labelledby');
 
-      root.querySelector('[data-forge-evo-tab="trace"]').click();
+      // Keyboard navigation: ArrowRight from funnel moves selection + focus to trace
+      funnelTabEl.focus();
+      funnelTabEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      const activeIdAfterArrow = document.activeElement?.id || '';
       const traceText = root.querySelector('[data-testid="bot-forge-evolution"]').textContent;
       const traceSelected = root.querySelector('[data-forge-evo-tab="trace"]').getAttribute('aria-selected');
 
@@ -786,6 +796,11 @@ for (const theme of ['light', 'dark']) {
       return {
         funnelText,
         funnelSelected,
+        funnelControls,
+        funnelTabIndex,
+        traceInitialTabIndex,
+        panelLabelledBy,
+        activeIdAfterArrow,
         traceText,
         traceSelected,
         benchText,
@@ -797,6 +812,11 @@ for (const theme of ['light', 'dark']) {
     });
 
     assert.equal(metrics.funnelSelected, 'true');
+    assert.equal(metrics.funnelControls, 'bot-forge-evo-panel');
+    assert.equal(metrics.panelLabelledBy, 'bot-forge-evo-tab-funnel');
+    assert.equal(metrics.funnelTabIndex, 0);
+    assert.equal(metrics.traceInitialTabIndex, -1);
+    assert.equal(metrics.activeIdAfterArrow, 'bot-forge-evo-tab-trace');
     assert.match(metrics.funnelText, /30 会话/);
     assert.match(metrics.funnelText, /99\.7%/);
     assert.match(metrics.funnelText, /19 条/);

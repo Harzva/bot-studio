@@ -11,55 +11,83 @@ const TEAM = 'YCK386LBJ7';
 const DEFAULT_APP_BUNDLE_ID = 'app.openbot.desktop';
 const SHA1_HEX_RE = /^[A-F0-9]{40}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const BUNDLE_ID_RE = /^[A-Za-z0-9.-]{1,128}$/;
+const MAX_LOCAL_SIGNING_BYTES = 128 * 1024;
 
 function DEFAULT_LOCAL_SIGNING_CONFIG() {
   return path.join(os.homedir(), 'Library/Application Support/BotStudio/signing/local-signing.json');
 }
 
 function pinnedDesignatedRequirement(config, bundleId = DEFAULT_APP_BUNDLE_ID) {
-  return `identifier "${bundleId}" and certificate leaf = H"${String(config.certificateSha1 || '').toLowerCase()}"`;
+  const id = String(bundleId || '');
+  const sha1 = String(config?.certificateSha1 || '');
+  if (!BUNDLE_ID_RE.test(id) || !SHA1_HEX_RE.test(sha1)) {
+    throw new Error('Invalid bundle identifier or leaf SHA-1 for designated requirement');
+  }
+  return `identifier "${id}" and certificate leaf = H"${sha1.toLowerCase()}"`;
+}
+
+function readRegularFileNoFollow(filePath, { missingReturnsNull = false, checkOwnerAndMode = false, label = 'File' } = {}) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if (missingReturnsNull && error && error.code === 'ENOENT') return null;
+    if (error && error.code === 'ELOOP') {
+      throw new Error(`${label} is not a regular file: ${filePath}`);
+    }
+    throw error;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_LOCAL_SIGNING_BYTES) {
+      throw new Error(`${label} is not a bounded regular file: ${filePath}`);
+    }
+    if (checkOwnerAndMode && ((typeof process.getuid === 'function' && stat.uid !== process.getuid()) || (stat.mode & 0o022))) {
+      throw new Error(`${label} has unsafe ownership or permissions: ${filePath}`);
+    }
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function loadLocalSigningConfig(configPath = process.env.OPENBOT_LOCAL_SIGNING_CONFIG || DEFAULT_LOCAL_SIGNING_CONFIG()) {
-  let stat;
-  try {
-    stat = fs.lstatSync(configPath);
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return null;
-    throw error;
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(`Local signing configuration is not a regular file: ${configPath}`);
-  }
-  if ((typeof process.getuid === 'function' && stat.uid !== process.getuid()) || (stat.mode & 0o022)) {
-    throw new Error(`Local signing configuration has unsafe ownership or permissions: ${configPath}`);
-  }
+  const rawConfig = readRegularFileNoFollow(configPath, {
+    missingReturnsNull: true,
+    checkOwnerAndMode: true,
+    label: 'Local signing configuration',
+  });
+  if (rawConfig === null) return null;
   let value;
   try {
-    value = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    value = JSON.parse(rawConfig);
   } catch (error) {
     throw new Error(`Invalid local signing JSON (${configPath}): ${error.message}`);
   }
   if (!value || typeof value !== 'object' || value.schemaVersion !== 1 ||
       typeof value.name !== 'string' || !value.name.trim() ||
-      !Array.isArray(value.bundleIdentifiers) || !value.bundleIdentifiers.includes(DEFAULT_APP_BUNDLE_ID) ||
+      !Array.isArray(value.bundleIdentifiers) ||
+      !value.bundleIdentifiers.every(id => typeof id === 'string' && BUNDLE_ID_RE.test(id)) ||
+      !value.bundleIdentifiers.includes(DEFAULT_APP_BUNDLE_ID) ||
       typeof value.certificateSha1 !== 'string' || !SHA1_HEX_RE.test(value.certificateSha1) ||
       typeof value.certificateSha256 !== 'string' || !SHA256_HEX_RE.test(value.certificateSha256) ||
       typeof value.certificatePath !== 'string' || !path.isAbsolute(value.certificatePath)) {
     throw new Error('Local signing configuration failed schema validation; refusing identity fallback');
   }
-  let certStat;
+  let certPem;
   try {
-    certStat = fs.lstatSync(value.certificatePath);
+    certPem = readRegularFileNoFollow(value.certificatePath, {
+      label: 'Pinned leaf certificate path',
+    });
   } catch (error) {
+    if (error && error.message && error.message.includes('not a regular file')) {
+      throw error;
+    }
     throw new Error(`Pinned leaf certificate file unavailable (${value.certificatePath}): ${error.message}`);
-  }
-  if (certStat.isSymbolicLink() || !certStat.isFile()) {
-    throw new Error(`Pinned leaf certificate path is not a regular file: ${value.certificatePath}`);
   }
   let certDer;
   try {
-    const certPem = fs.readFileSync(value.certificatePath, 'utf8');
     certDer = new crypto.X509Certificate(certPem).raw;
   } catch (error) {
     throw new Error(`Invalid pinned X.509 PEM certificate (${value.certificatePath}): ${error.message}`);

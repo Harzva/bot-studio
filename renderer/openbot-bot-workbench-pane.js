@@ -1014,23 +1014,41 @@
       var titleEl=element('span',tr('会话 → Bot 进化蒸馏','Session -> Bot Evolution'));
       titleEl.className='bot-workbench-forge-evo-title';
       var tabs=element('div'); tabs.className='bot-workbench-forge-evo-tabs'; tabs.setAttribute('role','tablist');
-      [
+      var evoTabsDef=[
         {id:'funnel',zh:'漏斗',en:'Funnel'},
         {id:'trace',zh:'溯源',en:'Trace'},
         {id:'bench',zh:'评测',en:'Eval'}
-      ].forEach(function(def){
+      ];
+      evoTabsDef.forEach(function(def,idx){
         var btn=element('button',tr(def.zh,def.en));
         btn.type='button';
+        btn.id='bot-forge-evo-tab-'+def.id;
         btn.className='btn bot-workbench-forge-evo-tab';
         btn.setAttribute('role','tab');
+        btn.setAttribute('aria-controls','bot-forge-evo-panel');
         btn.setAttribute('data-forge-evo-tab',def.id);
         var active=forgeEvoTab===def.id;
         btn.setAttribute('aria-selected',String(active));
+        btn.tabIndex=active?0:-1;
         if(active)btn.classList.add('is-active');
         btn.addEventListener('click',function(){
           if(forgeEvoTab===def.id)return;
           forgeEvoTab=def.id;
           renderForgePanel();
+        });
+        btn.addEventListener('keydown',function(ev){
+          var nextIdx=-1;
+          if(ev.key==='ArrowRight')nextIdx=(idx+1)%evoTabsDef.length;
+          else if(ev.key==='ArrowLeft')nextIdx=(idx-1+evoTabsDef.length)%evoTabsDef.length;
+          else if(ev.key==='Home')nextIdx=0;
+          else if(ev.key==='End')nextIdx=evoTabsDef.length-1;
+          if(nextIdx<0)return;
+          ev.preventDefault();
+          var nextId=evoTabsDef[nextIdx].id;
+          forgeEvoTab=nextId;
+          renderForgePanel();
+          var nextBtn=forgePanel.querySelector('#bot-forge-evo-tab-'+nextId);
+          if(nextBtn&&typeof nextBtn.focus==='function')nextBtn.focus();
         });
         tabs.append(btn);
       });
@@ -1038,8 +1056,10 @@
       box.append(head);
 
       var panelBody=element('div');
+      panelBody.id='bot-forge-evo-panel';
       panelBody.className='bot-workbench-forge-evo-body';
       panelBody.setAttribute('role','tabpanel');
+      panelBody.setAttribute('aria-labelledby','bot-forge-evo-tab-'+forgeEvoTab);
 
       if(forgeEvoTab==='trace'){
         var rt=evo.roleTrace;
@@ -1108,7 +1128,7 @@
         }else{
           var firstArm=bm.arms[0];
           var lastArm=bm.arms[bm.arms.length-1];
-          var delta=(bm.arms.length>=2)?(Number(lastArm.avgScore)-Number(firstArm.avgScore)):0;
+          var delta=(bm.arms.length>=2)?Math.round((Number(lastArm.avgScore)-Number(firstArm.avgScore))*10)/10:0;
           var bmHead=element('div'); bmHead.className='bot-workbench-forge-evo-bench-head';
           bmHead.append(element('span',bm.suiteId||tr('闭环基准测试','Closed-loop Eval')));
           if(bm.arms.length>=2){

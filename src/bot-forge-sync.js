@@ -129,7 +129,7 @@ function findLatestBenchmarkSummary(runRoot) {
     const doc = readOptionalBoundedRegularJson(path.join(expDir, 'eval-summary.json'));
     if (!doc || !Array.isArray(doc.arms) || !doc.arms.length) continue;
     const arms = doc.arms.slice(0, 8).map(arm => ({
-      name: String(arm?.name || ''),
+      name: redactTraceText(arm?.name || '', 40),
       label: redactTraceText(arm?.label || arm?.name || '', 60),
       avgScore: Number.isFinite(Number(arm?.avgScore)) ? Number(arm.avgScore) : 0,
       fullPassCount: Number.isFinite(Number(arm?.fullPassCount)) ? Number(arm.fullPassCount) : 0,
@@ -146,7 +146,7 @@ function findLatestBenchmarkSummary(runRoot) {
         }
       : null;
     return {
-      suiteId: String(doc.suiteId || name),
+      suiteId: redactTraceText(doc.suiteId || name, 80),
       generatedAt: doc.generatedAt || null,
       harnessV2: hv2,
       arms
@@ -187,7 +187,7 @@ function loadDistillationEvolution({ stageDir, roleId = '', userDataDir = '', bo
     const bySource = Object.create(null);
     if (Array.isArray(idxDoc.sessions)) {
       for (const sess of idxDoc.sessions) {
-        const src = String(sess?.sourceAgent || 'unknown').trim() || 'unknown';
+        const src = redactTraceText(sess?.sourceAgent || 'unknown', 40) || 'unknown';
         bySource[src] = (bySource[src] || 0) + 1;
       }
     }
@@ -216,7 +216,7 @@ function loadDistillationEvolution({ stageDir, roleId = '', userDataDir = '', bo
       try {
         const rec = JSON.parse(trimmed);
         totalAtoms += 1;
-        const stype = String(rec?.signalType || rec?.kind || 'other').trim() || 'other';
+        const stype = redactTraceText(rec?.signalType || rec?.kind || 'other', 40) || 'other';
         bySignalType[stype] = (bySignalType[stype] || 0) + 1;
       } catch (_) {
         // Ignore malformed optional evidence line.
@@ -236,30 +236,30 @@ function loadDistillationEvolution({ stageDir, roleId = '', userDataDir = '', bo
       const rules = (Array.isArray(up.metaProfilePatch.rulesDelta) ? up.metaProfilePatch.rulesDelta : [])
         .slice(0, 8)
         .map(r => ({
-          id: String(r?.id || ''),
+          id: redactTraceText(r?.id || '', 60),
           text: redactTraceText(r?.text || '', 160),
-          kind: String(r?.kind || ''),
+          kind: redactTraceText(r?.kind || '', 40),
           confidence: Number.isFinite(Number(r?.confidence)) ? Number(r.confidence) : null,
           evidence: (Array.isArray(r?.evidenceRefs) ? r.evidenceRefs : []).slice(0, 3).map(ev => ({
-            atomId: String(ev?.atomId || ''),
-            sourceAgent: String(ev?.sourceAgent || ''),
-            sessionId: String(ev?.sessionId || '').slice(0, 12),
+            atomId: redactTraceText(ev?.atomId || '', 60),
+            sourceAgent: redactTraceText(ev?.sourceAgent || '', 40),
+            sessionId: redactTraceText(String(ev?.sessionId || '').slice(0, 12), 16),
             lineRef: Number.isFinite(Number(ev?.lineRef)) ? Number(ev.lineRef) : null,
             turnIndex: Number.isFinite(Number(ev?.turnIndex)) ? Number(ev.turnIndex) : null,
-            signalType: String(ev?.signalType || ''),
+            signalType: redactTraceText(ev?.signalType || '', 40),
             excerpt: redactTraceText(ev?.excerpt || '', 140)
           }))
         }));
       const skills = (Array.isArray(up.metaProfilePatch.skillsToAttach) ? up.metaProfilePatch.skillsToAttach : [])
         .slice(0, 8)
         .map(sk => ({
-          id: String(sk?.id || sk?.slug || ''),
+          id: redactTraceText(sk?.id || sk?.slug || '', 60),
           name: redactTraceText(sk?.name || sk?.id || '', 80),
           confidence: Number.isFinite(Number(sk?.confidence)) ? Number(sk.confidence) : null,
           evidenceCount: Array.isArray(sk?.evidenceRefs) ? sk.evidenceRefs.length : 0
         }));
       roleTrace = {
-        roleId: normalizedRoleId,
+        roleId: redactTraceText(normalizedRoleId, 80),
         roleName: redactTraceText(up.botName || normalizedRoleId, 80),
         rules,
         skills
@@ -270,7 +270,7 @@ function loadDistillationEvolution({ stageDir, roleId = '', userDataDir = '', bo
   const benchmark = findLatestBenchmarkSummary(runRoot);
   return {
     available: Boolean(funnel || evidenceSummary || roleTrace || benchmark),
-    runId: path.basename(runRoot),
+    runId: redactTraceText(path.basename(runRoot), 80),
     funnel,
     evidenceSummary,
     roleTrace,

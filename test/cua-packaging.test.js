@@ -195,6 +195,11 @@ test('loadLocalSigningConfig validates pinned leaf cert, file safety, schema, an
   fs.writeFileSync(wrongBundleCfg, JSON.stringify({ ...validConfig, bundleIdentifiers: ['app.other.desktop'] }), { mode: 0o600 });
   assert.throws(() => loadLocalSigningConfig(wrongBundleCfg), /schema validation/);
 
+  const injectBundleCfg = path.join(dir, 'inject-bundle.json');
+  fs.writeFileSync(injectBundleCfg, JSON.stringify({ ...validConfig, bundleIdentifiers: ['app.openbot.desktop', 'bad"quote'] }), { mode: 0o600 });
+  assert.throws(() => loadLocalSigningConfig(injectBundleCfg), /schema validation/);
+  assert.throws(() => pinnedDesignatedRequirement(validConfig, 'bad"quote'), /Invalid bundle identifier/);
+
   const badDigestCfg = path.join(dir, 'bad-digest.json');
   fs.writeFileSync(badDigestCfg, JSON.stringify({ ...validConfig, certificateSha1: '0'.repeat(40) }), { mode: 0o600 });
   assert.throws(() => loadLocalSigningConfig(badDigestCfg), /digest mismatch/);

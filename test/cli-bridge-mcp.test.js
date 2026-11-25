@@ -1057,9 +1057,9 @@ test('MCP tools expose standard readOnlyHint, destructiveHint, and idempotentHin
   }
   assert.deepEqual(byName.openbot_dispatch.annotations, {
     readOnlyHint: false,
-    destructiveHint: false,
+    destructiveHint: true,
     idempotentHint: false,
-    openWorldHint: false,
+    openWorldHint: true,
   });
   assert.deepEqual(byName.openbot_cancel.annotations, {
     readOnlyHint: false,
@@ -1084,9 +1084,9 @@ test('MCP tools expose standard readOnlyHint, destructiveHint, and idempotentHin
   assert.equal(dshTools.dsh_workbench_status.annotations?.idempotentHint, true);
   assert.deepEqual(dshTools.dsh_workbench_invoke.annotations, {
     readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: true,
   });
 });
 

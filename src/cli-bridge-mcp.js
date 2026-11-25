@@ -237,7 +237,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       parentThreadId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional()
         .describe('可选的 Codex 原生线程 ID，通常从当前宿主环境取得，由 Studio 核验'),
     }).strict(),
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     _meta: { ui: { resourceUri: TASK_STATUS_URI } },
   }, async ({ bot, text, waitSeconds, requestId, parentThreadId }) => {
     if (requestId || parentThreadId) {
@@ -328,7 +328,7 @@ function createDshWorkbenchMcpServer(client) {
       actionId: z.string().regex(ACTION_ID_RE).describe('发现结果中的动作 ID'),
       arguments: z.record(z.string(), z.unknown()).describe('动作参数，必须是 JSON object'),
     }).strict(),
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   }, async (request) => {
     const { receipt } = await call('POST', '/v1/workbench/actions', {
       requestId: request.requestId,
