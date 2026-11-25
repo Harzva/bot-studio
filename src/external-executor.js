@@ -6,6 +6,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const context = require('./context');
+const botSkillRegistry = require('./bot-skill-registry');
 const modelClient = require('./llm');
 const agentDriver = require('./agent-driver');
 const { createDshHost } = require('./dsh-host');
@@ -306,7 +307,25 @@ class ExternalExecutor {
       // Identity/persona remain useful; private local memory/files never cross
       // into an external principal's conversation by implicit context assembly.
       const visibleBots = toolsEnabled ? this.runtime.state.bots.filter(value => !(value.agent && value.agent.id)) : [bot];
-      const assembled = context.assemble(isolated, this.contextOptions(bot, visibleBots));
+      let contextOpts = this.contextOptions(bot, visibleBots);
+      if (options.origin?.channel === 'cli' && Array.isArray(bot.skills) && bot.skills.length > 0) {
+        try {
+          const lastUserText = rawMessages.filter(m => m.role === 'user').at(-1)?.text || '';
+          const resolvedSkills = botSkillRegistry.resolveTurnSkills({
+            bot: { ...bot, attachedLocalSkills: [] },
+            state: {},
+            userDataDir: '',
+            projectRoots: [],
+            homeDir: '',
+            isPersonalLocal: false,
+            userText: lastUserText
+          });
+          if (resolvedSkills?.promptBlock) {
+            contextOpts = { ...contextOpts, skillPromptOverride: resolvedSkills.promptBlock };
+          }
+        } catch (_) {}
+      }
+      const assembled = context.assemble(isolated, contextOpts);
       // Assemble only trusted identity/persona here. External history is data,
       // and must not pass through assemble's legacy system-role digest or its
       // second 9000-character window (which also used to discard our excerpt).
