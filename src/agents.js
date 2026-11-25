@@ -2,7 +2,7 @@
  * 异构智能体接入层。
  *
  * 一个 bot 除了「模型 API」之外，还可以直接挂一个本机智能体：
- *   - transport = 'cli'：一次性非交互调用（codex exec / kimi -p / grok -p …），
+ *   - transport = 'cli'：一次性非交互调用（kimi -p / grok -p …；Codex 仅走 App Server），
  *     读 stdout 的 NDJSON 事件，把文本增量吐出来；
  *   - transport = 'acp'：起一个 ACP（Agent Client Protocol）stdio 服务，
  *     走 JSON-RPC：initialize → session/new → session/prompt，收 session/update。

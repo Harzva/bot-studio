@@ -76,7 +76,7 @@ async function run() {
   await test('显式browser拒绝未开启工具与native绑定，不静默降级或改变设置', async f => {
     const bot = f.state.bots[1]; bot.toolsEnabled = false;
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'browser', instruction: '请浏览目标页面' }, {}), e => e.code === 'BROWSER_TOOLS_DISABLED');
-    assert.equal(bot.toolsEnabled, false); bot.agent = { id: 'codex' }; bot.toolsEnabled = true;
+    assert.equal(bot.toolsEnabled, false); bot.agent = { id: 'claude', transport: 'cli' }; bot.toolsEnabled = true;
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'browser', instruction: '请浏览目标页面' }, {}), e => e.code === 'BROWSER_TASK_NOT_SUPPORTED');
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'auto', instruction: '不允许模糊模式' }, {}), e => e.code === 'BAD_ARGS');
     assert.equal(f.board.tasks.length, 0); assert.equal(f.requests.length, 0);

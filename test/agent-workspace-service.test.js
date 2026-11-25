@@ -7,12 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const native = require('../src/agents');
 const { AgentWorkspaceService } = require('../src/agent-workspace-service');
-const { normalizeCodexQuota } = require('../src/agent-workspace/quota.cjs');
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
-const fixtureModels = [{ id: 'fixture-model', name: 'Fixture Model', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low', source: 'codex:model/list' }];
+// Codex is App Server-only and never becomes a workspace agent. The generic
+// workspace contract uses Claude (CLI) and Kimi (ACP preferred) fixtures.
+const AGENTS = ['claude', 'kimi'];
 
-function migrated(x, { id = 'migrated_bot', agentId = 'codex', model = 'fixture-model', reasoningEffort = 'high', specialties = ['迁移审查'], ...extra } = {}) {
+function migrated(x, { id = 'migrated_bot', agentId = 'claude', model = null, reasoningEffort = null, specialties = ['迁移审查'], ...extra } = {}) {
   const bot = { id, name: '迁移编码助手', persona: '原迁移人设', model: 'original-display-model',
     agent: { id: agentId, name: agentId, transport: 'cli', model: model || '' },
     toolsEnabled: false, containerEnabled: true, permissionRevision: 12, executionLocation: 'local',
@@ -29,49 +30,53 @@ function fixture(t, { realRunner = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-workspace-service-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bins = {};
-  for (const id of ['codex', 'kimi']) {
+  for (const id of AGENTS) {
     const bin = path.join(dir, id);
     fs.writeFileSync(bin, '#!/usr/bin/env node\nlet input="";process.stdin.on("data",c=>input+=c);process.stdin.on("end",()=>console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:JSON.stringify({input,cwd:process.cwd(),args:process.argv.slice(2)})}})));\n', { mode: 0o700 });
     bins[id] = fs.realpathSync(bin);
   }
   let installed = true, allowed = true, busy = false, failCommit = false, delayScan = null;
-  let quota = normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 20, resetsAt: Date.now() / 1000 + 3600, windowDurationMins: 300 } } });
   const initial = {
     version: 3, activeId: 'brain', primaryBotId: 'brain', showBotInteractions: false,
     agentWorkspaceRevision: 0, shared: { files: [], skills: [] },
     bots: [
       { id: 'brain', name: '原主脑', persona: 'PRIVATE_PERSONA', toolsEnabled: true, containerEnabled: true, permissionRevision: 8,
         agent: null, model: 'host-model', messages: [{ role: 'user', text: '原消息' }], files: [{ name: '原资料' }], memory: { profile: '原记忆', journal: [] } },
-      { id: 'old_codex', name: '旧编码Bot', agent: { id: 'codex', name: '旧名称', transport: 'cli', model: 'old-model' }, toolsEnabled: false,
+      { id: 'old_claude', name: '旧编码Bot', agent: { id: 'claude', name: '旧名称', transport: 'cli', model: 'old-model' }, toolsEnabled: false,
         executionLocation: 'local', messages: [{ role: 'bot', text: '原编码对话' }], files: [], memory: { profile: '', journal: [] } }
     ]
   };
   let state = structuredClone(initial);
   const calls = [], commits = [];
-  const runtime = { CATALOG: ['codex', 'kimi'].map(id => native.getSpec(id)), getSpec: native.getSpec,
+  const runtime = { CATALOG: AGENTS.map(id => native.getSpec(id)), getSpec: native.getSpec,
     detectAgents: async () => {
       if (delayScan) { delayScan.entered.resolve(); await delayScan.release.promise; }
-      return ['codex', 'kimi'].map(id => ({ id, name: native.getSpec(id).name, vendor: native.getSpec(id).vendor,
+      return AGENTS.map(id => ({ id, name: native.getSpec(id).name, vendor: native.getSpec(id).vendor,
         installed, path: installed ? bins[id] : '', bin: id, version: 'fixture-1.0.0', desc: 'fixture-only', transports: { cli: true, acp: false } }));
     } };
-  let inspect = async () => ({ models: structuredClone(fixtureModels), modelStatus: 'live', quota: structuredClone(quota), quotaStatus: 'live', inspectedAt: new Date().toISOString() });
-  const options = { dir: path.join(dir, 'workspace'), runtime, env: { ...process.env, CODEX_HOME: path.join(dir, 'owned-credentials-context') },
+  let inspections = 0, executeGate = null;
+  const options = { dir: path.join(dir, 'workspace'), runtime, env: { ...process.env, HOME: path.join(dir, 'owned-credentials-context') },
     getState: () => state,
     commitState: next => { if (failCommit) return { ok: false, message: 'private-disk-error' }; state = structuredClone(next); commits.push(structuredClone(next)); return { ok: true }; },
     assertAllowed: () => allowed,
-    inspector: args => inspect(args), isBusy: () => busy,
-    executeNative: async options => { native.checkBeforeExecute(options); calls.push(options); return realRunner ? native.runAgent(options) : { text: 'fixture-native-result', transport: 'cli' }; }
+    // Live model/quota inspection was Codex-only; CLI/ACP workspace agents never invoke it.
+    inspector: async () => { inspections++; throw new Error('non-Codex workspace agents must not run Codex inspection'); }, isBusy: () => busy,
+    executeNative: async options => {
+      native.checkBeforeExecute(options); calls.push(options);
+      if (executeGate) { executeGate.entered.resolve(); await executeGate.release.promise; }
+      return realRunner ? native.runAgent(options) : { text: 'fixture-native-result', transport: 'cli' };
+    }
   };
   const service = new AgentWorkspaceService(options);
   const x = { service, dir, bins, runtime, initial, calls, commits, options,
     state: () => state, setState: value => state = value,
     setInstalled: value => installed = value, setAllowed: value => allowed = value,
     setBusy: value => busy = value, setFailCommit: value => failCommit = value,
-    setQuota: value => quota = value, setInspector: value => inspect = value, setScanDelay: value => delayScan = value,
+    inspections: () => inspections, setExecuteGate: value => executeGate = value, setScanDelay: value => delayScan = value,
     bot: id => state.bots.find(bot => bot.workspaceBinding && bot.agent.id === id),
     run: (id, extra = {}) => {
       const bot = x.bot(id);
-      return service.run({ botId: bot.id, spec: native.getSpec(id), transport: 'cli', model: bot.agent.model,
+      return service.run({ botId: bot.id, spec: native.getSpec(id), transport: bot.agent.transport, model: bot.agent.model,
         prompt: 'owned-fixture-task', cwd: dir, sessionKey: 'desktop:' + bot.id, ...extra });
     }
   };
@@ -95,45 +100,23 @@ test('onboard is idempotent and preserves the original primary, data, permission
   assert.equal(x.state().primaryBotId, 'brain'); assert.equal(x.state().activeId, 'brain');
   assert.equal(x.state().agentWorkspaceRevision, 1);
   assert.ok(first.bots.every(bot => bot.configurationSynced));
-  assert.ok(x.bot('codex').id !== 'old_codex');
+  assert.ok(x.bot('claude').id !== 'old_claude');
+  assert.equal(x.bot('claude').agent.transport, 'cli'); assert.equal(x.bot('kimi').agent.transport, 'acp');
+  assert.equal(first.errors, undefined); assert.equal(x.inspections(), 0); assert.equal(x.calls.length, 0);
   const second = await x.service.onboard();
   assert.equal(second.created, 0); assert.equal(second.changed, 0); assert.equal(x.commits.length, 1);
   assert.equal(x.state().agentWorkspaceRevision, 1);
 });
 
-test('Codex capability scope is the bound credential context and multi-home is unknown', async t => {
+test('Codex capability scope is the default credential context and multi-home is unknown', async t => {
   const x = fixture(t); await x.service.onboard();
-  const codex = x.bot('codex'), kimi = x.bot('kimi');
+  // Codex bots are App Server host bots, never workspace-bound CLI bots.
+  const codex = { id: 'codex_app_server', agent: { id: 'codex', name: 'Codex', transport: 'appserver', model: '' }, toolsEnabled: false,
+    executionLocation: 'local', executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'appserver', model: '', revision: 0, generation: 0 } };
   assert.equal(x.service.codexCapabilityScope(codex), x.service.workspace.contextKey('codex'));
-  assert.equal(x.service.codexCapabilityScope(kimi), null);
+  assert.equal(x.service.codexCapabilityScope(x.bot('kimi')), null);
+  assert.equal(x.service.codexCapabilityScope(x.bot('claude')), null);
   assert.equal(x.service.codexCapabilityScope({ ...codex, executorBinding: { ...codex.executorBinding, codexHomeId: 'home-fixture' } }), null);
-});
-
-test('first onboarding reads Codex capabilities and quota once without running a task or changing existing Bots', async t => {
-  const x = fixture(t); let inspections = 0;
-  x.setInspector(async () => {
-    inspections++;
-    return { models: fixtureModels, modelStatus: 'live',
-      quota: normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 23 } } }),
-      inspectedAt: new Date().toISOString() };
-  });
-  const first = await x.service.onboard();
-  const codex = first.bots.find(bot => bot.agentId === 'codex');
-  assert.equal(codex.modelStatus, 'live'); assert.equal(codex.models[0].id, 'fixture-model');
-  assert.equal(codex.quotaSummary.remainingPercent, 77);
-  assert.equal(first.errors, undefined); assert.equal(inspections, 1); assert.equal(x.calls.length, 0);
-  assert.deepEqual(x.state().bots.slice(0, 2), x.initial.bots);
-  await x.service.onboard(); assert.equal(inspections, 1, 'idempotent onboarding does not inspect again');
-});
-
-test('first inspection failure preserves newly created bindings and returns only fixed diagnostics', async t => {
-  const x = fixture(t);
-  x.setInspector(async () => { throw new Error('PRIVATE_ACCOUNT_TOKEN'); });
-  const first = await x.service.onboard();
-  assert.equal(first.created, 2); assert.equal(first.bots.length, 2);
-  assert.equal(first.errors[0].code, 'INSPECTION_UNAVAILABLE');
-  assert.doesNotMatch(JSON.stringify(first), /PRIVATE_ACCOUNT_TOKEN/);
-  assert.ok(first.bots.every(bot => bot.configurationSynced)); assert.equal(x.calls.length, 0);
 });
 
 test('overlapping snapshots share one discovery but later opens scan again, including after failure', async t => {
@@ -151,18 +134,6 @@ test('overlapping snapshots share one discovery but later opens scan again, incl
   assert.ok((await x.service.snapshot()).agents.every(agent => agent.installed));
 });
 
-test('partial read failures are visible while unexpired known exhaustion remains authoritative', async t => {
-  const x = fixture(t);
-  x.setQuota(normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100, resetsAt: Date.now() / 1000 + 3600 } } }));
-  await x.service.onboard();
-  x.setInspector(async () => ({ models: fixtureModels, modelStatus: 'live',
-    quota: { status: 'unknown', reason: 'unavailable' }, inspectedAt: new Date().toISOString() }));
-  const result = await x.service.refresh();
-  assert.equal(result.errors[0].code, 'INSPECTION_PARTIAL'); assert.match(result.errors[0].message, /最新额度/);
-  assert.equal(result.bots.find(bot => bot.agentId === 'codex').quotaSummary.state, 'exhausted');
-  await assert.rejects(x.run('codex'), { code: 'QUOTA_EXHAUSTED' }); assert.equal(x.calls.length, 0);
-});
-
 test('onboarding re-reads authoritative host state after asynchronous detection', async t => {
   const x = fixture(t); const entered = deferred(), release = deferred(); x.setScanDelay({ entered, release });
   const work = x.service.onboard(); await entered.promise;
@@ -174,35 +145,36 @@ test('onboarding re-reads authoritative host state after asynchronous detection'
 });
 
 test('restart keeps exact bindings and deleted workspace Bots only return on explicit onboarding', async t => {
-  const x = fixture(t); await x.service.onboard(); const original = x.bot('codex').id;
+  const x = fixture(t); await x.service.onboard(); const original = x.bot('claude').id;
   const restarted = new AgentWorkspaceService(x.options);
-  assert.equal((await restarted.snapshot()).bots.find(bot => bot.agentId === 'codex').id, original);
+  assert.equal((await restarted.snapshot()).bots.find(bot => bot.agentId === 'claude').id, original);
   x.setState({ ...x.state(), bots: x.state().bots.filter(bot => bot.id !== original) });
   assert.equal((await restarted.snapshot()).bots.length, 1);
   assert.equal((await restarted.onboard()).created, 1);
-  assert.equal(x.bot('codex').id, original);
+  assert.equal(x.bot('claude').id, original);
 });
 
-test('refresh reads native model/quota inventory and marks unsupported adapter quota unknown', async t => {
-  const x = fixture(t); await x.service.onboard(); let inspections = 0;
-  x.setInspector(async () => { inspections++; return { models: fixtureModels, modelStatus: 'live', quota: normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 94 } } }), inspectedAt: new Date().toISOString() }; });
+test('refresh never runs native inspection for unsupported adapters and keeps their quota unknown', async t => {
+  const x = fixture(t); await x.service.onboard();
   const snapshot = await x.service.refresh();
-  assert.equal(inspections, 1); assert.equal(x.calls.length, 0);
-  const codex = snapshot.bots.find(bot => bot.agentId === 'codex');
-  assert.equal(codex.models[0].id, 'fixture-model'); assert.equal(codex.quotaSummary.state, 'low');
-  const kimi = snapshot.bots.find(bot => bot.agentId === 'kimi');
-  assert.equal(kimi.quotaSummary.state, 'unknown'); assert.deepEqual(kimi.models, []);
+  assert.equal(snapshot.errors, undefined); assert.equal(x.inspections(), 0); assert.equal(x.calls.length, 0);
+  for (const id of AGENTS) {
+    const row = snapshot.bots.find(bot => bot.agentId === id);
+    assert.equal(row.quotaSummary.state, 'unknown'); assert.deepEqual(row.models, []);
+  }
 });
 
-test('configure validates effective model/reasoning and synchronizes the host projection with a revision', async t => {
-  const x = fixture(t); await x.service.onboard(); await x.service.refresh();
-  const id = x.bot('codex').id;
-  await assert.rejects(x.service.configure({ botId: id, model: 'imaginary' }), { code: 'MODEL_UNAVAILABLE' });
-  await assert.rejects(x.service.configure({ botId: id, model: 'fixture-model', reasoningEffort: 'ultra' }), { code: 'REASONING_UNAVAILABLE' });
-  const result = await x.service.configure({ botId: id, model: 'fixture-model', reasoningEffort: 'high', specialties: ['代码审查'] });
-  assert.equal(x.bot('codex').agent.model, 'fixture-model'); assert.equal(x.state().agentWorkspaceRevision, 2);
+test('configure rejects ineffective model settings and synchronizes the host projection with a revision', async t => {
+  const x = fixture(t); await x.service.onboard();
+  const id = x.bot('claude').id; const before = fs.readFileSync(x.service.workspace.store.file, 'utf8');
+  await assert.rejects(x.service.configure({ botId: id, model: 'imaginary' }), { code: 'SETTINGS_UNSUPPORTED' });
+  await assert.rejects(x.service.configure({ botId: id, reasoningEffort: 'high' }), { code: 'SETTINGS_UNSUPPORTED' });
+  assert.equal(fs.readFileSync(x.service.workspace.store.file, 'utf8'), before); assert.equal(x.state().agentWorkspaceRevision, 1);
+  const result = await x.service.configure({ botId: id, specialties: ['代码审查'] });
+  assert.equal(x.bot('claude').agent.model, ''); assert.equal(x.state().agentWorkspaceRevision, 2);
+  assert.deepEqual(x.bot('claude').agentWorkspaceProfile.specialties, ['代码审查']);
   assert.equal(result.bots.find(bot => bot.id === id).configurationSynced, true);
-  assert.equal(result.bots.find(bot => bot.id === id).reasoningEffort, 'high');
+  assert.deepEqual(result.bots.find(bot => bot.id === id).specialties, ['代码审查']);
   assert.deepEqual(x.state().bots.slice(0, 2), x.initial.bots);
   await assert.rejects(x.service.configure({ botId: x.bot('kimi').id, model: 'ineffective' }), { code: 'SETTINGS_UNSUPPORTED' });
   await assert.rejects(x.service.configure({ botId: id, bin: '/bin/sh' }), { code: 'INVALID_PATCH' });
@@ -212,7 +184,7 @@ test('configure validates effective model/reasoning and synchronizes the host pr
 test('host-reported busy Bots reject settings changes before writing core configuration', async t => {
   const x = fixture(t); await x.service.onboard(); await x.service.refresh(); x.setBusy(true);
   const before = fs.readFileSync(x.service.workspace.store.file, 'utf8');
-  await assert.rejects(x.service.configure({ botId: x.bot('codex').id, specialties: ['新的职责'] }), { code: 'AGENT_WORKSPACE_BUSY' });
+  await assert.rejects(x.service.configure({ botId: x.bot('claude').id, specialties: ['新的职责'] }), { code: 'AGENT_WORKSPACE_BUSY' });
   assert.equal(fs.readFileSync(x.service.workspace.store.file, 'utf8'), before);
 });
 
@@ -220,74 +192,46 @@ test('run preserves trusted cwd, approval callback, output limits, session lane 
   const x = fixture(t); await x.service.onboard();
   const cwd = path.join(x.dir, 'trusted-host-task-work'); fs.mkdirSync(cwd);
   const onPermission = () => 'fixture-approval'; let guardCalls = 0;
-  const result = await x.run('codex', { cwd, onPermission, maxOutputBytes: 512, maxBufferBytes: 128,
+  const result = await x.run('claude', { cwd, onPermission, maxOutputBytes: 512, maxBufferBytes: 128,
     beforeExecute: () => { guardCalls++; } });
   assert.equal(result.text, 'fixture-native-result'); assert.equal(x.calls.length, 1);
   const call = x.calls[0];
   assert.equal(call.cwd, cwd); assert.equal(call.onPermission, onPermission);
   assert.equal(call.maxOutputBytes, 512); assert.equal(call.maxBufferBytes, 128);
-  assert.equal(call.botId, x.bot('codex').id); assert.ok(call.sessionKey.startsWith('workspace:aw_'));
+  assert.equal(call.botId, x.bot('claude').id); assert.ok(call.sessionKey.startsWith('workspace:aw_'));
   assert.ok(call.sessionKey.includes(':host:' + call.botId + ':bot:')); assert.ok(call.sessionKey.includes(':lane:'));
-  assert.ok(guardCalls >= 2); assert.equal(call.bin, x.bins.codex);
-});
-
-test('a real local fixture process receives the selected model, reasoning and original native cwd', async t => {
-  const x = fixture(t, { realRunner: true }); await x.service.onboard(); await x.service.refresh();
-  await x.service.configure({ botId: x.bot('codex').id, model: 'fixture-model', reasoningEffort: 'high' });
-  const result = await x.run('codex'); const actual = JSON.parse(result.text);
-  assert.equal(actual.input, 'owned-fixture-task'); assert.equal(actual.cwd, fs.realpathSync(x.dir));
-  assert.ok(actual.args.includes('fixture-model')); assert.ok(actual.args.includes('model_reasoning_effort="high"'));
-});
-
-test('known exhausted general quota prevents native execution', async t => {
-  const x = fixture(t); await x.service.onboard();
-  x.setQuota(normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100, resetsAt: Date.now() / 1000 + 3600 } } }));
-  await assert.rejects(x.run('codex'), { code: 'QUOTA_EXHAUSTED' }); assert.equal(x.calls.length, 0);
+  assert.ok(guardCalls >= 2); assert.equal(call.bin, x.bins.claude);
 });
 
 test('native task identity and CLI-only transport are checked before dispatch', async t => {
-  const x = fixture(t); await x.service.onboard(); const bot = x.bot('codex');
-  assert.equal(x.service.validateNative(bot, { agentId: 'codex', transport: 'cli' }), true);
+  const x = fixture(t); await x.service.onboard(); const bot = x.bot('claude');
+  assert.equal(x.service.validateNative(bot, { agentId: 'claude', transport: 'cli' }), true);
   assert.throws(() => x.service.validateNative(bot, { agentId: 'kimi' }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
-  await assert.rejects(x.run('codex', { spec: native.getSpec('kimi') }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
-  await assert.rejects(x.run('codex', { transport: 'acp' }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
+  assert.throws(() => x.service.validateNative(bot, { agentId: 'codex' }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
+  await assert.rejects(x.run('claude', { spec: native.getSpec('kimi') }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
+  await assert.rejects(x.run('claude', { spec: native.getSpec('codex') }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
+  await assert.rejects(x.run('claude', { transport: 'acp' }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
+  await assert.rejects(x.run('claude', { transport: 'appserver' }), { code: 'AGENT_WORKSPACE_EXECUTOR_MISMATCH' });
   assert.equal(x.calls.length, 0);
-});
-
-test('deletion or changing execution mode during inventory refresh is denied at the native boundary', async t => {
-  for (const change of ['deleted', 'tools', 'agent', 'location', 'binding']) {
-    const x = fixture(t); await x.service.onboard(); const hostId = x.bot('codex').id;
-    const entered = deferred(), release = deferred();
-    x.setInspector(async () => { entered.resolve(); await release.promise; return { models: fixtureModels, modelStatus: 'live', quota: normalizeCodexQuota({ rateLimits: { primary: { usedPercent: 20 } } }), inspectedAt: new Date().toISOString() }; });
-    const work = x.run('codex'); await entered.promise;
-    if (change === 'deleted') x.setState({ ...x.state(), bots: x.state().bots.filter(bot => bot.id !== hostId) });
-    else {
-      const bot = x.bot('codex');
-      if (change === 'tools') bot.toolsEnabled = true;
-      if (change === 'agent') bot.agent.id = 'kimi';
-      if (change === 'location') bot.executionLocation = 'node';
-      if (change === 'binding') bot.workspaceBinding.agentInstanceId = 'agent_' + '0'.repeat(24);
-    }
-    release.resolve(); await assert.rejects(work, { code: 'BINDING_MISMATCH' }); assert.equal(x.calls.length, 0);
-  }
 });
 
 test('revoked permission and original guard failure both block the underlying native executor', async t => {
   const x = fixture(t); await x.service.onboard(); x.setAllowed(false);
-  await assert.rejects(x.run('codex'), { code: 'HOST_DENIED' });
+  await assert.rejects(x.run('claude'), { code: 'HOST_DENIED' });
   x.setAllowed(true);
-  await assert.rejects(x.run('codex', { beforeExecute: () => { throw Object.assign(new Error('fixture guard'), { code: 'OWNED_GUARD_DENIED' }); } }), { code: 'OWNED_GUARD_DENIED' });
+  await assert.rejects(x.run('claude', { beforeExecute: () => { throw Object.assign(new Error('fixture guard'), { code: 'OWNED_GUARD_DENIED' }); } }), { code: 'OWNED_GUARD_DENIED' });
   assert.equal(x.calls.length, 0);
 });
 
 test('concurrent run rejection does not release the first run settings lock', async t => {
   const x = fixture(t); await x.service.onboard();
   const entered = deferred(), release = deferred();
-  x.setInspector(async () => { entered.resolve(); await release.promise; return { models: fixtureModels, modelStatus: 'live', quota: normalizeCodexQuota({ rateLimits: { primary: { usedPercent: 20 } } }), inspectedAt: new Date().toISOString() }; });
-  const first = x.run('codex'); await entered.promise;
-  await assert.rejects(x.run('codex'), { code: 'AGENT_WORKSPACE_BUSY' });
-  await assert.rejects(x.service.configure({ botId: x.bot('codex').id, specialties: ['不得改动'] }), { code: 'AGENT_WORKSPACE_BUSY' });
+  x.setExecuteGate({ entered, release });
+  const first = x.run('claude'); await entered.promise;
+  await assert.rejects(x.run('claude'), { code: 'AGENT_WORKSPACE_BUSY' });
+  await assert.rejects(x.service.configure({ botId: x.bot('claude').id, specialties: ['不得改动'] }), { code: 'AGENT_WORKSPACE_BUSY' });
   release.resolve(); await first; assert.equal(x.calls.length, 1);
+  assert.deepEqual(x.bot('claude').agentWorkspaceProfile.specialties, x.service.workspace.snapshot().bots.find(bot => bot.binding.agentId === 'claude').specialties);
 });
 
 test('host commit failure during onboarding is explicit and does not overwrite existing Bot state', async t => {
@@ -298,22 +242,14 @@ test('host commit failure during onboarding is explicit and does not overwrite e
 });
 
 test('a failed config projection blocks execution until an explicit save repairs it', async t => {
-  const x = fixture(t); await x.service.onboard(); await x.service.refresh();
-  const id = x.bot('codex').id; x.setFailCommit(true);
-  await assert.rejects(x.service.configure({ botId: id, model: 'fixture-model', reasoningEffort: 'high' }), { code: 'AGENT_WORKSPACE_SAVE_FAILED' });
-  assert.equal(x.bot('codex').agent.model, '');
-  assert.equal((await x.service.snapshot()).bots.find(bot => bot.id === id).configurationSynced, false);
-  await assert.rejects(x.run('codex'), { code: 'AGENT_WORKSPACE_CONFIG_MISMATCH' }); assert.equal(x.calls.length, 0);
-  x.setFailCommit(false); await x.service.configure({ botId: id, model: 'fixture-model', reasoningEffort: 'high' });
-  assert.equal(x.bot('codex').agent.model, 'fixture-model'); await x.run('codex'); assert.equal(x.calls.length, 1);
-});
-
-test('refresh failures expose fixed diagnostics and never run a health/model request', async t => {
   const x = fixture(t); await x.service.onboard();
-  x.setInspector(async () => { throw new Error('PRIVATE_ACCOUNT_TOKEN_AND_PATH'); });
-  const result = await x.service.refresh();
-  assert.equal(result.errors.length, 1); assert.equal(result.errors[0].code, 'INSPECTION_UNAVAILABLE');
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_ACCOUNT_TOKEN_AND_PATH/); assert.equal(x.calls.length, 0);
+  const id = x.bot('claude').id; const original = structuredClone(x.bot('claude').agentWorkspaceProfile.specialties); x.setFailCommit(true);
+  await assert.rejects(x.service.configure({ botId: id, specialties: ['未保存的职责'] }), { code: 'AGENT_WORKSPACE_SAVE_FAILED' });
+  assert.deepEqual(x.bot('claude').agentWorkspaceProfile.specialties, original);
+  assert.equal((await x.service.snapshot()).bots.find(bot => bot.id === id).configurationSynced, false);
+  await assert.rejects(x.run('claude'), { code: 'AGENT_WORKSPACE_CONFIG_MISMATCH' }); assert.equal(x.calls.length, 0);
+  x.setFailCommit(false); await x.service.configure({ botId: id, specialties: ['未保存的职责'] });
+  assert.deepEqual(x.bot('claude').agentWorkspaceProfile.specialties, ['未保存的职责']); await x.run('claude'); assert.equal(x.calls.length, 1);
 });
 
 test('migrated workspace profiles are visible but remain inert until an explicit named rebind', async t => {
@@ -321,9 +257,10 @@ test('migrated workspace profiles are visible but remain inert until an explicit
   const snapshot = await x.service.snapshot();
   const row = snapshot.bots.find(bot => bot.id === pending.id);
   assert.equal(row.needsSetup, true); assert.equal(row.workspaceBotId, null); assert.equal(row.installed, true);
-  assert.equal(row.configurationSynced, false); assert.equal(row.model, 'fixture-model');
-  assert.equal(row.reasoningEffort, 'high'); assert.equal(row.quotaSummary.state, 'unknown'); assert.deepEqual(row.models, []);
-  await assert.rejects(x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('codex'), prompt: 'do not execute' }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
+  assert.equal(row.configurationSynced, false); assert.equal(row.model, null); assert.equal(row.agentId, 'claude');
+  assert.equal(row.reasoningEffort, null); assert.deepEqual(row.specialties, ['迁移审查']);
+  assert.equal(row.quotaSummary.state, 'unknown'); assert.deepEqual(row.models, []);
+  await assert.rejects(x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('claude'), prompt: 'do not execute' }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
   const refreshed = await x.service.refresh({ botId: pending.id });
   assert.equal(refreshed.errors[0].code, 'AGENT_WORKSPACE_REBIND_REQUIRED'); assert.equal(x.calls.length, 0);
   await x.service.onboard();
@@ -332,7 +269,7 @@ test('migrated workspace profiles are visible but remain inert until an explicit
 });
 
 test('explicit migration rebind keeps the host identity, original data and permissions while restoring desired settings', async t => {
-  const x = fixture(t); const pending = migrated(x, { specialties: [] }); const before = structuredClone(pending);
+  const x = fixture(t); const pending = migrated(x); const before = structuredClone(pending);
   const result = await x.service.onboard({ botId: pending.id });
   assert.equal(result.created, 0); assert.equal(result.changed, 1); assert.equal(result.rebound, pending.id);
   assert.equal(x.state().bots.length, 3); assert.equal(x.state().primaryBotId, 'brain'); assert.equal(x.state().activeId, 'brain');
@@ -341,35 +278,39 @@ test('explicit migration rebind keeps the host identity, original data and permi
     assert.deepEqual(restored[key], before[key], key + ' remains unchanged');
   }
   assert.equal(restored.toolsEnabled, false); assert.equal(restored.agentWorkspaceNeedsSetup, false);
-  assert.equal(restored.agent.model, 'fixture-model'); assert.ok(restored.workspaceBinding);
+  assert.equal(restored.agent.id, 'claude'); assert.equal(restored.agent.transport, 'cli'); assert.equal(restored.agent.model, '');
+  assert.ok(restored.workspaceBinding); assert.deepEqual(restored.agentWorkspaceProfile.specialties, ['迁移审查']);
   assert.equal(x.state().agentWorkspaceRevision, 1);
   const row = result.bots.find(bot => bot.id === pending.id);
-  assert.equal(row.needsSetup, false); assert.equal(row.configurationSynced, true); assert.equal(row.reasoningEffort, 'high');
-  assert.deepEqual(row.specialties, []);
-  const output = await x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('codex'), transport: 'cli', model: 'fixture-model', prompt: 'restored task' });
+  assert.equal(row.needsSetup, false); assert.equal(row.configurationSynced, true);
+  assert.equal(row.model, null); assert.equal(row.reasoningEffort, null);
+  assert.deepEqual(row.specialties, ['迁移审查']);
+  const output = await x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('claude'), transport: 'cli', prompt: 'restored task' });
   assert.equal(output.botId, pending.id); assert.equal(x.calls.length, 1);
-  assert.ok(x.calls[0].spec.cli.args.includes('model_reasoning_effort="high"'));
+  assert.equal(x.calls[0].spec.id, 'claude'); assert.equal(x.calls[0].bin, x.bins.claude);
 });
 
-test('migration rebind rejects unknown model, unsupported reasoning, mismatched agent and uninstalled engines', async t => {
-  for (const condition of ['model', 'reasoning', 'agent', 'agent-model', 'location', 'uninstalled', 'adapter', 'not-pending']) {
+test('migration rebind rejects ineffective model/reasoning, mismatched agent, retired Codex CLI and uninstalled engines', async t => {
+  for (const condition of ['model', 'reasoning', 'agent', 'agent-model', 'location', 'uninstalled', 'adapter', 'codex', 'not-pending']) {
     const x = fixture(t);
-    const pending = migrated(x, { model: condition === 'model' ? 'unknown-model' : 'fixture-model',
-      reasoningEffort: condition === 'reasoning' ? 'ultra' : 'high', agentId: condition === 'adapter' ? 'kimi' : 'codex' });
+    const pending = migrated(x, { model: ['model', 'adapter'].includes(condition) ? 'fixture-model' : null,
+      reasoningEffort: condition === 'reasoning' ? 'high' : null,
+      agentId: condition === 'adapter' ? 'kimi' : condition === 'codex' ? 'codex' : 'claude' });
     if (condition === 'agent') pending.agent.id = 'kimi';
     if (condition === 'agent-model') pending.agent.model = 'changed-model';
     if (condition === 'location') pending.executionLocation = 'node';
     if (condition === 'uninstalled') x.setInstalled(false);
     if (condition === 'not-pending') pending.agentWorkspaceNeedsSetup = false;
-    const code = { model: 'MODEL_UNAVAILABLE', reasoning: 'REASONING_UNAVAILABLE', agent: 'BINDING_MISMATCH', 'agent-model': 'BINDING_MISMATCH', location: 'BINDING_MISMATCH',
-      uninstalled: 'AGENT_UNAVAILABLE', adapter: 'SETTINGS_UNSUPPORTED', 'not-pending': 'AGENT_WORKSPACE_REBIND_REQUIRED' }[condition];
-    await assert.rejects(x.service.onboard({ botId: pending.id }), { code });
+    const code = { model: 'SETTINGS_UNSUPPORTED', reasoning: 'SETTINGS_UNSUPPORTED', agent: 'BINDING_MISMATCH', 'agent-model': 'BINDING_MISMATCH', location: 'BINDING_MISMATCH',
+      uninstalled: 'AGENT_UNAVAILABLE', adapter: 'SETTINGS_UNSUPPORTED', codex: 'AGENT_UNAVAILABLE', 'not-pending': 'AGENT_WORKSPACE_REBIND_REQUIRED' }[condition];
+    await assert.rejects(x.service.onboard({ botId: pending.id }), { code }, condition);
     assert.equal(pending.workspaceBinding, undefined); assert.equal(x.calls.length, 0);
+    assert.equal(x.state().agentWorkspaceRevision, 0);
   }
 });
 
 test('migration rebind cannot take an installation already bound to another host Bot', async t => {
-  const x = fixture(t); await x.service.onboard(); const existing = structuredClone(x.bot('codex'));
+  const x = fixture(t); await x.service.onboard(); const existing = structuredClone(x.bot('claude'));
   const pending = migrated(x); const revision = x.state().agentWorkspaceRevision;
   await assert.rejects(x.service.onboard({ botId: pending.id }), { code: 'AGENT_WORKSPACE_ALREADY_BOUND' });
   assert.deepEqual(x.state().bots.find(bot => bot.id === existing.id), existing);
@@ -377,10 +318,10 @@ test('migration rebind cannot take an installation already bound to another host
   assert.equal(x.calls.length, 0);
 });
 
-test('migration rebind rechecks deletion and desired profile after asynchronous native inspection', async t => {
+test('migration rebind rechecks deletion and desired profile after asynchronous native detection', async t => {
   for (const condition of ['deleted', 'profile', 'location']) {
     const x = fixture(t); const pending = migrated(x); const entered = deferred(), release = deferred();
-    x.setInspector(async () => { entered.resolve(); await release.promise; return { models: fixtureModels, modelStatus: 'live', quota: normalizeCodexQuota({ rateLimits: { primary: { usedPercent: 20 } } }), inspectedAt: new Date().toISOString() }; });
+    x.setScanDelay({ entered, release });
     const operation = x.service.onboard({ botId: pending.id }); await entered.promise;
     if (condition === 'deleted') x.setState({ ...x.state(), bots: x.state().bots.filter(bot => bot.id !== pending.id) });
     else if (condition === 'profile') pending.agentWorkspaceProfile.specialties.push('检测期间的新职责');
@@ -395,9 +336,9 @@ test('failed migration host commit keeps needsSetup and cannot execute core sett
   const x = fixture(t); const pending = migrated(x); const before = structuredClone(x.state()); x.setFailCommit(true);
   await assert.rejects(x.service.onboard({ botId: pending.id }), { code: 'AGENT_WORKSPACE_SAVE_FAILED' });
   assert.deepEqual(x.state(), before); assert.equal(pending.agentWorkspaceNeedsSetup, true);
-  const core = x.service.workspace.snapshot().bots.find(bot => bot.binding.agentId === 'codex');
-  assert.equal(core.model, 'fixture-model'); assert.equal(core.reasoningEffort, 'high');
-  await assert.rejects(x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('codex'), prompt: 'not committed' }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
+  const core = x.service.workspace.snapshot().bots.find(bot => bot.binding.agentId === 'claude');
+  assert.equal(core.model, null); assert.equal(core.reasoningEffort, null); assert.deepEqual(core.specialties, ['迁移审查']);
+  await assert.rejects(x.service.run({ botId: pending.id, cwd: x.dir, spec: native.getSpec('claude'), prompt: 'not committed' }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
   assert.equal(x.calls.length, 0);
   x.setFailCommit(false); await x.service.onboard({ botId: pending.id });
   assert.equal(x.state().bots.find(bot => bot.id === pending.id).agentWorkspaceNeedsSetup, false);

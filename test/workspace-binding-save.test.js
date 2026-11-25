@@ -37,8 +37,8 @@ function fixture() {
   // service, then serialize its renderer-normalized echo through the real
   // renderer function. Their property insertion order is intentionally real.
   const bound = AgentWorkspaceService.prototype._hostBot.call({ runtime: agents }, {
-    id: 'workspace_core', name: 'Codex', model: 'owned-model', reasoningEffort: null, specialties: [],
-    binding: { agentId: 'codex', agentInstanceId: 'agent_0123456789abcdef01234567' }
+    id: 'workspace_core', name: 'Claude Code', model: 'owned-model', reasoningEffort: null, specialties: [],
+    binding: { agentId: 'claude', agentInstanceId: 'agent_0123456789abcdef01234567' }
   }, { id: 'aw_owned-save-fixture' }, ordinary('worker'));
   initial.bots = [ordinary('brain'), bound];
   const rendererContext = vm.createContext({ window: { OpenBotAvatars: { normalize: value => value } } });
@@ -88,7 +88,7 @@ test('nested binding key order also has no authority change or corrective notifi
 
 test('one real binding correction converges after the renderer echo instead of scheduling an endless save loop', () => {
   const f = fixture(), incoming = f.normalized(f.context.currentState);
-  incoming.bots[1].agent.id = 'claude';
+  incoming.bots[1].agent.id = 'kimi';
   assert.equal(f.save(incoming).ok, true);
   assert.equal(f.pushes.length, 1, 'an actual executor correction still refreshes the UI');
   // state:changed → renderer normalizeBot → save. Bound the feedback pump so
@@ -102,12 +102,12 @@ test('one real binding correction converges after the renderer echo instead of s
   assert.equal(delivered, 1, 'only the actual correction should cause one renderer redraw/save');
   assert.equal(f.pushes.length, 1, 'the acknowledged, normalized echo must reach a stable state');
   assert.equal(f.saves.length, 2);
-  assert.equal(f.context.currentState.bots[1].agent.id, 'codex');
+  assert.equal(f.context.currentState.bots[1].agent.id, 'claude');
 });
 
 test('renderer attempts to change binding, execution mode or permissions remain corrected and notified', () => {
   const f = fixture(), before = copy(f.context.currentState.bots[1]), incoming = f.normalized(f.context.currentState);
-  Object.assign(incoming.bots[1], { agent: { id: 'claude', name: 'wrong executor', transport: 'acp' },
+  Object.assign(incoming.bots[1], { agent: { id: 'kimi', name: 'wrong executor', transport: 'acp' },
     workspaceBinding: { workspaceId: 'aw_wrong', botId: 'other', agentInstanceId: 'agent_' + 'b'.repeat(24) },
     toolsEnabled: true, executionLocation: 'node', nodeHostId: 'wrong-node' });
   assert.equal(f.save(incoming).ok, true);

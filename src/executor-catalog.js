@@ -116,9 +116,9 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
     const spec = runtime.getSpec(bot.agent.id);
     if (!spec) invalid();
     const transport = saved ? b.transport : bot.agent.transport || oldTransport(spec);
-    if (bot.agent.id === 'codex' && transport !== 'appserver') throw fail('CODEX_CLI_RETIRED', 'Codex 命令行方式已移除，请在执行器设置中切换为 Codex App Server 并选择账号');
+    const legacyCodexCliSaved = saved && bot.agent.id === 'codex' && transport === 'cli';
     const model = bot.agent.model || '';
-    if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport] ||
+    if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || (!spec[transport] && !legacyCodexCliSaved) ||
         saved && b.codexHomeMode !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' || b.codexHomeMode !== 'default' || b.codexHomeId !== undefined) ||
         transport === 'appserver' && (!saved || (!b.codexHomeId && b.codexHomeMode !== 'default')) ||
         saved && (bot.agent.transport && bot.agent.transport !== transport || b.model !== model) ||
@@ -333,7 +333,7 @@ class ExecutorCatalog {
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
     // Codex 只保留官方 App Server：`codex exec` 命令行方式已彻底移除。
-    if (id === 'codex' && transport !== 'appserver') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
+    if (id === 'codex' && transport === 'cli') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
     const wantDefaultHome = input.codexHomeMode === 'default' || purpose === 'switch' && input.codexHomeId === '';
     const homeId = wantDefaultHome ? '' : (input.codexHomeId === undefined && (purpose === 'run' || purpose === 'switch') ? bot?.executorBinding?.codexHomeId : input.codexHomeId);

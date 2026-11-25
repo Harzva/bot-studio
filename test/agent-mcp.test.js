@@ -59,7 +59,7 @@ for (const strategy of ['codex-cli', 'claude-cli']) test('admitted custom ' + st
 test('strategy selection retains native CLI defaults and rejects unsupported injection', () => {
   assert.equal(agents.agentMcpStrategy(agents.getSpec('codex'), 'appserver'), 'codex-cli');
   assert.equal(agents.agentMcpStrategy(agents.getSpec('pi'), 'appserver'), 'none');
-  for (const [id, strategy] of [['codex', 'codex-cli'], ['claude', 'claude-cli'], ['pi', 'none'], ['kimi', 'none']]) {
+  for (const [id, strategy] of [['codex', 'none'], ['claude', 'claude-cli'], ['pi', 'none'], ['kimi', 'none']]) {
     assert.equal(agents.agentMcpStrategy(agents.getSpec(id), 'cli'), strategy);
   }
   const spec = { id: 'unknown', cli: { args: [] }, adapter: { capabilities: { mcp: 'acp' } } };

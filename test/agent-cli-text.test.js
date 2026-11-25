@@ -76,23 +76,18 @@ test('unmarked adapters keep normal NDJSON extraction and protocol error semanti
   await assert.rejects(failure.run(), /owned protocol failure/);
 });
 
-test('Codex CLI retains native thread and usage receipts without inventing resume or actual model', async t => {
+test('Codex-shaped CLI thread and usage events never become native receipts; Codex itself is App Server only', async t => {
   const events = [{ type: 'thread.started', thread_id: 'native-thread-123' },
     { type: 'item.completed', item: { type: 'agent_message', text: 'real protocol-shaped fixture' } },
     { type: 'turn.completed', usage: { input_tokens: 12, cached_input_tokens: 4, output_tokens: 3, unsafe: 'ignored' } }];
   const x = fixture(t, 'process.stdout.write(' + JSON.stringify(events.map(value => JSON.stringify(value)).join('\n') + '\n') + ');', { text: false });
-  x.spec.id = 'codex';
   const result = await x.run();
-  assert.equal(result.sessionId, 'native-thread-123'); assert.equal(result.sessionEvidence, 'codex-thread-started');
-  assert.equal(result.sessionMode, 'oneshot'); assert.equal(result.resumed, false); assert.equal(result.reportedModel, undefined);
-  assert.deepEqual(result.usage, { input_tokens: 12, cached_input_tokens: 4, output_tokens: 3, evidence: 'codex-turn-completed' });
-  x.spec.id = 'kimi'; assert.equal((await x.run()).sessionId, null);
-});
-
-test('Codex native session receipt survives an actual child failure without making the execution successful', async t => {
-  const x = fixture(t, 'process.stdout.write(JSON.stringify({type:"thread.started",thread_id:"failed-native-thread"})+"\\n");process.stderr.write("failed");process.exitCode=2;', { text: false });
-  x.spec.id = 'codex';
-  await assert.rejects(x.run(), error => error.nativeEvidence?.sessionId === 'failed-native-thread' && /code 2/.test(error.message));
+  assert.equal(result.text, 'real protocol-shaped fixture');
+  assert.equal(result.sessionId, null); assert.equal(result.reportedModel, undefined);
+  let spawns = 0;
+  await assert.rejects(runAgent({ spec: getSpec('codex'), bin: process.execPath, cwd: x.dir, prompt: 'owned-text-fixture', timeoutMs: 5000,
+    spawn: () => { spawns++; throw new Error('must not spawn'); } }), { code: 'CODEX_APPSERVER_REQUIRED' });
+  assert.equal(spawns, 0);
 });
 
 test('Gemini CLI parses pretty-printed JSON response field and reports JSON error cleanly', async t => {

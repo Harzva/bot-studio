@@ -13,12 +13,12 @@ const { unknownQuota } = require('../src/agent-workspace/quota.cjs');
 function fixture(t, { oldCore = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-executor-workspace-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const ids = ['codex', 'kimi'], bins = {};
+  const ids = ['claude', 'kimi'], bins = {};
   for (const id of ids) { bins[id] = path.join(root, id); fs.writeFileSync(bins[id], '#!/bin/sh\nexit 1\n', { mode: 0o700 }); }
-  const env = { PATH: root, HOME: path.join(root, 'owned-home'), CODEX_HOME: path.join(root, 'owned-codex') };
-  const runtime = { CATALOG: ids.map(id => native.getSpec(id)), getSpec: native.getSpec,
-    detectAgents: async () => ids.map(id => ({ id, name: id, installed: true, path: bins[id], version: 'fixture',
-      authentication: 'authenticated', verification: { liveTask: 'verified' }, transports: { cli: true, acp: false } })) };
+  const env = { PATH: root, HOME: path.join(root, 'owned-home') };
+  const runtime = { CATALOG: [...ids, 'codex'].map(id => native.getSpec(id)), getSpec: native.getSpec,
+    detectAgents: async () => [...ids, 'codex'].map(id => ({ id, name: id, installed: true, path: bins[id] || root, version: 'fixture',
+      authentication: 'authenticated', verification: { liveTask: 'verified' }, transports: { cli: id !== 'codex', acp: false } })) };
   let state = { primaryBotId: 'owner', activeId: 'owner', bots: [{ id: 'owner', model: 'api-model', name: 'Original', messages: ['keep'] }] }, busy = false;
   const descriptionCalls = [], shared = new ExecutorCatalog({ runtime, env });
   const catalog = { describe(id) { descriptionCalls.push(id); return shared.describe(id); } };
@@ -36,10 +36,11 @@ function fixture(t, { oldCore = false } = {}) {
 }
 
 test('new native mappings use shared ACP preference, initialize coherent binding and keep detection trust unknown', async t => {
-  const x = fixture(t), first = await x.service.onboard(), kimi = x.bot('kimi'), codex = x.bot('codex');
-  assert.equal(first.created, 2); assert.equal(kimi.agent.transport, 'acp'); assert.equal(codex.agent.transport, 'cli');
+  const x = fixture(t), first = await x.service.onboard(), kimi = x.bot('kimi'), claude = x.bot('claude');
+  assert.equal(first.created, 2); assert.equal(kimi.agent.transport, 'acp'); assert.equal(claude.agent.transport, 'cli');
+  assert.equal(x.bot('codex'), undefined);
   assert.deepEqual(kimi.executorBinding, { schema: 1, executorId: 'agent:kimi', transport: 'acp', model: '', revision: 0, generation: 0 });
-  assert.ok(x.descriptionCalls.includes('agent:kimi')); assert.ok(x.descriptionCalls.includes('agent:codex'));
+  assert.ok(x.descriptionCalls.includes('agent:kimi')); assert.ok(x.descriptionCalls.includes('agent:claude'));
   const row = first.agents.find(row => row.id === 'kimi');
   assert.equal(row.preferredTransport, 'acp'); assert.equal(row.capabilities.resume, x.shared.describe('agent:kimi').capabilities.resume);
   assert.equal(row.features.session, 'acp-negotiated');
@@ -70,39 +71,39 @@ test('switched executor origin reserves old mapping without reclaiming or duplic
   await assert.rejects(x.service.onboard({ botId: originalId }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
 });
 
-test('model and reasoning changes update both bindings once and preserve existing outcome/checkpoint', async t => {
-  const x = fixture(t); await x.service.onboard(); const id = x.bot('codex').id;
+test('workspace configuration preserves existing outcome/checkpoint and rejects unsupported model edits', async t => {
+  const x = fixture(t); await x.service.onboard(); const id = x.bot('claude').id;
   x.mutate(s => { const b = s.bots.find(b => b.id === id); b.executorBinding.revision = 4; b.executorBinding.generation = 2;
     b.executorState = { status: 'idle', checkpoint: { sha256: 'retained' }, receipt: { runId: 'finished' } }; });
-  const priorOutcome = structuredClone(x.bot('codex').executorState);
-  await x.service.configure({ botId: id, model: 'model-a', reasoningEffort: 'low' });
-  let b = x.bot('codex'); assert.equal(b.agent.model, 'model-a'); assert.equal(b.executorBinding.model, 'model-a');
-  assert.equal(b.executorBinding.revision, 5); assert.equal(b.executorBinding.generation, 3); assert.deepEqual(b.executorState, priorOutcome);
-  await x.service.configure({ botId: id, model: 'model-a', reasoningEffort: 'low' }); assert.equal(x.bot('codex').executorBinding.revision, 5);
-  await x.service.configure({ botId: id, specialties: ['new descriptive specialty'] }); assert.equal(x.bot('codex').executorBinding.revision, 5);
-  await x.service.configure({ botId: id, model: 'model-a', reasoningEffort: 'high' }); assert.equal(x.bot('codex').executorBinding.revision, 6);
-  await x.service.configure({ botId: id, model: 'model-b', reasoningEffort: 'low' }); assert.equal(x.bot('codex').executorBinding.revision, 7);
-  assert.equal(x.service.validateNative(id, { model: 'model-b', transport: 'cli' }), true);
+  const priorOutcome = structuredClone(x.bot('claude').executorState);
+  await assert.rejects(x.service.configure({ botId: id, model: 'model-a', reasoningEffort: 'low' }), { code: 'SETTINGS_UNSUPPORTED' });
+  await x.service.configure({ botId: id, specialties: ['new descriptive specialty'] });
+  const b = x.bot('claude');
+  assert.deepEqual(b.agentWorkspaceProfile.specialties, ['new descriptive specialty']);
+  assert.equal(b.executorBinding.revision, 4);
+  assert.deepEqual(b.executorState, priorOutcome);
+  assert.equal(x.service.validateNative(id, { transport: 'cli' }), true);
 });
 
 test('busy and unknown outcomes block workspace configuration before any core write', async t => {
-  const x = fixture(t); await x.service.onboard(); const id = x.bot('codex').id;
+  const x = fixture(t); await x.service.onboard(); const id = x.bot('claude').id;
   const before = fs.readFileSync(x.service.workspace.store.file, 'utf8'); x.busy(true);
-  await assert.rejects(x.service.configure({ botId: id, model: 'model-a' }), { code: 'AGENT_WORKSPACE_BUSY' });
+  await assert.rejects(x.service.configure({ botId: id, specialties: ['blocked'] }), { code: 'AGENT_WORKSPACE_BUSY' });
   assert.equal(fs.readFileSync(x.service.workspace.store.file, 'utf8'), before); x.busy(false);
   for (const status of ['unknown', 'running']) {
     x.mutate(s => { s.bots.find(b => b.id === id).executorState = { status, runId: 'unresolved' }; });
-    await assert.rejects(x.service.configure({ botId: id, model: 'model-a' }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+    await assert.rejects(x.service.configure({ botId: id, specialties: ['blocked'] }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
     assert.equal(fs.readFileSync(x.service.workspace.store.file, 'utf8'), before);
   }
 });
 
 test('onboarding cannot repair a changed configuration over unknown state or inconsistent explicit binding', async t => {
-  const x = fixture(t); await x.service.onboard(); const bot = x.bot('codex');
-  x.service.workspace.configure(bot.workspaceBinding.botId, { model: 'model-a' });
+  const x = fixture(t); await x.service.onboard(); const bot = x.bot('claude');
+  const initialSpecialties = structuredClone(bot.agentWorkspaceProfile.specialties);
+  x.service.workspace.configure(bot.workspaceBinding.botId, { specialties: ['drifted'] });
   x.mutate(s => { s.bots.find(b => b.id === bot.id).executorState = { status: 'unknown', runId: 'uncertain' }; });
   await assert.rejects(x.service.onboard(), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
-  assert.equal(x.bot('codex').agent.model, ''); assert.equal(x.bot('codex').executorState.status, 'unknown');
+  assert.deepEqual(x.bot('claude').agentWorkspaceProfile.specialties, initialSpecialties); assert.equal(x.bot('claude').executorState.status, 'unknown');
   x.mutate(s => { const b = s.bots.find(b => b.id === bot.id); b.executorState.status = 'idle'; b.executorBinding.executorId = 'agent:kimi'; });
   await assert.rejects(x.service.onboard(), { code: 'EXECUTOR_BINDING_INVALID' });
   assert.throws(() => x.service.validateNative(bot.id), { code: 'AGENT_WORKSPACE_CONFIG_MISMATCH' });

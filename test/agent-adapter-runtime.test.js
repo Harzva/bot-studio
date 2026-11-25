@@ -61,14 +61,16 @@ test('approved registry extension executes its declared CLI and explicit model a
   assert.equal(inventory.capabilities.negotiated.cli, 'unknown', 'execution does not rewrite declaration inventory as a measured probe');
 });
 
-test('existing Codex/Claude/Pi ordinary CLI argv and empty-tool semantics remain unchanged', async t => {
+test('existing Claude/Pi ordinary CLI argv and empty-tool semantics remain unchanged; Codex is App Server only', async t => {
   const f = fixture(t);
-  for (const id of ['codex', 'claude', 'pi']) {
+  for (const id of ['claude', 'pi']) {
     const spec = agents.getSpec(id), expected = agents.buildCliArgs(spec, f.options.prompt);
     await agents.runAgent({ ...f.options, spec, transport: 'cli', mcpServers: [] });
     assert.deepEqual(f.spawned.at(-1).args, expected);
   }
-  assert.equal(f.spawned.length, 3);
+  assert.equal(f.spawned.length, 2);
+  await assert.rejects(agents.runAgent({ ...f.options, spec: agents.getSpec('codex'), transport: 'cli', mcpServers: [] }), { code: 'CODEX_APPSERVER_REQUIRED' });
+  assert.equal(f.spawned.length, 2, 'Codex never spawns a CLI process');
 });
 
 test('CLI protocol-terminal overflow is recognized without replay or a persistent session', async t => {

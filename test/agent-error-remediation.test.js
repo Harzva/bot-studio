@@ -165,23 +165,27 @@ test('diagnoseAgentFailure and formatDelegatedTaskFailureBody produce 3 concrete
 test('agents.js runCli attaches AGENT_AUTH_REQUIRED remediation metadata on 401 exit', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-agent-remediation-'));
   try {
-    const fakeBin = path.join(tmpDir, 'fake-codex-401.js');
+    const fakeBin = path.join(tmpDir, 'fake-claude-401.js');
     fs.writeFileSync(
       fakeBin,
       `#!${process.execPath}\nprocess.stderr.write('unexpected status 401 Unauthorized: Missing bearer [REDACTED]\\n');\nprocess.exit(1);\n`,
       { mode: 0o755 }
     );
-    const spec = { ...getSpec('codex'), id: 'codex', bin: fakeBin };
+    const spec = { ...getSpec('claude'), id: 'claude', bin: fakeBin };
     await assert.rejects(
       runAgent({ spec, bin: fakeBin, transport: 'cli', prompt: 'hello', cwd: tmpDir, env: process.env }),
       err => {
         assert.match(err.message, /^智能体退出（code 1）/);
         assert.equal(err.code, 'AGENT_AUTH_REQUIRED');
         assert.equal(err.remediation?.category, 'auth_401');
-        assert.equal(err.remediation?.loginCommand, 'codex login');
-        assert.equal(err.remediation?.supportsCodexLogin, true);
+        assert.equal(err.remediation?.loginCommand, 'claude login');
+        assert.equal(err.remediation?.supportsCodexLogin, false);
         return true;
       }
+    );
+    await assert.rejects(
+      runAgent({ spec: { ...getSpec('codex'), bin: fakeBin }, bin: fakeBin, transport: 'cli', prompt: 'hello', cwd: tmpDir, env: process.env }),
+      { code: 'CODEX_APPSERVER_REQUIRED' }
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

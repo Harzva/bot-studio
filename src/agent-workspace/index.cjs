@@ -195,7 +195,6 @@ class AgentWorkspace {
       if (quota.state === 'unknown' || quota.state === 'stale') onStatus?.('额度未知或已过期；本地智能体会自行核验账户额度');
       const spec = structuredClone(this.runtime.getSpec(current.binding.agentId));
       if (!spec) throw fail('AGENT_UNAVAILABLE', '适配器不可用');
-      if (current.binding.agentId === 'codex' && current.reasoningEffort != null) spec.cli.args.push('-c', 'model_reasoning_effort=' + JSON.stringify(current.reasoningEffort));
       // No arbitrary env, executable, cwd or permission override is accepted from task input.
       let result;
       try {

@@ -23,8 +23,12 @@ function directory(t) {
 
 test('legacy catalog wraps all existing transports without claiming a successful handshake', () => {
   const registry = createRegistry({ builtinSpecs: CATALOG });
-  assert.equal(registry.list().length, CATALOG.length);
-  for (const spec of CATALOG) {
+  // App Server-only built-ins (Codex) have no CLI/ACP transport to wrap; their IDs stay reserved.
+  const appServerOnly = CATALOG.filter(spec => !spec.cli && !spec.acp && spec.appserver);
+  assert.deepEqual(appServerOnly.map(spec => spec.id), ['codex']);
+  for (const spec of appServerOnly) assert.equal(registry.get(spec.id), null);
+  assert.equal(registry.list().length, CATALOG.length - appServerOnly.length);
+  for (const spec of CATALOG.filter(item => !appServerOnly.includes(item))) {
     const manifest = registry.get(spec.id), runtime = registry.toRuntimeSpec(spec.id);
     assert.deepEqual(runtime.cli, spec.cli || null);
     assert.deepEqual(runtime.acp, spec.acp || null);
@@ -45,8 +49,10 @@ test('registration requires an explicitly approved local profile and cannot repl
   const installed = registry.register(profile(), approved);
   assert.equal(installed.id, 'owned-agent');
   assert.throws(() => registry.register(profile(), approved), { code: 'ADAPTER_COLLISION' });
-  assert.throws(() => registry.register(profile('codex'), approved), { code: 'ADAPTER_COLLISION' });
-  assert.equal(registry.get('codex').command, 'codex');
+  assert.throws(() => registry.register(profile('codex'), approved), { code: 'ADAPTER_COLLISION' }, 'App Server-only Codex ID stays reserved');
+  assert.equal(registry.get('codex'), null);
+  assert.throws(() => registry.register(profile('claude'), approved), { code: 'ADAPTER_COLLISION' });
+  assert.equal(registry.get('claude').command, 'claude');
 });
 
 test('registry results are immutable copies and runtime argument edits do not mutate the registry', () => {

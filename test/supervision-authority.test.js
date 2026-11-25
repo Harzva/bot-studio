@@ -12,7 +12,7 @@ function fixture(t,options={}){
  const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'openbot-delegated-supervisor-')));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
  let state={primaryBotId:'brain',activeSpaceId:'keep-space',bots:[{id:'brain',model:'m'},
   {id:'supervisor',model:'m',toolsEnabled:true,permissionRevision:0,messages:[],memory:{profile:'OWNER PRIVATE'}},
-  {id:'worker',agent:{id:'codex',transport:'cli'},persona:'PRIVATE PERSONA',messages:[{text:'PRIVATE CHAT'}],summary:{text:'PRIVATE SUMMARY'},memory:{profile:'PRIVATE PROFILE',journal:[{text:'PRIVATE JOURNAL'}]},files:[{content:'PRIVATE FILE'}]}]};
+  {id:'worker',agent:{id:'claude',transport:'cli'},persona:'PRIVATE PERSONA',messages:[{text:'PRIVATE CHAT'}],summary:{text:'PRIVATE SUMMARY'},memory:{profile:'PRIVATE PROFILE',journal:[{text:'PRIVATE JOURNAL'}]},files:[{content:'PRIVATE FILE'}]}]};
  const store=new Store(home);assert(store.save(state).ok);let host;const controllers=[];
  const authority=createSupervisionAuthority({getState:()=>state,commitState:next=>{const saved=store.save(next);if(saved.ok)state=next;return saved;},onRevoke:id=>{host?.revokeOwner(id);controllers.forEach(c=>c.abort());}});
  const calls=[];const board=new TaskBoard({persist:list=>require('../src/persistence').writeJson(path.join(home,'tasks.json'),{tasks:list}),notify:(task,extra)=>{if(extra?.final)host?.notify(task);},runner:task=>{calls.push(task);return options.runner?options.runner(task):new Promise(()=>{});}});
