@@ -137,20 +137,27 @@ function discoverRuntimeApiRoutes(runtime, bot) {
   return { routes, dirs };
 }
 
+function allowedProviderMatcher(bot) {
+  const policy = normalizeRoutingPolicy(null, bot);
+  const allowed = policy.allowedProviderIds.length ? new Set(policy.allowedProviderIds) : null;
+  return pid => !allowed || (Boolean(pid) && allowed.has(pid));
+}
+
 function resolveGroupApiTarget(runtime, bot, rawModel, effective, tempPart) {
+  const isAllowed = allowedProviderMatcher(bot);
   const explicitProvider = typeof bot.providerId === 'string' ? bot.providerId.trim() : '';
-  if (explicitProvider && effective.apiKey && effective.baseUrl && isMagpieRoute({ providerId: explicitProvider, baseUrl: effective.baseUrl })) {
+  const effectiveProviderId = explicitProvider || String(effective.profileId || '').trim();
+  if (explicitProvider && isAllowed(explicitProvider) && effective.apiKey && effective.baseUrl &&
+      isMagpieRoute({ providerId: explicitProvider, baseUrl: effective.baseUrl })) {
     return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel, providerId: explicitProvider, ...tempPart };
   }
   const { routes, dirs } = discoverRuntimeApiRoutes(runtime, bot);
-  const policy = normalizeRoutingPolicy(null, bot);
-  const allowed = policy.allowedProviderIds.length ? new Set(policy.allowedProviderIds) : null;
   for (const dir of dirs) {
     if (!dir) continue;
     for (const cp of readCustomProvidersSafe(dir)) {
       if (!cp || typeof cp.baseUrl !== 'string' || !isLoopbackTrustedUrl(cp.baseUrl)) continue;
       const providerId = cp.id || 'magpie';
-      if (allowed && !allowed.has(providerId)) continue;
+      if (!isAllowed(providerId)) continue;
       const models = Array.isArray(cp.models) ? cp.models : [];
       if (models.some(m => m && m.id === rawModel)) {
         return {
@@ -171,8 +178,9 @@ function resolveGroupApiTarget(runtime, bot, rawModel, effective, tempPart) {
   if (magpieRoute) {
     return { apiKey: magpieRoute.apiKey, baseUrl: magpieRoute.baseUrl, model: rawModel, providerId: magpieRoute.providerId || 'magpie', ...tempPart };
   }
-  if (effective.apiKey && effective.baseUrl && isMagpieRoute({ providerId: explicitProvider || effective.profileId, baseUrl: effective.baseUrl })) {
-    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel, providerId: explicitProvider || effective.profileId || 'magpie', ...tempPart };
+  if (isAllowed(effectiveProviderId) && effective.apiKey && effective.baseUrl &&
+      isMagpieRoute({ providerId: effectiveProviderId, baseUrl: effective.baseUrl })) {
+    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel, providerId: effectiveProviderId || 'magpie', ...tempPart };
   }
   // No Magpie/group gateway exists: fall back to the guaranteed backstop or a concrete non-group profile,
   // never forwarding literal group/* model names to DeepSeek or incompatible upstream endpoints.
@@ -181,15 +189,19 @@ function resolveGroupApiTarget(runtime, bot, rawModel, effective, tempPart) {
   if (backstop) {
     return { apiKey: backstop.apiKey, baseUrl: backstop.baseUrl, model: backstop.model, providerId: backstop.providerId || '', ...tempPart };
   }
-  if (effective.apiKey && effective.baseUrl && /api\.deepseek\.com/i.test(effective.baseUrl)) {
-    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+  if (isAllowed(effectiveProviderId) && effective.apiKey && effective.baseUrl && /api\.deepseek\.com/i.test(effective.baseUrl)) {
+    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: effectiveProviderId, ...tempPart };
   }
-  return { apiKey: effective.apiKey || '', baseUrl: effective.baseUrl || '', model: '', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+  return { apiKey: '', baseUrl: '', model: '', providerId: '' };
 }
 
 function resolveAutoApiTarget(runtime, bot, effective, tempPart) {
+  const isAllowed = allowedProviderMatcher(bot);
   const { routes } = discoverRuntimeApiRoutes(runtime, bot);
-  const picked = routes.find(r => r.apiKey && r.baseUrl && r.model && r.model.toLowerCase() !== 'auto' && r.model !== 'custom');
+  const picked = routes.find(r =>
+    r.apiKey && r.baseUrl && r.model &&
+    (isConcreteModelName(r.model) || (isMagpieRoute(r) && /^group\//i.test(r.model)))
+  );
   if (picked) {
     return {
       apiKey: picked.apiKey,
@@ -200,15 +212,16 @@ function resolveAutoApiTarget(runtime, bot, effective, tempPart) {
     };
   }
   const explicitProvider = typeof bot.providerId === 'string' ? bot.providerId.trim() : '';
-  if (effective.apiKey && effective.baseUrl) {
+  const effectiveProviderId = explicitProvider || String(effective.profileId || '').trim();
+  if (isAllowed(effectiveProviderId) && effective.apiKey && effective.baseUrl) {
     if (/api\.deepseek\.com/i.test(effective.baseUrl)) {
-      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: effectiveProviderId, ...tempPart };
     }
-    if (isMagpieRoute({ providerId: explicitProvider || effective.profileId, baseUrl: effective.baseUrl })) {
-      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'group/omini-auto', providerId: explicitProvider || effective.profileId || 'magpie', ...tempPart };
+    if (isMagpieRoute({ providerId: effectiveProviderId, baseUrl: effective.baseUrl })) {
+      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'group/omini-auto', providerId: effectiveProviderId || 'magpie', ...tempPart };
     }
   }
-  return { apiKey: effective.apiKey || '', baseUrl: effective.baseUrl || '', model: '', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+  return { apiKey: '', baseUrl: '', model: '', providerId: '' };
 }
 
 class ExternalExecutor {
