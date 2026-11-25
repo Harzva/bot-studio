@@ -15228,6 +15228,116 @@ function registerIpc() {
     }
   });
 
+  const botForgeSync = require('./src/bot-forge-sync');
+
+  handle('bot-forge:preview-sync', async (_event, input) => {
+    try {
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const spaceId = payload.spaceId || 'personal';
+      const bot = botById(botId);
+      if (!bot) {
+        throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      if (!isBotPersonalLocalForSkills(bot, { spaceId })) {
+        throw Object.assign(new Error('仅本机个人 Bot 支持审查 bot-forge 暂存升级'), { code: 'BOT_FORGE_SCOPE_FORBIDDEN' });
+      }
+      let stageDir = typeof payload.stageDir === 'string' ? payload.stageDir.trim() : '';
+      if (payload.pick === true) {
+        const picked = await dialog.showOpenDialog(win, {
+          title: '选择 bot-forge 暂存输出目录',
+          properties: ['openDirectory']
+        });
+        if (picked.canceled || !picked.filePaths?.length) {
+          return { ok: false, canceled: true };
+        }
+        stageDir = picked.filePaths[0];
+      }
+      return botForgeSync.previewBotForgeSync({
+        bot,
+        stageDir,
+        userDataDir: app.getPath('userData'),
+        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
+      });
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'BOT_FORGE_PREVIEW_FAILED', '读取 bot-forge 升级预览失败');
+    }
+  });
+
+  handle('bot-forge:apply-sync', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const bot = botById(botId);
+      if (!bot) {
+        throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      if (!isBotPersonalLocalForSkills(bot, { spaceId: payload.spaceId || 'personal' })) {
+        throw Object.assign(new Error('仅本机个人 Bot 支持应用 bot-forge 升级'), { code: 'BOT_FORGE_SCOPE_FORBIDDEN' });
+      }
+      const userDataDir = app.getPath('userData');
+      const applied = botForgeSync.applyBotForgeSync({
+        bot,
+        stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
+        userDataDir,
+        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : '',
+        includePersona: payload.includePersona !== false,
+        selectedSkillIds: Array.isArray(payload.selectedSkillIds) ? payload.selectedSkillIds : null
+      });
+      persistSkillStateMutation(botId, () => applied.patch);
+      const updatedBot = botById(botId);
+      const preview = botForgeSync.previewBotForgeSync({
+        bot: updatedBot,
+        stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
+        userDataDir,
+        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
+      });
+      const skillsSnapshot = await listBotSkillsForMain({ botId, spaceId: 'personal' });
+      return { ok: true, summary: applied.summary, preview, skillsSnapshot };
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'BOT_FORGE_APPLY_FAILED', '合入 bot-forge 升级失败');
+    }
+  });
+
+  handle('bot-forge:rollback-sync', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const bot = botById(botId);
+      if (!bot) {
+        throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      if (!isBotPersonalLocalForSkills(bot, { spaceId: payload.spaceId || 'personal' })) {
+        throw Object.assign(new Error('仅本机个人 Bot 支持回退 bot-forge 升级'), { code: 'BOT_FORGE_SCOPE_FORBIDDEN' });
+      }
+      const userDataDir = app.getPath('userData');
+      const rolled = botForgeSync.rollbackBotForgeSync({ botId, userDataDir });
+      persistSkillStateMutation(botId, () => rolled.patch);
+      const updatedBot = botById(botId);
+      const preview = botForgeSync.previewBotForgeSync({
+        bot: updatedBot,
+        stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
+        userDataDir,
+        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
+      });
+      const skillsSnapshot = await listBotSkillsForMain({ botId, spaceId: 'personal' });
+      return { ok: true, capturedAt: rolled.capturedAt, preview, skillsSnapshot };
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'BOT_FORGE_ROLLBACK_FAILED', '回退 bot-forge 升级失败');
+    }
+  });
+
   handle('sop-playbooks:list', (_event, request) => {
     try {
       assertExecutionOpen();

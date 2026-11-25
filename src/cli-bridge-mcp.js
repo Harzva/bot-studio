@@ -53,7 +53,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     + '先 openbot_bots 确认可用 Bot；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
   server.registerTool('openbot_bots', {
     title: 'OpenBot Bot 列表',
-    description: '列出本机 OpenBot 的 Bot 及其可用性（available/reason）。派发前先用它确认目标 Bot 名字。',
+    description: '列出本机 OpenBot 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。派发前先用它确认最匹配领域的目标 Bot。',
     inputSchema: z.object({}).strict(),
   }, async () => {
     const { bots } = await resolved.call('GET', '/v1/bots');

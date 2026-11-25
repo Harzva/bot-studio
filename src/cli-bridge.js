@@ -12,6 +12,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { timingSafeEqual } = require('node:crypto');
 const { writeJson, validBotId } = require('./persistence');
+const { slugifySkill } = require('./bot-skill-registry');
 const { digest, resolveOwnerKind, ROUTER_VERSION } = require('./bot-service-contract');
 const {
   MAX_DELEGATION_DEPTH,
@@ -28,6 +29,45 @@ const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 const WORKBENCH_INPUT = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
+
+function summarizeBotCapabilities(bot) {
+  const title = typeof bot?.title === 'string' ? bot.title.trim().slice(0, 80) : '';
+  const persona = typeof bot?.persona === 'string' ? bot.persona : '';
+  const forgeBlockMatch = persona.match(/<!--\s*BOT-FORGE:BEGIN\s+[^>]+-->([\s\S]*?)<!--\s*BOT-FORGE:END\s+[^>]+-->/);
+  const routeMatch = forgeBlockMatch
+    ? forgeBlockMatch[1].match(/(?:^|\n)\s*职责路由[：:]\s*([^\n]+)/)
+    : null;
+  const capabilitySummary = routeMatch
+    ? routeMatch[1].replace(/\s+/g, ' ').trim().slice(0, 180)
+    : title;
+
+  const disabledSlugs = new Set(
+    (Array.isArray(bot?.disabledSkillIds) ? bot.disabledSkillIds : [])
+      .map(x => slugifySkill(String(x || '')))
+      .filter(Boolean)
+  );
+  const rawSkills = Array.isArray(bot?.skills) ? bot.skills : [];
+  const enabledSkills = [];
+  for (const s of rawSkills) {
+    if (!s || typeof s !== 'object') continue;
+    const rawSlug = String(s.slug || s.id || s.name || '').trim();
+    if (!rawSlug) continue;
+    const slug = slugifySkill(rawSlug);
+    if (disabledSlugs.has(slug)) continue;
+    enabledSkills.push({
+      id: String(s.id || slug),
+      slug,
+      name: String(s.name || slug).trim().slice(0, 40),
+      summary: String(s.desc || s.description || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    });
+  }
+  return {
+    title,
+    capabilitySummary,
+    skillCount: enabledSkills.length,
+    skills: enabledSkills.slice(0, 16)
+  };
+}
 const SUBAGENT_NAMESPACE = 'cli-subagent';
 const OWNER_SCOPE = 'local:desktop-owner';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -163,14 +203,29 @@ class CliBridge {
   }
 
   bots(principal = { kind: 'owner' }) {
-    return (this.getState().bots || []).map(bot => ({ id: bot.id, name: bot.name || bot.id,
-      harness: bot.harness || '', model: bot.model || '', providerId: bot.providerId || '',
-      agentId: bot.agent?.id || null, nativeModel: bot.agent?.model || '', executionLocation: bot.executionLocation || 'local',
-      textAvailable: !this.availabilityOf(bot), workspaceAvailable: principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
-      available: !this.availabilityOf(bot) || principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
-      reason: this.availabilityOf(bot) || null,
-      workspacePolicy: principal.kind === 'owner' ? 'owner-only; existing directory; saved native model; preflight required' : 'text-only; native workspace unavailable',
-      workspaceSessionMode: principal.kind === 'owner' && bot.agent?.id ? (bot.workspaceBinding ? 'existing-workspace-lane' : 'oneshot') : null }));
+    return (this.getState().bots || []).map(bot => {
+      const caps = summarizeBotCapabilities(bot);
+      return {
+        id: bot.id,
+        name: bot.name || bot.id,
+        title: caps.title,
+        capabilitySummary: caps.capabilitySummary,
+        skillCount: caps.skillCount,
+        skills: caps.skills,
+        harness: bot.harness || '',
+        model: bot.model || '',
+        providerId: bot.providerId || '',
+        agentId: bot.agent?.id || null,
+        nativeModel: bot.agent?.model || '',
+        executionLocation: bot.executionLocation || 'local',
+        textAvailable: !this.availabilityOf(bot),
+        workspaceAvailable: principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
+        available: !this.availabilityOf(bot) || principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
+        reason: this.availabilityOf(bot) || null,
+        workspacePolicy: principal.kind === 'owner' ? 'owner-only; existing directory; saved native model; preflight required' : 'text-only; native workspace unavailable',
+        workspaceSessionMode: principal.kind === 'owner' && bot.agent?.id ? (bot.workspaceBinding ? 'existing-workspace-lane' : 'oneshot') : null
+      };
+    });
   }
 
   resolveBot(reference) {

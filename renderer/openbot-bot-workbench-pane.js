@@ -926,10 +926,20 @@
     addLocalSkillBtn.className='btn bot-workbench-skill-add-btn';
     addLocalSkillBtn.setAttribute('aria-expanded','false');
     addLocalSkillBtn.hidden=true;
+    var forgeSeq=0, forgeOpen=false, forgeBusy=false, forgeData=null, forgeError='', forgeStageDir='', forgeSelectedRole='', forgeIncludePersona=true, forgeCheckedSkills=Object.create(null);
+    var forgeReviewBtn=button(tr('审查 bot-forge 升级','Review bot-forge sync'),'workbench-bot-forge-review',function(){
+      forgeOpen=!forgeOpen;
+      forgeReviewBtn.setAttribute('aria-expanded',String(forgeOpen));
+      renderForgePanel();
+      if(forgeOpen)void loadForgePreview({pick:false});
+    });
+    forgeReviewBtn.className='btn bot-workbench-forge-trigger-btn';
+    forgeReviewBtn.setAttribute('aria-expanded','false');
+    forgeReviewBtn.hidden=true;
     var skillsHead=element('div'), skillsHeadActions=element('div');
     skillsHead.className='bot-workbench-skills-head';
     skillsHeadActions.className='bot-workbench-skills-head-actions';
-    skillsHeadActions.append(addLocalSkillBtn,manageSkillsBtn);
+    skillsHeadActions.append(addLocalSkillBtn,forgeReviewBtn,manageSkillsBtn);
     skillsHead.append(element('h3',tr('已启用手艺','Enabled skills')),skillsHeadActions);
     var skillsStatusRow=element('div'), skillsStatus=element('p','');
     skillsStatusRow.className='bot-workbench-skills-status-row';
@@ -938,6 +948,26 @@
     var skillsRetryBtn=button(tr('重试','Retry'),'workbench-skills-retry',function(){if(current&&visible)void loadBotSkills();});
     skillsRetryBtn.hidden=true;
     skillsStatusRow.append(skillsStatus,skillsRetryBtn);
+
+    var forgePanel=element('div'); forgePanel.className='bot-workbench-forge-panel'; forgePanel.hidden=true;
+    var forgeToolbar=element('div'); forgeToolbar.className='bot-workbench-forge-toolbar';
+    var forgeTitle=element('span',tr('bot-forge 增量升级审查','bot-forge Sync Review')); forgeTitle.className='bot-workbench-forge-title';
+    var forgeToolbarActions=element('div'); forgeToolbarActions.className='bot-workbench-forge-toolbar-actions';
+    var forgePickBtn=button(tr('选择暂存目录…','Pick folder…'),'workbench-bot-forge-pick',function(){void loadForgePreview({pick:true});});
+    forgePickBtn.className='btn bot-workbench-forge-mini-btn';
+    var forgeRefreshBtn=button(tr('只读刷新','Refresh'),'workbench-bot-forge-refresh',function(){void loadForgePreview({pick:false});});
+    forgeRefreshBtn.className='btn bot-workbench-forge-mini-btn';
+    var forgeCloseBtn=button(tr('关闭','Close'),'workbench-bot-forge-close',function(){
+      forgeOpen=false;
+      forgeReviewBtn.setAttribute('aria-expanded','false');
+      renderForgePanel();
+    });
+    forgeCloseBtn.className='btn bot-workbench-forge-mini-btn';
+    forgeToolbarActions.append(forgePickBtn,forgeRefreshBtn,forgeCloseBtn);
+    forgeToolbar.append(forgeTitle,forgeToolbarActions);
+    var forgeStatus=element('p',''); forgeStatus.className='bot-workbench-forge-status'; forgeStatus.setAttribute('role','status');
+    var forgeBody=element('div'); forgeBody.className='bot-workbench-forge-body';
+    forgePanel.append(forgeToolbar,forgeStatus,forgeBody);
     var poolPicker=element('div'); poolPicker.className='bot-workbench-skill-pool-picker'; poolPicker.hidden=true;
     var poolSearch=document.createElement('input');
     poolSearch.type='search';
@@ -962,8 +992,247 @@
     skillsActions.append(syncSkillsBtn,skillSyncForceBtn);
     moreToolsDetails.append(moreToolsSummary,skillsActions,skillSyncStatus);
     moreToolsDetails.hidden=typeof bridge?.syncCanonicalSkills!=='function';
-    skills.append(skillsHead,skillsStatusRow,poolPicker,skillList,nativeDetails,moreToolsDetails);
+    skills.append(skillsHead,skillsStatusRow,forgePanel,poolPicker,skillList,nativeDetails,moreToolsDetails);
     var skillsSeq=0, skillsBusy=false, skillsData=null, skillsError='', skillsPoolOpen=false, skillsPoolFilter='', skillsFingerprint='';
+    function renderForgePanel(){
+      var canReview=Boolean(current&&isPersonalLocalBot(current)&&typeof bridge?.previewBotForgeSync==='function');
+      forgeReviewBtn.hidden=!canReview;
+      forgeReviewBtn.setAttribute('aria-expanded',String(canReview&&forgeOpen));
+      forgePanel.hidden=!(canReview&&forgeOpen);
+      if(forgePanel.hidden)return;
+      forgePickBtn.disabled=forgeBusy;
+      forgeRefreshBtn.disabled=forgeBusy;
+      forgeBody.replaceChildren();
+      if(forgeBusy&&!forgeData){
+        forgeStatus.textContent=tr('正在只读读取暂存升级清单…','Reading staged bot-forge upgrades…');
+        return;
+      }
+      if(forgeError){
+        forgeStatus.textContent=forgeError;
+      }else if(forgeData&&!forgeData.found){
+        forgeStatus.textContent=forgeData.reason==='NO_STAGE_DIR'
+          ? tr('未发现默认暂存目录，请点「选择暂存目录…」或先运行 bot-forge sync-botstudio。','No default stage folder found. Pick a folder or run bot-forge sync-botstudio.')
+          : tr('当前暂存目录未自动匹配到此 Bot，可从下方选择角色或切换目录。','No automatic role match for this Bot in the stage folder.');
+      }else if(forgeData&&forgeData.found){
+        forgeStatus.textContent=tr('已加载暂存角色：','Loaded staged role: ')+forgeData.roleName+' ('+forgeData.roleId+')';
+      }
+      if(!forgeData)return;
+
+      if(Array.isArray(forgeData.availableRoles)&&forgeData.availableRoles.length){
+        var roleRow=element('div'); roleRow.className='bot-workbench-forge-role-row';
+        var roleLabel=element('label',tr('映射角色','Staged role')); roleLabel.className='bot-workbench-forge-label';
+        var roleSel=document.createElement('select'); roleSel.className='bot-workbench-forge-select';
+        roleSel.setAttribute('aria-label',tr('选择映射角色','Select staged role'));
+        var optAuto=document.createElement('option'); optAuto.value=''; optAuto.textContent=tr('按当前 Bot 自动匹配','Auto match for Bot');
+        roleSel.append(optAuto);
+        forgeData.availableRoles.forEach(function(r){
+          var o=document.createElement('option'); o.value=r.roleId; o.textContent=r.roleName+' ('+r.roleId+')';
+          roleSel.append(o);
+        });
+        roleSel.value=forgeSelectedRole||(forgeData.found?forgeData.roleId:'');
+        roleSel.disabled=forgeBusy;
+        roleSel.addEventListener('change',function(){
+          forgeSelectedRole=roleSel.value;
+          void loadForgePreview({pick:false});
+        });
+        roleRow.append(roleLabel,roleSel);
+        forgeBody.append(roleRow);
+      }
+
+      if(!forgeData.found){
+        var hintCard=element('div'); hintCard.className='bot-workbench-forge-empty';
+        hintCard.append(element('p',tr('可用命令生成暂存补丁：node bin/bot-forge.js sync-botstudio --harness-dir <dir> --bots-json <bots.json> --stage-dir <out>','Run: node bin/bot-forge.js sync-botstudio --harness-dir <dir> --bots-json <bots.json> --stage-dir <out>')));
+        if(forgeData.hasRollbackSnapshot&&typeof bridge?.rollbackBotForgeSync==='function'){
+          var soloRb=button(tr('回退上次升级','Rollback last sync'),'workbench-bot-forge-rollback',function(){void executeForgeRollback();});
+          soloRb.className='btn bot-workbench-forge-btn';
+          soloRb.disabled=forgeBusy;
+          hintCard.append(soloRb);
+        }
+        forgeBody.append(hintCard);
+        return;
+      }
+
+      if(forgeData.mcpCapabilitySummary){
+        var capNote=element('p',tr('MCP 调用路由：','MCP Routing: ')+forgeData.mcpCapabilitySummary);
+        capNote.className='bot-workbench-forge-cap';
+        forgeBody.append(capNote);
+      }
+
+      var personaCard=element('div'); personaCard.className='bot-workbench-forge-card';
+      var personaToggleRow=element('label'); personaToggleRow.className='bot-workbench-forge-check-row';
+      var personaCb=document.createElement('input'); personaCb.type='checkbox';
+      personaCb.checked=forgeIncludePersona;
+      personaCb.disabled=forgeBusy;
+      personaCb.setAttribute('data-testid','bot-forge-include-persona');
+      personaCb.addEventListener('change',function(){forgeIncludePersona=personaCb.checked;updateForgeApplyState();});
+      var personaText=element('span',tr('合入人设与规则增量（'+forgeData.persona.beforeLength+' -> '+forgeData.persona.afterLength+' / '+forgeData.persona.maxChars+' 字符）',
+        'Merge persona & rule delta ('+forgeData.persona.beforeLength+' -> '+forgeData.persona.afterLength+' / '+forgeData.persona.maxChars+' chars)'));
+      personaToggleRow.append(personaCb,personaText);
+      personaCard.append(personaToggleRow);
+      if(forgeData.persona.blockPreview){
+        var diffDetails=document.createElement('details'); diffDetails.className='bot-workbench-forge-diff-details'; diffDetails.open=false;
+        var diffSum=element('summary',tr('查看人设增量原文预览','Preview persona delta text'));
+        var diffPre=element('pre',forgeData.persona.blockPreview); diffPre.className='bot-workbench-forge-diff-pre';
+        diffDetails.append(diffSum,diffPre);
+        personaCard.append(diffDetails);
+      }
+      forgeBody.append(personaCard);
+
+      var skillsCard=element('div'); skillsCard.className='bot-workbench-forge-card';
+      skillsCard.append(element('div',tr('技能增量清单（','Skill delta list (')+(forgeData.skills?.length||0)+')'));
+      skillsCard.lastChild.className='bot-workbench-forge-card-title';
+      if(!forgeData.skills||!forgeData.skills.length){
+        var noSk=element('p',tr('当前角色无新增或待更新技能。','No skill additions or updates for this role.'));
+        noSk.className='bot-workbench-forge-empty-inline';
+        skillsCard.append(noSk);
+      }else{
+        var skUl=element('ul'); skUl.className='bot-workbench-forge-skill-list';
+        forgeData.skills.forEach(function(sk){
+          var li=element('li'); li.className='bot-workbench-forge-skill-row';
+          var label=element('label'); label.className='bot-workbench-forge-check-row';
+          var cb=document.createElement('input'); cb.type='checkbox';
+          cb.checked=forgeCheckedSkills[sk.id]!==false;
+          cb.disabled=forgeBusy;
+          cb.setAttribute('data-forge-skill-id',sk.id);
+          cb.addEventListener('change',function(){
+            forgeCheckedSkills[sk.id]=cb.checked;
+            updateForgeApplyState();
+          });
+          var meta=element('div'); meta.className='bot-workbench-forge-skill-meta';
+          var top=element('div'); top.className='bot-workbench-forge-skill-top';
+          var nm=element('span',sk.name); nm.className='bot-workbench-forge-skill-name';
+          var stLabel=sk.status==='new'?tr('新增','New'):(sk.status==='update'?tr('更新','Update'):tr('未变','Same'));
+          var stBadge=createSkillBadge(stLabel,sk.status==='new'?'is-bot':'');
+          top.append(nm,stBadge);
+          meta.append(top);
+          if(sk.desc){
+            var ds=element('p',sk.desc); ds.className='bot-workbench-forge-skill-desc';
+            meta.append(ds);
+          }
+          label.append(cb,meta);
+          li.append(label);
+          skUl.append(li);
+        });
+        skillsCard.append(skUl);
+      }
+      forgeBody.append(skillsCard);
+
+      var footer=element('div'); footer.className='bot-workbench-forge-footer';
+      var applyBtn=button(tr('确认合入勾选升级','Confirm & apply selected'),'workbench-bot-forge-apply',function(){void executeForgeApply();});
+      applyBtn.className='btn bot-workbench-forge-apply-btn';
+      var updateForgeApplyState=function(){
+        var chosenSkills=(forgeData.skills||[]).filter(function(s){return forgeCheckedSkills[s.id]!==false;});
+        applyBtn.disabled=forgeBusy||typeof bridge?.applyBotForgeSync!=='function'||(!forgeIncludePersona&&chosenSkills.length===0);
+      };
+      updateForgeApplyState();
+      footer.append(applyBtn);
+      if(forgeData.hasRollbackSnapshot&&typeof bridge?.rollbackBotForgeSync==='function'){
+        var rbBtn=button(tr('回退上次升级','Rollback last sync'),'workbench-bot-forge-rollback',function(){void executeForgeRollback();});
+        rbBtn.className='btn bot-workbench-forge-btn';
+        rbBtn.disabled=forgeBusy;
+        footer.append(rbBtn);
+      }
+      forgeBody.append(footer);
+    }
+    async function loadForgePreview(opts){
+      if(!current||!visible||typeof bridge?.previewBotForgeSync!=='function')return;
+      var id=current.id, epoch=generation, seq=++forgeSeq;
+      forgeBusy=true; forgeError=''; renderForgePanel();
+      try{
+        var res=await bridge.previewBotForgeSync({
+          botId:id,
+          stageDir:forgeStageDir,
+          pick:Boolean(opts&&opts.pick),
+          roleIdOverride:forgeSelectedRole
+        });
+        if(!visible||epoch!==generation||seq!==forgeSeq||current?.id!==id)return;
+        if(res?.canceled){forgeBusy=false;renderForgePanel();return;}
+        if(!res||res.ok===false){
+          forgeError=sanitizeSkillError(res?.message,tr('读取暂存升级预览失败。','Could not load staged preview.'));
+          return;
+        }
+        forgeData=res;
+        if(res.stageDir)forgeStageDir=res.stageDir;
+        forgeCheckedSkills=Object.create(null);
+        (res.skills||[]).forEach(function(sk){forgeCheckedSkills[sk.id]=sk.status!=='unchanged';});
+        if(res.skills&&res.skills.length&&Object.values(forgeCheckedSkills).every(function(v){return !v;})){
+          res.skills.forEach(function(sk){forgeCheckedSkills[sk.id]=true;});
+        }
+      }catch(err){
+        if(visible&&epoch===generation&&seq===forgeSeq&&current?.id===id){
+          forgeError=sanitizeSkillError(err,tr('读取暂存升级预览失败。','Could not load staged preview.'));
+        }
+      }finally{
+        if(epoch===generation&&seq===forgeSeq){forgeBusy=false;renderForgePanel();}
+      }
+    }
+    async function executeForgeApply(){
+      if(!current||!visible||forgeBusy||!forgeData?.found||typeof bridge?.applyBotForgeSync!=='function')return;
+      var id=current.id, epoch=generation, seq=++forgeSeq, targetBot=current;
+      var selectedSkillIds=(forgeData.skills||[]).filter(function(s){return forgeCheckedSkills[s.id]!==false;}).map(function(s){return s.id;});
+      forgeBusy=true; forgeError=''; renderForgePanel();
+      try{
+        var res=await bridge.applyBotForgeSync({
+          botId:id,
+          stageDir:forgeStageDir,
+          roleIdOverride:forgeSelectedRole||forgeData.roleId,
+          includePersona:forgeIncludePersona,
+          selectedSkillIds:selectedSkillIds
+        });
+        if(!visible||epoch!==generation||seq!==forgeSeq||current?.id!==id)return;
+        if(!res||res.ok===false){
+          forgeError=sanitizeSkillError(res?.message,tr('合入 bot-forge 升级失败。','Could not apply staged upgrades.'));
+          return;
+        }
+        if(res.preview)forgeData=res.preview;
+        if(res.skillsSnapshot?.layers){
+          skillsData=normalizeSkillsSnapshot(res.skillsSnapshot,targetBot);
+          renderSkillsSection();
+          window.dispatchEvent(new CustomEvent('openbot:bot-skills-changed',{detail:{botId:id,data:res.skillsSnapshot,source:'workbench'}}));
+        }else{
+          void loadBotSkills();
+        }
+        forgeError=tr('已合入升级并保存回退快照（新增 '+((res.summary?.addedSkillsCount)||0)+' 个技能）。','Applied upgrades with rollback snapshot saved.');
+      }catch(err){
+        if(visible&&epoch===generation&&seq===forgeSeq&&current?.id===id){
+          forgeError=sanitizeSkillError(err,tr('合入 bot-forge 升级失败。','Could not apply staged upgrades.'));
+        }
+      }finally{
+        if(epoch===generation&&seq===forgeSeq){forgeBusy=false;renderForgePanel();}
+      }
+    }
+    async function executeForgeRollback(){
+      if(!current||!visible||forgeBusy||typeof bridge?.rollbackBotForgeSync!=='function')return;
+      var id=current.id, epoch=generation, seq=++forgeSeq, targetBot=current;
+      forgeBusy=true; forgeError=''; renderForgePanel();
+      try{
+        var res=await bridge.rollbackBotForgeSync({
+          botId:id,
+          stageDir:forgeStageDir,
+          roleIdOverride:forgeSelectedRole
+        });
+        if(!visible||epoch!==generation||seq!==forgeSeq||current?.id!==id)return;
+        if(!res||res.ok===false){
+          forgeError=sanitizeSkillError(res?.message,tr('回退 bot-forge 升级失败。','Could not rollback upgrades.'));
+          return;
+        }
+        if(res.preview)forgeData=res.preview;
+        if(res.skillsSnapshot?.layers){
+          skillsData=normalizeSkillsSnapshot(res.skillsSnapshot,targetBot);
+          renderSkillsSection();
+          window.dispatchEvent(new CustomEvent('openbot:bot-skills-changed',{detail:{botId:id,data:res.skillsSnapshot,source:'workbench'}}));
+        }else{
+          void loadBotSkills();
+        }
+        forgeError=tr('已恢复到本次升级前的 Bot 人设与技能配置。','Restored Bot persona and skills to pre-sync snapshot.');
+      }catch(err){
+        if(visible&&epoch===generation&&seq===forgeSeq&&current?.id===id){
+          forgeError=sanitizeSkillError(err,tr('回退 bot-forge 升级失败。','Could not rollback upgrades.'));
+        }
+      }finally{
+        if(epoch===generation&&seq===forgeSeq){forgeBusy=false;renderForgePanel();}
+      }
+    }
     function skillBotFingerprint(bot){
       if(!bot||typeof bot!=='object')return '';
       return JSON.stringify([
@@ -1034,8 +1303,9 @@
     function renderSkillsSection(){
       skillList.replaceChildren();
       if(!current){
-        addLocalSkillBtn.hidden=true;poolPicker.hidden=true;nativeDetails.hidden=true;setSkillsStatus('',false);return;
+        addLocalSkillBtn.hidden=true;forgeReviewBtn.hidden=true;forgePanel.hidden=true;poolPicker.hidden=true;nativeDetails.hidden=true;setSkillsStatus('',false);return;
       }
+      renderForgePanel();
       if(typeof bridge?.listBotSkills!=='function'||!skillsData){
         addLocalSkillBtn.hidden=true;poolPicker.hidden=true;nativeDetails.hidden=true;
         var legacy=Array.isArray(current.skills)?current.skills.filter(function(x){return typeof x?.name==='string';}):[];
@@ -2486,6 +2756,7 @@
         sopList.replaceChildren();sopStatus.textContent='';sopRevision=0;
         lastSkillSyncRoot='';syncSkillsBtn.disabled=false;skillSyncForceBtn.hidden=true;skillSyncForceBtn.disabled=false;skillSyncStatus.textContent='';
         skillsSeq++;skillsBusy=false;skillsData=null;skillsError='';skillsPoolOpen=false;skillsPoolFilter='';skillsFingerprint='';poolSearch.value='';
+        forgeSeq++;forgeOpen=false;forgeBusy=false;forgeData=null;forgeError='';forgeStageDir='';forgeSelectedRole='';forgeIncludePersona=true;forgeCheckedSkills=Object.create(null);renderForgePanel();
         nativeDetails.open=false;moreToolsDetails.open=false;setSkillsStatus('',false);
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
