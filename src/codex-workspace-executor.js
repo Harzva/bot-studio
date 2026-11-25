@@ -375,7 +375,8 @@ async function runCodexWorkspaceTurn(options = {}) {
         result = await client.runTurn({ text: prompt,
           ...(explicitSkills.length ? { skills: explicitSkills } : {}),
           ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
-          signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
+          signal, beforeExecute: context.guard, onDispatch, beforeTurnAdmission: options.beforeTurnAdmission,
+          beforeTurnStart: options.beforeTurnStart,
           onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
         context.guard();
         if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
@@ -403,7 +404,8 @@ async function runCodexWorkspaceTurn(options = {}) {
       const result = await client.runTurn({ text: prompt,
         ...(explicitSkills.length ? { skills: explicitSkills } : {}),
         ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
-        signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
+        signal, beforeExecute: context.guard, onDispatch, beforeTurnAdmission: options.beforeTurnAdmission,
+        beforeTurnStart: options.beforeTurnStart,
         onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
       context.guard();
       if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();

@@ -160,15 +160,23 @@ function canonicalRealDir(targetPath, code = 'WT_PATH_INVALID', label = '目录�
   return resolved;
 }
 
-async function runGit(args, { cwd, timeoutMs = 15000, env = null } = {}) {
+const GOAL_GIT_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
+  '-c', 'core.attributesFile=/dev/null', '-c', 'submodule.recurse=false',
+  '-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
+
+async function runGit(args, { cwd, timeoutMs = 15000, env = null, goalIsolation = false } = {}) {
+  const inherited = goalIsolation ? Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !/^GIT_/i.test(key))) : process.env;
   const finalEnv = {
-    ...process.env,
+    ...inherited,
     ...(env || {}),
+    ...(goalIsolation ? { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : {}),
     GIT_TERMINAL_PROMPT: '0',
     LC_ALL: 'C',
   };
   try {
-    const res = await execFileAsync('git', args, {
+    const res = await execFileAsync('git', goalIsolation ? [...GOAL_GIT_CONFIG, ...args] : args, {
       cwd,
       env: finalEnv,
       timeout: timeoutMs,
@@ -186,10 +194,20 @@ async function runGit(args, { cwd, timeoutMs = 15000, env = null } = {}) {
   }
 }
 
-async function resolveGitRepository(repoPath) {
+async function goalFilterOverrides(cwd) {
+  const config = await runGit(['config', '--null', '--name-only', '--list'], { cwd, goalIsolation: true });
+  const filters = new Set(config.stdout.split('\0').flatMap(key => {
+    const match = /^filter\.(.+)\.(?:clean|smudge|process|required)$/iu.exec(key);
+    return match ? [match[1]] : [];
+  }));
+  return [...filters].flatMap(name => ['-c', `filter.${name}.required=false`, '-c', `filter.${name}.clean=`,
+    '-c', `filter.${name}.smudge=`, '-c', `filter.${name}.process=`]);
+}
+
+async function resolveGitRepository(repoPath, { goalIsolation = false } = {}) {
   const canonicalRepo = canonicalRealDir(repoPath, 'WT_REPO_INVALID', '仓库目录');
   const rev = await runGit(['-C', canonicalRepo, 'rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], {
-    cwd: canonicalRepo,
+    cwd: canonicalRepo, goalIsolation,
   });
   const lines = rev.stdout.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines.length < 3) {
@@ -200,7 +218,7 @@ async function resolveGitRepository(repoPath) {
   const repoCommonDir = fs.realpathSync(path.resolve(canonicalRepo, lines[2]));
   let baseCommit;
   try {
-    const head = await runGit(['-C', canonicalRepo, 'rev-parse', '--verify', 'HEAD'], { cwd: canonicalRepo });
+    const head = await runGit(['-C', canonicalRepo, 'rev-parse', '--verify', 'HEAD'], { cwd: canonicalRepo, goalIsolation });
     baseCommit = head.stdout.trim();
   } catch (_) {
     throw fail('WT_REPO_NO_COMMITS', '当前 Git 仓库尚未创建初始提交（HEAD 不可用），请先完成首次提交或切换工作目录。', {
@@ -492,11 +510,14 @@ function matchesTestPath(relPath, customPatterns = null) {
   return patterns.some(pattern => pattern.test(normalized));
 }
 
-async function computeWorktreeDiffStats(worktreePath, baseCommit, { testPatterns = null } = {}) {
-  const numstat = await runGit(['-C', worktreePath, 'diff', '--numstat', baseCommit], { cwd: worktreePath });
-  const nameStatus = await runGit(['-C', worktreePath, 'diff', '--name-status', baseCommit], { cwd: worktreePath });
-  const untracked = await runGit(['-C', worktreePath, 'ls-files', '--others', '--exclude-standard'], { cwd: worktreePath });
-  const head = await runGit(['-C', worktreePath, 'rev-parse', '--verify', 'HEAD'], { cwd: worktreePath });
+async function computeWorktreeDiffStats(worktreePath, baseCommit, { testPatterns = null, goalIsolation = false } = {}) {
+  const options = { cwd: worktreePath, goalIsolation };
+  const filters = goalIsolation ? await goalFilterOverrides(worktreePath) : [];
+  const diffArgs = goalIsolation ? ['--no-ext-diff', '--no-textconv'] : [];
+  const numstat = await runGit([...filters, 'diff', ...diffArgs, '--numstat', baseCommit], options);
+  const nameStatus = await runGit([...filters, 'diff', ...diffArgs, '--name-status', baseCommit], options);
+  const untracked = await runGit(['ls-files', '--others', '--exclude-standard'], options);
+  const head = await runGit(['rev-parse', '--verify', 'HEAD'], options);
 
   let insertions = 0;
   let deletions = 0;
@@ -812,6 +833,7 @@ class WorktreeLifecycleService {
     controlEpoch = null,
     operationId = null,
     beforeCreate,
+    goalIsolation = false,
   } = {}) {
     if (this._closed) throw fail('WT_CLOSED', 'WorktreeLifecycleService 已关闭。');
     if (typeof projectId !== 'string' || !projectId.trim()) throw fail('WT_INVALID_INPUT', '缺少 projectId。');
@@ -823,7 +845,7 @@ class WorktreeLifecycleService {
 
     const boundControlEpoch = this._resolveThreadControlEpoch(spaceId, threadId, controlEpoch);
     beforeCreate?.();
-    const repo = await resolveGitRepository(repoPath);
+    const repo = await resolveGitRepository(repoPath, { goalIsolation });
 
     return this.enqueueRepoOperation(repo.repoCommonDir, async () => {
       if (this._closed) throw fail('WT_CLOSED', 'WorktreeLifecycleService 已关闭。');
@@ -888,9 +910,10 @@ class WorktreeLifecycleService {
         });
       }
 
+      const filters = goalIsolation ? await goalFilterOverrides(repo.topLevel) : [];
       beforeCreate?.(repo);
-      await runGit(['-C', repo.topLevel, 'worktree', 'add', '-b', branch, targetPath, repo.baseCommit], {
-        cwd: repo.topLevel,
+      await runGit([...filters, 'worktree', 'add', '-b', branch, targetPath, repo.baseCommit], {
+        cwd: repo.topLevel, goalIsolation,
       });
 
       let canonicalWorktreePath;
@@ -1128,6 +1151,7 @@ class WorktreeLifecycleService {
     registeredChecks = [],
     checkIds = null,
     signal = null,
+    goalIsolation = false,
   } = {}) {
     let lease = null;
     if (leaseId) {
@@ -1175,6 +1199,7 @@ class WorktreeLifecycleService {
 
     const diffStats = await computeWorktreeDiffStats(canonicalPath, resolvedBase, {
       testPatterns: this.testPatterns,
+      goalIsolation,
     });
     const allOk = checkResults.every(item => item.ok);
     const firstFailed = checkResults.find(item => !item.ok) || null;

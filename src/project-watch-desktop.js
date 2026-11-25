@@ -16,7 +16,7 @@ const CREATE_FIELDS = new Set([
 function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaboration, getTeamAsync, getState, getApi,
   assertOpen, notify, attentionNotifications, onChanged = () => {}, onError = () => {}, timerMs = 1000, algorithmLab = null,
   allowPersonalWatch = false, worktreeLifecycle = null, getWorktreeLifecycle = null, worktreeRoot = null,
-  registeredChecks = [], jarvisReview = null, getJarvisReview = null, runCodexTurn = null, resolveCodexOptions = null,
+  registeredChecks = [], jarvisReview = null, getJarvisReview = null, runCodexTurn = null, resolveCodexOptions = null, dshRuntimeRoot = null,
   getReviewer = null, invokeReviewer = null, authorizeReviewText = null }) {
   let readyPromise, workspace, org, host, service, attentionPort, timer, closing = false, pending = null, calls = 0;
   const pendingCommands = new Set();
@@ -53,7 +53,7 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       host = createProjectSupervisorHost({ getWorkspace: async () => workspace, getProjectCollaboration, getTeamAsync,
         getState, getApi, assertOpen, notify, ...(attentionNotifications && typeof notify === 'function' ? { recoverNotice: notify } : {}),
         allowPersonalWatch, worktreeLifecycle, getWorktreeLifecycle, worktreeRoot, registeredChecks,
-        jarvisReview, getJarvisReview, runCodexTurn, resolveCodexOptions, getReviewer, invokeReviewer, authorizeReviewText,
+        jarvisReview, getJarvisReview, runCodexTurn, resolveCodexOptions, dshRuntimeRoot, getReviewer, invokeReviewer, authorizeReviewText,
         getWatch: ({ spaceId, watchId }) => workspace.repository.getEntity({ spaceId, ref: { type: 'ProjectWatch', id: watchId } }) });
       if (attentionNotifications) attentionPort = createProjectWatchAttention({ notifications: attentionNotifications,
         getWatch: input => workspace.repository.getEntity({ spaceId: input.spaceId, ref: { type: 'ProjectWatch', id: input.watchId } }),

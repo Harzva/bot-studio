@@ -161,7 +161,7 @@ test('personal space retains personal supervision eligibility and API behavior',
 const goalScope = { spaceId: 'personal', scopeRevision: 0 };
 const goalCheck = { file: 'delivery.txt', contains: 'HOST CHECK [accepted]' };
 
-async function goalFixture(t, { produce, review, beforeRoute } = {}) {
+async function goalFixture(t, { produce, review, beforeRoute, beforeTurn, configureRepo, dshModel } = {}) {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'goal-host-')));
   const repo = path.join(temp, 'repo');
   fs.mkdirSync(repo);
@@ -172,10 +172,12 @@ async function goalFixture(t, { produce, review, beforeRoute } = {}) {
   fs.writeFileSync(path.join(repo, 'README.md'), 'Initial source\n');
   git('add', '.');
   git('commit', '-qm', 'initial');
+  configureRepo?.({ repo, git });
 
   const bots = [
     { id: 'goal-supervisor', toolsEnabled: true, supervisionEnabled: true, harness: 'dsh', permissionRevision: 1, memory: 'PRIVATE_SUPERVISOR_MEMORY' },
     { id: 'goal-worker', agent: { id: 'codex', transport: 'appserver' }, permissionRevision: 1, memory: 'PRIVATE_WORKER_MEMORY' },
+    ...(dshModel ? [{ id: 'goal-dsh-worker', harness: 'dsh', toolsEnabled: true, permissionRevision: 1, memory: 'PRIVATE_DSH_MEMORY' }] : []),
   ];
   const workspace = new UnifiedWorkspaceService({
     dir: path.join(temp, 'workspace'),
@@ -193,15 +195,20 @@ async function goalFixture(t, { produce, review, beforeRoute } = {}) {
 
   const turns = [];
   const reviews = [];
+  const dshRequests = [];
   const host = createProjectSupervisorHost({
     getWorkspace: async () => workspace,
     getProjectCollaboration: () => ({ call: async method => assert.equal(method, 'read') }),
     getState: () => ({ bots }),
-    getApi: async () => {
-      await beforeRoute?.();
-      return { model: 'goal-review-fixture', apiKey: 'fixture-provider-key' };
+    getApi: async ({ bot }) => {
+      await beforeRoute?.(bot);
+      return { model: bot.id === 'goal-dsh-worker' ? 'goal-dsh-fixture' : 'goal-review-fixture', apiKey: 'fixture-provider-key' };
     },
     chatOnce: async input => {
+      if (input.model === 'goal-dsh-fixture') {
+        dshRequests.push(input);
+        return dshModel(input);
+      }
       reviews.push(input);
       const evidence = JSON.parse(input.messages[1].content).evidence;
       const action = review ? await review(evidence, input) : evidence.status === 'passed' ? 'complete' : 'needs_user';
@@ -213,6 +220,8 @@ async function goalFixture(t, { produce, review, beforeRoute } = {}) {
       options.beforeExecute();
       await options.onSession({ sessionId: 'native-goal-fixture' });
       await options.onDispatch();
+      await options.beforeTurnAdmission?.();
+      await beforeTurn?.(round);
       options.beforeTurnStart();
       const target = path.join(options.cwd, goalCheck.file);
       const native = { text: 'CODEx_WORKER_OUTPUT_CANARY', nativeTurnStatus: 'completed',
@@ -222,6 +231,7 @@ async function goalFixture(t, { produce, review, beforeRoute } = {}) {
       return native;
     },
     worktreeRoot: path.join(temp, 'worktrees'),
+    ...(dshModel ? { dshRuntimeRoot: path.join(temp, 'goal-dsh-runtime') } : {}),
   });
   t.after(async () => {
     await host.waitPersonalL1Idle({ abortInFlight: true });
@@ -239,7 +249,7 @@ async function goalFixture(t, { produce, review, beforeRoute } = {}) {
     expectedRevision: entry.lease.revision, expectedControlEpoch: entry.lease.controlEpoch });
   const accept = async entry => await host.personalL1Accept({ ...controls(entry), action: 'continue_local', humanConfirmed: true,
     operationId: 'goal-accept' });
-  return { bots, git, host, workspace, project, dispatch, delivery, controls, accept, turns, reviews };
+  return { bots, git, host, workspace, project, dispatch, delivery, controls, accept, turns, reviews, dshRequests };
 }
 
 async function waitForGoal(f, predicate) {
@@ -291,6 +301,205 @@ test('Goal completion is linked to its native turn and literal receipt before se
   assert.equal((await f.delivery()).goalSupervision.status, 'accepted');
   assert.equal((await f.delivery()).goalSupervision.canAccept, false);
   assert.equal(f.git('status', '--porcelain'), '');
+});
+
+test('pre-authorized Goal consumes one automatic retry before dispatch and still requires human adoption', async t => {
+  const f = await goalFixture(t, {
+    produce: ({ round, target, native }) => {
+      if (round === 2) fs.writeFileSync(target, goalCheck.contains);
+      return native;
+    },
+    review: ({ status }) => status === 'passed' ? 'complete' : 'continue',
+    beforeTurn: async round => {
+      if (round === 2) {
+        const item = await f.delivery();
+        assert.equal(item.run.goalSupervision.autoRepairUsed, true);
+        assert.equal(item.run.goalSupervision.roundTrigger, 'auto');
+        assert.equal(item.run.goalSupervision.round, 2);
+        assert.equal(item.run.goalSupervision.rounds[0].evidence.status, 'failed');
+      }
+    },
+  });
+  await f.dispatch({ goalSupervision: { supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true } });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(f.turns.length, 2);
+  assert.equal(item.goalSupervision.canAccept, true);
+  assert.equal(item.task.status, 'awaiting_review');
+  assert.deepEqual(item.goalSupervision.rounds.map(round => round.trigger), ['initial', 'auto']);
+  assert.equal(f.git('status', '--porcelain'), '');
+});
+
+test('pre-authorized Goal spends no additional retry when the acceptance check still fails', async t => {
+  const f = await goalFixture(t, {
+    produce: ({ target, native }) => {
+      fs.writeFileSync(target, 'same failure');
+      return native;
+    },
+    review: () => 'continue',
+  });
+  await f.dispatch({ goalSupervision: { supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true } });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(f.turns.length, 2);
+  assert.equal(item.goalSupervision.autoRepairUsed, true);
+  assert.equal(item.goalSupervision.status, 'needs_user');
+  assert.equal(item.goalSupervision.canContinue, false);
+  assert.equal(item.goalSupervision.canAccept, false);
+});
+
+test('changed failure bytes in supervisor review prevent automatic Goal retry', async t => {
+  let artifact;
+  const f = await goalFixture(t, {
+    produce: ({ native, target }) => {
+      artifact = target;
+      fs.writeFileSync(artifact, 'first failure');
+      return native;
+    },
+    review: () => {
+      fs.writeFileSync(artifact, 'different failure');
+      return 'continue';
+    },
+  });
+  await f.dispatch({ goalSupervision: { supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true } });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(f.turns.length, 1);
+  assert.equal(item.lease.status, 'quarantined');
+  assert.equal(item.goalSupervision.autoRepairUsed, false);
+});
+
+test('durable Stop beats a consumed automatic retry before the native send fence', { timeout: 15000 }, async t => {
+  let entered;
+  let release;
+  const attempt = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const f = await goalFixture(t, {
+    produce: ({ native }) => native,
+    review: () => 'continue',
+    beforeTurn: async round => {
+      if (round === 2) {
+        entered();
+        await held;
+      }
+    },
+  });
+  await f.dispatch({ goalSupervision: { supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true } });
+  try {
+    await attempt;
+    const item = await f.delivery();
+    assert.equal(item.run.goalSupervision.autoRepairUsed, true);
+    await f.host.personalL1Stop({ ...f.controls(item), operationId: 'stop-before-native-resend' });
+    assert.equal((await f.delivery()).run.goalSupervision.status, 'stopping');
+  } finally {
+    release();
+  }
+  await f.host.waitPersonalL1Idle();
+  const stopped = await f.delivery();
+  assert.equal(stopped.goalSupervision.status, 'stopped');
+  assert.equal(stopped.goalSupervision.rounds.length, 1);
+  assert.equal(stopped.lease.status, 'quarantined');
+});
+
+test('DSH worker and optional critic complete two observed rounds in the same Goal and lease', { timeout: 30000 }, async t => {
+  const f = await goalFixture(t, {
+    dshModel: ({ messages, tools }) => {
+      assert.deepEqual(tools.map(tool => tool.function.name), ['goal_read_artifact', 'goal_write_artifact']);
+      assert.doesNotMatch(JSON.stringify(messages), /PRIVATE_DSH_MEMORY|PRIVATE_SUPERVISOR_MEMORY/);
+      const retry = messages[1].content.includes('GOAL_EVIDENCE_FILE_MISSING');
+      if (retry && messages.length === 2) {
+        return { finishReason: 'tool_calls', tool_calls: [{ id: 'write-literal', type: 'function',
+          function: { name: 'goal_write_artifact', arguments: JSON.stringify({ text: goalCheck.contains }) } }] };
+      }
+      return { finishReason: 'stop', text: 'Completed this bounded round.', tool_calls: [] };
+    },
+    review: ({ status }, input) => {
+      assert.equal(input.tools, undefined);
+      const data = JSON.parse(input.messages[1].content);
+      assert.equal(data.changes.filesChanged, status === 'passed' ? 1 : 0);
+      assert.doesNotMatch(input.messages[1].content, /HOST CHECK|PRIVATE_.*MEMORY/);
+      if (data.workerExcerpt) {
+        return { finishReason: 'stop', tool_calls: [],
+          text: JSON.stringify({ note: 'Review verified observable file status.' }) };
+      }
+      assert.equal(data.critique.note, 'Review verified observable file status.');
+      return status === 'passed' ? 'complete' : 'continue';
+    },
+  });
+  const before = await f.host.personalL1Status({ ...goalScope, projectId: f.project.id });
+  assert.equal(before.goalWorkers.find(bot => bot.id === 'goal-dsh-worker').kind, 'dsh');
+  await f.dispatch({ workerBotId: 'goal-dsh-worker', goalSupervision: {
+    supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true, reviewDiscussion: true,
+  } });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(f.turns.length, 0);
+  assert.equal(f.dshRequests.length, 3);
+  assert.equal(f.reviews.length, 4, JSON.stringify({ error: item.run.error, status: item.goalSupervision.status,
+    rounds: item.run.goalSupervision.rounds.map(round => ({ sessionId: round.sessionId, outcome: round.evidence.status })) }));
+  assert.equal(item.run.adapterId, 'dsh');
+  assert.equal(item.goalSupervision.workerKind, 'dsh');
+  assert.equal(item.goalSupervision.canAccept, true);
+  assert.equal(item.task.status, 'awaiting_review');
+  const rounds = item.run.goalSupervision.rounds;
+  assert.deepEqual(rounds.map(({ trigger, evidence, changes }) => [trigger, evidence.status, changes.filesChanged]),
+    [['initial', 'failed', 0], ['auto', 'passed', 1]]);
+  assert.notEqual(rounds[0].sessionId, rounds[1].sessionId);
+  assert.equal(item.run.nativeSessionId, rounds[0].sessionId);
+  assert.equal(item.run.goalSupervision.currentDshSessionId, rounds[1].sessionId);
+  assert.equal(f.git('status', '--porcelain'), '');
+  await f.accept(item);
+  assert.equal((await f.delivery()).goalSupervision.status, 'accepted');
+});
+
+test('DSH repair checks failure again after the asynchronous worker route lookup', { timeout: 30000 }, async t => {
+  let workerRoutes = 0;
+  const f = await goalFixture(t, {
+    beforeRoute: async bot => {
+      if (bot.id === 'goal-dsh-worker' && ++workerRoutes === 3) {
+        const item = await f.delivery();
+        fs.writeFileSync(path.join(item.lease.worktreePath, goalCheck.file), goalCheck.contains);
+      }
+    },
+    dshModel: () => ({ finishReason: 'stop', text: 'No file written.', tool_calls: [] }),
+    review: () => 'continue',
+  });
+  await f.dispatch({ workerBotId: 'goal-dsh-worker', goalSupervision: {
+    supervisorBotId: 'goal-supervisor', check: goalCheck, autoRepair: true,
+  } });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(workerRoutes, 3);
+  assert.equal(f.dshRequests.length, 1);
+  assert.equal(item.goalSupervision.status, 'unknown');
+  assert.equal(item.run.error.code, 'GOAL_EVIDENCE_CHANGED');
+});
+
+test('Goal worktree setup and evidence collection disable repository hooks and filters', async t => {
+  const f = await goalFixture(t, {
+    configureRepo: ({ repo, git }) => {
+      fs.writeFileSync(path.join(repo, '.gitattributes'), 'README.md filter=goalfixture diff=goalfixture\n');
+      git('add', '.gitattributes');
+      git('commit', '-qm', 'tracked attributes');
+      fs.writeFileSync(path.join(repo, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 85\n', { mode: 0o700 });
+      git('config', 'filter.goalfixture.smudge', 'false');
+      git('config', 'filter.goalfixture.clean', 'false');
+      git('config', 'filter.goalfixture.required', 'true');
+      git('config', 'diff.goalfixture.textconv', 'false');
+    },
+    produce: ({ target, native }) => {
+      const readme = path.join(path.dirname(target), 'README.md');
+      assert.equal(fs.readFileSync(readme, 'utf8'), 'Initial source\n');
+      fs.writeFileSync(readme, 'Modified in the worktree.\n');
+      fs.writeFileSync(target, goalCheck.contains);
+      return native;
+    },
+  });
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.goalSupervision.status, 'awaiting_review', item.run.error?.code);
+  assert.equal(item.goalSupervision.rounds[0].changes.filesChanged, 2);
 });
 
 test('Goal requires a fresh file receipt at acceptance even when the replacement has identical content', async t => {

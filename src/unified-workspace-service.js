@@ -271,7 +271,9 @@ class UnifiedWorkspaceService {
       // interrupted attempt must not overwrite the status of a later attempt.
       const later = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).some(candidate => candidate.taskRef?.id === task.id &&
         candidate.id !== run.id && this.repository.getHistory({ spaceId, ref: reference(candidate) })[0]?.revision > original.revision);
-      if (!later) commands.push({ kind: 'put', entity: { ...fields(task), status: classification === 'known_result' ? 'awaiting_review' : classification === 'not_dispatched' ? 'failed' : 'waiting_input' }, expectedRevision: task.revision });
+      const status = classification === 'known_result' && (!run.goalSupervision || run.goalSupervision.status === 'awaiting_review')
+        ? 'awaiting_review' : classification === 'not_dispatched' ? 'failed' : 'waiting_input';
+      if (!later) commands.push({ kind: 'put', entity: { ...fields(task), status }, expectedRevision: task.revision });
     }
     if (commands.length) this.write(spaceId, 'startup-recovery:' + sha([run.id, run.revision, commands]), commands);
     if (operation && !['confirmed', 'failed'].includes(operation.status)) {

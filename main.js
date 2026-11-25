@@ -5924,6 +5924,7 @@ function getProjectWatchDesktop() {
     getProjectCollaboration: () => getProjectCollaborationHost(),
     getTeamAsync: () => projectCollaborationTeamPromise,
     getState: () => currentState, getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
+    dshRuntimeRoot: path.join(app.getPath('userData'), 'goal-dsh-runtime'),
     getJarvisReview: () => jarvisDeliveryReview,
     getReviewer: ({ workerBotId } = {}) => {
       try {
@@ -14606,23 +14607,40 @@ function registerIpc() {
       const validStatuses = ['running', 'checking', 'reviewing', 'awaiting_review', 'needs_user', 'stopping', 'stopped', 'unknown', 'accepted'];
       const outcomes = ['passed', 'failed', 'unknown', 'unverifiable'];
       const status = validStatuses.includes(goal.status) ? goal.status : 'unknown';
-      const evidence = goal.evidence;
+      const evidenceView = evidence => isPlainObj(evidence) ? {
+        status: outcomes.includes(evidence.status) ? evidence.status : 'unknown',
+        path: isGoalArtifactPath(evidence.path) ? sanitizeMessageText(evidence.path, 180) : null,
+        sha256: typeof evidence.sha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.sha256) ? evidence.sha256 : null,
+      } : null;
       return {
         status,
         supervisorBotId: publicGoalBotId(goal.supervisorBotId),
         workerBotId: publicGoalBotId(goal.workerBotId),
+        workerKind: goal.workerKind === 'dsh' ? 'dsh' : 'codex',
+        autoRepair: goal.autoRepair === true,
+        autoRepairUsed: goal.autoRepairUsed === true,
+        reviewDiscussion: goal.reviewDiscussion === true,
         round: Number.isInteger(goal.round) && goal.round > 0 && goal.round <= 10 ? goal.round : null,
         maxRounds: Number.isInteger(goal.maxRounds) && goal.maxRounds > 0 && goal.maxRounds <= 10 ? goal.maxRounds : null,
         outcome: outcomes.includes(goal.outcome) ? goal.outcome : null,
         canStop: ['running', 'checking', 'reviewing', 'needs_user'].includes(status) && goal.canStop === true,
         canContinue: status === 'needs_user' && goal.canContinue === true,
         canAccept: status === 'awaiting_review' && goal.canAccept === true,
-        evidence: isPlainObj(evidence) ? {
-          status: outcomes.includes(evidence.status) ? evidence.status : 'unknown',
-          path: isGoalArtifactPath(evidence.path) ? sanitizeMessageText(evidence.path, 180) : null,
-          sha256: typeof evidence.sha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.sha256) ? evidence.sha256 : null,
-        } : null,
+        evidence: evidenceView(goal.evidence),
         review: sanitizeGoalReviewForRenderer(goal.review),
+        rounds: Array.isArray(goal.rounds) ? goal.rounds.slice(0, 2).filter(item => isPlainObj(item) &&
+          Number.isInteger(item.round) && item.round >= 1 && item.round <= 2).map(item => ({
+          round: item.round,
+          trigger: ['initial', 'human', 'auto'].includes(item.trigger) ? item.trigger : item.round === 1 ? 'initial' : 'human',
+          evidence: evidenceView(item.evidence),
+          review: sanitizeGoalReviewForRenderer(item.review),
+          critique: typeof item.critique?.note === 'string' ? { note: sanitizeMessageText(item.critique.note, 600) } : null,
+          changes: isPlainObj(item.changes) && ['filesChanged', 'insertions', 'deletions', 'untracked']
+            .every(key => Number.isSafeInteger(item.changes[key]) && item.changes[key] >= 0) ? {
+              filesChanged: item.changes.filesChanged, insertions: item.changes.insertions,
+              deletions: item.changes.deletions, untracked: item.changes.untracked,
+            } : null,
+        })) : [],
       };
     }
 
@@ -14746,7 +14764,7 @@ function registerIpc() {
         ],
         GOAL_SUPERVISION_INVALID: [
           { id: 'check_goal_artifact', title: '核对验收文件与文字', detail: '填写隔离工作树中的普通相对路径及需要查找的完整文字。' },
-          { id: 'choose_goal_bots', title: '重新选择监督官与 Codex 执行 Bot', detail: '使用已授权监督的本机 API Bot，以及不同的本机 Codex App Server Bot。' },
+          { id: 'choose_goal_bots', title: '重新选择监督官与执行 Bot', detail: '选择已授权监督的本机 API Bot，以及另一位本机 Codex 或 DSH 执行 Bot。' },
         ],
         WT_HUMAN_CONFIRMATION_REQUIRED: [
           { id: 'review_and_confirm', title: '核验测试回执与贾维斯证据后点击人工确认', detail: '当前处于 L1 人工确认模式，请在核对 diff 与检查结果后点击「采纳」或「废弃」。' },
@@ -14848,7 +14866,9 @@ function registerIpc() {
 
     function validateGoalSupervision(raw, spaceId, workerBotId) {
       if (raw === undefined) return null;
-      if (!isPlainObj(raw) || Object.keys(raw).some(key => !['supervisorBotId', 'check'].includes(key)) ||
+      const flags = ['autoRepair', 'reviewDiscussion'];
+      if (!isPlainObj(raw) || Object.keys(raw).some(key => !['supervisorBotId', 'check', ...flags].includes(key)) ||
+          flags.some(key => Object.hasOwn(raw, key) && typeof raw[key] !== 'boolean') ||
           !isPlainObj(raw.check) || Object.keys(raw.check).some(key => !['file', 'contains'].includes(key)) ||
           !isGoalArtifactPath(raw.check.file) || typeof raw.check.contains !== 'string' ||
           !raw.check.contains.trim() || !raw.check.contains.isWellFormed() || Buffer.byteLength(raw.check.contains) > 1000 ||
@@ -14857,9 +14877,10 @@ function registerIpc() {
       }
       const supervisorBotId = validateOptionalBotId(raw.supervisorBotId, spaceId);
       if (!workerBotId || !supervisorBotId || supervisorBotId === workerBotId) {
-        throw Object.assign(new Error('请选择不同的监督官和 Codex 执行 Bot。'), { code: 'GOAL_SUPERVISION_INVALID' });
+        throw Object.assign(new Error('请选择不同的监督官和执行 Bot。'), { code: 'GOAL_SUPERVISION_INVALID' });
       }
-      return { supervisorBotId, check: { file: raw.check.file, contains: raw.check.contains } };
+      return { supervisorBotId, check: { file: raw.check.file, contains: raw.check.contains },
+        autoRepair: raw.autoRepair === true, reviewDiscussion: raw.reviewDiscussion === true };
     }
 
     function newOperationId(prefix) {
@@ -15224,6 +15245,9 @@ function registerIpc() {
           goalSupervisors: Array.isArray(status.goalSupervisors) ? status.goalSupervisors
             .filter(bot => typeof bot?.id === 'string' && checkBotId(bot.id)).slice(0, 100)
             .map(bot => ({ id: bot.id, name: sanitizeMessageText(bot.name || bot.id, 120) })) : [],
+          goalWorkers: Array.isArray(status.goalWorkers) ? status.goalWorkers
+            .filter(bot => publicGoalBotId(bot?.id) && ['codex', 'dsh'].includes(bot.kind)).slice(0, 100)
+            .map(bot => ({ id: bot.id, name: sanitizeMessageText(bot.name || bot.id, 120), kind: bot.kind })) : [],
           leases: (status.leases || []).map(sanitizeLeaseForRenderer),
           deliveries: (status.deliveries || []).map(sanitizeDeliveryForRenderer),
         };

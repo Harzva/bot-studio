@@ -564,7 +564,8 @@ class CodexAppServerClient {
     } catch (error) { this.fail(error); await this.close(); throw error; }
     finally { this.attaching = false; }
   }
-  async runTurn({ text, skills, extraSkillRoots, signal, onDelta, onNotification, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
+  async runTurn({ text, skills, extraSkillRoots, signal, onDelta, onNotification, onSession, onDispatch,
+    beforeExecute, beforeTurnAdmission, beforeTurnStart, effort } = {}) {
     this.guard(signal, beforeExecute);
     if (!this.ready || !this.thread) throw failure('CODEX_NOT_ATTACHED');
     if (this.active) throw failure('CODEX_CLIENT_BUSY');
@@ -638,6 +639,10 @@ class CodexAppServerClient {
       if (onDispatch) await Promise.race([Promise.resolve().then(() => onDispatch()), completion]);
       this.guard(signal, beforeExecute);
       if (this.isolatedWorkspaceOnly) await this._checkIsolatedWorkspacePolicy(signal, beforeExecute);
+      if (beforeTurnAdmission) {
+        await Promise.race([Promise.resolve().then(beforeTurnAdmission), completion]);
+        this.guard(signal, beforeExecute);
+      }
       beforeTurnStart?.();
       active.dispatched = true;
       // Mark before writing: a failed write is still uncertain, never a fresh

@@ -42,12 +42,16 @@ function normalizeCheck(check) {
 
 function normalizeGoalSupervision(value) {
   if (value === undefined || value === null) return null;
-  if (!exactFields(value, ['supervisorBotId', 'check']) || typeof value.supervisorBotId !== 'string' ||
+  const flags = ['autoRepair', 'reviewDiscussion'].filter(key => Object.hasOwn(value, key));
+  const fields = ['supervisorBotId', 'check', ...flags];
+  if (!exactFields(value, fields) || typeof value.supervisorBotId !== 'string' ||
       !/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}$/u.test(value.supervisorBotId) ||
-      ['constructor', 'prototype'].includes(value.supervisorBotId)) {
+      ['constructor', 'prototype'].includes(value.supervisorBotId) ||
+      flags.some(key => typeof value[key] !== 'boolean')) {
     fail(INVALID, '请选择有效的监督 Bot 和文件核验条件。');
   }
-  return { supervisorBotId: value.supervisorBotId, check: normalizeCheck(value.check) };
+  return { supervisorBotId: value.supervisorBotId, check: normalizeCheck(value.check),
+    ...Object.fromEntries(flags.map(key => [key, value[key]])) };
 }
 
 const sha256 = input => createHash('sha256').update(input).digest('hex');
@@ -139,7 +143,8 @@ function readProjectGoalEvidence(lease, check) {
     catch (error) {
       if (error?.code !== 'ENOENT' || before.missing === undefined) throw error;
       assertStable();
-      return { ...result, status: 'failed', code: 'GOAL_EVIDENCE_FILE_MISSING', reason: '未找到指定核验文件。' };
+      return { ...result, status: 'failed', parentSha256: sha256(JSON.stringify([before.parents, before.missing])),
+        code: 'GOAL_EVIDENCE_FILE_MISSING', reason: '未找到指定核验文件。' };
     }
     let bytes;
     try {
@@ -180,13 +185,32 @@ function readProjectGoalEvidence(lease, check) {
   }
 }
 
-function sameProjectGoalEvidence(before, after) {
-  return before?.status === 'passed' && after?.status === 'passed' &&
+function sameReceiptLocation(before, after) {
+  return !!before && !!after &&
     typeof before.path === 'string' && before.path === after.path &&
-    typeof before.sha256 === 'string' && before.sha256 === after.sha256 &&
     typeof before.checkSha256 === 'string' && before.checkSha256 === after.checkSha256 &&
     typeof before.parentSha256 === 'string' && before.parentSha256 === after.parentSha256 &&
-    sameIdentity(before.directoryIdentity, after.directoryIdentity) && sameIdentity(before.fileIdentity, after.fileIdentity);
+    sameIdentity(before.directoryIdentity, after.directoryIdentity);
 }
 
-module.exports = { normalizeGoalSupervision, readProjectGoalDirectoryIdentity, readProjectGoalEvidence, sameProjectGoalEvidence };
+function sameReceiptFile(before, after) {
+  return typeof before.sha256 === 'string' && before.sha256 === after.sha256 &&
+    sameIdentity(before.fileIdentity, after.fileIdentity);
+}
+
+function sameProjectGoalEvidence(before, after) {
+  return before?.status === 'passed' && after?.status === 'passed' &&
+    sameReceiptLocation(before, after) && sameReceiptFile(before, after);
+}
+
+function sameProjectGoalFailure(before, after) {
+  if (before?.status !== 'failed' || after?.status !== 'failed' ||
+      before.code !== after.code || !sameReceiptLocation(before, after)) return false;
+  if (before.code === 'GOAL_EVIDENCE_FILE_MISSING') {
+    return before.fileIdentity === null && after.fileIdentity === null;
+  }
+  return before.code === 'GOAL_EVIDENCE_LITERAL_MISSING' && sameReceiptFile(before, after);
+}
+
+module.exports = { normalizeGoalSupervision, readProjectGoalDirectoryIdentity, readProjectGoalEvidence,
+  sameProjectGoalEvidence, sameProjectGoalFailure };

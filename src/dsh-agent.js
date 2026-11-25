@@ -554,5 +554,65 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   }
 }
 
-module.exports = { runDshAgent, isVerifiedDshCancellation, isVerifiedDshOutputLimit, isVerifiedDshZeroEffectError, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
+/** Run one Goal scheduling turn without importing any existing Bot profile. */
+async function runIsolatedGoalDshProfile({ botId, dshRuntimeRoot, dshNodeExecutable, prompt, signal, callModel, executeTool }) {
+  const root = resolveRuntimeHome({ dshRuntimeRoot });
+  if (!validBotId(botId) || !dshRuntimeRoot) throw failure('Goal DSH 需要独立运行目录和执行者身份。', 'GOAL_DSH_PROFILE_INVALID');
+  checkAbort(signal);
+  const parent = path.dirname(root);
+  if (!fs.lstatSync(parent).isDirectory() || fs.realpathSync(parent) !== parent) {
+    throw failure('Goal DSH 运行目录的上级目录不可核对。', 'GOAL_DSH_PROFILE_INVALID');
+  }
+  try { fs.mkdirSync(root, { mode: 0o700 }); }
+  catch (error) { if (error?.code !== 'EEXIST') throw error; }
+  const rootStat = fs.lstatSync(root);
+  if (!rootStat.isDirectory() || fs.realpathSync(root) !== root || (rootStat.mode & 0o077) !== 0 ||
+      (typeof process.getuid === 'function' && rootStat.uid !== process.getuid())) {
+    throw failure('Goal DSH 运行目录必须由当前用户独立持有。', 'GOAL_DSH_PROFILE_INVALID');
+  }
+  const privateRoot = fs.mkdtempSync(path.join(root, 'goal-'));
+  let entered = false, settled = false;
+  try {
+    const runtime = await loadDshRuntimeCompat({ dshRuntimeModule: '@openbot/bot-agent-runtime' });
+    const store = new runtime.BotProfileStore({ rootDir: privateRoot, pluginCatalog: [] });
+    const profile = await store.configure({ botId, plugins: [], capabilityIds: [] });
+    const harnessPlan = createTaskPlan(runtime, profile, { allowedTools: [], dshCapabilityIds: [] });
+    if (profile.plugins.length || harnessPlan.allowedTools.length || harnessPlan.capabilities.length) {
+      throw failure('Goal DSH 私有 Profile 不允许预装工具。', 'GOAL_DSH_PROFILE_INVALID');
+    }
+    checkAbort(signal);
+    const lifecycle = [];
+    let callbackFailure;
+    const failOnce = operation => async request => {
+      if (callbackFailure) throw callbackFailure;
+      try { return await operation(request); }
+      catch (error) { callbackFailure ??= error; throw error; }
+    };
+    entered = true;
+    const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal,
+      callModel: failOnce(callModel), executeTool: failOnce(executeTool),
+      onEvent: event => {
+        if (event?.type === 'runtime-started' || event?.type === 'runtime-completed') lifecycle.push(event);
+      },
+      tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Run the Goal host-approved artifact call.',
+        parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
+      nodeExecutable: dshNodeExecutable ?? require('./dsh-module').resolveDshNodeExecutable(), timeoutMs: 120000 });
+    checkAbort(signal);
+    const [start, terminal] = lifecycle;
+    if (lifecycle.length !== 2 || start?.type !== 'runtime-started' || start.botId !== botId ||
+        start.profileRevision !== profile.revision || terminal?.type !== 'runtime-completed' || terminal.botId !== botId ||
+        typeof terminal.sessionId !== 'string' || !/^[a-zA-Z0-9_.:-]{1,240}$/.test(terminal.sessionId) ||
+        terminal.sessionId !== result.sessionId || result.profileRevision !== profile.revision || result.pluginCalls !== 0) {
+      throw failure('Goal DSH 终态回执未能核实。', 'GOAL_DSH_TERMINAL_UNKNOWN');
+    }
+    settled = true;
+    return { text: result.text, sessionId: terminal.sessionId, modelCalls: result.modelCalls, toolCalls: result.toolCalls };
+  } finally {
+    // A failed native cleanup may have retained a run lock. Preserve that
+    // private directory until the owning host reconciles the unknown result.
+    if (!entered || settled) fs.rmSync(privateRoot, { recursive: true, force: true });
+  }
+}
+
+module.exports = { runDshAgent, runIsolatedGoalDshProfile, isVerifiedDshCancellation, isVerifiedDshOutputLimit, isVerifiedDshZeroEffectError, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
   _dshHost: Object.freeze({ readDshProfileContext, normalizedAllowedTools, workbenchSnapshot }) };

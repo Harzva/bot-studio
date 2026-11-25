@@ -310,6 +310,61 @@ body.dark .ob-sh-root {
   border-color: var(--accent, #5b8cff);
 }
 
+.ob-sh-goal-worker-note {
+  margin: 0;
+}
+
+.ob-sh-goal-policy {
+  display: grid;
+  gap: 2px;
+}
+
+.ob-sh-goal-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 24px;
+}
+
+.ob-sh-goal-check input {
+  margin: 0;
+  font: inherit;
+  accent-color: var(--accent, #5b8cff);
+}
+
+.ob-sh-goal-check input:focus-visible {
+  outline: 2px solid var(--accent, #5b8cff);
+  outline-offset: 2px;
+}
+
+.ob-sh-goal-policy .ob-sh-usage-line {
+  margin: 0 0 0 22px;
+}
+
+.ob-sh-goal-rounds {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11.5px;
+}
+
+.ob-sh-goal-round {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--ob-sh-border);
+}
+
+.ob-sh-goal-round-title {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
 .ob-sh-error-box {
   display: grid;
   gap: 6px;

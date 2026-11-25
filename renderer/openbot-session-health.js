@@ -130,6 +130,21 @@
     return Object.hasOwn(labels, status) ? labels[status] : labels.unknown;
   }
 
+  function goalWorkerKindLabel(kind) {
+    if (kind === 'codex') return 'Codex';
+    if (kind === 'dsh') return 'DSH';
+    return '';
+  }
+
+  function goalEvidenceLabel(evidence) {
+    var labels = {
+      passed: tr('通过', 'Passed'), failed: tr('未通过', 'Failed'), unknown: tr('待核查', 'Unconfirmed'),
+      unverifiable: tr('无法核验', 'Could not verify')
+    };
+    var label = Object.hasOwn(labels, evidence.status) ? labels[evidence.status] : labels.unknown;
+    return label + (evidence.path ? ' · ' + evidence.path : '');
+  }
+
   function create(options) {
     options = options || {};
     var doc = options.document || root.document;
@@ -208,11 +223,25 @@
     }
 
     function goalWorkers(ctx) {
+      var list = state.worktreeStatus?.goalWorkers;
+      if (Array.isArray(list)) return list.filter(function (bot) { return bot?.id && goalWorkerKindLabel(bot.kind); });
       return ctx.bots.filter(function (bot) {
         return bot && bot.id && !bot.nodeHostId && !['node', 'remote'].includes(bot.executionLocation) &&
           !bot.orgSpaceId && !bot.spaceId && !bot.instanceId && !bot.workspaceInstanceId &&
           bot.agent?.id === 'codex' && bot.agent.transport === 'appserver';
       });
+    }
+
+    function goalReviewLabel(ctx, review) {
+      var labels = {
+        complete: tr('建议采纳', 'Acceptance recommended'),
+        continue: tr('建议再执行一轮', 'Another round recommended'),
+        needs_user: tr('需要你核查', 'Needs your review')
+      };
+      var label = Object.hasOwn(labels, review.status) ? labels[review.status] : tr('待审阅', 'Pending');
+      if (review.reason) label += ' · ' + review.reason;
+      var reviewer = ctx.bots.find(function (bot) { return bot?.id === review.reviewerId; });
+      return review.reviewerId ? (reviewer?.name || review.reviewerId) + ' · ' + label : label;
     }
 
     function worktreeDeliveries(ctx) {
@@ -232,10 +261,16 @@
       worktreeDeliveries(ctx).forEach(function (delivery) {
         var goal = delivery?.goalSupervision;
         if (!goal || !delivery.lease) return;
-        var key = goal.status + ':' + goal.round;
+        var autoRepairUsed = goal.autoRepairUsed === true;
+        var key = goal.status + ':' + goal.round + ':' + autoRepairUsed;
+        var previous = announcedGoalStates.get(delivery.lease.id);
         next.set(delivery.lease.id, key);
-        if (announcedGoalStates.get(delivery.lease.id) !== key) {
-          messages.push(str(delivery.task?.goal, tr('目标监督', 'Goal supervision')) + ' · ' + goalStatusLabel(goal.status));
+        if (previous !== key) {
+          var message = str(delivery.task?.goal, tr('目标监督', 'Goal supervision')) + ' · ' + goalStatusLabel(goal.status);
+          if (autoRepairUsed && !previous?.endsWith(':true')) {
+            message += ' · ' + tr('已使用自动修复额度', 'Automatic repair allowance used');
+          }
+          messages.push(message);
         }
       });
       announcedGoalStates = next;
@@ -720,7 +755,7 @@
         var invalidField = firstInvalidGoalField(ctx, draft);
         if (invalidField) {
           var messages = {
-            workerBotId: tr('请选择当前可用的本机 Codex App Server Bot。', 'Select an available local Codex App Server Bot.'),
+            workerBotId: tr('请选择当前获准执行目标的本机 Codex 或 DSH Bot。', 'Select a local Codex or DSH Bot authorized to run Goals.'),
             supervisorBotId: tr('请选择当前已授权的监督 Bot。', 'Select an authorized supervising Bot.'),
             file: tr('请输入相对工作树的文件路径，最长 180 字节。', 'Enter a worktree-relative file path up to 180 bytes.'),
             contains: tr('请输入文件须包含的文字，最长 1000 字节。', 'Enter the required file text, up to 1,000 bytes.')
@@ -742,7 +777,9 @@
             workerBotId: draft.workerBotId,
             goalSupervision: {
               supervisorBotId: draft.supervisorBotId,
-              check: { file: draft.file.trim(), contains: draft.contains }
+              check: { file: draft.file.trim(), contains: draft.contains },
+              autoRepair: draft.autoRepair === true,
+              reviewDiscussion: draft.reviewDiscussion === true
             }
           } : {
             ...(ctx.botId ? { workerBotId: ctx.botId } : {}),
@@ -874,8 +911,8 @@
 
     function renderGoalFields(ctx, parent, draft) {
       var hint = el(doc, 'p', 'ob-sh-usage-line', tr(
-        '每轮由你发起。宿主在隔离工作树检查文件，采纳时需要你确认。',
-        'You start each round. The host checks the file in the isolated worktree, and you confirm acceptance.'));
+        '宿主在隔离工作树检查证据文件。默认由你决定是否继续下一轮。',
+        'The host checks the evidence file in the isolated worktree. By default, you decide whether to start the next round.'));
       hint.id = 'ob-sh-goal-hint';
       parent.appendChild(hint);
       var fields = el(doc, 'div', 'ob-sh-meta-grid');
@@ -891,7 +928,8 @@
           emptyOption.value = '';
           control.appendChild(emptyOption);
           choices.forEach(function (bot) {
-            var option = el(doc, 'option', '', bot.name || bot.id);
+            var kind = key === 'workerBotId' ? goalWorkerKindLabel(bot.kind) : '';
+            var option = el(doc, 'option', '', (bot.name || bot.id) + (kind ? ' · ' + kind : ''));
             option.value = bot.id;
             control.appendChild(option);
           });
@@ -905,19 +943,101 @@
         wrapper.appendChild(control);
         label.appendChild(wrapper);
         fields.appendChild(label);
+        return control;
       }
       var workers = goalWorkers(ctx);
       var supervisors = goalSupervisors();
-      field('workerBotId', tr('执行 Bot', 'Worker Bot'), workers);
+      var workerControl = field('workerBotId', tr('执行 Bot', 'Worker Bot'), workers);
       field('supervisorBotId', tr('监督 Bot', 'Supervising Bot'), supervisors);
       field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
       field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
       parent.appendChild(fields);
+
+      var dshHint = el(doc, 'p', 'ob-sh-usage-line ob-sh-goal-worker-note', tr(
+        '所选 DSH Bot 可能将你批准的 UTF-8 证据文件内容发送给执行模型。它的读取与写入工具仅可访问该文件。',
+        'The selected DSH Bot may send the contents of the approved UTF-8 evidence file to its worker model. Its read and write tools are limited to that file.'));
+      dshHint.id = 'ob-sh-goal-dsh-hint';
+      function syncWorkerHint() {
+        var selected = workers.find(function (bot) { return bot.id === workerControl.value; });
+        dshHint.hidden = selected?.kind !== 'dsh';
+        workerControl.setAttribute('aria-describedby', dshHint.hidden ? hint.id : hint.id + ' ' + dshHint.id);
+      }
+      workerControl.addEventListener('change', syncWorkerHint);
+      syncWorkerHint();
+      parent.appendChild(dshHint);
+
+      function option(key, name, hintId, detail) {
+        var policy = el(doc, 'div', 'ob-sh-goal-policy');
+        var label = el(doc, 'label', 'ob-sh-goal-check');
+        var toggle = el(doc, 'input');
+        var description = el(doc, 'p', 'ob-sh-usage-line', detail);
+        description.id = hintId;
+        toggle.type = 'checkbox';
+        toggle.dataset.shGoalField = key;
+        toggle.setAttribute('aria-describedby', description.id);
+        toggle.checked = draft[key] === true;
+        toggle.disabled = state.dispatchBusy;
+        toggle.addEventListener('change', function () { draft[key] = toggle.checked; });
+        label.appendChild(toggle);
+        label.appendChild(el(doc, 'span', '', name));
+        policy.appendChild(label);
+        policy.appendChild(description);
+        parent.appendChild(policy);
+      }
+      option('autoRepair', tr('允许自动修复一次', 'Allow one automatic repair'), 'ob-sh-goal-auto-repair-hint', tr(
+        '宿主证据检查失败且监督 Bot 明确建议继续时，可在原工作树自动修复。额度 1 次，采纳仍需你确认。',
+        'When the host evidence check fails and the supervising Bot explicitly recommends another round, repair can run in the same worktree. One automatic round is allowed. You still confirm acceptance.'));
+      option('reviewDiscussion', tr('启用复核讨论', 'Enable review discussion'), 'ob-sh-goal-discussion-hint', tr(
+        '每轮进入复核时，会另发一次不使用工具的评议请求。监督 Bot 会参考意见，讨论只提供建议。',
+        'When a round reaches review, a separate, tool-free critic request is sent for the supervising Bot to consider. The discussion is advisory.'));
+
       if (!workers.length || !supervisors.length) {
         parent.appendChild(el(doc, 'p', 'ob-sh-usage-line', tr(
-          '请准备已连接的本机 Codex App Server Bot，并在角色市场为本机监督 Bot 授权。',
-          'Connect a local Codex App Server Bot and grant supervision to a local Bot in the role market.')));
+          '请选择获准执行目标的本机 Codex 或 DSH Bot，并在角色市场为本机监督 Bot 授权。',
+          'Select an authorized local Codex or DSH worker and grant supervision to a local Bot in the role market.')));
       }
+    }
+
+    function renderGoalRounds(ctx, goalRounds, inspected) {
+      if (!goalRounds.length) return null;
+      var triggers = {
+        initial: tr('首次执行', 'Initial run'),
+        human: tr('人工确认继续', 'Manually continued'),
+        auto: tr('自动修复', 'Automatic repair')
+      };
+      var list = el(doc, 'ol', 'ob-sh-goal-rounds');
+      list.setAttribute('aria-label', tr('各轮执行记录', 'Execution rounds'));
+      goalRounds.forEach(function (round) {
+        var title = tr('第 ' + round.round + ' 轮', 'Round ' + round.round);
+        var item = el(doc, 'li', 'ob-sh-goal-round');
+        var trigger = Object.hasOwn(triggers, round.trigger) ? ' · ' + triggers[round.trigger] : '';
+        item.appendChild(el(doc, 'h5', 'ob-sh-goal-round-title', title + trigger));
+        var changes = round.changes;
+        if (changes && [changes.filesChanged, changes.insertions, changes.deletions, changes.untracked].every(
+          function (value) { return Number.isSafeInteger(value) && value >= 0; })) {
+          var stats = changes.filesChanged + tr(' 个文件', ' file(s)') + ' (+' + changes.insertions + ' / −' + changes.deletions + ')';
+          if (changes.untracked > 0) {
+            stats += ' · ' + tr('其中 ' + changes.untracked + ' 个未跟踪', changes.untracked + ' untracked');
+          }
+          item.appendChild(el(doc, 'div', 'ob-sh-meta-value', tr('宿主改动统计', 'Host change counts') + ' · ' + stats));
+        }
+        if (round.evidence) {
+          item.appendChild(el(doc, 'div', 'ob-sh-meta-value',
+            tr('宿主证据检查', 'Host evidence check') + ' · ' + goalEvidenceLabel(round.evidence)));
+          if (inspected && round.evidence.sha256) {
+            item.appendChild(el(doc, 'div', 'ob-sh-mono ob-sh-meta-value', 'SHA-256 · ' + round.evidence.sha256));
+          }
+        }
+        if (typeof round.critique?.note === 'string' && round.critique.note.trim()) {
+          item.appendChild(el(doc, 'div', 'ob-sh-meta-value', tr('评议意见', 'Critic note') + ' · ' + round.critique.note));
+        }
+        if (round.review) {
+          item.appendChild(el(doc, 'div', 'ob-sh-meta-value',
+            tr('监督复核', 'Supervisor review') + ' · ' + goalReviewLabel(ctx, round.review)));
+        }
+        list.appendChild(item);
+      });
+      return list;
     }
 
     function renderWorktreeSection(ctx) {
@@ -961,7 +1081,9 @@
           goalToggle.checked = !!draft;
           goalToggle.disabled = state.dispatchBusy;
           goalToggle.addEventListener('change', function () {
-            state.goalDraft = goalToggle.checked ? { workerBotId: '', supervisorBotId: '', file: '', contains: '' } : null;
+            state.goalDraft = goalToggle.checked ? {
+              workerBotId: '', supervisorBotId: '', file: '', contains: '', autoRepair: false, reviewDiscussion: false
+            } : null;
             render();
           });
           toggleLabel.appendChild(goalToggle);
@@ -988,6 +1110,11 @@
         var isBusy = state.worktreeBusyId === lease.id || stopPending || continuePending;
         var isQuarantined = lease.status === 'quarantined';
         var isReleased = lease.status === 'released';
+        var goalRounds = Array.isArray(goal?.rounds) ? goal.rounds.filter(function (round) {
+          return Number.isSafeInteger(round?.round) && round.round > 0;
+        }) : [];
+        var currentGoalRound = goalRounds.find(function (round) { return round.round === goal?.round; });
+        var isInspected = state.inspectedLeaseId === lease.id;
         var card = el(doc, 'section', 'ob-sh-card');
         if (isQuarantined) card.dataset.tone = 'quarantined';
         card.dataset.leaseId = lease.id;
@@ -1013,23 +1140,25 @@
         if (goal) {
           if (goal.workerBotId) {
             var worker = ctx.bots.find(function (bot) { return bot?.id === goal.workerBotId; });
-            addMeta(tr('执行 Bot', 'Worker Bot'), worker?.name || goal.workerBotId, false);
+            var kind = goalWorkerKindLabel(goal.workerKind);
+            addMeta(tr('执行 Bot', 'Worker Bot'), (worker?.name || goal.workerBotId) + (kind ? ' · ' + kind : ''), false);
           }
           var supervisor = ctx.bots.find(function (bot) { return bot?.id === goal.supervisorBotId; });
           addMeta(tr('监督 Bot', 'Supervising Bot'), supervisor?.name || goal.supervisorBotId, false);
           if (Number.isSafeInteger(goal.round) && Number.isSafeInteger(goal.maxRounds)) {
             addMeta(tr('目标轮次', 'Goal round'), goal.round + ' / ' + goal.maxRounds, false);
           }
-          if (goal.evidence) {
-            var evidenceLabels = {
-              passed: tr('通过', 'Passed'), failed: tr('未通过', 'Failed'), unknown: tr('待核查', 'Unconfirmed'),
-              unverifiable: tr('无法核验', 'Could not verify')
-            };
-            var evidenceLabel = Object.hasOwn(evidenceLabels, goal.evidence.status)
-              ? evidenceLabels[goal.evidence.status] : tr('待核查', 'Unconfirmed');
-            addMeta(tr('宿主证据检查', 'Host evidence check'), evidenceLabel +
-              (goal.evidence.path ? ' · ' + goal.evidence.path : ''), false);
-            if (state.inspectedLeaseId === lease.id && goal.evidence.sha256) {
+          if (typeof goal.autoRepair === 'boolean') {
+            var repairStatus = !goal.autoRepair ? tr('未启用', 'Off')
+              : goal.autoRepairUsed === true ? tr('已用 1 / 1 次', '1 / 1 used') : tr('已用 0 / 1 次', '0 / 1 used');
+            addMeta(tr('自动修复额度', 'Automatic repair allowance'), repairStatus, false);
+          }
+          if (typeof goal.reviewDiscussion === 'boolean') {
+            addMeta(tr('复核讨论', 'Review discussion'), goal.reviewDiscussion ? tr('已启用', 'On') : tr('未启用', 'Off'), false);
+          }
+          if (goal.evidence && !currentGoalRound?.evidence) {
+            addMeta(tr('宿主证据检查', 'Host evidence check'), goalEvidenceLabel(goal.evidence), false);
+            if (isInspected && goal.evidence.sha256) {
               addMeta('SHA-256', goal.evidence.sha256, true);
             }
           }
@@ -1055,34 +1184,28 @@
           addMeta(tr('独立测试回执', 'Verifier receipt'), tr('暂无回执', 'No receipt yet'), false);
         }
 
-        var reviewer = goal ? goal.review : delivery.reviewerReceipt;
-        var reviewLabel = goal ? tr('只读复核', 'Read-only review') : tr('贾维斯证据摘要', 'Jarvis evidence');
-        if (reviewer) {
-          var reviewStatuses = {
-            complete: tr('建议采纳', 'Acceptance recommended'),
-            continue: tr('建议再执行一轮', 'Another round recommended'),
-            needs_user: tr('需要你核查', 'Needs your review')
-          };
-          var rText = goal && Object.hasOwn(reviewStatuses, reviewer.status)
-            ? reviewStatuses[reviewer.status] : str(reviewer.decision || reviewer.status || tr('待审阅', 'Pending'));
-          if (reviewer.reason) rText += ' · ' + reviewer.reason;
-          if (goal && reviewer.reviewerId) {
-            var reviewerBot = ctx.bots.find(function (bot) { return bot && bot.id === reviewer.reviewerId; });
-            rText = (reviewerBot?.name || reviewer.reviewerId) + ' · ' + rText;
-          }
-          addMeta(reviewLabel, rText, false);
+        var reviewer = delivery.reviewerReceipt;
+        if (goal?.review && !currentGoalRound?.review) {
+          addMeta(tr('只读复核', 'Read-only review'), goalReviewLabel(ctx, goal.review), false);
+        } else if (!goal && reviewer) {
+          addMeta(tr('贾维斯证据摘要', 'Jarvis evidence'), str(reviewer.decision || reviewer.status || tr('待审阅', 'Pending')) +
+            (reviewer.reason ? ' · ' + reviewer.reason : ''), false);
         } else if (!goal) {
-          addMeta(reviewLabel, tr('等待独立审阅', 'Pending review'), false);
+          addMeta(tr('贾维斯证据摘要', 'Jarvis evidence'), tr('等待独立审阅', 'Pending review'), false);
         }
         card.appendChild(grid);
+        var roundList = renderGoalRounds(ctx, goalRounds, isInspected);
+        if (roundList) card.appendChild(roundList);
 
         if (isQuarantined) {
-          var qNote = el(doc, 'div', 'ob-sh-excerpt',
-            tr('结果未知，已隔离保留分支与目录，未自动重试或删除。原因：',
-              'Outcome unknown; branch and worktree preserved without auto-retry or deletion. Reason: ')
-            + str(lease.outcomeUnknownReason, tr('执行中断', 'Execution interrupted')));
+          var qMessage = goal && goal.autoRepairUsed === true
+            ? tr('结果未知，已隔离保留分支与目录，此轮不会自动重试。原因：',
+              'Outcome unknown. The isolated branch and worktree were preserved. This round will not retry automatically. Reason: ')
+            : tr('结果未知，已隔离保留分支与目录，未自动重试或删除。原因：',
+              'Outcome unknown; branch and worktree preserved without auto-retry or deletion. Reason: ');
+          var qNote = el(doc, 'div', 'ob-sh-excerpt', qMessage + str(lease.outcomeUnknownReason, tr('执行中断', 'Execution interrupted')));
           card.appendChild(qNote);
-        } else if (state.inspectedLeaseId === lease.id && verifier) {
+        } else if (isInspected && verifier) {
           var checkLines = Array.isArray(verifier.checks) && verifier.checks.length
             ? verifier.checks.map(function (c) {
                 var cOk = c.passed === true || c.ok === true;
