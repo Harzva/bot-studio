@@ -20,6 +20,7 @@ const { readJson, writeJson, validBotId } = require('./persistence');
 const { checkAbort } = require('./tools');
 const { compactModelMessages } = require('./context-compact');
 const { toolDefinitions } = require('./publication-web-tools');
+const { isAutoModel, discoverSmartApiRoutes, readCustomProvidersSafe, normalizeRoutingPolicy } = require('./smart-route-engine');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel',
@@ -38,6 +39,176 @@ function safeTask(task) {
   delete value.cwd;
   delete value.attach;
   return { ...value, conclusion: task.output ? String(task.output).slice(0, 1800) : '' };
+}
+
+function isLoopbackTrustedUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    return ['http:', 'https:'].includes(u.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isMagpieRoute(route) {
+  if (!route) return false;
+  if (route.tier === 'omini' || /^magpie/i.test(String(route.providerId || ''))) return true;
+  try {
+    const u = new URL(String(route.baseUrl || '').trim());
+    return isLoopbackTrustedUrl(route.baseUrl) && u.port === '3425';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isConcreteModelName(model) {
+  const clean = typeof model === 'string' ? model.trim() : '';
+  return Boolean(clean && clean.toLowerCase() !== 'auto' && clean !== 'custom' && !/^group\//i.test(clean));
+}
+
+function buildSmartRouteConfigAdapter(config) {
+  if (!config || typeof config !== 'object') return config;
+  if (typeof config.view === 'function') return config;
+  const rawProfiles = Array.isArray(config.profiles)
+    ? config.profiles
+    : (Array.isArray(config.data?.profiles)
+      ? config.data.profiles
+      : (typeof config._profiles === 'function' ? (() => { try { return config._profiles() || []; } catch (_) { return []; } })() : []));
+  const profiles = rawProfiles
+    .filter(p => p && typeof p === 'object' && p.id)
+    .map(p => ({
+      id: p.id,
+      name: p.name || p.id,
+      baseUrl: String(p.baseUrl || ''),
+      model: String(p.model || ''),
+      hasKey: Boolean(p.apiKey || p.hasKey)
+    }));
+  if (!profiles.length && typeof config.effective === 'function') {
+    const seen = new Set();
+    for (const probeId of [undefined, 'magpie', 'deepseek']) {
+      try {
+        const eff = config.effective(probeId);
+        if (!eff || !eff.apiKey || !eff.baseUrl) continue;
+        const pid = String(eff.profileId || '').trim();
+        let resolvedId = pid;
+        if (!resolvedId && probeId === 'magpie' && isMagpieRoute({ baseUrl: eff.baseUrl })) resolvedId = 'magpie';
+        if (!resolvedId && probeId === 'deepseek' && /api\.deepseek\.com/i.test(eff.baseUrl)) resolvedId = 'deepseek';
+        if (!resolvedId || seen.has(resolvedId)) continue;
+        seen.add(resolvedId);
+        profiles.push({
+          id: resolvedId,
+          name: resolvedId,
+          baseUrl: String(eff.baseUrl),
+          model: String(eff.model || ''),
+          hasKey: true
+        });
+      } catch (_) {}
+    }
+  }
+  return {
+    ...config,
+    view: () => ({ profiles }),
+    effective: id => (typeof config.effective === 'function' ? config.effective(id) : null)
+  };
+}
+
+function discoverRuntimeApiRoutes(runtime, bot) {
+  const configAdapter = buildSmartRouteConfigAdapter(runtime?.config);
+  const dirs = [];
+  for (const candidate of [runtime?.userDataDir, runtime?.config?.dir, runtime?.home]) {
+    if (typeof candidate === 'string' && candidate.trim() && !dirs.includes(candidate)) {
+      dirs.push(candidate);
+    }
+  }
+  if (!dirs.length) dirs.push(undefined);
+  const routes = [];
+  const seen = new Set();
+  for (const userDataDir of dirs) {
+    for (const route of discoverSmartApiRoutes({ bot, config: configAdapter, userDataDir })) {
+      const key = `${route.baseUrl}|${route.model}|${route.apiKey || ''}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        routes.push(route);
+      }
+    }
+  }
+  const tierRank = { omini: 1, 'dsh-core': 2, 'api-secondary': 3 };
+  routes.sort((a, b) => (tierRank[a.tier] || 9) - (tierRank[b.tier] || 9));
+  return { routes, dirs };
+}
+
+function resolveGroupApiTarget(runtime, bot, rawModel, effective, tempPart) {
+  const explicitProvider = typeof bot.providerId === 'string' ? bot.providerId.trim() : '';
+  if (explicitProvider && effective.apiKey && effective.baseUrl && isMagpieRoute({ providerId: explicitProvider, baseUrl: effective.baseUrl })) {
+    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel, providerId: explicitProvider, ...tempPart };
+  }
+  const { routes, dirs } = discoverRuntimeApiRoutes(runtime, bot);
+  const policy = normalizeRoutingPolicy(null, bot);
+  const allowed = policy.allowedProviderIds.length ? new Set(policy.allowedProviderIds) : null;
+  for (const dir of dirs) {
+    if (!dir) continue;
+    for (const cp of readCustomProvidersSafe(dir)) {
+      if (!cp || typeof cp.baseUrl !== 'string' || !isLoopbackTrustedUrl(cp.baseUrl)) continue;
+      const providerId = cp.id || 'magpie';
+      if (allowed && !allowed.has(providerId)) continue;
+      const models = Array.isArray(cp.models) ? cp.models : [];
+      if (models.some(m => m && m.id === rawModel)) {
+        return {
+          apiKey: String(cp.apiKey || 'magpie'),
+          baseUrl: cp.baseUrl.replace(/\/+$/, ''),
+          model: rawModel,
+          providerId,
+          ...tempPart
+        };
+      }
+    }
+  }
+  const exact = routes.find(r => r.model === rawModel);
+  if (exact) {
+    return { apiKey: exact.apiKey, baseUrl: exact.baseUrl, model: exact.model, providerId: exact.providerId || '', ...tempPart };
+  }
+  const magpieRoute = routes.find(isMagpieRoute);
+  if (magpieRoute) {
+    return { apiKey: magpieRoute.apiKey, baseUrl: magpieRoute.baseUrl, model: rawModel, providerId: magpieRoute.providerId || 'magpie', ...tempPart };
+  }
+  if (effective.apiKey && effective.baseUrl && isMagpieRoute({ providerId: explicitProvider || effective.profileId, baseUrl: effective.baseUrl })) {
+    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel, providerId: explicitProvider || effective.profileId || 'magpie', ...tempPart };
+  }
+  // No Magpie/group gateway exists: fall back to the guaranteed backstop or a concrete non-group profile,
+  // never forwarding literal group/* model names to DeepSeek or incompatible upstream endpoints.
+  const backstop = routes.find(r => r.guaranteedBackstop && isConcreteModelName(r.model))
+    || routes.find(r => isConcreteModelName(r.model));
+  if (backstop) {
+    return { apiKey: backstop.apiKey, baseUrl: backstop.baseUrl, model: backstop.model, providerId: backstop.providerId || '', ...tempPart };
+  }
+  if (effective.apiKey && effective.baseUrl && /api\.deepseek\.com/i.test(effective.baseUrl)) {
+    return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+  }
+  return { apiKey: effective.apiKey || '', baseUrl: effective.baseUrl || '', model: '', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+}
+
+function resolveAutoApiTarget(runtime, bot, effective, tempPart) {
+  const { routes } = discoverRuntimeApiRoutes(runtime, bot);
+  const picked = routes.find(r => r.apiKey && r.baseUrl && r.model && r.model.toLowerCase() !== 'auto' && r.model !== 'custom');
+  if (picked) {
+    return {
+      apiKey: picked.apiKey,
+      baseUrl: picked.baseUrl,
+      model: picked.model,
+      providerId: picked.providerId || bot.providerId || effective.profileId || '',
+      ...tempPart
+    };
+  }
+  const explicitProvider = typeof bot.providerId === 'string' ? bot.providerId.trim() : '';
+  if (effective.apiKey && effective.baseUrl) {
+    if (/api\.deepseek\.com/i.test(effective.baseUrl)) {
+      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'deepseek-flash', providerId: explicitProvider || effective.profileId || '', ...tempPart };
+    }
+    if (isMagpieRoute({ providerId: explicitProvider || effective.profileId, baseUrl: effective.baseUrl })) {
+      return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: 'group/omini-auto', providerId: explicitProvider || effective.profileId || 'magpie', ...tempPart };
+    }
+  }
+  return { apiKey: effective.apiKey || '', baseUrl: effective.baseUrl || '', model: '', providerId: explicitProvider || effective.profileId || '', ...tempPart };
 }
 
 class ExternalExecutor {
@@ -98,11 +269,45 @@ class ExternalExecutor {
 
   current(bot) {
     if (bot.agent && bot.agent.id) fail('外部入口暂不执行 CLI 或 ACP Bot', 'EXTERNAL_AGENT_UNSUPPORTED');
-    const effective = this.runtime.config.effective(bot.providerId);
-    const api = { apiKey: effective.apiKey, baseUrl: effective.baseUrl,
-      model: typeof bot.model === 'string' && bot.model.trim() || effective.model,
-      providerId: bot.providerId || effective.profileId || '',
-      ...(Number.isFinite(bot.temperature) ? { temperature: bot.temperature } : {}) };
+    const config = this.runtime?.config;
+    let effective = {};
+    let effectiveError = null;
+    try {
+      effective = (config && typeof config.effective === 'function' ? config.effective(bot.providerId) : null) || {};
+    } catch (err) {
+      effectiveError = err;
+    }
+    const botModel = typeof bot.model === 'string' ? bot.model.trim() : '';
+    const effectiveModel = typeof effective.model === 'string' ? effective.model.trim() : '';
+    const rawModel = botModel || effectiveModel;
+    const isGroupModel = /^group\//i.test(rawModel);
+    const isConcreteBotModel = Boolean(botModel && botModel.toLowerCase() !== 'auto' && botModel !== 'custom' && !isGroupModel);
+    const wantsAuto = !isGroupModel && !isConcreteBotModel && (
+      rawModel.toLowerCase() === 'auto' ||
+      rawModel === '' ||
+      isAutoModel(bot) ||
+      isAutoModel({ model: rawModel })
+    );
+    if (effectiveError && (bot.providerId || (!isGroupModel && !wantsAuto))) {
+      throw effectiveError;
+    }
+
+    const tempPart = Number.isFinite(bot.temperature) ? { temperature: bot.temperature } : {};
+    let api;
+    if (isGroupModel) {
+      api = resolveGroupApiTarget(this.runtime, bot, rawModel, effective, tempPart);
+    } else if (wantsAuto) {
+      api = resolveAutoApiTarget(this.runtime, bot, effective, tempPart);
+    } else {
+      api = {
+        apiKey: effective.apiKey,
+        baseUrl: effective.baseUrl,
+        model: rawModel,
+        providerId: bot.providerId || effective.profileId || '',
+        ...tempPart
+      };
+    }
+
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
     const plan = delegation.planApiDispatch(bot, api, driver);
     return { api, driver, plan };

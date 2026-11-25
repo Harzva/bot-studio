@@ -562,7 +562,7 @@ function createSystemPermissionsService(deps = {}) {
     const tccServices = [];
     for (const raw of rawList) {
       const id = normalizeItemId(raw);
-      const spec = PERMISSION_ITEMS[id];
+      const spec = Object.hasOwn(PERMISSION_ITEMS, id) ? PERMISSION_ITEMS[id] : null;
       if (!spec) {
         throw Object.assign(new Error(`不支持的权限项：${raw}`), { code: 'INVALID_PERMISSION_SERVICE' });
       }

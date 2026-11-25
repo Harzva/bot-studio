@@ -319,7 +319,45 @@ func collectAxNodes(_ pid: pid_t, maxNodes: Int = 180) -> [AxNodeInfo] {
     return results
 }
 
+private func displayScale(forWindowFrame cgFrame: CGRect, screens: [(cgRect: CGRect, scale: Double)]) -> Double {
+    guard !screens.isEmpty else { return 1.0 }
+    let center = CGPoint(x: cgFrame.midX, y: cgFrame.midY)
+    if let hit = screens.first(where: { $0.cgRect.contains(center) }) {
+        return max(hit.scale, 1.0)
+    }
+    var bestArea: CGFloat = 0
+    var bestScale: Double = 1.0
+    for screen in screens {
+        let overlap = screen.cgRect.intersection(cgFrame)
+        if !overlap.isNull && !overlap.isEmpty {
+            let area = overlap.width * overlap.height
+            if area > bestArea {
+                bestArea = area
+                bestScale = max(screen.scale, 1.0)
+            }
+        }
+    }
+    return bestArea > 0 ? bestScale : 1.0
+}
+
+private func currentScreenSnapshots() -> [(cgRect: CGRect, scale: Double)] {
+    let all = NSScreen.screens
+    guard let primary = all.first else { return [] }
+    let primaryHeight = primary.frame.height
+    return all.map { screen in
+        let f = screen.frame
+        let cgRect = CGRect(
+            x: f.minX,
+            y: primaryHeight - f.maxY,
+            width: f.width,
+            height: f.height
+        )
+        return (cgRect: cgRect, scale: Double(screen.backingScaleFactor))
+    }
+}
+
 func captureWindowImageSC(_ wid: CGWindowID, width: Int, height: Int) -> CGImage? {
+    let screenSnapshots = currentScreenSnapshots()
     let sem = DispatchSemaphore(value: 0)
     var captured: CGImage?
     Task {
@@ -327,9 +365,11 @@ func captureWindowImageSC(_ wid: CGWindowID, width: Int, height: Int) -> CGImage
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             if let scWin = content.windows.first(where: { $0.windowID == wid }) {
                 let filter = SCContentFilter(desktopIndependentWindow: scWin)
+                let scale = displayScale(forWindowFrame: scWin.frame, screens: screenSnapshots)
                 let cfg = SCStreamConfiguration()
-                cfg.width = max(width * 2, 120)
-                cfg.height = max(height * 2, 120)
+                cfg.scalesToFit = true
+                cfg.width = max(Int(round(Double(width) * scale)), 120)
+                cfg.height = max(Int(round(Double(height) * scale)), 120)
                 cfg.showsCursor = false
                 captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
             }
