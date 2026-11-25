@@ -8,6 +8,7 @@ const { openUnifiedWorkspaceStore, RELATION_TYPES } = require('./unified-workspa
 const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { tunedThreadBinding } = require('./thread-execution-profiles');
 const { UnifiedFileService } = require('./unified-file-service');
+const { readProjectGoalEvidence, sameProjectGoalEvidence } = require('./project-goal-evidence');
 const { CodexHistoryService } = require('./codex-history-service');
 const { readVaultHistoryProjection, searchVaultHistoryProjection } = require('./vault-history-projection');
 const { publicTask } = require('./tasks');
@@ -2464,7 +2465,7 @@ class UnifiedWorkspaceService {
   projectRunOrder(spaceId, runs) {
     return runs.map(run => ({ ...run, createdRevision: this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision }));
   }
-  verifyTaskCompletion(spaceId, task, input, taskRuns) {
+  verifyTaskCompletion(spaceId, task, input, taskRuns, pendingGoalLeaseRevision = null) {
     const reject = () => fail('UW_COMPLETION_STALE', '任务或结果已变化，请重新查看当前会话后确认完成');
     if (task.revision !== input.expectedRevision || task.status !== 'awaiting_review' || task.sourceRef ||
         task.asyncTeam || task.asyncParent || task.archivedAt || task.deletedAt) reject();
@@ -2479,6 +2480,15 @@ class UnifiedWorkspaceService {
     const firstRevision = value => this.repository.getHistory({ spaceId, ref: reference(value) })[0]?.revision;
     const expectedOrder = firstRevision(run);
     if (!Number.isSafeInteger(expectedOrder) || runs.some(value => value.id !== run.id && firstRevision(value) > expectedOrder)) reject();
+    if (task.goalSupervisionRunId) {
+      if (task.goalSupervisionRunId !== run.id || run.goalSupervision?.status !== 'awaiting_review' ||
+          !run.worktreeLeaseId) reject();
+      const lease = this.read(spaceId, 'WorktreeLease', run.worktreeLeaseId);
+      if (lease.runId !== run.id || lease.taskId !== task.id ||
+          (lease.resolutionReason !== 'accepted:continue_local' &&
+            (pendingGoalLeaseRevision !== lease.revision || lease.status !== 'settled')) ||
+          !sameProjectGoalEvidence(run.goalSupervision.evidence, readProjectGoalEvidence(lease, run.goalSupervision.check))) reject();
+    }
     const thread = this.thread(spaceId, run.threadId);
     if (thread.messageSourceRef?.sourceType !== 'unified-thread' ||
         String(thread.primaryTaskId || thread.taskId || '') !== String(task.id) || thread.kind === 'team-attempt') reject();
@@ -2590,6 +2600,9 @@ class UnifiedWorkspaceService {
         // A queued Run does not yet bump the task revision, so CAS alone cannot
         // prevent accepting an older result while a newer attempt is queued.
         const completionProof = Object.hasOwn(input, 'expectedRunId') || Object.hasOwn(input, 'expectedOutputMessageId');
+        if (type === 'WorkTask' && current.goalSupervisionRunId && input.patch.status === 'completed' && !completionProof) {
+          fail('UW_COMPLETION_STALE', '请先在隔离工作树交付卡核对 Goal 验收并确认采纳。');
+        }
         if (completionProof) {
           if (type !== 'WorkTask' || input.patch.status !== 'completed' || Object.keys(input.patch).length !== 1 ||
               ![input.expectedRunId, input.expectedOutputMessageId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0'))) {
@@ -3697,6 +3710,7 @@ class UnifiedWorkspaceService {
     if (thread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '请在原 BOT 会话中继续，或创建独立任务会话');
     const taskId = input.taskId || thread.primaryTaskId;
     const task = taskId ? this.read(spaceId, 'WorkTask', taskId) : null;
+    if (task?.goalSupervisionRunId) fail('UW_GOAL_MANAGED_THREAD', '请从隔离工作树交付卡管理此 Goal 的执行。');
     if (task && !this.repository.queryRelations({ spaceId, ref: reference(task), predicate: 'task_uses_thread' }).some(relation => relation.objectRef.id === threadId)) fail('UW_TASK_THREAD_MISMATCH', '会话不属于此任务');
     if (task?.asyncTeam || task?.asyncParent || thread.kind === 'team-attempt') fail('UW_TEAM_COORDINATOR_REQUIRED', '团队会话仅由受限协作模块执行');
     const userText = text(input.text || (input.action === 'startTask' ? task?.goal : ''), 32000);
@@ -4084,6 +4098,7 @@ class UnifiedWorkspaceService {
   cancelRunBeforeAbort(input) {
     const { spaceId, operationId, runId, scopeRevision } = input;
     const run = this.read(spaceId, 'Run', runId);
+    if (run.goalSupervision) fail('UW_GOAL_MANAGED_THREAD', '请使用隔离工作树交付卡中的「停止监督」。');
     const execution = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
     const accepted = execution?.intent?.botService?.acceptedCommand;
     const scopeRef = 'workspace:' + spaceId;

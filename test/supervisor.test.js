@@ -84,11 +84,16 @@ test('用户停止是持久栅栏，迟到成功与重启均不重新唤醒或�
   assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
 });
 
-test('直接取消执行任务，同样停止监督；不会被当作失败重试',async t=>{
+test('执行任务直接取消并完成后台收尾后停止监督，不作为失败重试',async t=>{
   let release;const f=fixture(t,()=>new Promise(r=>{release=r;}));
   const m=f.service.start(spec,'supervisor',grant);await settle(()=>release);
-  f.board.cancel(m.id+'_1_worker');await f.service.flush();
-  assert.equal(f.service.get(m.id).status,'paused');release({text:'late'});await settle(()=>!f.board.live.size);
+  assert.equal(f.board.cancel(m.id+'_1_worker').ok,true);
+  assert.equal(f.board.get(m.id+'_1_worker').cancelPending,true);
+  release({text:'late'});await settle(()=>!f.board.live.size);
+  await settle(()=>f.service.get(m.id).status==='paused');await f.service.flush();
+  assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
+  assert.equal(f.calls.length,1);
+  assert.equal(f.dispatches.length,1);
 });
 
 test('重启恢复已保存终态，补做漏掉的监督调用；重复通知不重复派发',async t=>{

@@ -191,6 +191,16 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       return await host.personalL1Dispatch({ ...input, spaceId: scope.spaceId });
     });
   }
+  function personalGoalControl(method, input) {
+    return trackCommand(async () => {
+      await ready();
+      const scope = personalScope(input);
+      if (scope.spaceId !== 'personal') fail('PW_PERSONAL_ONLY');
+      selection(scope);
+      assertOpen();
+      return await host[method]({ ...input, spaceId: scope.spaceId });
+    });
+  }
   function personalL1Accept(input = {}) {
     return trackCommand(async () => {
       await ready();
@@ -255,6 +265,8 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
   }
   return { ready, state, command, bindExecutionPorts, assertExecution, reserveUsage, invalidate, authorityChanged,
     notificationTarget, noticeCurrent, notifyAttention, personalL1Status, personalL1Dispatch, personalL1Accept,
+    personalL1Stop: input => personalGoalControl('personalL1Stop', input),
+    personalL1Continue: input => personalGoalControl('personalL1Continue', input),
     personalL1Discard, recoverWorktrees, restore, close, drain, isBusy: () => !!pending || calls > 0 };
 }
 module.exports = { createProjectWatchDesktop };

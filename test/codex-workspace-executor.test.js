@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runCodexWorkspaceTurn } = require('../src/codex-workspace-executor');
+const { runCodexWorkspaceTurn, resolveCodexWorkspaceContext } = require('../src/codex-workspace-executor');
 const { createNativeAndroidPhoneTools } = require('../src/android-device-tools');
 
 function fixture(t) {
@@ -122,4 +122,95 @@ test('openbot_mcp retains stable environmentIdentity & warmKey across token rota
   assert.equal(second.resumed, true);
   assert.equal(second.sessionId, first.sessionId);
   assert.equal(second.environmentIdentity, first.environmentIdentity);
+});
+
+
+function goalFixture(t, mode) {
+  const options = fixture(t);
+  const log = path.join(options.codexHome.path, 'goal-rpc.jsonl');
+  options.env = { ...options.env, FAKE_CONFIG_MODE: mode, FAKE_LOG: log };
+  options.isolatedWorkspaceOnly = true;
+  return { options, requests: () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) : [] };
+}
+
+test('Goal App Server accepts only proven disabled tools over a direct connection and pins resume identity', async t => {
+  const { options, requests } = goalFixture(t, 'goal-safe');
+  options.sessionPool = { acquire: () => assert.fail('Goal cannot reuse a pooled session') };
+  options.appServerHost = { probe: () => assert.fail('Goal cannot probe or start a daemon') };
+  options.warmIdentity = {
+    spaceId: 'personal', threadId: 'goal-thread', botRefId: 'goal-codex', sessionIdentitySha256: 'a'.repeat(64),
+  };
+  const first = await runCodexWorkspaceTurn(options);
+  const second = await runCodexWorkspaceTurn({ ...options, previousLink: link(first) });
+  assert.equal(first.nativeTurnStatus, 'completed');
+  assert.equal(second.sessionId, first.sessionId);
+  assert.equal(second.resumed, true);
+  assert.notEqual(first.environmentIdentity, resolveCodexWorkspaceContext({ ...options, isolatedWorkspaceOnly: false }).environmentIdentity);
+  assert.equal(resolveCodexWorkspaceContext(options).warmKey, null);
+  assert.deepEqual(requests().map(request => request.method).filter(method => method && method !== 'thread/unsubscribe'), [
+    'initialize', 'initialized', 'config/read',
+    'initialize', 'initialized', 'config/read', 'thread/start', 'config/read', 'turn/start',
+    'initialize', 'initialized', 'config/read',
+    'initialize', 'initialized', 'config/read', 'thread/resume', 'config/read', 'turn/start',
+  ]);
+});
+
+test('Goal App Server reads inherited tool names without attaching, then disables them in a separate process', async t => {
+  const { options, requests } = goalFixture(t, 'goal-inherited');
+  assert.equal((await runCodexWorkspaceTurn(options)).nativeTurnStatus, 'completed');
+  assert.deepEqual(requests().map(request => request.method).filter(method => method && method !== 'thread/unsubscribe'), [
+    'initialize', 'initialized', 'config/read',
+    'initialize', 'initialized', 'config/read', 'thread/start', 'config/read', 'turn/start',
+  ]);
+});
+
+for (const mode of ['goal-invalid', 'goal-invalid-name', 'goal-too-many', 'goal-feature', 'goal-notify',
+  'goal-new-server', 'goal-drift', 'goal-provider-drift']) {
+  test('Goal App Server refuses unsafe config before dispatch: ' + mode, async t => {
+    const { options, requests } = goalFixture(t, mode);
+    await assert.rejects(runCodexWorkspaceTurn(options), { code: 'CODEX_ISOLATION_CONFIG_INVALID', outcomeUnknown: false });
+    const methods = requests().map(request => request.method);
+    assert.equal(methods.includes('thread/start'), mode.endsWith('-drift'));
+    assert.equal(methods.includes('turn/start'), false);
+  });
+}
+
+test('Goal App Server accepts only attach-added trust bookkeeping for the approved Git origin', async t => {
+  const { options, requests } = goalFixture(t, 'goal-origin-trust');
+  const origin = path.join(path.dirname(options.cwd), 'origin');
+  fs.mkdirSync(origin);
+  options.env.FAKE_GOAL_ORIGIN = origin;
+  const result = await runCodexWorkspaceTurn({ ...options, isolatedWorkspaceOrigin: origin });
+  assert.equal(result.nativeTurnStatus, 'completed');
+  assert.equal(requests().filter(request => request.method === 'turn/start').length, 1);
+});
+
+for (const mode of ['goal-origin-trust-before-attach', 'goal-origin-trust-preexisting', 'goal-origin-trust-extra',
+  'goal-origin-trust-model-drift', 'goal-other-trust']) {
+  test('Goal App Server still refuses unrelated or early configuration drift: ' + mode, async t => {
+    const { options, requests } = goalFixture(t, mode);
+    const origin = path.join(path.dirname(options.cwd), 'origin');
+    fs.mkdirSync(origin);
+    options.env.FAKE_GOAL_ORIGIN = origin;
+    await assert.rejects(runCodexWorkspaceTurn({ ...options, isolatedWorkspaceOrigin: origin }),
+      { code: 'CODEX_ISOLATION_CONFIG_INVALID', outcomeUnknown: false });
+    const methods = requests().map(request => request.method);
+    assert.equal(methods.includes('thread/start'), mode !== 'goal-origin-trust-before-attach');
+    assert.equal(methods.includes('turn/start'), false);
+  });
+}
+
+test('Goal App Server rejects injected tools, skills and approvals before spawning', async t => {
+  const { options, requests } = goalFixture(t, 'goal-safe');
+  const disallowed = [
+    { mcpServers: [{ name: 'openbot_mcp', command: '/usr/bin/true', args: [] }] },
+    { explicitCodexSkills: [{ name: 'fixture', path: '/fixture' }] },
+    { extraSkillRoots: ['/fixture'] },
+    { onPermission: () => 'accept' },
+    { continuation: { mode: 'resume' } },
+  ];
+  for (const patch of disallowed) {
+    await assert.rejects(runCodexWorkspaceTurn({ ...options, ...patch }), { code: 'CODEX_ISOLATION_OPTIONS_INVALID' });
+  }
+  assert.deepEqual(requests(), []);
 });

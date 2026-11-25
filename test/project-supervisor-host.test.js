@@ -2,7 +2,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 const { createProjectSupervisorHost } = require('../src/project-supervisor-host');
+const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 function fixture({ scopedBots = null, apiForBot = null, chatOnce = null } = {}) {
   const bots = ['owner', 'worker'].map(id => ({ id, supervisionEnabled: true, toolsEnabled: true, permissionRevision: 1, model: 'fixture', memory: 'PRIVATE', persona: 'PRIVATE' }));
   const project = { id: 'project', type: 'Project' }, task = { type: 'WorkTask', id: 'task', primaryProjectId: 'project', goal: 'Approved analysis', acceptanceCriteria: 'Manual review', revision: 3, status: 'ready', ownerBotRef: { type: 'BotInstanceRef', id: 'ref_owner' } };
@@ -150,4 +156,342 @@ test('personal space retains personal supervision eligibility and API behavior',
   await f.host.assess(watch, { tasks: [] }); assert.equal(f.assessment.model, f.api.model);
   f.bots[0].supervisionEnabled = false;
   await assert.rejects(() => f.host.authorize(watch), { code: 'PW_SUPERVISOR_FORBIDDEN' });
+});
+
+const goalScope = { spaceId: 'personal', scopeRevision: 0 };
+const goalCheck = { file: 'delivery.txt', contains: 'HOST CHECK [accepted]' };
+
+async function goalFixture(t, { produce, review, beforeRoute } = {}) {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'goal-host-')));
+  const repo = path.join(temp, 'repo');
+  fs.mkdirSync(repo);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Goal test');
+  git('config', 'user.email', 'goal-test@example.invalid');
+  fs.writeFileSync(path.join(repo, 'README.md'), 'Initial source\n');
+  git('add', '.');
+  git('commit', '-qm', 'initial');
+
+  const bots = [
+    { id: 'goal-supervisor', toolsEnabled: true, supervisionEnabled: true, harness: 'dsh', permissionRevision: 1, memory: 'PRIVATE_SUPERVISOR_MEMORY' },
+    { id: 'goal-worker', agent: { id: 'codex', transport: 'appserver' }, permissionRevision: 1, memory: 'PRIVATE_WORKER_MEMORY' },
+  ];
+  const workspace = new UnifiedWorkspaceService({
+    dir: path.join(temp, 'workspace'),
+    getSnapshot: () => ({ bots: structuredClone(bots), spaces: [], instances: [], legacyTasks: [] }),
+    getBot: ({ botId }) => structuredClone(bots.find(bot => bot.id === botId)),
+    getLegacyMessages: () => [],
+    describeExecution: () => { throw new Error('Goal must stay in the Personal L1 execution lane'); },
+    execute: async () => { throw new Error('Goal must stay in the Personal L1 execution lane'); },
+    fileOptions: { watch: false },
+  });
+  await workspace.files.ready();
+  workspace.state(goalScope);
+  const project = workspace.command({ ...goalScope, action: 'createProject', operationId: 'create-project', name: 'Goal test project' }).entity;
+  workspace.bindRoot({ ...goalScope, projectId: project.id, operationId: 'bind-root' }, repo);
+
+  const turns = [];
+  const reviews = [];
+  const host = createProjectSupervisorHost({
+    getWorkspace: async () => workspace,
+    getProjectCollaboration: () => ({ call: async method => assert.equal(method, 'read') }),
+    getState: () => ({ bots }),
+    getApi: async () => {
+      await beforeRoute?.();
+      return { model: 'goal-review-fixture', apiKey: 'fixture-provider-key' };
+    },
+    chatOnce: async input => {
+      reviews.push(input);
+      const evidence = JSON.parse(input.messages[1].content).evidence;
+      const action = review ? await review(evidence, input) : evidence.status === 'passed' ? 'complete' : 'needs_user';
+      return typeof action === 'object' ? action :
+        { finishReason: 'stop', tool_calls: [], text: JSON.stringify({ action, reason: 'Review from the bounded evidence.' }) };
+    },
+    runCodexTurn: async options => {
+      const round = turns.push(options);
+      options.beforeExecute();
+      await options.onSession({ sessionId: 'native-goal-fixture' });
+      await options.onDispatch();
+      options.beforeTurnStart();
+      const target = path.join(options.cwd, goalCheck.file);
+      const native = { text: 'CODEx_WORKER_OUTPUT_CANARY', nativeTurnStatus: 'completed',
+        turnId: `native-turn-${round}`, sessionId: 'native-goal-fixture', environmentIdentity: 'fixture-environment' };
+      if (produce) return await produce({ round, native, options, target });
+      fs.writeFileSync(target, goalCheck.contains + '\n');
+      return native;
+    },
+    worktreeRoot: path.join(temp, 'worktrees'),
+  });
+  t.after(async () => {
+    await host.waitPersonalL1Idle({ abortInFlight: true });
+    host.close();
+    await workspace.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  });
+
+  const dispatch = patch => host.personalL1Dispatch({ ...goalScope, projectId: project.id,
+    goal: 'Create the agreed deliverable', acceptanceCriteria: 'Literal host evidence and human acceptance',
+    workerBotId: 'goal-worker', goalSupervision: { supervisorBotId: 'goal-supervisor', check: goalCheck },
+    operationId: 'goal-test-run', ...patch });
+  const delivery = async () => (await host.personalL1Status({ ...goalScope, projectId: project.id })).deliveries[0];
+  const controls = entry => ({ ...goalScope, projectId: project.id, leaseId: entry.lease.id, runId: entry.run.id,
+    expectedRevision: entry.lease.revision, expectedControlEpoch: entry.lease.controlEpoch });
+  const accept = async entry => await host.personalL1Accept({ ...controls(entry), action: 'continue_local', humanConfirmed: true,
+    operationId: 'goal-accept' });
+  return { bots, git, host, workspace, project, dispatch, delivery, controls, accept, turns, reviews };
+}
+
+async function waitForGoal(f, predicate) {
+  const timeout = Date.now() + 2000;
+  do {
+    const entry = await f.delivery();
+    if (entry && predicate(entry.goalSupervision)) return entry;
+    await delay(10);
+  } while (Date.now() < timeout);
+  assert.fail('Goal state did not reach the expected phase');
+}
+
+test('Goal completion is linked to its native turn and literal receipt before separate human acceptance', async t => {
+  const f = await goalFixture(t);
+  const admitted = await f.dispatch();
+  assert.equal(admitted.status, 'admitted');
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.run.id, admitted.receipt.runId);
+  assert.equal(item.lease.id, admitted.receipt.leaseId);
+  assert.equal(item.run.nativeTurnId, 'native-turn-1');
+  assert.equal(item.task.status, 'awaiting_review');
+  assert.equal(item.lease.status, 'settled');
+  assert.equal(item.goalSupervision.status, 'awaiting_review');
+  assert.equal(item.goalSupervision.canAccept, true);
+  assert.match(item.goalSupervision.evidence.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(item.verifierReceipt.checksCount, 1);
+  assert.equal(f.turns.length, 1);
+  assert.match(f.turns[0].prompt, /delivery\.txt.*HOST CHECK/);
+  assert.equal(f.turns[0].isolatedWorkspaceOnly, true);
+  assert.doesNotMatch(JSON.stringify(f.workspace.transcripts.read({ spaceId: 'personal', threadId: item.run.threadId }).messages),
+    /HOST CHECK|fixture-provider-key/);
+  assert.throws(() => f.workspace.prepareStartCommand({ ...goalScope, threadId: item.run.threadId,
+    operationId: 'unmanaged-goal-send', prompt: 'Do not dispatch in this lane' }), { code: 'UW_GOAL_MANAGED_THREAD' });
+  assert.throws(() => f.workspace.prepareHandoff({ ...goalScope, sourceThreadId: item.run.threadId,
+    operationId: 'unmanaged-goal-handoff' }), { code: 'UW_GOAL_MANAGED_THREAD' });
+  assert.throws(() => f.workspace.command({ ...goalScope, action: 'updateTask', operationId: 'unmanaged-goal-adoption',
+    id: item.task.id, expectedRevision: item.task.revision, patch: { status: 'completed' },
+    expectedRunId: item.run.id, expectedOutputMessageId: item.run.outputMessageId }), { code: 'UW_COMPLETION_STALE' });
+  assert.equal(f.reviews.length, 1);
+  assert.equal(Object.hasOwn(f.reviews[0], 'tools'), false);
+  assert.doesNotMatch(JSON.stringify(f.reviews[0].messages), /PRIVATE_|CODEx_WORKER_OUTPUT_CANARY|HOST CHECK|fixture-provider-key|delivery\.txt/);
+  await assert.rejects(f.host.personalL1Accept({ ...f.controls(item), action: 'continue_local', humanConfirmed: false }),
+    { code: 'WT_HUMAN_CONFIRMATION_REQUIRED' });
+  const accepted = await f.accept(item);
+  assert.equal(accepted.task.status, 'completed');
+  assert.equal(accepted.lease.status, 'settled');
+  assert.equal(accepted.lease.resolutionReason, 'accepted:continue_local');
+  assert.equal((await f.delivery()).goalSupervision.status, 'accepted');
+  assert.equal((await f.delivery()).goalSupervision.canAccept, false);
+  assert.equal(f.git('status', '--porcelain'), '');
+});
+
+test('Goal requires a fresh file receipt at acceptance even when the replacement has identical content', async t => {
+  const f = await goalFixture(t);
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  const target = path.join(item.lease.worktreePath, goalCheck.file);
+  fs.renameSync(target, target + '.stale');
+  fs.writeFileSync(target, goalCheck.contains + '\n');
+  await assert.rejects(f.accept(item), { code: 'GOAL_EVIDENCE_STALE' });
+  assert.equal((await f.delivery()).task.status, 'awaiting_review');
+  assert.equal((await f.delivery()).lease.status, 'settled');
+});
+
+test('a missing native terminal quarantines the Goal without review, adoption or redispatch', async t => {
+  const f = await goalFixture(t, { produce: ({ target, native }) => {
+    fs.writeFileSync(target, goalCheck.contains);
+    return { ...native, nativeTurnStatus: undefined };
+  } });
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.run.error.code, 'GOAL_TURN_UNKNOWN');
+  assert.equal(item.run.outcomeUnknown, true);
+  assert.equal(item.goalSupervision.status, 'unknown');
+  assert.equal(item.lease.status, 'quarantined');
+  assert.equal(item.goalSupervision.canAccept, false);
+  assert.equal(f.reviews.length, 0);
+  await assert.rejects(f.dispatch({ taskId: item.task.id, operationId: 'retry-unknown' }), { code: 'PW_TASK_NOT_ADOPTABLE' });
+  assert.equal(f.turns.length, 1);
+});
+
+test('the review cannot overrule a failed host check or authorize another turn', async t => {
+  const f = await goalFixture(t, { produce: ({ native }) => native, review: () => 'complete' });
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.goalSupervision.evidence.status, 'failed');
+  assert.equal(item.goalSupervision.status, 'needs_user');
+  assert.equal(item.goalSupervision.canAccept, false);
+  assert.equal(item.goalSupervision.canContinue, false);
+  await assert.rejects(f.accept(item), { code: 'GOAL_EVIDENCE_STALE' });
+  assert.equal(f.turns.length, 1);
+});
+
+test('durable Goal stop fences a late native success and cannot enable another turn', async t => {
+  let finish;
+  const late = new Promise(resolve => { finish = resolve; });
+  const f = await goalFixture(t, { produce: async ({ target, native }) => {
+    await late;
+    fs.writeFileSync(target, goalCheck.contains);
+    return native;
+  } });
+  try {
+    await f.dispatch();
+    const item = await waitForGoal(f, state => state.canStop);
+    const stop = { ...f.controls(item), operationId: 'stop-exact-goal' };
+    await assert.rejects(f.host.personalL1Stop({ ...stop, expectedControlEpoch: stop.expectedControlEpoch + 1 }), { code: 'GOAL_CONTROL_STALE' });
+    assert.throws(() => f.workspace.cancelRunBeforeAbort({ ...goalScope, runId: item.run.id,
+      operationId: 'wrong-cancel-route' }), { code: 'UW_GOAL_MANAGED_THREAD' });
+    const receipt = await f.host.personalL1Stop(stop);
+    assert.equal(receipt.status, 'stopping');
+    const durable = f.workspace.read('personal', 'Run', item.run.id);
+    assert.equal(durable.goalSupervision.status, 'stopping');
+    assert.equal(f.turns[0].signal.aborted, true);
+  } finally { finish(); }
+  await f.host.waitPersonalL1Idle();
+  const stopped = await f.delivery();
+  assert.equal(stopped.goalSupervision.status, 'stopped');
+  assert.equal(stopped.goalSupervision.canContinue, false);
+  assert.equal(stopped.lease.status, 'quarantined');
+  assert.equal(stopped.run.outcomeUnknown, true);
+  assert.equal(stopped.run.outputMessageId, undefined);
+  assert.equal(f.reviews.length, 0);
+  assert.equal(f.turns.length, 1);
+});
+
+test('Goal blocks unqualified supervisors and revocation before publishing a late review result', async t => {
+  let f;
+  f = await goalFixture(t, { review: () => {
+    f.bots[0].permissionRevision++;
+    return 'complete';
+  } });
+  f.bots[0].toolsEnabled = false;
+  await assert.rejects(f.dispatch(), { code: 'GOAL_SUPERVISOR_UNAVAILABLE' });
+  assert.equal(f.turns.length, 0);
+  f.bots[0].toolsEnabled = true;
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.run.error.code, 'GOAL_AUTHORITY_CHANGED');
+  assert.equal(item.goalSupervision.canAccept, false);
+  assert.equal(item.lease.status, 'quarantined');
+  assert.equal(f.turns.length, 1);
+});
+
+test('human confirmed repair preserves the original lease and native session and records both rounds', async t => {
+  const f = await goalFixture(t, {
+    produce: ({ round, native, target }) => {
+      fs.writeFileSync(target, round === 1 ? 'Check failed\n' : goalCheck.contains);
+      return native;
+    },
+    review: evidence => evidence.status === 'passed' ? 'complete' : 'continue',
+  });
+  const admitted = await f.dispatch();
+  const first = await waitForGoal(f, state => state.canContinue);
+  assert.equal(first.goalSupervision.status, 'needs_user');
+  assert.equal(first.run.goalSupervision.rounds[0].evidence.status, 'failed');
+  assert.equal(f.turns.length, 1);
+  const next = { ...f.controls(first), operationId: 'confirm-goal-round-2' };
+  await assert.rejects(f.host.personalL1Continue(next), { code: 'WT_HUMAN_CONFIRMATION_REQUIRED' });
+  assert.equal(f.turns.length, 1);
+  await f.host.personalL1Continue({ ...next, humanConfirmed: true });
+  await f.host.waitPersonalL1Idle();
+  const last = await f.delivery();
+  assert.equal(last.goalSupervision.status, 'awaiting_review');
+  assert.equal(last.goalSupervision.round, 2);
+  assert.equal(last.run.id, admitted.receipt.runId);
+  assert.equal(last.lease.id, admitted.receipt.leaseId);
+  assert.equal(last.run.nativeSessionId, 'native-goal-fixture');
+  assert.deepEqual(last.run.goalSupervision.rounds.map(round => [round.turnId, round.evidence.status]),
+    [['native-turn-1', 'failed'], ['native-turn-2', 'passed']]);
+  assert.equal(f.turns.length, 2);
+  assert.equal(f.turns[0].cwd, f.turns[1].cwd);
+  assert.deepEqual(f.turns[1].previousLink, { nativeSessionId: 'native-goal-fixture', nativeEnvironmentIdentity: 'fixture-environment' });
+  assert.equal(f.reviews.length, 2);
+});
+
+
+test('Goal blocks a revoked project root before dispatch and before adoption', async t => {
+  const f = await goalFixture(t);
+  const admitted = await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.run.id, admitted.receipt.runId);
+  f.workspace.command({ ...goalScope, action: 'revokeRoot', operationId: 'revoke-goal-root', rootId: item.lease.rootId });
+  await assert.rejects(f.accept(item), { code: 'GOAL_ROOT_AUTHORITY_CHANGED' });
+  await assert.rejects(f.dispatch({ operationId: 'rejected-revoked-root' }), { code: 'GOAL_ROOT_AUTHORITY_CHANGED' });
+  assert.equal(f.turns.length, 1);
+});
+
+test('Goal ignores a complete-looking JSON response with a non-successful model terminal', async t => {
+  const f = await goalFixture(t, { review: () => ({ finishReason: 'tool_calls',
+    tool_calls: [{ id: 'review-tool' }], text: '{"action":"complete","reason":"Incomplete provider result"}' }) });
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.equal(item.goalSupervision.status, 'needs_user');
+  assert.equal(item.goalSupervision.canAccept, false);
+  assert.equal(item.task.status, 'waiting_input');
+});
+
+test('Goal adoption write failure leaves the task and lease retryable together', async t => {
+  const f = await goalFixture(t);
+  await f.dispatch();
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  const write = f.workspace.write;
+  f.workspace.write = function (...args) {
+    if (args[1] === 'goal-accept') throw Object.assign(new Error('injected transaction failure'), { code: 'TEST_FAIL' });
+    return write.apply(this, args);
+  };
+  await assert.rejects(f.accept(item), { code: 'TEST_FAIL' });
+  const preserved = await f.delivery();
+  assert.equal(preserved.goalSupervision.canAccept, true);
+  assert.equal(preserved.task.status, 'awaiting_review');
+  assert.notEqual(preserved.lease.resolutionReason, 'accepted:continue_local');
+  f.workspace.write = write;
+  assert.equal((await f.accept(preserved)).task.status, 'completed');
+});
+
+
+test('Goal rechecks project grant after asynchronous model route resolution and before creating a branch', async t => {
+  let enter, release;
+  const atRoute = new Promise(resolve => { enter = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const f = await goalFixture(t, { beforeRoute: async () => { enter(); await held; } });
+  const branches = f.git('show-ref', '--heads');
+  const originalRootId = f.workspace.activeProjectRoots('personal', f.project.id)[0];
+  const result = f.dispatch();
+  try {
+    await atRoute;
+    f.workspace.command({ ...goalScope, action: 'revokeRoot', operationId: 'revoke-before-lease', rootId: originalRootId });
+  } finally { release(); }
+  await assert.rejects(result, { code: 'GOAL_ROOT_AUTHORITY_CHANGED' });
+  assert.equal(await f.delivery(), undefined);
+  assert.equal(f.git('show-ref', '--heads'), branches);
+  assert.equal(f.turns.length, 0);
+});
+
+test('Goal cannot expand an authorized Git subdirectory to the entire repository', async t => {
+  const f = await goalFixture(t);
+  const branches = f.git('show-ref', '--heads');
+  const originalRootId = f.workspace.activeProjectRoots('personal', f.project.id)[0];
+  const subdirectory = path.join(f.git('rev-parse', '--show-toplevel'), 'selected-folder');
+  fs.mkdirSync(subdirectory);
+  f.workspace.command({ ...goalScope, action: 'revokeRoot', operationId: 'replace-root', rootId: originalRootId });
+  f.workspace.bindRoot({ ...goalScope, projectId: f.project.id, operationId: 'bind-subdirectory' }, subdirectory);
+  await assert.rejects(f.dispatch(), { code: 'GOAL_ROOT_AUTHORITY_CHANGED' });
+  assert.equal(await f.delivery(), undefined);
+  assert.equal(f.git('show-ref', '--heads'), branches);
+  assert.equal(f.turns.length, 0);
 });

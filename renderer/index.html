@@ -1136,6 +1136,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div id="project-collaboration-engineering" data-openbot-project-collaboration-engineering hidden></div>
           <div data-openbot-unified-workspace-content hidden></div>
           <div id="project-collaboration-chat-card"></div>
+          <span id="ob-goal-supervision-status" class="ob-canvas-sr" role="status"></span>
           <div id="ob-session-health-mount" hidden></div>
           <div id="chat-view">
             <div id="task-strip" class="hidden"></div>
@@ -16101,6 +16102,7 @@ function initSessionHealthUi(){
     existing = window.OpenBotSessionHealth.init({
       bridge: bridge,
       mount: document.getElementById('ob-session-health-mount'),
+      goalStatusRegion: document.getElementById('ob-goal-supervision-status'),
       getContext: function(){
         var b = activeBot();
         var uwState = unifiedWorkspaceController && typeof unifiedWorkspaceController.getState === 'function'
@@ -16112,9 +16114,10 @@ function initSessionHealthUi(){
           || (anchor && anchor.threadId) || null;
         var projectId = (currentRef && currentRef.type === 'Project' ? currentRef.id : null)
           || (anchor && anchor.projectId) || null;
-        var spaceId = (uwState && uwState.scope && uwState.scope.spaceId) || unifiedWorkspaceScope().spaceId || 'personal';
+        var scope = unifiedWorkspaceScope();
         return {
-          spaceId: spaceId,
+          spaceId: scope.spaceId,
+          scopeRevision: scope.scopeRevision,
           threadId: threadId,
           projectId: projectId,
           botId: b ? b.id : null,

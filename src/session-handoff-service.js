@@ -228,6 +228,9 @@ class SessionHandoffService {
 
   assertThreadExecutable(spaceId, thread) {
     if (!thread) return;
+    if (thread.personalGoalThread === true) {
+      throwFail('UW_GOAL_MANAGED_THREAD', '请从会话的隔离工作树交付卡管理此 Goal，现有工作树仍可查看。');
+    }
     if (thread.handoffTargetThreadId) {
       throwFail('UW_HANDOFF_SOURCE_FROZEN', '当前会话已完成交接并冻结，请在新会话中继续');
     }
@@ -540,6 +543,7 @@ class SessionHandoffService {
     }
 
     const sourceThread = this.service.thread(spaceId, sourceThreadId);
+    if (sourceThread.personalGoalThread === true) this.assertThreadExecutable(spaceId, sourceThread);
     const currentEpoch = currentEpochOf(sourceThread);
     if (expectedControlEpoch !== undefined && expectedControlEpoch !== null && expectedControlEpoch !== currentEpoch) {
       throwFail('UW_STALE_CONTROL_EPOCH', `会话控制代次已失效（期望 ${expectedControlEpoch}，当前 ${currentEpoch}）`, {

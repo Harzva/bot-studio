@@ -115,11 +115,27 @@
     return 'neutral';
   }
 
+  function goalStatusLabel(status) {
+    var labels = {
+      running: tr('正在执行', 'Running'),
+      checking: tr('正在核查证据', 'Checking evidence'),
+      reviewing: tr('正在只读复核', 'Reviewing'),
+      awaiting_review: tr('待人工采纳', 'Awaiting acceptance'),
+      needs_user: tr('需要你处理', 'Needs your input'),
+      stopping: tr('正在停止', 'Stopping'),
+      stopped: tr('已停止', 'Stopped'),
+      unknown: tr('结果待核查', 'Outcome unconfirmed'),
+      accepted: tr('已采纳', 'Accepted')
+    };
+    return Object.hasOwn(labels, status) ? labels[status] : labels.unknown;
+  }
+
   function create(options) {
     options = options || {};
     var doc = options.document || root.document;
     var bridge = options.bridge || root.grokbot || null;
     var mountNode = options.mount || null;
+    var goalStatusRegion = options.goalStatusRegion || null;
     var getContext = typeof options.getContext === 'function'
       ? options.getContext
       : function () { return { spaceId: 'personal', threadId: null, projectId: null, botId: null }; };
@@ -142,6 +158,7 @@
       dispatchOpen: false,
       dispatchGoal: '',
       dispatchBusy: false,
+      goalDraft: null,
       inspectedLeaseId: '',
       error: null,
       tray: { enabled: false, active: false, supported: true },
@@ -160,6 +177,8 @@
     var refreshTimer = null;
     var inFlightRefresh = null;
     var queuedRefresh = false;
+    var pendingGoalActions = new Set();
+    var announcedGoalStates = new Map();
 
     function resolveCtx() {
       var ctx = null;
@@ -167,6 +186,7 @@
       ctx = ctx && typeof ctx === 'object' ? ctx : {};
       return {
         spaceId: str(ctx.spaceId, 'personal') || 'personal',
+        scopeRevision: Number.isSafeInteger(ctx.scopeRevision) ? ctx.scopeRevision : 0,
         threadId: ctx.threadId ? String(ctx.threadId) : null,
         projectId: ctx.projectId ? String(ctx.projectId) : null,
         botId: ctx.botId ? String(ctx.botId) : null,
@@ -175,7 +195,51 @@
     }
 
     function computeContextKey(ctx) {
-      return [ctx.spaceId, ctx.threadId || '', ctx.projectId || '', ctx.botId || ''].join('|');
+      return [ctx.spaceId, ctx.scopeRevision, ctx.threadId || '', ctx.projectId || '', ctx.botId || ''].join('|');
+    }
+
+    function isCurrentContext(ctx) {
+      return !state.destroyed && computeContextKey(ctx) === computeContextKey(resolveCtx());
+    }
+
+    function goalSupervisors() {
+      var list = state.worktreeStatus?.goalSupervisors;
+      return Array.isArray(list) ? list : [];
+    }
+
+    function goalWorkers(ctx) {
+      return ctx.bots.filter(function (bot) {
+        return bot && bot.id && !bot.nodeHostId && !['node', 'remote'].includes(bot.executionLocation) &&
+          !bot.orgSpaceId && !bot.spaceId && !bot.instanceId && !bot.workspaceInstanceId &&
+          bot.agent?.id === 'codex' && bot.agent.transport === 'appserver';
+      });
+    }
+
+    function worktreeDeliveries(ctx) {
+      if (state.contextKey !== computeContextKey(ctx)) return [];
+      var list = state.worktreeStatus?.deliveries;
+      return Array.isArray(list) ? list.filter(function (delivery) {
+        if (!delivery?.goalSupervision) return true;
+        return ctx.projectId ? delivery.lease?.projectId === ctx.projectId
+          : !!ctx.threadId && delivery.lease?.threadId === ctx.threadId;
+      }) : [];
+    }
+
+    function announceGoalChanges(ctx) {
+      if (!goalStatusRegion) return;
+      var next = new Map();
+      var messages = [];
+      worktreeDeliveries(ctx).forEach(function (delivery) {
+        var goal = delivery?.goalSupervision;
+        if (!goal || !delivery.lease) return;
+        var key = goal.status + ':' + goal.round;
+        next.set(delivery.lease.id, key);
+        if (announcedGoalStates.get(delivery.lease.id) !== key) {
+          messages.push(str(delivery.task?.goal, tr('目标监督', 'Goal supervision')) + ' · ' + goalStatusLabel(goal.status));
+        }
+      });
+      announcedGoalStates = next;
+      if (messages.length) goalStatusRegion.textContent = messages.join(' / ');
     }
 
     function eventMatchesContext(payload, ctx, kind) {
@@ -192,6 +256,18 @@
 
     function setError(err, fallbackMsg) {
       state.error = normalizeErrorPayload(err, fallbackMsg);
+      render();
+    }
+
+    function setGoalError(err, fallbackMsg, leaseId) {
+      state.error = normalizeErrorPayload(err, fallbackMsg);
+      state.error.leaseId = leaseId;
+      state.error.solutions = [
+        { title: tr('刷新目标进度，核对原请求', 'Refresh goal status and check the original request'), action: 'refresh-worktree' },
+        { title: leaseId ? tr('查看当前隔离现场', 'Inspect this isolated worktree')
+          : tr('核对执行 Bot 的账号或更换执行 Bot', 'Check the worker account or select another worker'),
+          action: leaseId ? 'inspect-worktree' : 'open-settings-model' }
+      ];
       render();
     }
 
@@ -252,9 +328,22 @@
       if (state.destroyed || !bridge) return null;
       cancelScheduledRefresh();
       var ctx = overrideCtx || resolveCtx();
+      if (!isCurrentContext(ctx)) return null;
       var key = computeContextKey(ctx);
       var seq = ++refreshSeq;
-      state.contextKey = key;
+      if (state.contextKey !== key) {
+        state.contextKey = key;
+        state.worktreeStatus = null;
+        if (state.goalDraft) {
+          state.goalDraft = null;
+          state.dispatchOpen = false;
+          state.dispatchGoal = '';
+          clearError();
+        }
+        announcedGoalStates.clear();
+        if (goalStatusRegion) goalStatusRegion.textContent = '';
+        render();
+      }
       lastRefreshAt = Date.now();
 
       var runPromise = (async function () {
@@ -269,12 +358,13 @@
         var worktreePromise = ctx.spaceId === 'personal' && typeof bridge.worktreeL1Status === 'function' && (ctx.projectId || ctx.threadId)
           ? bridge.worktreeL1Status({
               spaceId: 'personal',
+              scopeRevision: ctx.scopeRevision,
               ...(ctx.projectId ? { projectId: ctx.projectId } : {})
             }).catch(function (err) { return { ok: false, message: err && err.message }; })
           : Promise.resolve(null);
 
         var results = await Promise.all([healthPromise, worktreePromise]);
-        if (state.destroyed || seq !== refreshSeq) return null;
+        if (!isCurrentContext(ctx) || seq !== refreshSeq) return null;
 
         var healthRes = results[0];
         if (healthRes && healthRes.ok === true) {
@@ -293,6 +383,7 @@
           state.worktreeStatus = null;
         }
         render();
+        announceGoalChanges(ctx);
         return { health: state.health, worktreeStatus: state.worktreeStatus };
       })();
 
@@ -549,17 +640,95 @@
       }
     }
 
+    async function controlGoal(delivery, action) {
+      var ctx = resolveCtx();
+      var goal = delivery.goalSupervision;
+      var lease = delivery.lease;
+      var runId = delivery.run?.id || lease.runId;
+      var stopping = action === 'stop';
+      var method = stopping ? bridge?.worktreeL1Stop : bridge?.worktreeL1Continue;
+      var allowed = stopping ? goal?.canStop === true : goal?.canContinue === true;
+      var key = action + ':' + lease.id;
+      if (!allowed || typeof method !== 'function' || pendingGoalActions.has(key) ||
+          ctx.spaceId !== 'personal' || !worktreeDeliveries(ctx).includes(delivery) ||
+          !lease.projectId || !runId ||
+          !Number.isSafeInteger(lease.revision) || !Number.isSafeInteger(lease.controlEpoch)) return null;
+      pendingGoalActions.add(key);
+      clearError();
+      render();
+      var errorMessage = stopping
+        ? tr('停止请求尚未确认', 'Stop request is unconfirmed')
+        : tr('继续执行请求尚未确认', 'Continuation request is unconfirmed');
+      try {
+        var res = await method({
+          spaceId: 'personal',
+          scopeRevision: ctx.scopeRevision,
+          projectId: lease.projectId,
+          leaseId: lease.id,
+          runId: runId,
+          expectedRevision: lease.revision,
+          expectedControlEpoch: lease.controlEpoch,
+          operationId: root.crypto?.randomUUID?.() || 'goal-ui-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+          ...(!stopping ? { humanConfirmed: true } : {})
+        });
+        if (!isCurrentContext(ctx)) return res;
+        if (!res || res.ok !== true) {
+          setGoalError(res, errorMessage, lease.id);
+        } else {
+          onToast(stopping ? tr('已收到停止请求，请查看运行状态。', 'Stop requested. Check the run status.')
+            : tr('已收到继续执行请求。', 'Continuation requested.'));
+        }
+        await refresh(ctx);
+        return res;
+      } catch (err) {
+        if (isCurrentContext(ctx)) {
+          setGoalError(err, errorMessage, lease.id);
+          await refresh(ctx);
+        }
+        return null;
+      } finally {
+        pendingGoalActions.delete(key);
+        if (!state.destroyed) render();
+      }
+    }
+
+    function firstInvalidGoalField(ctx, draft) {
+      if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId; })) return 'workerBotId';
+      if (!goalSupervisors().some(function (bot) { return bot.id === draft.supervisorBotId; })) return 'supervisorBotId';
+      var encoder = typeof root.TextEncoder === 'function' ? new root.TextEncoder() : null;
+      if (!draft.file.trim() || encoder && encoder.encode(draft.file.trim()).length > 180) return 'file';
+      if (!draft.contains.trim() || encoder && encoder.encode(draft.contains).length > 1000) return 'contains';
+      return null;
+    }
+
     async function dispatchWorktreeL1() {
       if (state.dispatchBusy || !bridge || typeof bridge.worktreeL1Dispatch !== 'function') return null;
       var ctx = resolveCtx();
-      if (!ctx.projectId) {
+      if (state.goalDraft && state.contextKey !== computeContextKey(ctx)) return null;
+      if (ctx.spaceId !== 'personal' || !ctx.projectId) {
         setError({ code: 'PW_PROJECT_ROOT_REQUIRED', message: tr('请先在左侧打开已绑定目录的个人工程。', 'Select a personal project with a bound folder first.') });
         return null;
       }
       var goalText = str(state.dispatchGoal).trim();
       if (!goalText) {
         setError({ code: 'UW_INVALID_INPUT', message: tr('请输入要在隔离工作树中执行的任务目标。', 'Enter a task goal for the isolated L1 worktree.') });
+        mountNode?.querySelector('[data-sh-goal-field="task"]')?.focus?.();
         return null;
+      }
+      var draft = state.goalDraft;
+      if (draft) {
+        var invalidField = firstInvalidGoalField(ctx, draft);
+        if (invalidField) {
+          var messages = {
+            workerBotId: tr('请选择当前可用的本机 Codex App Server Bot。', 'Select an available local Codex App Server Bot.'),
+            supervisorBotId: tr('请选择当前已授权的监督 Bot。', 'Select an authorized supervising Bot.'),
+            file: tr('请输入相对工作树的文件路径，最长 180 字节。', 'Enter a worktree-relative file path up to 180 bytes.'),
+            contains: tr('请输入文件须包含的文字，最长 1000 字节。', 'Enter the required file text, up to 1,000 bytes.')
+          };
+          setError({ code: 'UW_INVALID_INPUT', message: messages[invalidField] });
+          mountNode?.querySelector('[data-sh-goal-field="' + invalidField + '"]')?.focus?.();
+          return null;
+        }
       }
       state.dispatchBusy = true;
       clearError();
@@ -567,32 +736,48 @@
       try {
         var res = await bridge.worktreeL1Dispatch({
           spaceId: 'personal',
+          scopeRevision: ctx.scopeRevision,
           projectId: ctx.projectId,
-          ...(ctx.botId ? { workerBotId: ctx.botId } : {}),
-          ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
+          ...(draft ? {
+            workerBotId: draft.workerBotId,
+            goalSupervision: {
+              supervisorBotId: draft.supervisorBotId,
+              check: { file: draft.file.trim(), contains: draft.contains }
+            }
+          } : {
+            ...(ctx.botId ? { workerBotId: ctx.botId } : {}),
+            ...(ctx.threadId ? { threadId: ctx.threadId } : {})
+          }),
           goal: goalText,
           prompt: goalText,
           requestedAutonomyLevel: 'L1'
         });
+        if (!isCurrentContext(ctx)) return res;
         if (!res || res.ok !== true) {
-          setError(res, tr('L1 隔离执行未完成', 'L1 isolated dispatch failed'));
+          if (draft) setGoalError(res, tr('目标监督启动结果待核查', 'Goal start is unconfirmed'));
+          else setError(res, tr('L1 隔离执行未完成', 'L1 isolated dispatch failed'));
           return res;
         }
         state.dispatchGoal = '';
         state.dispatchOpen = false;
-        onToast(tr('L1 隔离执行已完成，等待你人工确认', 'L1 delivery ready for your confirmation'));
+        state.goalDraft = null;
+        onToast(draft ? tr('已受理目标监督，请查看运行状态。', 'Goal supervision started. Check the run status.')
+          : tr('L1 隔离执行已完成，等待你人工确认', 'L1 delivery ready for your confirmation'));
         await refresh(ctx);
         return res;
       } catch (err) {
-        setError(err, tr('发起 L1 隔离执行失败', 'L1 dispatch error'));
+        if (isCurrentContext(ctx)) {
+          if (draft) setGoalError(err, tr('目标监督启动结果待核查', 'Goal start is unconfirmed'));
+          else setError(err, tr('发起 L1 隔离执行失败', 'L1 dispatch error'));
+        }
         return null;
       } finally {
         state.dispatchBusy = false;
-        render();
+        if (!state.destroyed) render();
       }
     }
 
-    function handleSolutionAction(action) {
+    function handleSolutionAction(action, leaseId) {
       if (!action) return;
       var ctx = resolveCtx();
       if (action === 'refresh-health' || action === 'refresh-worktree') {
@@ -606,8 +791,9 @@
       } else if (action === 'open-create-bot') {
         onOpenCreateBot();
       } else if (action === 'inspect-worktree') {
-        var list = (state.worktreeStatus && state.worktreeStatus.deliveries) || [];
-        var target = list.find(function (d) { return d && d.lease && d.lease.status === 'quarantined'; }) || list[0];
+        var list = worktreeDeliveries(ctx);
+        var target = leaseId ? list.find(function (d) { return d?.lease?.id === leaseId; })
+          : list.find(function (d) { return d?.lease?.status === 'quarantined'; }) || list[0];
         if (target && target.lease) void inspectWorktree(target.lease);
       } else if (action === 'discard-worktree') {
         var list2 = (state.worktreeStatus && state.worktreeStatus.deliveries) || [];
@@ -631,7 +817,7 @@
           var actBtn = el(doc, 'button', 'ob-sh-btn link', tr('去处理', 'Resolve'));
           actBtn.type = 'button';
           actBtn.dataset.shSolutionAction = sol.action;
-          actBtn.addEventListener('click', function () { handleSolutionAction(sol.action); });
+          actBtn.addEventListener('click', function () { handleSolutionAction(sol.action, err.leaseId); });
           row.appendChild(actBtn);
         }
         li.appendChild(row);
@@ -686,9 +872,56 @@
       return card;
     }
 
+    function renderGoalFields(ctx, parent, draft) {
+      var hint = el(doc, 'p', 'ob-sh-usage-line', tr(
+        '每轮由你发起。宿主在隔离工作树检查文件，采纳时需要你确认。',
+        'You start each round. The host checks the file in the isolated worktree, and you confirm acceptance.'));
+      hint.id = 'ob-sh-goal-hint';
+      parent.appendChild(hint);
+      var fields = el(doc, 'div', 'ob-sh-meta-grid');
+      function field(key, labelText, choices, maxLength) {
+        var label = el(doc, 'label', 'ob-sh-meta-item');
+        label.appendChild(el(doc, 'span', 'ob-sh-meta-label', labelText));
+        var wrapper = el(doc, 'span', 'ob-sh-advice-form');
+        var control = el(doc, choices ? 'select' : 'input', 'ob-sh-input');
+        control.dataset.shGoalField = key;
+        control.setAttribute('aria-describedby', hint.id);
+        if (choices) {
+          var emptyOption = el(doc, 'option', '', tr('请选择', 'Choose…'));
+          emptyOption.value = '';
+          control.appendChild(emptyOption);
+          choices.forEach(function (bot) {
+            var option = el(doc, 'option', '', bot.name || bot.id);
+            option.value = bot.id;
+            control.appendChild(option);
+          });
+        } else {
+          control.type = 'text';
+          control.maxLength = maxLength;
+        }
+        control.value = draft[key];
+        control.disabled = state.dispatchBusy;
+        control.addEventListener(choices ? 'change' : 'input', function () { draft[key] = control.value; });
+        wrapper.appendChild(control);
+        label.appendChild(wrapper);
+        fields.appendChild(label);
+      }
+      var workers = goalWorkers(ctx);
+      var supervisors = goalSupervisors();
+      field('workerBotId', tr('执行 Bot', 'Worker Bot'), workers);
+      field('supervisorBotId', tr('监督 Bot', 'Supervising Bot'), supervisors);
+      field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
+      field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
+      parent.appendChild(fields);
+      if (!workers.length || !supervisors.length) {
+        parent.appendChild(el(doc, 'p', 'ob-sh-usage-line', tr(
+          '请准备已连接的本机 Codex App Server Bot，并在角色市场为本机监督 Bot 授权。',
+          'Connect a local Codex App Server Bot and grant supervision to a local Bot in the role market.')));
+      }
+    }
+
     function renderWorktreeSection(ctx) {
-      var deliveries = (state.worktreeStatus && Array.isArray(state.worktreeStatus.deliveries))
-        ? state.worktreeStatus.deliveries : [];
+      var deliveries = worktreeDeliveries(ctx);
       if (!deliveries.length && !state.dispatchOpen) return null;
 
       var wrap = el(doc, 'div', 'ob-sh-worktree-list');
@@ -703,25 +936,56 @@
         var dInput = el(doc, 'input', 'ob-sh-input');
         dInput.type = 'text';
         dInput.value = state.dispatchGoal;
+        dInput.disabled = !!state.goalDraft && state.dispatchBusy;
+        dInput.dataset.shGoalField = 'task';
+        dInput.setAttribute('aria-label', tr('任务目标', 'Task goal'));
         dInput.placeholder = tr('输入需要在隔离 git worktree 分支中执行的任务目标…', 'Goal to execute inside an isolated git worktree branch…');
         dInput.addEventListener('input', function () { state.dispatchGoal = dInput.value; });
         dForm.appendChild(dInput);
 
+        var draft = state.goalDraft;
         var runBtn = el(doc, 'button', 'ob-sh-btn primary',
-          state.dispatchBusy ? tr('执行中…', 'Running…') : tr('在隔离 worktree 执行', 'Run in worktree'));
+          state.dispatchBusy ? tr('执行中…', 'Running…') : draft ? tr('开始目标监督', 'Start goal supervision')
+            : tr('在隔离 worktree 执行', 'Run in worktree'));
         runBtn.type = 'button';
         runBtn.disabled = state.dispatchBusy;
         runBtn.dataset.shAction = 'worktree-dispatch';
         runBtn.addEventListener('click', function () { void dispatchWorktreeL1(); });
-        dForm.appendChild(runBtn);
         dCard.appendChild(dForm);
+        if (ctx.spaceId === 'personal' && ctx.projectId && (draft ||
+            typeof bridge?.worktreeL1Stop === 'function' && Array.isArray(state.worktreeStatus?.goalSupervisors))) {
+          var toggleLabel = el(doc, 'label', 'ob-sh-advice-form');
+          var goalToggle = el(doc, 'input');
+          goalToggle.type = 'checkbox';
+          goalToggle.dataset.shGoalField = 'toggle';
+          goalToggle.checked = !!draft;
+          goalToggle.disabled = state.dispatchBusy;
+          goalToggle.addEventListener('change', function () {
+            state.goalDraft = goalToggle.checked ? { workerBotId: '', supervisorBotId: '', file: '', contains: '' } : null;
+            render();
+          });
+          toggleLabel.appendChild(goalToggle);
+          toggleLabel.appendChild(el(doc, 'span', '', tr('启用目标监督', 'Enable goal supervision')));
+          dCard.appendChild(toggleLabel);
+          if (draft) renderGoalFields(ctx, dCard, draft);
+        }
+        if (draft) {
+          var submitRow = el(doc, 'div', 'ob-sh-actions');
+          submitRow.appendChild(runBtn);
+          dCard.appendChild(submitRow);
+        } else {
+          dForm.appendChild(runBtn);
+        }
         wrap.appendChild(dCard);
       }
 
       deliveries.forEach(function (delivery) {
         var lease = delivery && delivery.lease;
         if (!lease) return;
-        var isBusy = state.worktreeBusyId === lease.id;
+        var goal = delivery.goalSupervision;
+        var stopPending = pendingGoalActions.has('stop:' + lease.id);
+        var continuePending = pendingGoalActions.has('continue:' + lease.id);
+        var isBusy = state.worktreeBusyId === lease.id || stopPending || continuePending;
         var isQuarantined = lease.status === 'quarantined';
         var isReleased = lease.status === 'released';
         var card = el(doc, 'section', 'ob-sh-card');
@@ -731,8 +995,8 @@
         var head = el(doc, 'div', 'ob-sh-card-head');
         head.appendChild(el(doc, 'h4', 'ob-sh-card-title',
           (delivery.task && delivery.task.goal) ? str(delivery.task.goal) : tr('个人 L1 隔离 worktree 交付', 'Personal L1 worktree delivery')));
-        var statusPill = el(doc, 'span', 'ob-sh-pill', leaseStatusLabel(lease.status));
-        statusPill.dataset.tone = leaseStatusTone(lease.status);
+        var statusPill = el(doc, 'span', 'ob-sh-pill', goal ? goalStatusLabel(goal.status) : leaseStatusLabel(lease.status));
+        statusPill.dataset.tone = goal?.outcome === 'unknown' ? 'danger' : leaseStatusTone(lease.status);
         head.appendChild(statusPill);
         card.appendChild(head);
 
@@ -746,33 +1010,69 @@
         addMeta(tr('隔离分支', 'Isolated branch'), lease.branch, true);
         addMeta(tr('隔离目录', 'Worktree folder'), lease.worktreeDisplayPath || lease.worktreePath, true);
 
+        if (goal) {
+          if (goal.workerBotId) {
+            var worker = ctx.bots.find(function (bot) { return bot?.id === goal.workerBotId; });
+            addMeta(tr('执行 Bot', 'Worker Bot'), worker?.name || goal.workerBotId, false);
+          }
+          var supervisor = ctx.bots.find(function (bot) { return bot?.id === goal.supervisorBotId; });
+          addMeta(tr('监督 Bot', 'Supervising Bot'), supervisor?.name || goal.supervisorBotId, false);
+          if (Number.isSafeInteger(goal.round) && Number.isSafeInteger(goal.maxRounds)) {
+            addMeta(tr('目标轮次', 'Goal round'), goal.round + ' / ' + goal.maxRounds, false);
+          }
+          if (goal.evidence) {
+            var evidenceLabels = {
+              passed: tr('通过', 'Passed'), failed: tr('未通过', 'Failed'), unknown: tr('待核查', 'Unconfirmed'),
+              unverifiable: tr('无法核验', 'Could not verify')
+            };
+            var evidenceLabel = Object.hasOwn(evidenceLabels, goal.evidence.status)
+              ? evidenceLabels[goal.evidence.status] : tr('待核查', 'Unconfirmed');
+            addMeta(tr('宿主证据检查', 'Host evidence check'), evidenceLabel +
+              (goal.evidence.path ? ' · ' + goal.evidence.path : ''), false);
+            if (state.inspectedLeaseId === lease.id && goal.evidence.sha256) {
+              addMeta('SHA-256', goal.evidence.sha256, true);
+            }
+          }
+        }
+
         var verifier = delivery.verifierReceipt;
         if (verifier) {
           var vPassed = verifier.passed === true || verifier.ok === true || verifier.verifierOk === true;
           var vFailed = !vPassed && (verifier.passed === false || verifier.ok === false || verifier.verifierOk === false);
-          var vLabel = vPassed
-            ? tr('通过', 'Passed')
-            : (vFailed ? tr('未通过', 'Failed') : tr('待核查', 'Pending'));
+          var vLabel = goal && (verifier.checksCount === 0 || Array.isArray(verifier.checks) && !verifier.checks.length)
+            ? tr('未运行测试', 'No tests run')
+            : vPassed ? tr('通过', 'Passed') : (vFailed ? tr('未通过', 'Failed') : tr('待核查', 'Pending'));
           var diff = verifier.diffStats;
           var diffText = diff
             ? tr(' · 改动 ' + (diff.filesChanged || 0) + ' 文件 (+' + (diff.insertions || 0) + '/-' + (diff.deletions || 0) + ')',
                 ' · ' + (diff.filesChanged || 0) + ' file(s) (+' + (diff.insertions || 0) + '/-' + (diff.deletions || 0) + ')')
             : '';
           var touchedNote = verifier.touchedExistingTests
-            ? tr(' · ⚠ 触及既有测试文件', ' · ⚠ Touched existing tests')
+            ? tr(' · 触及既有测试文件', ' · Touched existing tests')
             : '';
           addMeta(tr('独立测试回执', 'Verifier receipt'), vLabel + diffText + touchedNote, false);
         } else {
           addMeta(tr('独立测试回执', 'Verifier receipt'), tr('暂无回执', 'No receipt yet'), false);
         }
 
-        var reviewer = delivery.reviewerReceipt;
+        var reviewer = goal ? goal.review : delivery.reviewerReceipt;
+        var reviewLabel = goal ? tr('只读复核', 'Read-only review') : tr('贾维斯证据摘要', 'Jarvis evidence');
         if (reviewer) {
-          var rText = str(reviewer.decision || reviewer.status || tr('待审阅', 'Pending'))
-            + (reviewer.reason ? ' · ' + str(reviewer.reason) : '');
-          addMeta(tr('贾维斯证据摘要', 'Jarvis evidence'), rText, false);
-        } else {
-          addMeta(tr('贾维斯证据摘要', 'Jarvis evidence'), tr('等待独立审阅', 'Pending review'), false);
+          var reviewStatuses = {
+            complete: tr('建议采纳', 'Acceptance recommended'),
+            continue: tr('建议再执行一轮', 'Another round recommended'),
+            needs_user: tr('需要你核查', 'Needs your review')
+          };
+          var rText = goal && Object.hasOwn(reviewStatuses, reviewer.status)
+            ? reviewStatuses[reviewer.status] : str(reviewer.decision || reviewer.status || tr('待审阅', 'Pending'));
+          if (reviewer.reason) rText += ' · ' + reviewer.reason;
+          if (goal && reviewer.reviewerId) {
+            var reviewerBot = ctx.bots.find(function (bot) { return bot && bot.id === reviewer.reviewerId; });
+            rText = (reviewerBot?.name || reviewer.reviewerId) + ' · ' + rText;
+          }
+          addMeta(reviewLabel, rText, false);
+        } else if (!goal) {
+          addMeta(reviewLabel, tr('等待独立审阅', 'Pending review'), false);
         }
         card.appendChild(grid);
 
@@ -799,7 +1099,7 @@
         acceptBtn.type = 'button';
         acceptBtn.dataset.shAction = 'worktree-accept';
         acceptBtn.dataset.leaseId = lease.id;
-        acceptBtn.disabled = isBusy || isQuarantined || isReleased || lease.status === 'active';
+        acceptBtn.disabled = isBusy || isQuarantined || isReleased || lease.status === 'active' || !!goal && goal.canAccept !== true;
         acceptBtn.addEventListener('click', function () { void acceptWorktree(lease, 'continue_local'); });
         actions.appendChild(acceptBtn);
 
@@ -811,13 +1111,42 @@
         inspectBtn.addEventListener('click', function () { void inspectWorktree(lease); });
         actions.appendChild(inspectBtn);
 
-        var discardBtn = el(doc, 'button', 'ob-sh-btn danger', tr('废弃', 'Discard'));
-        discardBtn.type = 'button';
-        discardBtn.dataset.shAction = 'worktree-discard';
-        discardBtn.dataset.leaseId = lease.id;
-        discardBtn.disabled = isBusy || isReleased;
-        discardBtn.addEventListener('click', function () { void discardWorktree(lease); });
-        actions.appendChild(discardBtn);
+        if (goal && lease.threadId && lease.threadId !== ctx.threadId) {
+          var sessionButton = el(doc, 'button', 'ob-sh-btn link', tr('打开执行会话', 'Open execution session'));
+          sessionButton.type = 'button';
+          sessionButton.dataset.shAction = 'goal-open-session';
+          sessionButton.addEventListener('click', function () {
+            onNavigateThread({ spaceId: ctx.spaceId, threadId: lease.threadId, direction: 'target' });
+          });
+          actions.appendChild(sessionButton);
+        }
+
+        if (!goal || lease.status !== 'active') {
+          var discardBtn = el(doc, 'button', 'ob-sh-btn danger', tr('废弃', 'Discard'));
+          discardBtn.type = 'button';
+          discardBtn.dataset.shAction = 'worktree-discard';
+          discardBtn.dataset.leaseId = lease.id;
+          discardBtn.disabled = isBusy || isReleased;
+          discardBtn.addEventListener('click', function () { void discardWorktree(lease); });
+          actions.appendChild(discardBtn);
+        }
+
+        if (goal?.canContinue === true && typeof bridge?.worktreeL1Continue === 'function') {
+          var continueBtn = el(doc, 'button', 'ob-sh-btn primary', tr('继续下一轮', 'Start next round'));
+          continueBtn.type = 'button';
+          continueBtn.dataset.shAction = 'goal-continue';
+          continueBtn.disabled = isBusy;
+          continueBtn.addEventListener('click', function () { void controlGoal(delivery, 'continue'); });
+          actions.appendChild(continueBtn);
+        }
+        if (goal?.canStop === true && typeof bridge?.worktreeL1Stop === 'function') {
+          var stopBtn = el(doc, 'button', 'ob-sh-btn danger', tr('停止监督', 'Stop supervision'));
+          stopBtn.type = 'button';
+          stopBtn.dataset.shAction = 'goal-stop';
+          stopBtn.disabled = stopPending;
+          stopBtn.addEventListener('click', function () { void controlGoal(delivery, 'stop'); });
+          actions.appendChild(stopBtn);
+        }
 
         card.appendChild(actions);
         wrap.appendChild(card);
@@ -827,11 +1156,14 @@
 
     function render() {
       if (state.destroyed || !mountNode || !doc) return;
+      var activeField = doc.activeElement;
+      var focusKey = activeField?.dataset?.shGoalField;
+      var from = activeField?.selectionStart;
+      var to = activeField?.selectionEnd;
       mountNode.replaceChildren();
       var ctx = resolveCtx();
       var health = state.health;
-      var deliveries = (state.worktreeStatus && Array.isArray(state.worktreeStatus.deliveries))
-        ? state.worktreeStatus.deliveries : [];
+      var deliveries = worktreeDeliveries(ctx);
 
       var hasPendingHandoff = Boolean(health && health.activeHandoff && health.activeHandoff.status !== 'committed' && health.activeHandoff.status !== 'canceled');
       var hasJump = Boolean(health && (health.handoffTargetThreadId || health.continuedFromThreadId));
@@ -965,6 +1297,11 @@
 
       var wtNode = renderWorktreeSection(ctx);
       if (wtNode) mountNode.appendChild(wtNode);
+      if (focusKey) {
+        var focused = mountNode.querySelector('[data-sh-goal-field="' + focusKey + '"]');
+        focused?.focus?.({ preventScroll: true });
+        if (Number.isInteger(from) && Number.isInteger(to)) focused?.setSelectionRange?.(from, to);
+      }
     }
 
     async function syncTraySwitch(checkboxEl, statusEl) {
@@ -1098,6 +1435,7 @@
       unsubs.forEach(function (fn) { try { fn(); } catch (_) {} });
       unsubs = [];
       if (mountNode) mountNode.replaceChildren();
+      if (goalStatusRegion) goalStatusRegion.textContent = '';
     }
 
     var controller = {

@@ -624,6 +624,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   sessionAdviceRequest: (input) => ipcRenderer.invoke('session-advice:request', input),
   worktreeL1Status: (input) => ipcRenderer.invoke('worktree-l1:status', input),
   worktreeL1Dispatch: (input) => ipcRenderer.invoke('worktree-l1:dispatch', input),
+  worktreeL1Stop: (input) => ipcRenderer.invoke('worktree-l1:stop', input),
+  worktreeL1Continue: (input) => ipcRenderer.invoke('worktree-l1:continue', input),
   worktreeL1Accept: (input) => ipcRenderer.invoke('worktree-l1:accept', input),
   worktreeL1Discard: (input) => ipcRenderer.invoke('worktree-l1:discard', input),
   supervisorScenarioPreset: (input) => ipcRenderer.invoke('supervisor-scenario:preset', input),

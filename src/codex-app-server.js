@@ -68,6 +68,17 @@ function officialLoginUrl(value) {
 }
 const APPROVAL_METHODS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval']);
 const PLAN_PREFLIGHT = Symbol('plan-preflight');
+const ISOLATION_PREFLIGHT = Symbol('isolation-preflight');
+const ISOLATION_PREFLIGHT_METHODS = new Set(['initialize', 'config/read']);
+const ISOLATION_MCP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const isolationConfigFailure = (cause) => failure('CODEX_ISOLATION_CONFIG_INVALID', {
+  message: 'Codex 的生效配置未能确认关闭外部工具。本轮未派发，请核对账号工具配置或更换已登录的 Codex 账号。',
+  outcomeUnknown: false,
+  ...(cause ? { cause } : {}),
+});
+const ISOLATED_FEATURES = ['apps', 'plugins', 'remote_plugin', 'hooks', 'memories', 'multi_agent', 'multi_agent_v2',
+  'skill_mcp_dependency_install', 'shell_snapshot', 'shell_snapshot_v2'];
+const configRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const TURN_ERROR_CODES = new Set(['contextWindowExceeded', 'sessionBudgetExceeded', 'usageLimitExceeded',
   'rateLimitExceeded', 'flexUnavailable', 'serverOverloaded', 'cyberPolicy', 'misalignmentPolicyViolation',
   'tooManyDenials', 'httpConnectionFailed', 'responseStreamConnectionFailed', 'internalServerError',
@@ -91,8 +102,10 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, onUserInput, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
-    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, transport, onMetric, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
+    onPermission, onUserInput, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization,
+    isolatedWorkspaceOnly = false, isolatedWorkspaceOrigin, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, transport, onMetric,
+    [PLAN_PREFLIGHT]: planPreflight = false, [ISOLATION_PREFLIGHT]: isolationPreflight = false } = {}) {
     Object.assign(this, { bin, env, spawn, onPermission, onUserInput, onStatus, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
     // The only additional transport is a stdio proxy to a verified daemon
@@ -111,6 +124,8 @@ class CodexAppServerClient {
     if (credentialStore !== undefined && credentialStore !== 'file') throw failure('CODEX_CREDENTIAL_STORE_INVALID');
     this.runtimeAuthorization = runtimeAuthorization ? require('./codex-plan-runtime').planRuntime(runtimeAuthorization, runtimeAuthorization.home) : null;
     this.planPreflight = planPreflight;
+    this.isolationPreflight = isolationPreflight;
+    this.credentialStore = credentialStore;
     if (this.runtimeAuthorization) {
       if (credentialStore !== 'file' || env.CODEX_HOME !== this.runtimeAuthorization.home.path || env.CODEX_SQLITE_HOME !== this.runtimeAuthorization.home.path) throw failure('CHATGPT_RUNTIME_INVALID');
       this.env = { ...env }; delete this.env.ACCESS_TOKEN;
@@ -120,6 +135,21 @@ class CodexAppServerClient {
     if (credentialStore === 'file') this.launchArgs.push('-c', 'cli_auth_credentials_store="file"');
     if (this.runtimeAuthorization) this.launchArgs.push(...this.runtimeAuthorization.providerArgs);
     const trustedMcp = normalizeMcpServers(mcpServers);
+    this.isolatedWorkspaceOnly = isolatedWorkspaceOnly === true;
+    this.isolatedWorkspaceOrigin = this.isolatedWorkspaceOnly ? isolatedWorkspaceOrigin : null;
+    if (this.isolatedWorkspaceOnly) {
+      if (proxySocket || trustedMcp.length > 0 || runtimeAuthorization || onPermission || onUserInput) {
+        throw failure('CODEX_ISOLATION_OPTIONS_INVALID', { outcomeUnknown: false });
+      }
+      // Empty MCP tables merge with Home settings. Override the known Bot Studio
+      // server entries explicitly. Discover other enabled entries using a
+      // separate config-only process before starting the execution process.
+      for (const name of ['openbot', 'openbot_mcp']) {
+        this.launchArgs.push('-c', 'mcp_servers.' + name + '={enabled=false,command="/usr/bin/false"}');
+      }
+      for (const name of ISOLATED_FEATURES) this.launchArgs.push('--disable', name);
+      this.launchArgs.push('-c', 'web_search="disabled"', '-c', 'allow_login_shell=false', '-c', 'analytics.enabled=false', '-c', 'notify=[]');
+    }
     this.trustedMcp = trustedMcp;
     this.macComputerSessionIdentity = macComputerSessionIdentity;
     this.macToolOnly = trustedMcp.some(s => s.name === 'openbot_computer');
@@ -172,6 +202,25 @@ class CodexAppServerClient {
         finally { await preflight.close(); this.preflightClient = null; }
         this.guard();
       }
+      if (this.isolatedWorkspaceOnly && !this.isolationPreflight) {
+        const preflight = new CodexAppServerClient({ bin: this.bin, cwd: this.cwd, env: this.env, spawn: this.spawn,
+          credentialStore: this.credentialStore, isolatedWorkspaceOnly: true,
+          isolatedWorkspaceOrigin: this.isolatedWorkspaceOrigin, beforeExecute: this.beforeExecute,
+          requestTimeoutMs: this.requestTimeoutMs, killGraceMs: this.killGraceMs,
+          maxLineBytes: this.maxLineBytes, maxOutputBytes: this.maxOutputBytes, [ISOLATION_PREFLIGHT]: true });
+        this.preflightClient = preflight;
+        try {
+          await preflight.initialize();
+          const { names, identity, originTrustMissing } = await preflight._readIsolatedWorkspacePolicy();
+          this.isolatedConfigIdentity = identity;
+          this.isolatedOriginTrustMayAppear = originTrustMissing;
+          for (const name of names) this.launchArgs.push('-c', 'mcp_servers.' + name + '.enabled=false');
+        } finally {
+          await preflight.close();
+          this.preflightClient = null;
+        }
+        this.guard();
+      }
       this.child = this.spawn(this.bin, [...this.launchArgs], { cwd: this.cwd, env: this.env,
         detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
       this.processClosed = new Promise(resolve => this.child.once('close', () => { this.childClosed = true; resolve(); }));
@@ -201,6 +250,59 @@ class CodexAppServerClient {
       this.ready = true;
       return this.initialization;
     } catch (error) { this.fail(error); await this.close(); throw error; }
+  }
+  async _readIsolatedWorkspacePolicy(signal, beforeExecute) {
+    let result;
+    try {
+      result = await this._request('config/read', { includeLayers: false, cwd: this.cwd }, { signal });
+    } catch (error) {
+      this.guard(signal, beforeExecute);
+      throw isolationConfigFailure(error);
+    }
+    this.guard(signal, beforeExecute);
+    const config = result?.config;
+    if (!configRecord(config) || !configRecord(config.mcp_servers) || !configRecord(config.features) ||
+        ISOLATED_FEATURES.some(name => config.features[name] !== false) || config.web_search !== 'disabled' ||
+        config.allow_login_shell !== false || config.analytics?.enabled !== false || config.otel != null ||
+        (config.notify != null && (!Array.isArray(config.notify) || config.notify.length !== 0))) {
+      throw isolationConfigFailure();
+    }
+    const entries = Object.entries(config.mcp_servers);
+    if (entries.length > 64 || entries.some(([, server]) => !configRecord(server) || typeof server.enabled !== 'boolean')) {
+      throw isolationConfigFailure();
+    }
+    const names = entries.filter(([, server]) => server.enabled).map(([name]) => name);
+    if (names.length > 32 || names.some(name => !ISOLATION_MCP_NAME.test(name))) throw isolationConfigFailure();
+    // The only permitted change from discovery to execution is disabling the
+    // nominated servers. Comparing effective fingerprints also catches a new
+    // provider or config entry appearing in between the two processes.
+    const mcpServers = Object.fromEntries(entries.map(([name, server]) => [name, { ...server, enabled: false }]));
+    const effectiveConfig = { ...config, mcp_servers: mcpServers };
+    const { sha } = require('./unified-provenance');
+    const identity = sha(effectiveConfig);
+    const origin = this.isolatedWorkspaceOrigin;
+    const projects = config.projects;
+    const originTrust = origin && configRecord(projects) && projects[origin];
+    const originTrustMissing = Boolean(origin && configRecord(projects) && !Object.hasOwn(projects, origin));
+    let withoutIntroducedTrust;
+    if (configRecord(originTrust) && Object.keys(originTrust).length === 1 && originTrust.trust_level === 'trusted') {
+      const remainingProjects = Object.fromEntries(Object.entries(projects).filter(([key]) => key !== origin));
+      withoutIntroducedTrust = sha({ ...effectiveConfig, projects: remainingProjects });
+    }
+    return { names, identity, originTrustMissing, withoutIntroducedTrust };
+  }
+  async _checkIsolatedWorkspacePolicy(signal, beforeExecute) {
+    const { names, identity, withoutIntroducedTrust } = await this._readIsolatedWorkspacePolicy(signal, beforeExecute);
+    if (names.length > 0) throw isolationConfigFailure();
+    if (this.isolatedConfigIdentity === identity) return;
+    // Codex records trust for the main Git root after attaching a linked
+    // worktree. Allow that one new bookkeeping entry for the approved root
+    // once, with every other effective config field unchanged.
+    if (!this.thread || !this.isolatedOriginTrustMayAppear || this.isolatedConfigIdentity !== withoutIntroducedTrust) {
+      throw isolationConfigFailure();
+    }
+    this.isolatedConfigIdentity = identity;
+    this.isolatedOriginTrustMayAppear = false;
   }
   async _checkMacToolPolicy() {
     this.guard();
@@ -250,6 +352,9 @@ class CodexAppServerClient {
     return { status: result.status };
   }
   _request(method, params = {}, { timeoutMs = this.requestTimeoutMs, signal, cleanup = false, turnStart = false, onWrite } = {}) {
+    if (this.isolationPreflight && !ISOLATION_PREFLIGHT_METHODS.has(method)) {
+      return Promise.reject(failure('CODEX_ISOLATION_PREFLIGHT_ONLY', { outcomeUnknown: false }));
+    }
     return new Promise((resolve, reject) => {
       try {
         // turn/interrupt revokes this connection's own active turn after the
@@ -339,6 +444,7 @@ class CodexAppServerClient {
     if (this.planPreflight) throw failure('CHATGPT_PREFLIGHT_ONLY');
     const roots = normalizeExtraSkillRoots(extraRoots);
     if (roots.length === 0) return { ok: true, supported: true, extraRoots: [] };
+    if (this.isolatedWorkspaceOnly) throw failure('CODEX_ISOLATION_OPTIONS_INVALID', { outcomeUnknown: false });
     await this.initialize();
     this.guard(signal);
     this._lastExtraRootsAttempt = [...roots];
@@ -415,11 +521,15 @@ class CodexAppServerClient {
     if (fs.realpathSync(path.resolve(cwd)) !== this.cwd) throw failure('CODEX_CWD_MISMATCH');
     if (model != null && !modelName(model)) throw failure('CODEX_MODEL_INVALID');
     const normalizedExtraRoots = normalizeExtraSkillRoots(extraSkillRoots);
+    if (this.isolatedWorkspaceOnly && (mode === 'fork' || normalizedExtraRoots.length > 0)) {
+      throw failure('CODEX_ISOLATION_OPTIONS_INVALID', { outcomeUnknown: false });
+    }
     this.attaching = true;
     try {
       await this.initialize(); this.guard();
       if (this.runtimeAuthorization) await this._checkPlanConfiguration();
       if (this.macToolOnly) await this._checkMacToolPolicy();
+      if (this.isolatedWorkspaceOnly) await this._checkIsolatedWorkspacePolicy();
       if (normalizedExtraRoots.length > 0 && !sameStringList(normalizedExtraRoots, this.appliedExtraSkillRoots)) {
         await this.setExtraSkillRoots(normalizedExtraRoots);
         this.guard();
@@ -461,6 +571,9 @@ class CodexAppServerClient {
     if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > this.maxOutputBytes || (effort != null && !token(effort))) throw failure('CODEX_INPUT_INVALID');
     const normalizedExtraRoots = normalizeExtraSkillRoots(extraSkillRoots);
     const skillInputs = normalizeTurnSkillInputs(skills);
+    if (this.isolatedWorkspaceOnly && (normalizedExtraRoots.length > 0 || skillInputs.length > 0)) {
+      throw failure('CODEX_ISOLATION_OPTIONS_INVALID', { outcomeUnknown: false });
+    }
     let resolve, reject;
     const completion = new Promise((yes, no) => { resolve = yes; reject = no; });
     // A rejection may occur while onSession/onDispatch is awaiting the host.
@@ -524,6 +637,7 @@ class CodexAppServerClient {
       this.guard(signal, beforeExecute);
       if (onDispatch) await Promise.race([Promise.resolve().then(() => onDispatch()), completion]);
       this.guard(signal, beforeExecute);
+      if (this.isolatedWorkspaceOnly) await this._checkIsolatedWorkspacePolicy(signal, beforeExecute);
       beforeTurnStart?.();
       active.dispatched = true;
       // Mark before writing: a failed write is still uncertain, never a fresh

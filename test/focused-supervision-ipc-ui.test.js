@@ -24,6 +24,14 @@ const RENDERER_JS = fs.readFileSync(path.join(ROOT, 'renderer/openbot-session-he
 const RENDERER_CSS = fs.readFileSync(path.join(ROOT, 'renderer/openbot-session-health.css'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'renderer/index.html'), 'utf8');
 
+test('production supervision IPC uses the structured text redactor expected by its renderer projections', () => {
+  const match = MAIN_SOURCE.match(/registerFocusedSupervisionIpc\(\{[\s\S]*?\n  \}\);/u);
+  const redactor = match?.[0].match(/redactSecrets: require\('\.\/src\/([^']+)'\)\.redactSecrets/u);
+  assert(redactor, 'Production IPC must explicitly use the structured redactor');
+  const { redactSecrets: realRedactor } = require('../src/' + redactor[1]);
+  assert.equal(realRedactor('api_key=secret-value-123').text.includes('secret-value-123'), false);
+});
+
 function extractSection(source, startMarker, endMarker) {
   const from = source.indexOf(startMarker);
   const to = source.indexOf(endMarker, from + startMarker.length);

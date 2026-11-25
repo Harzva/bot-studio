@@ -34,11 +34,11 @@ test('only the managed owner window personal API entry issues opaque supervision
  }
 });
 test('real native deferred runner sends minimal task projection and revalidates at process start and late result',async()=>{
- const runnerSource=slice('function runLocalQueuedTask(task, ctx) {','\nfunction runApiQueuedTask');
+ const runnerSource=slice('function runLocalQueuedTask(task, ctx) {','\nfunction taskChangeIdentity');
  let authorized=true,captured,finish=0,guardCalls=0;
  // Output filtering has its own real-service suite. This fixture observes that
  // the actual runner reaches that adapter only after the authority recheck.
- const sandbox={guardBotGeneratedResult:(id,result)=>{assert.equal(id,'worker');assert.equal(authorized,true);guardCalls++;return result;},tasksLib,Promise,assertTaskBot:()=>{if(!authorized)throw new Error('revoked');},recordBotCall(){},toolLib:require('../src/tools'),executionTarget:()=>({}),executionHost:{requireCapability(){},runNativeTask:async options=>{captured=options;return{text:'late result'};}},agents:{getSpec:()=>({id:'codex'}),composePrompt:()=>assert.fail('private context compose')},botDirectoryContext:{prepend:()=>assert.fail('private context prepend')},currentState:{bots:[{id:'worker',persona:'PRIVATE'}]},toolHistory:{begin(){},finish(){finish++;}},trackExecution:p=>p};
+ const sandbox={guardBotGeneratedResult:(id,result)=>{assert.equal(id,'worker');assert.equal(authorized,true);guardCalls++;return result;},tasksLib,Promise,assertTaskBot:()=>{if(!authorized)throw new Error('revoked');},recordBotCall(){},toolLib:require('../src/tools'),executionTarget:()=>({}),executionHost:{requireCapability(){},runNativeTask:async options=>{captured=options;return{text:'late result'};}},agents:{getSpec:()=>({id:'codex'}),composePrompt:()=>assert.fail('private context compose')},desktopContextOptions:()=>assert.fail('private context options'),botDirectoryContext:{prepend:()=>assert.fail('private context prepend')},currentState:{bots:[{id:'worker',persona:'PRIVATE'}]},toolHistory:{begin(){},finish(){finish++;}},trackExecution:p=>p};
  const run=vm.runInNewContext('('+runnerSource+')',sandbox);
  const task={id:'mission_worker',botId:'worker',supervisionMissionId:'mission',instruction:'task only',prompt:'PRIVATE injected stored prompt',hostId:'local',agentId:'codex',transport:'cli'};
  await run(task,{signal:new AbortController().signal});
@@ -53,7 +53,9 @@ test('supervision tool whitelist is additional to personal scope without broaden
  const toolLib={TOOLS:[{name:'bots_list'},{name:'tasks_dispatch'},...SUPERVISION_TOOLS.map(name=>({name}))]};
  const phoneTools=vm.runInNewContext(source.match(/const FEISHU_PHONE_TOOLS = (\[[^;]+\]);/)[1]);
  const appTools=vm.runInNewContext(source.match(/const APP_CONNECTION_TOOLS = (\[[^;]+\]);/)[1]);
- const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],FEISHU_PHONE_TOOLS:phoneTools,APP_CONNECTION_TOOLS:appTools,toolLib,SUPERVISION_TOOLS});
+ const {APP_RPA_TOOL_NAMES}=require('../src/app-rpa-tools');
+ const {LOCAL_AGENT_TOOL_NAMES}=require('../src/local-agent-tools');
+ const evaluate=run=>vm.runInNewContext('('+expression+')',{run,selfOnly:false,currentState:{primaryBotId:'brain'},delegation:{BROWSER_TOOLS:['browser_snapshot']},SETTINGS_TOOL_NAMES:['settings_describe'],FEISHU_PHONE_TOOLS:phoneTools,APP_CONNECTION_TOOLS:appTools,APP_RPA_TOOL_NAMES,LOCAL_AGENT_TOOL_NAMES,toolLib,SUPERVISION_TOOLS});
  const ordinary=evaluate({botId:'owner'});assert(!ordinary.includes('bots_list'));assert(!ordinary.includes('supervision_start'));
  const granted=evaluate({botId:'owner',supervisionScope:{}});assert(granted.includes('supervision_start'));assert(!granted.includes('tasks_dispatch'));
  assert(!evaluate({botId:'brain'}).includes('supervision_start'));

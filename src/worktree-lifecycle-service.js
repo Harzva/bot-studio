@@ -811,6 +811,7 @@ class WorktreeLifecycleService {
     threadId = null,
     controlEpoch = null,
     operationId = null,
+    beforeCreate,
   } = {}) {
     if (this._closed) throw fail('WT_CLOSED', 'WorktreeLifecycleService 已关闭。');
     if (typeof projectId !== 'string' || !projectId.trim()) throw fail('WT_INVALID_INPUT', '缺少 projectId。');
@@ -821,6 +822,7 @@ class WorktreeLifecycleService {
     }
 
     const boundControlEpoch = this._resolveThreadControlEpoch(spaceId, threadId, controlEpoch);
+    beforeCreate?.();
     const repo = await resolveGitRepository(repoPath);
 
     return this.enqueueRepoOperation(repo.repoCommonDir, async () => {
@@ -886,6 +888,7 @@ class WorktreeLifecycleService {
         });
       }
 
+      beforeCreate?.(repo);
       await runGit(['-C', repo.topLevel, 'worktree', 'add', '-b', branch, targetPath, repo.baseCommit], {
         cwd: repo.topLevel,
       });

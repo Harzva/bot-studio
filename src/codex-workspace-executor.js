@@ -93,6 +93,22 @@ function warmKeyFor(environmentIdentity, warmIdentity, skillManifestHash) {
 // key exists. The returned guard re-validates all mutable sources per dispatch.
 function resolveCodexWorkspaceContext(options = {}) {
   const { continuation, previousLink, bin, cwd } = options;
+  const isolatedWorkspaceOnly = options.isolatedWorkspaceOnly === true;
+  const isolatedWorkspaceOrigin = isolatedWorkspaceOnly ? options.isolatedWorkspaceOrigin : undefined;
+  let originStat;
+  if (isolatedWorkspaceOrigin !== undefined) {
+    try {
+      originStat = fs.lstatSync(isolatedWorkspaceOrigin);
+      if (!originStat.isDirectory() || fs.realpathSync(isolatedWorkspaceOrigin) !== isolatedWorkspaceOrigin) throw new Error();
+    } catch (_) {
+      fail('CODEX_ISOLATION_OPTIONS_INVALID', '隔离工作树的主仓库身份无效。');
+    }
+  }
+  if (isolatedWorkspaceOnly && (continuation || options.runtimeAuthorization || options.onPermission || options.onUserInput ||
+      resolveSkillInputs(options).length > 0 || resolveExtraSkillRoots(options).length > 0 ||
+      normalizeMcpServers(options.mcpServers).length > 0)) {
+    fail('CODEX_ISOLATION_OPTIONS_INVALID', '隔离工作树执行不可注入外部工具、技能或额外权限。');
+  }
   const rawSkillHash = options.skillManifestHash !== undefined ? options.skillManifestHash : options.warmIdentity?.skillManifestHash;
   if (rawSkillHash !== undefined && rawSkillHash !== null && rawSkillHash !== '' && !safeWarmValue(rawSkillHash)) {
     fail('CODEX_INPUT_INVALID', '无效的技能清单摘要');
@@ -139,6 +155,8 @@ function resolveCodexWorkspaceContext(options = {}) {
   const runtime = explicitRuntime(binary, finalHomeEnv);
   const stableMcp = stableMcpIdentity(options);
   const sharedIdentityFields = {
+    ...(isolatedWorkspaceOnly ? { isolatedWorkspaceOnly: true } : {}),
+    ...(originStat ? { isolatedWorkspaceOrigin, originInode: originStat.ino } : {}),
     ...(authorization ? { authKind: authorization.authKind, authorizationIdentity: authorization.authorizationIdentity } : {}),
     ...(continuation?.vaultAgentConnectionId ? { vaultAgentConnectionId: continuation.vaultAgentConnectionId } : {}),
     ...(stableMcp.length ? { mcpServers: stableMcp } : {})
@@ -175,6 +193,15 @@ function resolveCodexWorkspaceContext(options = {}) {
     authorization?.guard();
     stableMcpIdentity(options); // Revalidate this turn's live tool authority before every dispatch.
     if (explicit) validateCodexHome(explicit);
+    if (originStat) {
+      try {
+        const currentOrigin = fs.lstatSync(isolatedWorkspaceOrigin);
+        if (!currentOrigin.isDirectory() || currentOrigin.dev !== originStat.dev || currentOrigin.ino !== originStat.ino ||
+            fs.realpathSync(isolatedWorkspaceOrigin) !== isolatedWorkspaceOrigin) throw new Error();
+      } catch (_) {
+        fail('CODEX_SOURCE_CHANGED', '隔离工作树的主仓库身份已变化。');
+      }
+    }
     const currentRuntime = explicitRuntime(binary, finalHomeEnv);
     if (JSON.stringify(currentRuntime.identities) !== JSON.stringify(runtime.identities) || currentRuntime.pathPrefix !== runtime.pathPrefix)
       fail('CODEX_SOURCE_CHANGED', 'Codex 配套执行程序已变化，未切换其他安装');
@@ -201,8 +228,8 @@ function resolveCodexWorkspaceContext(options = {}) {
   return {
     explicit, authorization, home, homePath: home, homeIdentity: [homeStat.dev, homeStat.ino].join(':'),
     homeId, binary, canonicalCwd, cwd: options.cwd, cwdStat,
-    runtime, stableMcp, environmentIdentity, guard,
-    warmKey: warmKeyFor(environmentIdentity, options.warmIdentity, options.skillManifestHash),
+    runtime, stableMcp, environmentIdentity, guard, isolatedWorkspaceOnly, isolatedWorkspaceOrigin,
+    warmKey: isolatedWorkspaceOnly ? null : warmKeyFor(environmentIdentity, options.warmIdentity, options.skillManifestHash),
     mode: previousLink ? 'resume' : continuation?.mode || 'start',
     threadId: previousLink?.nativeSessionId || continuation?.nativeThreadId || null,
     previousLink: previousLink || null
@@ -221,7 +248,8 @@ function makeClient(options, context, transport, onMetric) {
     credentialStore: context.explicit?.credentialStore, mcpServers: options.mcpServers,
     macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: context.authorization,
     onStatus: options.onStatus, ...(transport ? { transport } : {}), ...(onMetric ? { onMetric } : {}),
-    onPermission: permissionHandler(options, context),
+    isolatedWorkspaceOnly: context.isolatedWorkspaceOnly, isolatedWorkspaceOrigin: context.isolatedWorkspaceOrigin,
+    onPermission: context.isolatedWorkspaceOnly ? undefined : permissionHandler(options, context),
     onUserInput: typeof options.onUserInput === 'function' ? options.onUserInput : null
   });
 }
