@@ -8,6 +8,13 @@ const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { z } = require('zod');
 const { resolveClient } = require('./cli-bridge-client');
+const {
+  MCP_APP_MIME_TYPE,
+  BOT_DIRECTORY_URI,
+  TASK_STATUS_URI,
+  buildBotDirectoryHtml,
+  buildTaskStatusHtml,
+} = require('./cli-bridge-mcp-ui');
 
 const WAIT_DEFAULT_SECONDS = 600;
 const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
@@ -21,8 +28,15 @@ function uuidV4Schema(description) {
   return z.string().regex(UUID_V4_RE, '必须是 UUID v4').describe(description);
 }
 
-function textPayload(value) {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+function textPayload(value, { structured = false } = {}) {
+  const text = JSON.stringify(value, null, 2);
+  if (!structured || value === undefined) {
+    return { content: [{ type: 'text', text }] };
+  }
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: JSON.parse(text),
+  };
 }
 
 async function waitForTerminal(client, id, timeoutSeconds) {
@@ -51,13 +65,48 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
     '通过本机 OpenBot CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
     + '先 openbot_bots 确认可用 Bot；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
+  server.registerResource(
+    'openbot-bot-directory',
+    BOT_DIRECTORY_URI,
+    {
+      title: 'OpenBot Bot 能力目录',
+      description: '交互式桌面 Bot 与技能能力目录卡片（支持搜索、可派单过滤与刷新）。',
+      mimeType: MCP_APP_MIME_TYPE,
+    },
+    async () => ({
+      contents: [{
+        uri: BOT_DIRECTORY_URI,
+        mimeType: MCP_APP_MIME_TYPE,
+        text: buildBotDirectoryHtml(),
+        _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+      }],
+    })
+  );
+  server.registerResource(
+    'openbot-task-status',
+    TASK_STATUS_URI,
+    {
+      title: 'OpenBot 子任务状态卡片',
+      description: '交互式子任务进度、耗时、Token 用量与结果预览卡片（支持刷新与取消）。',
+      mimeType: MCP_APP_MIME_TYPE,
+    },
+    async () => ({
+      contents: [{
+        uri: TASK_STATUS_URI,
+        mimeType: MCP_APP_MIME_TYPE,
+        text: buildTaskStatusHtml(),
+        _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+      }],
+    })
+  );
   server.registerTool('openbot_bots', {
     title: 'OpenBot Bot 列表',
     description: '列出本机 OpenBot 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。派发前先用它确认最匹配领域的目标 Bot。',
     inputSchema: z.object({}).strict(),
+    _meta: { ui: { resourceUri: BOT_DIRECTORY_URI } },
   }, async () => {
     const { bots } = await resolved.call('GET', '/v1/bots');
-    return textPayload({ bots });
+    return textPayload({ bots }, { structured: true });
   });
   server.registerTool('openbot_dispatch', {
     title: 'OpenBot 派发任务',
@@ -70,6 +119,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       parentThreadId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional()
         .describe('可选的 Codex 原生线程 ID，通常从当前宿主环境取得，由 Studio 核验'),
     }).strict(),
+    _meta: { ui: { resourceUri: TASK_STATUS_URI } },
   }, async ({ bot, text, waitSeconds, requestId, parentThreadId }) => {
     if (requestId || parentThreadId) {
       if (!requestId || waitSeconds !== undefined || (parentThreadId && resolvedCodexThreadId && parentThreadId !== resolvedCodexThreadId)) {
@@ -78,11 +128,11 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       const threadId = resolvedCodexThreadId || parentThreadId;
       const { task } = await resolved.call('POST', '/v1/tasks', { bot, text, requestId,
         ...(threadId ? { parentThreadId: threadId } : {}) }, ...dispatchCallOptions());
-      return textPayload({ task });
+      return textPayload({ task }, { structured: true });
     }
     const { task } = await resolved.call('POST', '/v1/tasks', { bot, text }, ...dispatchCallOptions());
     const final = await waitForTerminal(resolved, task.id, waitSeconds ?? WAIT_DEFAULT_SECONDS);
-    return textPayload({ task: final });
+    return textPayload({ task: final }, { structured: true });
   });
   server.registerTool('openbot_task', {
     title: 'OpenBot 查询任务',
@@ -91,11 +141,12 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       id: z.string().min(1).optional().describe('任务 ID（clitask_…）'),
       requestId: uuidV4Schema('原始异步派单请求 ID').optional(),
     }).strict(),
+    _meta: { ui: { resourceUri: TASK_STATUS_URI } },
   }, async ({ id, requestId }) => {
     if (Boolean(id) === Boolean(requestId)) throw new Error('请提供且仅提供原任务 ID 或原请求 ID。');
     const route = requestId ? `/v1/tasks/by-request/${requestId}` : `/v1/tasks/${encodeURIComponent(id)}`;
     const { task } = await resolved.call('GET', route);
-    return textPayload({ task });
+    return textPayload({ task }, { structured: true });
   });
   server.registerTool('openbot_cancel', {
     title: 'OpenBot 取消任务',
@@ -103,7 +154,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     inputSchema: z.object({ id: z.string().min(1).describe('任务 ID（clitask_…）') }).strict(),
   }, async ({ id }) => {
     const { task } = await resolved.call('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
-    return textPayload({ task });
+    return textPayload({ task }, { structured: true });
   });
   const callKnowledge = (...args) => (client || resolveClient()).call(...args);
   server.registerTool('openbot_knowledge_search', {

@@ -638,6 +638,9 @@
       var raw=error&&typeof error==='object'&&error.message!=null?String(error.message):(typeof error==='string'?error:'');
       var cleaned=raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i,'').replace(/^Error:\s*/i,'').trim();
       if(!cleaned||/^[A-Z][A-Z0-9_]{2,}$/.test(cleaned))return fallback;
+      if(/^BOT profile does not exist\.?$/i.test(cleaned)){
+        return tr('当前 Bot 尚未初始化 DSH 工作台配置，首次对话或展开工作台后自动创建。','DSH workbench profile is not initialized for this Bot yet; it will be created automatically on first chat or workbench expansion.');
+      }
       return cleaned;
     }
     function element(tag,text){
@@ -2626,7 +2629,11 @@
             appendInstalledWorkbenchCards(dshPanels);
           }else{
             if(res?.code)dshStatus.dataset.code=String(res.code);
-            dshStatus.textContent=sanitizeErrorText(res?.message,tr('可点击上方「展开可视化工作台」与当前 Bot 协同。','Click Open UI Workbench above to collaborate visually.'));
+            if(res?.code==='PROFILE_NOT_FOUND'&&(!res?.message||/^BOT profile does not exist\.?$/i.test(String(res.message).trim()))){
+              dshStatus.textContent=tr('当前 Bot 尚未初始化 DSH 工作台配置，首次对话或展开工作台后自动创建。','DSH workbench profile is not initialized for this Bot yet; it will be created automatically on first chat or workbench expansion.');
+            }else{
+              dshStatus.textContent=sanitizeErrorText(res?.message,tr('可点击上方「展开可视化工作台」与当前 Bot 协同。','Click Open UI Workbench above to collaborate visually.'));
+            }
           }
           return;
         }

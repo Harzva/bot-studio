@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
@@ -530,4 +531,230 @@ test('sync openbot_dispatch forwards X-OpenBot-Codex-Thread-Id and blocks depth-
   const blocked = await liveClient.callTool({ name: 'openbot_dispatch', arguments: { bot: 'Lily', text: 'sync-bypass-depth3' } });
   assert.equal(blocked.isError, true);
   assert.match(blocked.content[0].text, /委派深度已达上限/);
+});
+
+test('MCP Apps tools expose _meta.ui.resourceUri and resources/list + resources/read return CSP-safe HTML with textPayload compatibility', options, async t => {
+  const { client } = await fixture(t);
+  const { tools } = await client.listTools();
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
+  assert.deepEqual(byName.openbot_bots._meta, { ui: { resourceUri: 'ui://openbot/bot-directory' } });
+  assert.deepEqual(byName.openbot_dispatch._meta, { ui: { resourceUri: 'ui://openbot/task-status' } });
+  assert.deepEqual(byName.openbot_task._meta, { ui: { resourceUri: 'ui://openbot/task-status' } });
+
+  const { resources } = await client.listResources();
+  const uris = resources.map(r => r.uri).sort();
+  assert.deepEqual(uris, ['ui://openbot/bot-directory', 'ui://openbot/task-status']);
+  for (const resMeta of resources) {
+    assert.equal(resMeta.mimeType, 'text/html;profile=mcp-app');
+  }
+
+  for (const uri of ['ui://openbot/bot-directory', 'ui://openbot/task-status']) {
+    const readRes = await client.readResource({ uri });
+    assert.equal(readRes.contents.length, 1);
+    const content = readRes.contents[0];
+    assert.equal(content.uri, uri);
+    assert.equal(content.mimeType, 'text/html;profile=mcp-app');
+    assert.deepEqual(content._meta, { ui: { csp: { connectDomains: [], resourceDomains: [] } } });
+    const html = content.text;
+    assert.match(html, /^<!doctype html>/i);
+    assert.match(html, /<\/html>\s*$/i);
+    assert.equal(/https?:\/\//i.test(html), false, `${uri} must not contain http/https URLs or external scripts`);
+    assert.equal(/<script[^>]+src=/i.test(html), false, `${uri} must not contain external script tags`);
+    assert.equal(/<link[^>]+href=/i.test(html), false, `${uri} must not contain external link tags`);
+    assert.match(html, /@media\s*\(prefers-color-scheme:\s*dark\)/);
+    assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(html), false, `${uri} must contain zero emojis`);
+    const fontSizes = Array.from(html.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/gi)).map(m => Number(m[1]));
+    assert.ok(fontSizes.length > 0 && fontSizes.every(px => px >= 11), `${uri} fonts must all be >=11px`);
+    assert.match(html, /ui\/initialize/);
+    assert.match(html, /ui\/notifications\/tool-result/);
+    assert.match(html, /tools\/call/);
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch, `${uri} must contain an inline script`);
+    assert.doesNotThrow(() => new vm.Script(scriptMatch[1], { filename: uri }));
+  }
+
+  // Backward compatibility: plain-text JSON content[0].text + structuredContent both available
+  const botsRes = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  assert.equal(botsRes.content[0].type, 'text');
+  const parsedBots = JSON.parse(botsRes.content[0].text);
+  assert.equal(parsedBots.bots.length, 2);
+  assert.deepEqual(botsRes.structuredContent, parsedBots);
+
+  const dispatchRes = await client.callTool({ name: 'openbot_dispatch', arguments: { bot: 'Lily', text: '测试 UI 回执' } });
+  const parsedTask = JSON.parse(dispatchRes.content[0].text);
+  assert.equal(parsedTask.task.status, 'completed');
+  assert.deepEqual(dispatchRes.structuredContent, parsedTask);
+});
+
+test('CliBridge emits sanitized onExternalTaskEvent transitions (running -> completed) and isolates listener errors', options, async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bridge-events-'));
+  const events = [];
+  class Scripted {
+    async execute(opts) {
+      return {
+        text: 'Completed Bearer secret_token_12345678 and sk-secretkey999999 ' + 'A'.repeat(160),
+        stop: 'done',
+        usage: { total_tokens: 9 },
+      };
+    }
+    async close() {}
+  }
+  const bridge = new CliBridge({
+    home,
+    getState: () => ({
+      version: 6,
+      primaryBotId: 'b1',
+      bots: [{ id: 'b1', name: 'Lily', providerId: 'p', model: 'deepseek-flash', harness: 'dsh', executionLocation: 'local', messages: [], memory: { profile: '', journal: [] }, files: [], skills: [] }],
+    }),
+    config: { effective: () => ({ apiKey: 'x', baseUrl: 'http://127.0.0.1:1/v1', model: 'm' }) },
+    availabilityForBot: () => '',
+    loadExecutor: () => Scripted,
+    onExternalTaskEvent: payload => {
+      events.push(payload);
+      throw new Error('UI listener failure must never break CliBridge');
+    },
+  });
+  const status = await bridge.start();
+  const token = fs.readFileSync(path.join(home, 'cli-bridge', 'token'), 'utf8').trim();
+  t.after(async () => {
+    await bridge.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const postRes = await fetch(`http://127.0.0.1:${status.port}/v1/tasks`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ bot: 'Lily', text: 'Bearer obcli_topsecret1234567890 ' + 'PromptData '.repeat(20) }),
+  });
+  assert.equal(postRes.status, 200);
+  const { task } = await postRes.json();
+
+  for (let i = 0; i < 60; i++) {
+    if (events.some(e => e.id === task.id && e.status === 'completed')) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0].status, 'running');
+  assert.equal(events[1].status, 'completed');
+  for (const ev of events) {
+    assert.equal(ev.id, task.id);
+    assert.equal(ev.botId, 'b1');
+    assert.equal(ev.botName, 'Lily');
+    assert.ok(Number.isFinite(ev.createdAt) && Number.isFinite(ev.updatedAt));
+    assert.ok(ev.preview.length <= 120, `preview must be <= 120 chars, got ${ev.preview.length}`);
+    assert.equal(ev.preview.includes('secret_token_12345678'), false);
+    assert.equal(ev.preview.includes('sk-secretkey999999'), false);
+    assert.equal(ev.preview.includes('obcli_topsecret1234567890'), false);
+  }
+});
+
+test('OpenBotMcpActivity renders #mcp-activity-toast, switches Bot cleanly, and auto-hides after terminal state', options, async t => {
+  const activityPath = path.join(__dirname, '..', 'renderer', 'openbot-mcp-activity.js');
+  const activityMod = require(activityPath);
+
+  function fakeEl(tag, doc) {
+    const node = {
+      tagName: String(tag || 'div').toUpperCase(),
+      ownerDocument: doc,
+      children: [],
+      parentNode: null,
+      dataset: {},
+      attrs: {},
+      events: {},
+      hidden: false,
+      className: '',
+      _text: '',
+      get isConnected() { return Boolean(node.parentNode); },
+      setAttribute(k, v) { node.attrs[k] = String(v); if (k === 'id') node.id = String(v); },
+      getAttribute(k) { return k === 'id' ? (node.id || null) : (node.attrs[k] ?? null); },
+      appendChild(c) { c.parentNode = node; node.children.push(c); return c; },
+      append(...list) { list.forEach(c => node.appendChild(c)); },
+      replaceChildren(...list) { node.children = []; node._text = ''; list.forEach(c => node.appendChild(c)); },
+      removeChild(c) { node.children = node.children.filter(x => x !== c); c.parentNode = null; },
+      addEventListener(type, fn) { (node.events[type] ||= []).push(fn); },
+      click() { for (const fn of (node.events.click || [])) fn.call(node, { type: 'click', target: node }); },
+      querySelectorAll(sel) {
+        const out = [];
+        const visit = cur => {
+          for (const ch of cur.children) {
+            if ((sel.startsWith('#') && ch.id === sel.slice(1)) ||
+                (sel.startsWith('.') && String(ch.className || '').split(/\s+/).includes(sel.slice(1)))) {
+              out.push(ch);
+            }
+            visit(ch);
+          }
+        };
+        visit(node);
+        return out;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    };
+    Object.defineProperty(node, 'textContent', {
+      get() { return node._text + node.children.map(c => c.textContent).join(''); },
+      set(v) { node._text = String(v ?? ''); node.children = []; },
+    });
+    return node;
+  }
+
+  const doc = {
+    documentElement: { lang: 'zh-CN' },
+    body: null,
+    createElement(tag) { return fakeEl(tag, doc); },
+    getElementById(id) { return doc.body.querySelector('#' + id); },
+  };
+  doc.body = doc.createElement('body');
+
+  let listener = null;
+  const switchedBots = [];
+  const scheduled = [];
+  const ctrl = activityMod.create({
+    document: doc,
+    bridge: { onCliBridgeTaskEvent: cb => { listener = cb; return () => { listener = null; }; } },
+    onSelectBot: botId => { switchedBots.push(botId); return true; },
+    autoHideMs: 12000,
+    setTimer: (fn, ms) => { const entry = { fn, ms, cleared: false }; scheduled.push(entry); return entry; },
+    clearTimer: entry => { if (entry) entry.cleared = true; },
+  });
+  t.after(() => ctrl.destroy());
+
+  assert.equal(typeof listener, 'function');
+  listener({ id: 'clitask_1', botId: 'b1', botName: 'GitOpsBot', status: 'running', preview: '核验 SanDisk 构建盘', createdAt: 1000, updatedAt: 1000 });
+  const toast = doc.getElementById('mcp-activity-toast');
+  assert.ok(toast);
+  assert.equal(toast.getAttribute('role'), 'status');
+  assert.equal(toast.hidden, false);
+  assert.equal(scheduled.length, 0, 'running state must not schedule auto-hide');
+
+  toast.querySelector('.ob-mcp-activity-bot-btn').click();
+  assert.deepEqual(switchedBots, ['b1']);
+
+  listener({ id: 'clitask_1', botId: 'b1', botName: 'GitOpsBot', status: 'completed', preview: 'SanDisk 核验通过', createdAt: 1000, updatedAt: 2200 });
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].ms, 12000);
+  assert.equal(toast.hidden, false);
+
+  scheduled[0].fn();
+  assert.equal(toast.hidden, true);
+});
+
+test('targeted UI polish: DSH PROFILE_NOT_FOUND maps to friendly Chinese copy and forge-skill CSS adds bottom breathing room', options, () => {
+  const wbJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-bot-workbench-pane.js'), 'utf8');
+  const wbCss = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-bot-workbench-pane.css'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+
+  assert.match(wbJs, /BOT profile does not exist/);
+  assert.match(wbJs, /当前 Bot 尚未初始化 DSH 工作台配置，首次对话或展开工作台后自动创建。/);
+  assert.match(wbCss, /\.bot-workbench-forge-skill-row[\s\S]*?padding:\s*8px 9px 10px/);
+  assert.match(wbCss, /\.bot-workbench-forge-skill-meta[\s\S]*?padding-bottom:\s*2px/);
+  assert.match(wbCss, /#mcp-activity-toast\.ob-mcp-activity-toast/);
+  assert.match(indexHtml, /'openbot-mcp-activity\.js'/);
+
+  // Check zero <11px fonts and zero emojis in new CSS & JS
+  const activityJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-mcp-activity.js'), 'utf8');
+  assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(activityJs), false);
+  const toastCss = wbCss.slice(wbCss.indexOf('#mcp-activity-toast.ob-mcp-activity-toast'));
+  assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(toastCss), false);
+  const toastFontSizes = Array.from(toastCss.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/gi)).map(m => Number(m[1]));
+  assert.ok(toastFontSizes.length > 0 && toastFontSizes.every(px => px >= 11));
 });
