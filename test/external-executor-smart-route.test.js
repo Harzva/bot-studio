@@ -338,3 +338,147 @@ test('bot with model=group/omini-auto & empty providerId selects Magpie when pre
   assert.equal(resolvedFallback.api.providerId, 'deepseek');
   assert.notEqual(resolvedFallback.api.model, 'group/omini-auto');
 });
+
+test('routingPolicy.allowedProviderIds is strictly enforced across auto, group/*, and effective fallbacks', t => {
+  const home = makeTempDir('openbot-exec-allowlist-');
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  fs.writeFileSync(path.join(home, 'openbot-custom-providers-v1.json'), JSON.stringify({
+    providers: [{
+      id: 'magpie',
+      name: 'Magpie Local',
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      apiKey: 'magpie-secret',
+      models: [{ id: 'group/omini-auto' }]
+    }]
+  }));
+
+  const config = new Config(home);
+  assert.equal(config.upsertProfile({
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKey: 'sk-ds-disallowed',
+    model: 'deepseek-flash'
+  }).ok, true);
+  assert.equal(config.selectProfile('deepseek').ok, true);
+  assert.equal(config.upsertProfile({
+    id: 'qwen',
+    name: 'Qwen',
+    baseUrl: 'https://coding.dashscope.aliyuncs.com/v1',
+    apiKey: 'sk-qwen-allowed',
+    model: 'qwen3.7-plus'
+  }).ok, true);
+  assert.equal(config.upsertProfile({
+    id: 'magpie_local',
+    name: 'Magpie Profile',
+    baseUrl: 'http://127.0.0.1:3425/v1',
+    apiKey: 'magpie-profile-key',
+    model: 'auto'
+  }).ok, true);
+
+  const botAutoQwen = makeBot({
+    id: 'b_auto_qwen',
+    providerId: '',
+    model: 'auto',
+    routingPolicy: { harnessMode: 'fixed', modelMode: 'auto', allowedProviderIds: ['qwen'] }
+  });
+  const botGroupQwen = makeBot({
+    id: 'b_group_qwen',
+    providerId: '',
+    model: 'group/omini-auto',
+    routingPolicy: { harnessMode: 'fixed', modelMode: 'fixed', allowedProviderIds: ['qwen'] }
+  });
+  const botAutoBlocked = makeBot({
+    id: 'b_auto_blocked',
+    providerId: '',
+    model: 'auto',
+    routingPolicy: { harnessMode: 'fixed', modelMode: 'auto', allowedProviderIds: ['missing_allowed'] }
+  });
+  const botGroupBlocked = makeBot({
+    id: 'b_group_blocked',
+    providerId: '',
+    model: 'group/omini-auto',
+    routingPolicy: { harnessMode: 'fixed', modelMode: 'fixed', allowedProviderIds: ['missing_allowed'] }
+  });
+  const botExplicitMagpieBlocked = makeBot({
+    id: 'b_explicit_magpie_blocked',
+    providerId: 'magpie_local',
+    model: 'group/omini-auto',
+    routingPolicy: { harnessMode: 'fixed', modelMode: 'fixed', allowedProviderIds: ['missing_allowed'] }
+  });
+
+  const executor = new ExternalExecutor({
+    runtime: {
+      home,
+      config,
+      store: new Store(home),
+      state: {
+        bots: [botAutoQwen, botGroupQwen, botAutoBlocked, botGroupBlocked, botExplicitMagpieBlocked],
+        primaryBotId: null,
+        shared: { files: [], skills: [] }
+      }
+    }
+  });
+  t.after(() => executor.close());
+
+  assert.equal(executor.current(botAutoQwen).api.providerId, 'qwen');
+  assert.equal(executor.current(botAutoQwen).api.model, 'qwen3.7-plus');
+  assert.equal(executor.current(botGroupQwen).api.providerId, 'qwen');
+  assert.equal(executor.current(botGroupQwen).api.model, 'qwen3.7-plus');
+
+  assert.throws(() => executor.current(botAutoBlocked), err => err.code === 'API_TASK_NOT_CONFIGURED');
+  assert.throws(() => executor.current(botGroupBlocked), err => err.code === 'API_TASK_NOT_CONFIGURED');
+  assert.throws(() => executor.current(botExplicitMagpieBlocked), err => err.code === 'API_TASK_NOT_CONFIGURED');
+
+  // Config lacking .view() whose effective() returns DeepSeek/Magpie must still respect allowedProviderIds.
+  const noViewDsConfig = {
+    effective: () => ({
+      apiKey: 'sk-ds-raw-effective',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-flash',
+      profileId: 'deepseek'
+    })
+  };
+  const noViewExec = new ExternalExecutor({
+    runtime: {
+      home: makeTempDir('openbot-exec-allow-noview-'),
+      config: noViewDsConfig,
+      store: new Store(home),
+      state: { bots: [botAutoBlocked, botGroupBlocked], primaryBotId: null, shared: { files: [], skills: [] } }
+    }
+  });
+  t.after(() => {
+    fs.rmSync(noViewExec.runtime.home, { recursive: true, force: true });
+    noViewExec.close();
+  });
+  assert.throws(() => noViewExec.current(botAutoBlocked), err => err.code === 'API_TASK_NOT_CONFIGURED');
+  assert.throws(() => noViewExec.current(botGroupBlocked), err => err.code === 'API_TASK_NOT_CONFIGURED');
+});
+
+test('auto model resolution refuses non-Magpie group/* routes', t => {
+  const home = makeTempDir('openbot-exec-nonmagpie-group-');
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const config = new Config(home);
+  assert.equal(config.upsertProfile({
+    id: 'non_magpie_proxy',
+    name: 'Non-Magpie Proxy',
+    baseUrl: 'https://proxy.example.com/v1',
+    apiKey: 'sk-proxy',
+    model: 'group/omini-auto'
+  }).ok, true);
+
+  const autoBot = makeBot({ id: 'b_auto_skip_group', providerId: '', model: 'auto' });
+  const executor = new ExternalExecutor({
+    runtime: {
+      home,
+      config,
+      store: new Store(home),
+      state: { bots: [autoBot], primaryBotId: null, shared: { files: [], skills: [] } }
+    }
+  });
+  t.after(() => executor.close());
+
+  assert.throws(() => executor.current(autoBot), err => err.code === 'API_TASK_NOT_CONFIGURED');
+});
