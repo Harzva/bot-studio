@@ -109,6 +109,8 @@ const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
+const { normalizeGoalSupervision } = require('./src/project-goal-evidence');
+const { createProjectGoalRegressionRunner } = require('./src/project-goal-regression-runner');
 const { getSupervisorBotScenarioPreset } = require('./src/supervisor-bot-scenario');
 const { SUPERVISION_ACTIONS } = require('./src/unified-workspace-store');
 const { sha: unifiedDigest, projectAgentSessionThreadId } = require('./src/unified-provenance');
@@ -5925,6 +5927,7 @@ function getProjectWatchDesktop() {
     getTeamAsync: () => projectCollaborationTeamPromise,
     getState: () => currentState, getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
     dshRuntimeRoot: path.join(app.getPath('userData'), 'goal-dsh-runtime'),
+    runGoalRegression: createProjectGoalRegressionRunner({ BrowserWindow, session }),
     getJarvisReview: () => jarvisDeliveryReview,
     getReviewer: ({ workerBotId } = {}) => {
       try {
@@ -14611,6 +14614,18 @@ function registerIpc() {
         status: outcomes.includes(evidence.status) ? evidence.status : 'unknown',
         path: isGoalArtifactPath(evidence.path) ? sanitizeMessageText(evidence.path, 180) : null,
         sha256: typeof evidence.sha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.sha256) ? evidence.sha256 : null,
+        ...(evidence.kind === 'regression' && evidence.checkId === 'goal-status-retry' ? {
+          kind: evidence.kind,
+          checkId: evidence.checkId,
+          report: isPlainObj(evidence.report) ? {
+            assertionId: ['setup-failed', 'missing-safe-retry', 'incorrect-retry', 'original-goal-restored',
+              'test-interrupted', 'test-timeout', 'test-unavailable'].includes(evidence.report.assertionId) ? evidence.report.assertionId : null,
+            driverSha256: typeof evidence.report.driverSha256 === 'string' && /^[a-f0-9]{64}$/.test(evidence.report.driverSha256)
+              ? evidence.report.driverSha256 : null,
+            statusReads: Number.isSafeInteger(evidence.report.statusReads) && evidence.report.statusReads >= 0 ? evidence.report.statusReads : null,
+            mutationCalls: Number.isSafeInteger(evidence.report.mutationCalls) && evidence.report.mutationCalls >= 0 ? evidence.report.mutationCalls : null,
+          } : null,
+        } : {}),
       } : null;
       return {
         status,
@@ -14627,6 +14642,7 @@ function registerIpc() {
         canContinue: status === 'needs_user' && goal.canContinue === true,
         canAccept: status === 'awaiting_review' && goal.canAccept === true,
         evidence: evidenceView(goal.evidence),
+        ...(goal.baselineEvidence ? { baselineEvidence: evidenceView(goal.baselineEvidence) } : {}),
         review: sanitizeGoalReviewForRenderer(goal.review),
         rounds: Array.isArray(goal.rounds) ? goal.rounds.slice(0, 2).filter(item => isPlainObj(item) &&
           Number.isInteger(item.round) && item.round >= 1 && item.round <= 2).map(item => ({
@@ -14866,21 +14882,12 @@ function registerIpc() {
 
     function validateGoalSupervision(raw, spaceId, workerBotId) {
       if (raw === undefined) return null;
-      const flags = ['autoRepair', 'reviewDiscussion'];
-      if (!isPlainObj(raw) || Object.keys(raw).some(key => !['supervisorBotId', 'check', ...flags].includes(key)) ||
-          flags.some(key => Object.hasOwn(raw, key) && typeof raw[key] !== 'boolean') ||
-          !isPlainObj(raw.check) || Object.keys(raw.check).some(key => !['file', 'contains'].includes(key)) ||
-          !isGoalArtifactPath(raw.check.file) || typeof raw.check.contains !== 'string' ||
-          !raw.check.contains.trim() || !raw.check.contains.isWellFormed() || Buffer.byteLength(raw.check.contains) > 1000 ||
-          /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(raw.check.contains)) {
-        throw Object.assign(new Error('请选择监督官，填写隔离工作树内的相对文件路径及验收文字。'), { code: 'GOAL_SUPERVISION_INVALID' });
-      }
-      const supervisorBotId = validateOptionalBotId(raw.supervisorBotId, spaceId);
+      const normalized = normalizeGoalSupervision(raw);
+      const supervisorBotId = validateOptionalBotId(normalized?.supervisorBotId, spaceId);
       if (!workerBotId || !supervisorBotId || supervisorBotId === workerBotId) {
         throw Object.assign(new Error('请选择不同的监督官和执行 Bot。'), { code: 'GOAL_SUPERVISION_INVALID' });
       }
-      return { supervisorBotId, check: { file: raw.check.file, contains: raw.check.contains },
-        autoRepair: raw.autoRepair === true, reviewDiscussion: raw.reviewDiscussion === true };
+      return { ...normalized, supervisorBotId, autoRepair: normalized.autoRepair === true, reviewDiscussion: normalized.reviewDiscussion === true };
     }
 
     function newOperationId(prefix) {

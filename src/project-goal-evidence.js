@@ -13,6 +13,8 @@ const CHANGED = 'GOAL_EVIDENCE_CHANGED';
 const UNAVAILABLE = 'GOAL_EVIDENCE_UNAVAILABLE';
 const TOO_LARGE = 'GOAL_EVIDENCE_TOO_LARGE';
 const NON_TEXT = 'GOAL_EVIDENCE_NOT_UTF8';
+const REGRESSION_CHECK_ID = 'goal-status-retry';
+const REGRESSION_INPUT = 'renderer/openbot-session-health.js';
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
@@ -26,6 +28,9 @@ function exactFields(value, names) {
 }
 
 function normalizeCheck(check) {
+  if (exactFields(check, ['kind', 'checkId']) && check.kind === 'regression' && check.checkId === REGRESSION_CHECK_ID) {
+    return { kind: 'regression', checkId: REGRESSION_CHECK_ID };
+  }
   if (!exactFields(check, ['file', 'contains'])) fail(INVALID, '请选择文件并填写要验证的文字。');
   const { file, contains } = check;
   if (typeof file !== 'string' || !file || !file.isWellFormed() || file.trim() !== file ||
@@ -48,9 +53,11 @@ function normalizeGoalSupervision(value) {
       !/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}$/u.test(value.supervisorBotId) ||
       ['constructor', 'prototype'].includes(value.supervisorBotId) ||
       flags.some(key => typeof value[key] !== 'boolean')) {
-    fail(INVALID, '请选择有效的监督 Bot 和文件核验条件。');
+    fail(INVALID, '请选择有效的监督 Bot 和核验条件。');
   }
-  return { supervisorBotId: value.supervisorBotId, check: normalizeCheck(value.check),
+  const check = normalizeCheck(value.check);
+  if (check.kind === 'regression' && value.autoRepair === true) fail(INVALID, '此回归检查仅支持一轮执行。');
+  return { supervisorBotId: value.supervisorBotId, check,
     ...Object.fromEntries(flags.map(key => [key, value[key]])) };
 }
 
@@ -123,14 +130,18 @@ function readBounded(fd) {
   return buffer.subarray(0, total);
 }
 
-function readProjectGoalEvidence(lease, check) {
+function readGoalEvidence(lease, check, onSource) {
   const result = { status: 'unknown', path: null, sha256: null, checkSha256: null,
     directoryIdentity: null, fileIdentity: null, parentSha256: null, bytes: null, code: null, reason: null };
   const root = lease?.worktreePath;
   try {
-    const { file, contains } = normalizeCheck(check);
+    const normalized = normalizeCheck(check);
+    const regression = normalized.kind === 'regression';
+    const { contains } = normalized;
+    const file = regression ? REGRESSION_INPUT : normalized.file;
+    if (regression) Object.assign(result, normalized);
     result.path = file;
-    result.checkSha256 = sha256(contains);
+    result.checkSha256 = sha256(regression ? JSON.stringify(normalized) : contains);
     const directoryIdentity = readProjectGoalDirectoryIdentity(lease);
     result.directoryIdentity = directoryIdentity;
     const before = inspectPath(root, file, directoryIdentity.dev);
@@ -143,7 +154,7 @@ function readProjectGoalEvidence(lease, check) {
     catch (error) {
       if (error?.code !== 'ENOENT' || before.missing === undefined) throw error;
       assertStable();
-      return { ...result, status: 'failed', parentSha256: sha256(JSON.stringify([before.parents, before.missing])),
+      return { ...result, status: regression ? 'unknown' : 'failed', parentSha256: sha256(JSON.stringify([before.parents, before.missing])),
         code: 'GOAL_EVIDENCE_FILE_MISSING', reason: '未找到指定核验文件。' };
     }
     let bytes;
@@ -166,9 +177,14 @@ function readProjectGoalEvidence(lease, check) {
     try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
     catch { fail(NON_TEXT, '核验文件必须为有效的 UTF-8 文本。'); }
     if (content.includes('\0')) fail(NON_TEXT, '核验文件必须为有效的 UTF-8 文本。');
+    const read = { ...result, sha256: sha256(bytes), bytes: bytes.length, fileIdentity: before.fileIdentity,
+      parentSha256: sha256(JSON.stringify(before.parents)) };
+    if (regression) {
+      onSource?.(content);
+      return { ...read, status: 'captured' };
+    }
     const passed = content.includes(contains);
-    return { ...result, status: passed ? 'passed' : 'failed', sha256: sha256(bytes),
-      bytes: bytes.length, fileIdentity: before.fileIdentity, parentSha256: sha256(JSON.stringify(before.parents)),
+    return { ...read, status: passed ? 'passed' : 'failed',
       code: passed ? null : 'GOAL_EVIDENCE_LITERAL_MISSING', reason: passed ? null : '核验文件未包含指定文字。' };
   } catch (error) {
     const code = error?.code;
@@ -185,6 +201,16 @@ function readProjectGoalEvidence(lease, check) {
   }
 }
 
+function readProjectGoalEvidence(lease, check) {
+  return readGoalEvidence(lease, check);
+}
+
+function readProjectGoalRegressionInput(lease, check) {
+  let source;
+  const evidence = readGoalEvidence(lease, check, text => { source = text; });
+  return { evidence, source };
+}
+
 function sameReceiptLocation(before, after) {
   return !!before && !!after &&
     typeof before.path === 'string' && before.path === after.path &&
@@ -199,8 +225,14 @@ function sameReceiptFile(before, after) {
 }
 
 function sameProjectGoalEvidence(before, after) {
-  return before?.status === 'passed' && after?.status === 'passed' &&
-    sameReceiptLocation(before, after) && sameReceiptFile(before, after);
+  return before?.status === 'passed' && (before.kind === 'regression'
+    ? after?.status === 'captured' && before.checkId === after.checkId && after.kind === before.kind
+    : after?.status === 'passed') && sameReceiptLocation(before, after) && sameReceiptFile(before, after);
+}
+
+function sameProjectGoalRegressionInput(before, after) {
+  return before?.kind === 'regression' && before.kind === after?.kind && before.checkId === after.checkId &&
+    after.status === 'captured' && sameReceiptLocation(before, after) && sameReceiptFile(before, after);
 }
 
 function sameProjectGoalFailure(before, after) {
@@ -213,4 +245,5 @@ function sameProjectGoalFailure(before, after) {
 }
 
 module.exports = { normalizeGoalSupervision, readProjectGoalDirectoryIdentity, readProjectGoalEvidence,
-  sameProjectGoalEvidence, sameProjectGoalFailure };
+  sameProjectGoalEvidence, sameProjectGoalFailure, readProjectGoalRegressionInput, sameProjectGoalRegressionInput,
+  REGRESSION_INPUT };

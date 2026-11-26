@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { normalizeGoalSupervision, readProjectGoalDirectoryIdentity,
-  readProjectGoalEvidence, sameProjectGoalEvidence } = require('../src/project-goal-evidence');
+  readProjectGoalEvidence, sameProjectGoalEvidence, readProjectGoalRegressionInput } = require('../src/project-goal-evidence');
 
 const supportsAnchoredIO = ['darwin', 'linux'].includes(process.platform);
 const check = { file: 'docs/delivery.txt', contains: '完成 [A].' };
@@ -38,6 +38,34 @@ test('normalizes only the specified Bot ID and literal check', () => {
     'a/\0x', '.git', 'a/.Git/config', 'a/.env.local', '\ud800']) {
     assert.throws(() => normalizeGoalSupervision({ ...input, check: { ...check, file } }), { code: 'GOAL_SUPERVISION_INVALID' });
   }
+});
+
+test('the regression check accepts only a registered ID in a single round', () => {
+  const input = { supervisorBotId: 'bot_09-abc', check: { kind: 'regression', checkId: 'goal-status-retry' } };
+  assert.deepEqual(normalizeGoalSupervision(input), input);
+  for (const value of [{ ...input, autoRepair: true }, { ...input, check: { ...input.check, checkId: 'unknown' } },
+    { ...input, check: { ...input.check, file: 'a.js' } }, { ...input, check: { ...input.check, command: 'node' } }]) {
+    assert.throws(() => normalizeGoalSupervision(value), { code: 'GOAL_SUPERVISION_INVALID' });
+  }
+});
+
+test('regression captures only the supported source, and later reads never rerun the test', { skip: !supportsAnchoredIO }, t => {
+  const { lease, root } = fixture(t);
+  const regression = { kind: 'regression', checkId: 'goal-status-retry' };
+  const file = path.join(root, 'renderer/openbot-session-health.js');
+  const body = 'candidate text only for the test runner\n';
+  assert.equal(readProjectGoalEvidence(lease, regression).status, 'unknown');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, body);
+  const captured = readProjectGoalRegressionInput(lease, regression);
+  assert.equal(captured.source, body);
+  assert.equal(captured.evidence.status, 'captured');
+  assert.equal(captured.evidence.sha256, sha256(body));
+  assert.doesNotMatch(JSON.stringify(captured.evidence), /candidate text only/);
+  const passed = { ...captured.evidence, status: 'passed', report: { assertionPassed: true } };
+  assert.equal(sameProjectGoalEvidence(passed, readProjectGoalEvidence(lease, regression)), true);
+  fs.writeFileSync(file, 'changed');
+  assert.equal(sameProjectGoalEvidence(passed, readProjectGoalEvidence(lease, regression)), false);
 });
 
 test('records a durable digest of a literal match and distinguishes missing file and missing text', { skip: !supportsAnchoredIO }, t => {

@@ -161,7 +161,7 @@ test('personal space retains personal supervision eligibility and API behavior',
 const goalScope = { spaceId: 'personal', scopeRevision: 0 };
 const goalCheck = { file: 'delivery.txt', contains: 'HOST CHECK [accepted]' };
 
-async function goalFixture(t, { produce, review, beforeRoute, beforeTurn, configureRepo, dshModel } = {}) {
+async function goalFixture(t, { produce, review, beforeRoute, beforeTurn, configureRepo, dshModel, runGoalRegression } = {}) {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'goal-host-')));
   const repo = path.join(temp, 'repo');
   fs.mkdirSync(repo);
@@ -230,6 +230,7 @@ async function goalFixture(t, { produce, review, beforeRoute, beforeTurn, config
       fs.writeFileSync(target, goalCheck.contains + '\n');
       return native;
     },
+    runGoalRegression,
     worktreeRoot: path.join(temp, 'worktrees'),
     ...(dshModel ? { dshRuntimeRoot: path.join(temp, 'goal-dsh-runtime') } : {}),
   });
@@ -301,6 +302,77 @@ test('Goal completion is linked to its native turn and literal receipt before se
   assert.equal((await f.delivery()).goalSupervision.status, 'accepted');
   assert.equal((await f.delivery()).goalSupervision.canAccept, false);
   assert.equal(f.git('status', '--porcelain'), '');
+});
+
+const regressionFile = 'renderer/openbot-session-health.js';
+const regressionCheck = { kind: 'regression', checkId: 'goal-status-retry' };
+const regressionSupervision = { supervisorBotId: 'goal-supervisor', check: regressionCheck };
+const regressionDriver = 'a'.repeat(64);
+
+function configureRegressionRepo({ repo, git }) {
+  fs.mkdirSync(path.join(repo, 'renderer'));
+  fs.writeFileSync(path.join(repo, regressionFile), 'fixture baseline\n');
+  git('add', regressionFile);
+  git('commit', '-qm', 'regression source baseline');
+}
+
+test('Goal records a failing baseline and passing candidate from the same host regression runner', async t => {
+  const calls = [];
+  const f = await goalFixture(t, {
+    configureRepo: configureRegressionRepo,
+    runGoalRegression: ({ checkId, source, signal }) => {
+      assert.equal(checkId, regressionCheck.checkId);
+      assert.equal(signal.aborted, false);
+      calls.push(source);
+      const candidate = source === 'fixture candidate\n';
+      return { status: candidate ? 'passed' : 'failed', report: { driverSha256: regressionDriver,
+        assertionId: candidate ? 'original-goal-restored' : 'missing-safe-retry', statusReads: candidate ? 3 : 2, mutationCalls: 0 } };
+    },
+    produce: ({ options, native }) => {
+      assert.deepEqual(calls, ['fixture baseline\n']);
+      fs.writeFileSync(path.join(options.cwd, regressionFile), 'fixture candidate\n');
+      return native;
+    },
+  });
+  await f.dispatch({ goalSupervision: regressionSupervision });
+  await f.host.waitPersonalL1Idle();
+  const item = await f.delivery();
+  assert.deepEqual(calls, ['fixture baseline\n', 'fixture candidate\n']);
+  assert.equal(item.goalSupervision.maxRounds, 1);
+  assert.equal(item.goalSupervision.baselineEvidence.status, 'failed');
+  assert.equal(item.goalSupervision.evidence.status, 'passed');
+  assert.notEqual(item.goalSupervision.baselineEvidence.sha256, item.goalSupervision.evidence.sha256);
+  assert.equal(item.goalSupervision.evidence.report.assertionId, 'original-goal-restored');
+  assert.equal(item.goalSupervision.canAccept, true);
+  assert.equal(item.run.goalSupervision.rounds[0].turnId, 'native-turn-1');
+  assert.equal(item.run.goalSupervision.rounds[0].evidence.sha256, item.goalSupervision.evidence.sha256);
+  const context = JSON.parse(f.reviews[0].messages[1].content);
+  assert.equal(context.evidence.baselineStatus, 'failed');
+  assert.equal(context.evidence.checkId, regressionCheck.checkId);
+  assert.equal(Object.hasOwn(context.evidence, 'matchedApprovedLiteral'), false);
+  fs.writeFileSync(path.join(item.lease.worktreePath, 'README.md'), 'Unverified extra change\n');
+  await assert.rejects(() => f.accept(item), { code: 'GOAL_EVIDENCE_STALE' });
+  fs.writeFileSync(path.join(item.lease.worktreePath, 'README.md'), 'Initial source\n');
+  assert.equal((await f.accept(item)).task.status, 'completed');
+  assert.equal(calls.length, 2, 'freshness and adoption only recheck the observed input');
+});
+
+test('Goal with a passing or unknown baseline leaves the Codex turn undispatched', async t => {
+  for (const status of ['passed', 'unknown']) {
+    const f = await goalFixture(t, {
+      configureRepo: configureRegressionRepo,
+      runGoalRegression: () => ({ status, report: { driverSha256: regressionDriver,
+        assertionId: status === 'passed' ? 'original-goal-restored' : 'setup-failed', statusReads: 3, mutationCalls: 0 } }),
+    });
+    await f.dispatch({ goalSupervision: regressionSupervision });
+    await f.host.waitPersonalL1Idle();
+    const item = await f.delivery();
+    assert.equal(f.turns.length, 0);
+    assert.equal(f.reviews.length, 0);
+    assert.equal(item.goalSupervision.baselineEvidence.status, status);
+    assert.equal(item.goalSupervision.status, 'needs_user');
+    assert.equal(item.goalSupervision.canAccept, false);
+  }
 });
 
 test('pre-authorized Goal consumes one automatic retry before dispatch and still requires human adoption', async t => {
