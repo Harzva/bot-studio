@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { VaultHistoryLibrary, defaultVaultLocation, directoryId, readDocument } = require('./vault-history-library');
-const { planImport, validateProfile, codexExecutorBotIds } = require('./meta-profile');
+const { planImport, validateProfile } = require('./meta-profile');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 const { commitProfile } = require('./meta-profile-transaction');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { preflightUnifiedProfileWhenReady, prepareUnifiedProfile } = require('./unified-workspace-profile');
@@ -29,8 +30,9 @@ function validateVaultName(value) {
 }
 
 function vaultImportPrimary(profile) {
-  const hidden = new Set([...(profile.preferences.hiddenBotIds || []), ...codexExecutorBotIds(profile.bots, null)]);
+  const hidden = new Set(importedHiddenBotIds(profile.bots, profile.preferences.hiddenBotIds));
   return profile.bots.find(bot => bot.id === profile.primaryBotId) ||
+    profile.bots.find(bot => !bot.agent?.id && !hidden.has(bot.id)) ||
     profile.bots.find(bot => !hidden.has(bot.id)) || profile.bots[0];
 }
 
@@ -44,9 +46,8 @@ function portableProfile(bundle) {
   const primary = vaultImportPrimary(profile);
   const primaryDefaulted = profile.primaryBotId === null;
   profile.primaryBotId = primary.id;
-  const hidden = [...new Set([...(profile.preferences.hiddenBotIds || []), ...codexExecutorBotIds(profile.bots, primary.id)])]
-    .filter(id => id !== primary.id);
-  if (hidden.length || profile.preferences.hiddenBotIds) profile.preferences.hiddenBotIds = hidden;
+  const hidden = importedHiddenBotIds(profile.bots, profile.preferences.hiddenBotIds, primary.id);
+  if (hidden !== undefined) profile.preferences.hiddenBotIds = hidden;
   const { redactSecrets } = require('./agent-memory-migration');
   const clean = (value, limit) => redactSecrets(value).text.slice(0, limit);
   const cleanSkills = list => list.forEach(skill => {

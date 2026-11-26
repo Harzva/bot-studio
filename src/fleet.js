@@ -13,7 +13,8 @@
  *    overwriteFiles 才能覆盖已有文件内容；配置包里的连接状态不能覆盖本机授权信息。
  */
 'use strict';
-const { normalizeTags } = require('./bot-scope');
+const { normalizeTags, normalizeHiddenBotIds } = require('./bot-scope');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 
 const { validatePortableProfile } = require('./agent-workspace-portable');
 
@@ -144,10 +145,13 @@ function exportBot(bot, mode) {
 function exportBundle(state, opts) {
   const o = opts || {};
   const mode = o.mode === 'full' ? 'full' : 'config';
-  const bots = (Array.isArray(state && state.bots) ? state.bots : [])
+  const sourceBots = Array.isArray(state?.bots) ? state.bots : [];
+  const bots = sourceBots
     .map((b) => exportBot(b, mode))
     .filter(Boolean)
     .slice(0, MAX_BOTS);
+  const exportedIds = new Set(bots.map(bot => bot.id));
+  const hiddenBotIds = importedHiddenBotIds(sourceBots.filter(bot => exportedIds.has(bot?.id)), state?.hiddenBotIds, state?.primaryBotId);
   const shared = isObj(state && state.shared) ? state.shared : {};
   return {
     schema: SCHEMA,
@@ -157,6 +161,7 @@ function exportBundle(state, opts) {
     device: str(o.device, 60) || 'device',
     mode,
     bots,
+    ...(hiddenBotIds !== undefined ? { hiddenBotIds } : {}),
     shared: {
       skills: (Array.isArray(shared.skills) ? shared.skills : []).map(cleanSkill).filter(Boolean).slice(0, 100),
       files: (Array.isArray(shared.files) ? shared.files : []).map((f) => cleanFile(f, mode === 'full')).filter(Boolean).slice(0, 200)
@@ -171,6 +176,9 @@ function validateBundle(bundle) {
   }
   if (!Array.isArray(bundle.bots)) return '配置包里没有机器人列表';
   if (bundle.bots.length > MAX_BOTS) return '配置包里的机器人数量异常（超过 ' + MAX_BOTS + '）';
+  if (Object.hasOwn(bundle, 'hiddenBotIds') && (!Array.isArray(bundle.hiddenBotIds) || bundle.hiddenBotIds.length > MAX_BOTS ||
+      Object.keys(bundle.hiddenBotIds).length !== bundle.hiddenBotIds.length || bundle.hiddenBotIds.some(id => !validId(id)) ||
+      new Set(bundle.hiddenBotIds).size !== bundle.hiddenBotIds.length)) return '配置包里的侧栏隐藏列表无效';
   try { bundle.bots.forEach(workspaceProfile); }
   catch (_) { return '智能体工作空间期望配置无效，请使用有效配置包并重新绑定本机智能体'; }
   return '';
@@ -239,7 +247,9 @@ function importBundle(bundle, state, opts) {
     filePolicy: overwriteFiles ? 'overwrite-from-full' : 'preserve-local', filesPreserved: [], filesOverwritten: [] };
   const byId = new Map(base.bots.filter((b) => isObj(b) && b.id).map((b) => [b.id, b]));
   const names = new Set(base.bots.map((b) => b && b.name).filter(Boolean));
-  const newCodexIds = [];
+  const sourceHiddenIds = new Set(importedHiddenBotIds(bundle.bots, bundle.hiddenBotIds));
+  const receivingHiddenIds = normalizeHiddenBotIds(base);
+  const importedHiddenIds = [];
   const now = Date.now();
   let workspaceChanged = false;
 
@@ -320,7 +330,7 @@ function importBundle(bundle, state, opts) {
     if (id !== incoming.id) report.renamed.push({ from: incoming.id, to: id, name: bot.name });
     else report.added.push(bot.name);
     base.bots.push(bot);
-    if (o.hideNewCodexBots === true && bot.agent?.id === 'codex') newCodexIds.push(id);
+    if (sourceHiddenIds.has(incoming.id)) importedHiddenIds.push(id);
     byId.set(id, bot);
     names.add(bot.name);
   });
@@ -337,11 +347,11 @@ function importBundle(bundle, state, opts) {
   });
 
   report.totalBots = base.bots.length;
-  if (newCodexIds.length) {
-    const { normalizeHiddenBotIds } = require('./bot-scope');
-    base.hiddenBotIds = normalizeHiddenBotIds({ ...base, hiddenBotIds: [...(base.hiddenBotIds || []), ...newCodexIds] });
+  if (importedHiddenIds.length) {
+    base.hiddenBotIds = normalizeHiddenBotIds({ ...base, hiddenBotIds: [...receivingHiddenIds, ...importedHiddenIds] });
     const hidden = new Set(base.hiddenBotIds);
-    report.importedHiddenBotIds = newCodexIds.filter(id => hidden.has(id));
+    const effectiveImported = importedHiddenIds.filter(id => hidden.has(id));
+    if (effectiveImported.length) report.importedHiddenBotIds = effectiveImported;
   }
   if (workspaceChanged) {
     const previousRevision = Number.isSafeInteger(base.agentWorkspaceRevision) && base.agentWorkspaceRevision >= 0

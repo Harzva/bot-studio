@@ -6264,9 +6264,8 @@ async function getLocalDiscoveryHost() {
         : 'project_bot_' + crypto.createHash('sha256').update(projectId).digest('hex');
       const findPrior = () => currentState.bots.find(bot => bot.creationRequest?.id === requestId);
       const prior = findPrior();
-      if (starterProfileId && prior && (prior.archivedAt || prior.deletedAt || prior.revokedAt ||
-          prior.unsupportedReason || currentState.hiddenBotIds?.includes(prior.id))) {
-        throw Object.assign(new Error('共享 BOT 当前不可用。请检查或显示该 BOT，或选择其他 BOT。'), { code: 'DPI_STARTER_BOT_UNAVAILABLE' });
+      if (starterProfileId && prior && (prior.archivedAt || prior.deletedAt || prior.revokedAt || prior.deleted === true || prior.unsupportedReason)) {
+        throw Object.assign(new Error('共享 BOT 当前不可用。请检查该 BOT 的状态，或选择其他 BOT。'), { code: 'DPI_STARTER_BOT_UNAVAILABLE' });
       }
       const label = name.trim().slice(0, 36).toWellFormed() || '工程';
       let result;
@@ -6309,11 +6308,10 @@ async function getProjectConversationService() {
   const workspace=await getUnifiedWorkspaceService();
   if(projectConversationService) return projectConversationService;
   const resolveProjectPrincipal = ({ spaceId, projectId, allowMissingApiKey = false }) => {
-    const hidden = new Set(currentState.hiddenBotIds || []);
     const selectionBots = workspace.selection(spaceId).bots || [];
     const eligibleLocal = (value, { requireDshFlash = false } = {}) => {
       if (!value) return false;
-      if (hidden.has(value.id) || value.unsupportedReason || hasWorkspaceBinding(value) ||
+      if (value.archivedAt || value.deletedAt || value.revokedAt || value.deleted === true || value.unsupportedReason || hasWorkspaceBinding(value) ||
           (spaceId === 'personal' && isNodeBot(value.id)) || value.nodeHostId || ['node', 'remote'].includes(value.executionLocation)) {
         return false;
       }
@@ -11481,7 +11479,6 @@ function ingestTaskResult(task) {
         delegatorBotId,
         preferredAgentId: targetAgentId,
         failedCodexHomeId: codexHomeId,
-        hiddenBotIds: Array.isArray(source.hiddenBotIds) ? source.hiddenBotIds : [],
         limit: 3
       });
       failedFormat = remMod.formatDelegatedTaskFailureBody({
@@ -12077,9 +12074,9 @@ async function importProfileIntoNewVault(name, bundle, packageValue, { profileSo
       'A new Vault requires a Bot Studio Meta Profile JSON. Older packages and workspace plans can be imported into the current Vault.') };
   if (!bundle.bots.length) return { ok: false, message: uiText('这份 Profile 没有 Bot。', 'This profile contains no Bots.') };
   const primary = require('./src/studio-vaults').vaultImportPrimary(bundle);
-  const hidesCodex = metaProfile.codexExecutorBotIds(bundle.bots, primary.id).length;
-  const visibilityNotice = hidesCodex ? uiText(
-    '\nCodex 执行 Bot 建议一并导入，导入后可在「隐藏空间」找到。', '\nImporting the Codex executor Bots is recommended. Find them under Hidden Bots.') : '';
+  const sidebarHidden = require('./src/bot-import-visibility').importedHiddenBotIds(bundle.bots, bundle.preferences.hiddenBotIds, primary.id);
+  const visibilityNotice = sidebarHidden?.length ? uiText(
+    '\n侧栏隐藏的 Bot 会一并导入，之后可在「隐藏空间」恢复显示。', '\nSidebar-hidden Bots are included. You can show them again under Hidden Bots.') : '';
   const primaryNotice = uiText('\n主 Bot「', '\nMain Bot “') + primary.name +
     uiText('」拥有组织管理、屏幕和容器权限。', '” has organization management, screen, and container access.');
   const summary = packageValue ? [packageImportSummary(packageValue),
@@ -12267,7 +12264,7 @@ async function importMetaProfile(req) {
   // The previous Fleet format remains available through this same entry.
   const legacy = typeof bundle?.schema === 'string' && bundle.schema.startsWith('openbot.fleet/');
   let preview;
-  try { preview = legacy ? fleetLib.importBundle(bundle, currentState, { strategy: 'merge', hideNewCodexBots: true }) : profileImportPlan(bundle, true); }
+  try { preview = legacy ? fleetLib.importBundle(bundle, currentState, { strategy: 'merge' }) : profileImportPlan(bundle, true); }
   catch (error) { return { ok: false, message: error.message }; }
   if (!preview.ok) return { ok: false, message: preview.message || '配置文件无效。' };
   const report = preview.report;
@@ -12277,9 +12274,8 @@ async function importMetaProfile(req) {
     uiText('屏幕权限 ', 'Screen access: ') + report.counts.screenEnabled + uiText(' 个，容器权限 ', '; container access: ') + report.counts.containerEnabled + uiText(' 个。\n', '.\n') +
     uiText('模型 Key、渠道凭据和本机智能体需重新配置；原机器绑定不会自动连接。\n', 'Reconnect model keys, channels, and local agents. Previous machine bindings do not connect automatically.\n') +
     uiText('人设和技能是自由文本，导入前请确认文件来源。', 'Personas and skills contain free-form instructions. Check the source before importing.');
-  const visibility = report.importedHiddenBotIds?.length || (!legacy && metaProfile.codexExecutorBotIds(bundle.bots, primary?.id).length);
-  const visibilityNotice = visibility ? uiText(
-    '\n执行 Bot 建议一并导入，之后可在「隐藏空间」查看和恢复显示。', '\nImporting the executor Bots is recommended. You can view and show them in Hidden Bots.') : '';
+  const visibilityNotice = report.importedHiddenBotIds?.length ? uiText(
+    '\n侧栏隐藏的 Bot 会一并导入，之后可在「隐藏空间」恢复显示。', '\nSidebar-hidden Bots are included. You can show them again under Hidden Bots.') : '';
   const answer = await dialog.showMessageBox(win, { type: 'question', title: uiText('导入 Bot Studio 配置', 'Import Bot Studio Profile'), message: uiText('确认导入这份配置？', 'Import this profile?'), detail: detail + visibilityNotice,
     buttons: [uiText('取消', 'Cancel'), uiText('导入', 'Import')], defaultId: 0, cancelId: 0, noLink: true,
     ...(!legacy && primary ? { checkboxLabel: uiText('使用 ', 'Use ') + primary.name + uiText(' 作为主 Bot（拥有组织管理、屏幕及容器能力）', ' as Main Bot (organization, screen, and container access)'), checkboxChecked: true } : {}) });

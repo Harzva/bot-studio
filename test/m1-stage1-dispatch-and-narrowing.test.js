@@ -111,10 +111,18 @@ test('M1 Principal Rule in main.js: Owner else Jarvis fallback, preserving legac
     subjectRef: { type: 'BotInstanceRef', id: 'personal:bot_owner_alpha' },
     objectRef: { type: 'Project', id: 'proj_owned' }
   }]);
+  state.hiddenBotIds = ['bot_owner_alpha'];
   const owned = svc.resolveProjectPrincipal({ spaceId: 'personal', projectId: 'proj_owned' });
   assert.equal(owned.botId, 'bot_owner_alpha');
   assert.equal(owned.role, 'owner');
   assert.equal(owned.isPrimaryFallback, false);
+
+  const owner = bots.find(bot => bot.id === 'bot_owner_alpha');
+  for (const [key, value] of Object.entries({ archivedAt: 1, revokedAt: 1, unsupportedReason: 'Unavailable', executionLocation: 'node' })) {
+    owner[key] = value;
+    assert.equal(svc.resolveProjectPrincipal({ spaceId: 'personal', projectId: 'proj_owned' }).role, 'jarvis_fallback');
+    delete owner[key];
+  }
 
   // Non-project call preserves legacy DSH + deepseek-flash scan
   const legacyRef = svc.getConversationBot({ spaceId: 'personal', scopeRevision: 1 });

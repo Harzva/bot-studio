@@ -9,6 +9,7 @@ const { effectiveBotPermissions } = require('./bot-permissions');
 const { sanitizeHost } = require('./bot-directory-context');
 const { validatePortableProfile } = require('./agent-workspace-portable');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 
 const SCHEMA = 'openbot.meta-profile/1';
 const MAX_BOTS = 500;
@@ -173,8 +174,8 @@ function sourcePreferences(state) {
   Object.assign(result, normalizeSidebarPreferences(state));
   if (own(state,'botRoleLabels')) result.botRoleLabels = normalizeRoleLabels(state.botRoleLabels);
   result.orgMinimal = botMode(state) === 'jarvis';
-  const hiddenBotIds = normalizeHiddenBotIds(state);
-  if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
+  const hiddenBotIds = importedHiddenBotIds(state.bots, state.hiddenBotIds, state.primaryBotId);
+  if (hiddenBotIds !== undefined) result.hiddenBotIds = hiddenBotIds;
   preferences(result); return result;
 }
 function uniqueId(base, taken, cap) {
@@ -264,10 +265,6 @@ function exportProfile(state, configData, opts = {}) {
   return result;
 }
 
-function codexExecutorBotIds(bots, primaryId) {
-  return bots.filter(bot => bot.id !== primaryId && bot.agent?.id === 'codex').map(bot => bot.id);
-}
-
 function planImport(profile, currentState, currentConfigData, opts = {}) {
   try {
     checkProfile(profile);
@@ -355,10 +352,10 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }
-    const requestedHidden = opts.applyPreferences !== false || opts.applyImportedVisibility === true
-      ? profile.preferences.hiddenBotIds || [] : [];
-    const codexDefaults = codexExecutorBotIds(profile.bots, null);
-    const importedHidden = [...new Set([...requestedHidden, ...codexDefaults].map(id => botIdMap[id]))]
+    const savedHidden = profile.preferences.hiddenBotIds;
+    const requestedHidden = savedHidden !== undefined && opts.applyPreferences === false && opts.applyImportedVisibility !== true
+      ? [] : importedHiddenBotIds(profile.bots, savedHidden) || [];
+    const importedHidden = requestedHidden.map(id => botIdMap[id])
       .filter(id => id !== state.primaryBotId);
     state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: [...receivingHiddenBotIds, ...importedHidden] });
     if (importedHidden.length) report.importedHiddenBotIds = importedHidden;
@@ -373,4 +370,4 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
   } catch (error) { return { ok: false, code: error.code || 'INVALID_META_PROFILE', message: error.message }; }
 }
 
-module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport, codexExecutorBotIds };
+module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport };

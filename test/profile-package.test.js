@@ -72,7 +72,7 @@ test('Vault preserves profile preferences while one Bot has only its referenced 
   const all = project({ ...value, selection: { scope: 'vault' } });
   assert.equal(all.profile.primaryBotId, 'main');
   assert.equal(all.profile.preferences.showProgress, false);
-  assert.deepEqual(all.profile.preferences.hiddenBotIds, ['other', 'writer']);
+  assert.deepEqual(all.profile.preferences.hiddenBotIds, ['other']);
   assert.deepEqual(all.profile.shared.skills.map(skill => skill.id), ['basic']);
   assert.equal(all.workspaces.length, 2);
   const single = project({ ...value, selection: { scope: 'custom', botIds: ['reviewer'] } });
@@ -83,9 +83,29 @@ test('Vault preserves profile preferences while one Bot has only its referenced 
   assert.equal(isPackageDocument(single.profile), false);
   const codexOnly = project({ ...value, selection: { scope: 'custom', botIds: ['writer'] } });
   assert.deepEqual(codexOnly.profile.bots.map(bot => [bot.id, bot.agent]), [['writer', null]]);
-  assert.deepEqual(codexOnly.profile.preferences.hiddenBotIds, ['writer']);
-  assert.ok(previewPackage(codexOnly).warnings.some(warning => warning.includes('隐藏空间')));
+  assert.deepEqual(codexOnly.profile.preferences.hiddenBotIds, []);
+  assert.ok(previewPackage(project({ ...value, selection: { scope: 'custom', botIds: ['other'] } }))
+    .warnings.some(warning => warning.includes('隐藏空间')));
+});
 
+test('portable exports carry the visibility of new and previously used native executors after dropping bindings', () => {
+  const input = fixture();
+  delete input.state.hiddenBotIds;
+  const [, codex, fresh, used] = input.state.bots;
+  codex.messages = [];
+  fresh.agent = { id: 'claude', transport: 'cli' };
+  fresh.messages = [];
+  used.agent = { id: 'pi', transport: 'cli' };
+  const selection = { scope: 'custom', botIds: [fresh.id, used.id, codex.id] };
+  const result = project({ ...input, selection });
+  assert.deepEqual(result.profile.preferences.hiddenBotIds, [fresh.id]);
+  assert.ok(result.profile.bots.every(bot => bot.agent === null));
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CHAT/);
+  const single = project({ ...input, selection: { scope: 'custom', botIds: [fresh.id] } });
+  assert.equal(single.profile.primaryBotId, null);
+  assert.deepEqual(single.profile.preferences.hiddenBotIds, [fresh.id]);
+  input.state.hiddenBotIds = [];
+  assert.deepEqual(project({ ...input, selection }).profile.preferences.hiddenBotIds, []);
 });
 
 test('omitted scope selectors are optional, while malformed selectors stop export', () => {

@@ -101,22 +101,30 @@ test('creating a new Vault reuses Meta Profile porting and publishes a ready own
   assert(studio.list().items.some(item => item.vaultId === created.vaultId));
 });
 
-test('Vault import preserves the Codex execution Bot in Hidden Bots and keeps the functional Bot reachable', async t => {
+test('Vault import keeps Codex visible, hides fresh Claude and Pi, and gives the functional Bot the primary role', async t => {
   const root = isolatedDirectory(t);
   const active = addVault(root, 'research', '研究内容');
   const studio = new StudioVaults({ dataDir: active.dataDir });
   const bundle = profile();
   bundle.primaryBotId = null;
-  bundle.bots.unshift({ ...bundle.bots[0], id: 'executor', name: 'Codex execution', agent: { id: 'codex', name: 'Codex', transport: 'cli' } });
+  const executor = (id, name) => ({ ...bundle.bots[0], id, name, agent: { id, name, transport: 'cli' } });
+  bundle.bots.unshift(executor('codex', 'Codex execution'), executor('claude', 'Claude execution'), executor('pi', 'Pi execution'));
   const created = await studio.create('Portfolio', bundle);
-  assert.equal(created.bots, 2);
-  assert.equal(created.hiddenBots, 1);
+  assert.equal(created.bots, 4);
+  assert.equal(created.hiddenBots, 2);
   const { dataDir } = new VaultHistoryLibrary({ dataDir: active.dataDir }).vaultLocation(created.vaultId);
   const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'bots.json')));
   assert.equal(saved.primaryBotId, 'notes');
-  assert.deepEqual(saved.hiddenBotIds, ['executor']);
-  assert.equal(saved.bots[0].id, 'executor');
-  assert.equal(saved.bots[0].agent, null);
+  assert.deepEqual(saved.hiddenBotIds, ['claude', 'pi']);
+  assert.deepEqual(saved.bots.map(bot => [bot.id, bot.agent]), [['codex', null], ['claude', null], ['pi', null], ['notes', null]]);
+
+  bundle.bots = [executor('pi', 'Pi execution')];
+  const only = await studio.create('Pi Portfolio', bundle);
+  assert.equal(only.hiddenBots, undefined);
+  const onlyData = new VaultHistoryLibrary({ dataDir: active.dataDir }).vaultLocation(only.vaultId).dataDir;
+  const onlySaved = JSON.parse(fs.readFileSync(path.join(onlyData, 'bots.json')));
+  assert.equal(onlySaved.primaryBotId, 'pi');
+  assert.deepEqual(onlySaved.hiddenBotIds, []);
 });
 
 test('creating an empty Vault publishes an isolated, restartable owner with zero Bots or inherited credentials', async t => {

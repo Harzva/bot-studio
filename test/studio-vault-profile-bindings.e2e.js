@@ -28,13 +28,17 @@ async function main() {
   const importedRole = { id: 'writer', name: 'Release coordinator', title: 'Maintainer', persona: 'Verify the release notes.',
     tags: [{ type: 'role', label: 'Editor' }], skills: [{ id: 'verify', name: 'Check notes', desc: 'Check the source' }],
     harness: 'dsh', agent: { id: 'codex' }, messages: [{ text: 'PRIVATE_FIXTURE_HISTORY' }] };
-  const sourceState = { bots: [importedRole], shared: { skills: [] } };
+  const sourceState = { bots: [importedRole], hiddenBotIds: [importedRole.id], shared: { skills: [] } };
   const packageFor = scope => readPackageDocument(JSON.parse(JSON.stringify(project({
     state: sourceState, selection: scope === 'custom' ? { scope, botIds: ['writer'] } : { scope },
     config: {}, spaces: [], now: 1,
   }))));
   const profile = packageFor('custom');
   const full = packageFor('vault');
+  assert.deepEqual(profile.profile.preferences.hiddenBotIds, ['writer']);
+  const defaultVisibility = project({ state: { bots: [{ ...importedRole, messages: [] }] },
+    selection: { scope: 'custom', botIds: ['writer'] }, config: {}, spaces: [], now: 1 });
+  assert.equal(defaultVisibility.profile.preferences.hiddenBotIds, undefined);
   let state = { bots: [{ id: 'writer', name: 'Existing local Bot' }], primaryBotId: 'writer', shared: { files: [], skills: [] } };
   let config = { profiles: [] }, commits = 0, chosen = profile, confirmed = true;
   const confirmations = [];
@@ -137,7 +141,7 @@ async function main() {
     assert.equal(remapped.agent, null);
     assert.equal(remapped.harness, 'dsh');
     assert.deepEqual(state.hiddenBotIds, [remapped.id]);
-    assert.match(await page.locator('#studio-vault-share-result-text').textContent(), /1 Codex executor Bot in Hidden Bots/);
+    assert.match(await page.locator('#studio-vault-share-result-text').textContent(), /1 Bot in the sidebar’s Hidden Bots/);
     if (snapshots) {
       await page.locator('#studio-vault-profile-projects:enabled').waitFor();
       await page.screenshot({ path: path.join(snapshots, 'role-import-light.png'), animations: 'disabled' });

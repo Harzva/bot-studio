@@ -89,6 +89,30 @@ async function run() {
     assert.strictEqual(b.files[0].content, 'A 199');
   });
 
+  await check('侧栏默认仅隐藏新导入且未使用的 Claude Code 和 Pi，保留手动选择', async () => {
+    const native = (id, agentId, extra) => bot({ id, name: id, agent: { id: agentId, transport: 'cli' },
+      messages: [], summary: null, ...extra });
+    const source = state({ bots: [
+      native('codex', 'codex', { harness: 'pi' }), native('claude', 'claude'), native('pi', 'pi'),
+      native('used-claude', 'claude-code', { messages: [{ role: 'user', text: 'PRIVATE-USED-CHAT' }] }),
+      bot({ id: 'harness-only', name: 'Claude Code / Pi', agent: null, harness: 'pi', messages: [] })
+    ] });
+    const local = state({ bots: [bot(), native('claude', 'claude'), native('hidden-local', 'codex')], hiddenBotIds: ['hidden-local'] });
+    const archive = exportBundle(source, { mode: 'config' });
+    assert.deepStrictEqual(archive.hiddenBotIds, ['claude', 'pi']);
+    assert(!JSON.stringify(archive).includes('PRIVATE-USED-CHAT'));
+    const merged = importBundle(archive, local);
+    assert.deepStrictEqual(merged.report.importedHiddenBotIds, ['claude-2', 'pi']);
+    assert.deepStrictEqual(merged.state.hiddenBotIds, ['hidden-local', 'claude-2', 'pi']);
+    const replaced = importBundle(archive, local, { strategy: 'replace' });
+    assert.deepStrictEqual(replaced.state.hiddenBotIds, ['hidden-local', 'pi']);
+    assert.deepStrictEqual(importBundle({ ...archive, hiddenBotIds: [] }, local).state.hiddenBotIds, ['hidden-local']);
+    assert.deepStrictEqual(importBundle({ ...archive, hiddenBotIds: ['codex'] }, local).state.hiddenBotIds, ['hidden-local', 'codex']);
+    const legacy = exportBundle(source, { mode: 'full' });
+    delete legacy.hiddenBotIds;
+    assert.deepStrictEqual(importBundle(legacy, local).state.hiddenBotIds, merged.state.hiddenBotIds);
+  });
+
   await check('机器人角色：config/full 导出和导入保留选择，旧配置包不清除本地角色', async () => {
     for (const mode of ['config', 'full']) {
       const bundle = exportBundle(state({ bots: [bot({ avatar: 'orbit' })] }), { mode });

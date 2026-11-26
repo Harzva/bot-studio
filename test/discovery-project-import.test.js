@@ -417,7 +417,7 @@ test('validated analysis projects roles, reasons and inert suggestions by scan I
 
   f.snapshot.hiddenBotIds = ['helper'];
   const hidden = f.preview({ analysis }).projects.find(project => project.id === f.group.id);
-  assert.notEqual(hidden.recommendedBot?.matchKind, 'analysis');
+  assert.deepEqual(hidden.recommendedBot, main.recommendedBot);
   assert.deepEqual(hidden.recommendedBotProfile, profile);
 });
 
@@ -528,15 +528,37 @@ test('shared role discovery needs independent project evidence and preserves sin
   assert.ok(result.byProject.get('a')[0].evidence[0].includes('端到端'));
 });
 
-test('a hidden starter is not offered for automatic reuse or accepted as a new shared BOT', async t => {
+test('sidebar visibility leaves a shared starter eligible for automatic reuse', async t => {
   const f = await fixture(t);
   f.snapshot.bots[1].creationRequest = { id: starterRequestId('engineering') };
   f.snapshot.hiddenBotIds = ['helper'];
   const preview = f.preview();
-  assert.ok(!preview.starterProfiles.some(profile => profile.id === 'engineering'));
-  assert.equal(preview.bots.find(bot => bot.botId === 'helper').available, false);
-  assert.ok(!preview.starterRoleGroups.some(group => group.profileId === 'engineering'));
-  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' }],
-    'hidden-starter', { createProjectBot: () => assert.fail('A hidden Bot must not be reused') }), denied('DPI_STARTER_BOT_UNAVAILABLE'));
+  assert.ok(preview.starterProfiles.some(profile => profile.id === 'engineering'));
+  assert.equal(preview.bots.find(bot => bot.botId === 'helper').available, true);
+  const result = await f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' }],
+    'hidden-starter', { createProjectBot: ({ starterProfileId }) => {
+      assert.equal(starterProfileId, 'engineering');
+      return { ok: true, botId: 'helper', reused: true, botProfileApplied: true };
+    } });
+  assert.equal(result.projects[0].botId, 'helper');
+  assert.equal(result.projects[0].botCreated, false);
+  assert.equal(f.snapshot.bots.length, 2);
+  assert.deepEqual(f.relations('bot_participates_project').map(edge => edge.subjectRef), [f.bot('helper')]);
+});
+
+test('inactive or unsupported starter roles stay unavailable irrespective of sidebar visibility', async t => {
+  const f = await fixture(t);
+  const helper = f.snapshot.bots[1];
+  helper.creationRequest = { id: starterRequestId('engineering') };
+  f.snapshot.hiddenBotIds = ['helper'];
+  for (const [field, value] of Object.entries({ archivedAt: 1, deletedAt: 1, revokedAt: 1, deleted: true, unsupportedReason: 'Unavailable' })) {
+    helper[field] = value;
+    const preview = f.preview();
+    assert.ok(!preview.starterProfiles.some(profile => profile.id === 'engineering'));
+    assert.equal(preview.bots.find(bot => bot.botId === 'helper')?.available ?? false, false);
+    await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' }],
+      'inactive-starter-' + field, { createProjectBot: () => assert.fail('Inactive starter reached creation') }), denied('DPI_STARTER_BOT_UNAVAILABLE'));
+    delete helper[field];
+  }
   assert.equal(f.list('Project').length, 0);
 });

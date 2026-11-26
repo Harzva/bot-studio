@@ -606,7 +606,7 @@ test('I-2: ingestTaskResult reads non-default Codex Home synchronously without c
   assert.ok(out.res.message.text.includes('Work Account'),
     'failure remediation must display non-default home alias');
   assert.ok(out.res.message.text.includes('Visible Backup'), 'visible alternative Bot should be suggested');
-  assert.ok(!out.res.message.text.includes('Hidden Backup'), 'I-6: hiddenBotIds must be excluded from alternative Bots');
+  assert.ok(out.res.message.text.includes('Hidden Backup'), 'Sidebar visibility must leave a configured alternative available');
 
   // Symlink registry path must be ignored safely without throwing.
   const symlinkReg = path.join(root, 'registry-link.json');
@@ -1118,8 +1118,7 @@ test('I-7b: Executor Switch humanizes review/plan-model codes, adds multi-option
 // non-Codex auth_401 full 3-option solutionZh, new agent IDs)
 // ============================================================================
 
-test('I-6: remediation excludes hiddenBotIds, classifies outcome_unknown accurately, keeps 3-option solutionZh for non-Codex 401, and recognizes workbuddy/hermes/zcode/muse', () => {
-  // 1. pickAlternativeWorkerBots excludes hiddenBotIds even without bot.hidden === true.
+test('I-6: remediation includes sidebar-hidden executors, classifies unknown outcomes, and keeps three options for non-Codex 401', () => {
   const bots = [
     { id: 'failed', name: 'Failed', agent: { id: 'codex' } },
     { id: 'hidden-only-by-list', name: 'Hidden', agent: { id: 'codex' } },
@@ -1129,7 +1128,7 @@ test('I-6: remediation excludes hiddenBotIds, classifies outcome_unknown accurat
     failedBotId: 'failed',
     hiddenBotIds: ['hidden-only-by-list']
   });
-  assert.deepEqual(picks.map(b => b.id), ['ready']);
+  assert.deepEqual(picks.map(b => b.id), ['hidden-only-by-list', 'ready']);
 
   // 2. outcome_unknown category for EXECUTOR_OUTCOME_UNKNOWN / AGENT_CLEANUP_FAILED.
   for (const code of ['EXECUTOR_OUTCOME_UNKNOWN', 'AGENT_CLEANUP_FAILED', 'EXECUTOR_CLEANUP_TIMEOUT', 'EXECUTOR_COMMIT_UNKNOWN']) {

@@ -3645,15 +3645,13 @@ function botScopeProjection(){
   if (mode === 'space') return {mode:'space',space:null,visibleBotIds:[],activeBotId:null};
   return {mode:mode,space:null,visibleBotIds:mode==='jarvis'?(state.primaryBotId?[state.primaryBotId]:[]):state.bots.map(function(bot){return bot.id;}),activeBotId:state.activeId || state.primaryBotId};
 }
-function visibleBotsForScope(){
+function mentionableBotsForScope(){
   var projection = botScopeProjection();
   var allowed = new Set(Array.isArray(projection && projection.visibleBotIds) ? projection.visibleBotIds : []);
-  var hidden = new Set(Array.isArray(state && state.hiddenBotIds) ? state.hiddenBotIds : []);
   return (Array.isArray(state && state.bots) ? state.bots : []).filter(function(bot){
-    return bot && allowed.has(bot.id) && !hidden.has(bot.id);
+    return bot && allowed.has(bot.id);
   });
 }
-if (typeof window !== 'undefined') window.__openbotVisibleBotsForScope = visibleBotsForScope;
 function activeSpace(){
   var projection = botScopeProjection();
   return projection && projection.mode === 'space' ? projection.space : null;
@@ -13946,7 +13944,7 @@ function showStudioVaultProfileResult(state, response, message){
     !state.importedBotIds.length || typeof bridge.unifiedWorkspaceDetail !== 'function';
   var hiddenCount = Array.isArray(response.report?.importedHiddenBotIds) ? response.report.importedHiddenBotIds.length : 0;
   var hiddenNotice = hiddenCount ? ' ' + tr('其中 ', 'Find ') + hiddenCount +
-    tr(' 个 Codex 执行 Bot 可在「隐藏空间」查看。', hiddenCount === 1 ? ' Codex executor Bot in Hidden Bots.' : ' Codex executor Bots in Hidden Bots.') : '';
+    tr(' 个 Bot 已从侧栏收起，可在「隐藏空间」查看。', hiddenCount === 1 ? ' Bot in the sidebar’s Hidden Bots.' : ' Bots in the sidebar’s Hidden Bots.') : '';
   $('#studio-vault-share-result-text').textContent = message + hiddenNotice;
   $('#studio-vault-share-link').value = '';
   showStudioVaultPage(state, 'result');
@@ -18475,7 +18473,7 @@ function openShareToBotModal(opts){
   if (opts.defaultTargetBotId && botById(opts.defaultTargetBotId)){
     shareBotSelectedId = opts.defaultTargetBotId;
   } else {
-    var other = (state.bots || []).find(function(b){ return b && (!cur || b.id !== cur.id) && !isBotHidden(b.id); });
+    var other = (state.bots || []).find(function(b){ return b && (!cur || b.id !== cur.id); });
     shareBotSelectedId = (other && other.id) || (cur && cur.id) || '';
   }
   renderShareBotList();
@@ -18519,7 +18517,6 @@ function initShareToBotControls(){
     });
     closeShareToBotModal();
     if (state.botMode !== 'all') setBotMode('all', { restore: false });
-    if (isBotHidden(target.id)) setHiddenBotMembership(target.id, false);
     selectVisibleBot(target.id);
     renderComposerImportedContextBar(target);
     if ($('#chat-input')) $('#chat-input').focus();
@@ -18532,7 +18529,6 @@ function initShareToBotControls(){
     if (!target){ toast(tr('请选择目标 Bot', 'Choose a target Bot')); return; }
     closeShareToBotModal();
     if (state.botMode !== 'all') setBotMode('all', { restore: false });
-    if (isBotHidden(target.id)) setHiddenBotMembership(target.id, false);
     selectVisibleBot(target.id);
     var promptText = tr('请结合以下分享过来的对话内容继续处理：\n\n', 'Please continue based on this shared conversation:\n\n') + txt;
     if (primaryInboxSupported(target)){
@@ -21135,7 +21131,7 @@ function init(){
     if (!match || state.view !== 'chat'){ closeMentionPicker(); return; }
     var atOffset = prefix.lastIndexOf('@');
     var q = String(match[1] || '').toLowerCase();
-    var scoped = visibleBotsForScope().filter(function(b){
+    var scoped = mentionableBotsForScope().filter(function(b){
       var label = String(b.name || '').toLowerCase();
       return !q || label.indexOf(q) >= 0;
     }).slice(0, 8);

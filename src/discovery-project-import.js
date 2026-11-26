@@ -17,6 +17,7 @@ const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:
 const allowedKeys = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype &&
   Object.keys(value).every(key => keys.includes(key));
 const active = value => !value.archivedAt && !value.deletedAt && !value.revokedAt;
+const reusableBot = value => active(value) && value.deleted !== true && !value.unsupportedReason;
 const unique = values => [...new Map(values.map(value => [value.id, value])).values()];
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const profilePersonas = Object.freeze({
@@ -181,18 +182,16 @@ function projectBots(workspace, spaceId, bots) {
 }
 
 function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysis = null, enrichOptions = null }) {
-  const { bots, snapshot } = checkedScope({ workspace, scope, inventory, scanId });
+  const { bots } = checkedScope({ workspace, scope, inventory, scanId });
   const rows = catalog(workspace, scope, inventory);
   const inactiveBotRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
     .filter(row => !active(row)).map(row => row.id));
   const starterIdentities = new Map(starterProfiles.map(profile => [starterRequestId(profile.id), profile.id]));
-  const hiddenBotIds = new Set(snapshot?.hiddenBotIds || []);
-  const activeBotIds = new Set(bots.filter(bot => active(bot) && !bot.unsupportedReason && !hiddenBotIds.has(bot.id)).map(bot => bot.id));
   const unavailableProfiles = new Set();
-  const visibleBots = bots.flatMap(bot => {
+  const botOptions = bots.flatMap(bot => {
     const ref = workspace.botReference(scope.spaceId, bot.id);
     const starterProfileId = starterIdentities.get(bot.creationRequest?.id);
-    const available = activeBotIds.has(bot.id) && !inactiveBotRefs.has(ref.id);
+    const available = reusableBot(bot) && !inactiveBotRefs.has(ref.id);
     if (starterProfileId && !available) unavailableProfiles.add(starterProfileId);
     if (inactiveBotRefs.has(ref.id)) return [];
     return [{
@@ -201,9 +200,9 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
       ...(typeof bot.avatar === 'string' && /^[a-z0-9_-]{1,50}$/i.test(bot.avatar) ? { avatar: bot.avatar } : {}),
     }];
   });
-  const reusableBots = new Map(visibleBots.filter(bot => bot.available).map(bot => [bot.botId, bot]));
+  const reusableBots = new Map(botOptions.filter(bot => bot.available).map(bot => [bot.botId, bot]));
   const recommendations = projectRecommendations(inventory, analysis, reusableBots);
-  const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
+  const linkedBots = projectBots(workspace, scope.spaceId, botOptions);
   const baseProjects = [...rows.values()].map(({ project, roots, existingProjects }) => ({
     id: project.id, name: project.name, type: project.type,
     canonicalPath: project.canonicalPath || [...roots.keys()][0] || '',
@@ -216,7 +215,7 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
   }));
   const enrichedProjects = enrichPreviewProjects({
     projects: baseProjects,
-    bots: visibleBots,
+    bots: [...reusableBots.values()],
     rawBots: bots,
     workspace,
     ...(enrichOptions && typeof enrichOptions === 'object' ? enrichOptions : {})
@@ -250,7 +249,7 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
         recommendedBot: project.recommendedBot?.matchKind === 'binding'
           ? project.recommendedBot : recommendations.get(project.id).recommendedBot || project.recommendedBot };
     }),
-    bots: visibleBots,
+    bots: botOptions,
     agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
     relations: parentRelations(rows),
   };
@@ -354,8 +353,8 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   const profiles = new Map();
   const selectedStarters = new Map();
   const savedStarters = Array.isArray(previous?.intent?.starters) ? previous.intent.starters : [];
-  const { bots, snapshot } = workspace.selection(spaceId);
-  const hiddenIds = new Set(snapshot?.hiddenBotIds || []);
+  const { bots } = workspace.selection(spaceId);
+  const botRefs = new Map(workspace.repository.listEntities({ spaceId, type: 'BotInstanceRef' }).map(row => [row.id, row]));
   for (const item of chosen) {
     if (!item.useRecommendedProfile && !item.starterProfileId) continue;
     if (item.starterProfileId) {
@@ -365,8 +364,9 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
         fail('DPI_OPERATION_CONFLICT', '原共享 BOT 配置无法确认，请核对导入记录');
       }
       const prior = bots.find(bot => bot.creationRequest?.id === starterRequestId(profile.id));
-      if (previous?.status !== 'confirmed' && prior && (!active(prior) || prior.unsupportedReason || hiddenIds.has(prior.id))) {
-        fail('DPI_STARTER_BOT_UNAVAILABLE', '该共享 BOT 当前不可用。请检查或显示该 BOT，或为这些工程选择其他 BOT。');
+      const priorRef = prior ? botRefs.get(workspace.botReference(spaceId, prior.id).id) : null;
+      if (previous?.status !== 'confirmed' && prior && (!reusableBot(prior) || priorRef && !active(priorRef))) {
+        fail('DPI_STARTER_BOT_UNAVAILABLE', '该共享 BOT 当前不可用。请检查该 BOT 的状态，或为这些工程选择其他 BOT。');
       }
       selectedStarters.set(profile.id, profile);
       continue;
@@ -379,8 +379,7 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
     }
     profiles.set(item.projectId, profile);
   }
-  const existingBotRefs = new Set(workspace.repository.listEntities({ spaceId, type: 'BotInstanceRef' }).map(row => row.id));
-  if (chosen.some(item => item.botRef && !existingBotRefs.has(item.botRef.id))) {
+  if (chosen.some(item => item.botRef && !botRefs.has(item.botRef.id))) {
     workspace.projectSources(spaceId);
   }
   const botDetails = (botRef, botCreated) => {

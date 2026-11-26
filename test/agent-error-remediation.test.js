@@ -65,6 +65,10 @@ test('pickAlternativeWorkerBots prioritizes healthy alternate executors/bots and
     { id: 'failed_codex', name: '长期任务 Codex', agent: { id: 'codex', transport: 'cli' } },
     { id: 'deleted_codex', name: 'Deleted', deleted: true, agent: { id: 'codex', transport: 'appserver' } },
     { id: 'hidden_codex', name: 'Hidden', hidden: true, agent: { id: 'codex', transport: 'appserver' } },
+    { id: 'archived_codex', name: 'Archived', archivedAt: 1, agent: { id: 'codex', transport: 'appserver' } },
+    { id: 'revoked_codex', name: 'Revoked', revokedAt: 1, agent: { id: 'codex', transport: 'appserver' } },
+    { id: 'unsupported_codex', name: 'Unsupported', unsupportedReason: 'Unavailable', agent: { id: 'codex', transport: 'appserver' } },
+    { id: 'review_codex', name: 'Review needed', executorReviewNeeded: true, agent: { id: 'codex', transport: 'appserver' } },
     { id: 'unknown_codex', name: 'Locked', agent: { id: 'codex', transport: 'cli' }, executorState: { status: 'unknown' } },
     { id: 'codex_cli_other', name: '本机验收 Bot', agent: { id: 'codex', transport: 'cli' } },
     { id: 'codex_app_alt', name: '111', executorBinding: { executorId: 'agent:codex', transport: 'appserver', codexHomeId: 'harzva-2a5155e0' } },
@@ -76,6 +80,7 @@ test('pickAlternativeWorkerBots prioritizes healthy alternate executors/bots and
     delegatorBotId: 'harvis',
     preferredAgentId: 'codex',
     failedCodexHomeId: '',
+    hiddenBotIds: ['codex_app_alt'],
     limit: 3
   });
   assert.equal(alts.length, 3);
@@ -84,7 +89,6 @@ test('pickAlternativeWorkerBots prioritizes healthy alternate executors/bots and
   assert.equal(alts[0].sameAgent, true);
   assert.equal(alts[1].id, 'codex_cli_other');
   assert.equal(alts[2].id, 'claude_worker');
-  assert.ok(!alts.some(a => ['harvis', 'failed_codex', 'deleted_codex', 'hidden_codex', 'unknown_codex'].includes(a.id)));
 });
 
 test('diagnoseAgentFailure and formatDelegatedTaskFailureBody produce 3 concrete task-completion options across categories', () => {

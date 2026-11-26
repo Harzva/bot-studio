@@ -60,20 +60,47 @@ test('optional hidden collection migrates mapped Bot IDs while preserving receiv
   assert.equal(Object.hasOwn(exported().preferences, 'hiddenBotIds'), false, 'no-hidden exports preserve the old v1 preference shape');
 });
 
-test('typed Codex executors import hidden while preserving the main Bot and existing visibility', () => {
+test('legacy profiles hide only new unused Claude Code and Pi executors', () => {
   const source = exported(state({ bots: [
-    bot({ agent: null }), bot({ id: 'codex-worker', name: 'Worker' }),
-    bot({ id: 'developer', name: 'Codex adapter developer', agent: null }),
+    bot({ agent: null }), bot({ id: 'codex-worker', name: 'Codex', messages: [] }),
+    bot({ id: 'claude-worker', name: 'Worker', agent: { id: 'claude', name: 'Claude Code', transport: 'cli' }, messages: [], summary: null }),
+    bot({ id: 'pi-worker', name: 'Pi', agent: { id: 'pi', name: 'Pi', transport: 'cli' }, messages: [], summary: null }),
+    bot({ id: 'developer', name: 'Claude Code and Pi', agent: null, messages: [] }),
   ] }));
-  const current = state({ bots: [bot({ agent: null }), bot({ id: 'prior-executor', name: 'Existing executor' })] });
+  assert.deepEqual(source.preferences.hiddenBotIds, ['claude-worker', 'pi-worker']);
+  delete source.preferences.hiddenBotIds;
+  const current = state({ bots: [bot({ agent: null }), bot({ id: 'claude-worker', name: 'Existing Claude' }),
+    bot({ id: 'hidden-local', name: 'Hidden local' })], hiddenBotIds: ['hidden-local'] });
   const result = planImport(source, current, config(), { useImportedPrimary: false, applyPreferences: false });
   assert.equal(result.ok, true, result.message);
-  const id = result.report.botIdMap['codex-worker'];
-  assert.deepEqual(result.report.importedHiddenBotIds, [id]);
-  assert.deepEqual(result.state.hiddenBotIds, [id]);
-  assert.equal(result.state.bots.find(b => b.id === id).agent.id, 'codex');
+  const hidden = [result.report.botIdMap['claude-worker'], result.report.botIdMap['pi-worker']];
+  assert.notEqual(hidden[0], 'claude-worker');
+  assert.deepEqual(result.report.importedHiddenBotIds, hidden);
+  assert.deepEqual(result.state.hiddenBotIds, ['hidden-local', ...hidden]);
+  assert.equal(result.state.bots.find(b => b.id === hidden[0]).agent.id, 'claude');
   assert.equal(result.state.primaryBotId, 'brain');
-  assert.equal(result.state.bots.length, 5);
+  assert.equal(result.state.bots.length, 8);
+});
+
+test('Meta Profile records an empty visibility choice for used executors without exporting history', () => {
+  const sourceState = state({ bots: [bot(),
+    bot({ id: 'used-claude', name: 'Used Claude', agent: { id: 'claude-code', name: 'Claude Code', transport: 'cli' }, summary: null }),
+    bot({ id: 'used-pi', name: 'Used Pi', agent: { id: 'pi', name: 'Pi', transport: 'cli' }, messages: [],
+      summary: { upTo: 4, text: 'PRIVATE_COMPACTED_CHAT' } }),
+  ] });
+  const source = exported(sourceState);
+  assert.deepEqual(source.preferences.hiddenBotIds, []);
+  assert.doesNotMatch(JSON.stringify(source), /SECRET_CHAT|PRIVATE_COMPACTED_CHAT/);
+  assert.deepEqual(planImport(source, empty(), {}).state.hiddenBotIds, []);
+  sourceState.bots[1].messages = [];
+  sourceState.hiddenBotIds = [];
+  assert.deepEqual(exported(sourceState).preferences.hiddenBotIds, []);
+  sourceState.bots.push(bot({ id: 'codex-worker', name: 'Codex BOT' }));
+  sourceState.hiddenBotIds = ['codex-worker'];
+  const explicit = exported(sourceState);
+  assert.deepEqual(planImport(explicit, empty(), {}).state.hiddenBotIds, ['codex-worker']);
+  assert.deepEqual(planImport(explicit, empty(), {}, { applyPreferences: false }).state.hiddenBotIds, []);
+  assert.deepEqual(planImport(explicit, empty(), {}, { applyPreferences: false, applyImportedVisibility: true }).state.hiddenBotIds, ['codex-worker']);
 });
 
 test('hidden collection rejects malformed, unknown, duplicate and primary references before import', () => {

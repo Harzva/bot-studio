@@ -9434,10 +9434,9 @@
       var legacy = getLegacyState() || {};
       var legacyBots = Array.isArray(legacy.bots) ? legacy.bots : [];
       var snapBots = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [];
-      var hiddenIds = new Set(Array.isArray(legacy.hiddenBotIds) ? legacy.hiddenBotIds.map(String) : []);
       var isEligibleLocal = function (leg) {
         if (!leg) return true;
-        if (hiddenIds.has(String(leg.id)) || leg.hidden || leg.unsupportedReason || leg.nodeHostId ||
+        if (leg.hidden || leg.deleted || leg.deletedAt || leg.archivedAt || leg.revokedAt || leg.unsupportedReason || leg.nodeHostId ||
             leg.executionLocation === 'node' || leg.executionLocation === 'remote') {
           return false;
         }
@@ -9454,7 +9453,6 @@
         var rawId = snap ? String(snap.botId || snap.id) : id.replace(/^[A-Za-z0-9_.-]+:/, '');
         var leg = legacyBots.find(function (b) { return String(b.id) === rawId || String(b.id) === id; });
         if (requireEligible && leg && !isEligibleLocal(leg)) return null;
-        if (requireEligible && !leg && hiddenIds.has(rawId)) return null;
         if (snap || leg) {
           return {
             botId: leg ? String(leg.id) : rawId,

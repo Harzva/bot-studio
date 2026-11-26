@@ -5,6 +5,7 @@ const { normalizeProfile, LIMITS: WORKSPACE_LIMITS } = require('./workspace-meta
 const { normalizeBotSettings, snapshotBotSettings, LIMITS: INSTANCE_LIMITS } = require('./workspace-bot-instance');
 const { normalizeRoleLabels } = require('./bot-role-labels');
 const { normalizeTags } = require('./bot-scope');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 const { redactSecrets } = require('./agent-memory-migration');
 const { hash } = require('./workspace-plan-files');
 
@@ -268,16 +269,13 @@ function project({ selection: input, state, config, spaces, readWorkspace, readI
   if (hasDefault) for (const space of workspaces) for (const member of space.members) {
     if (member.patch?.providerId === '') member.patch.providerId = activeProfileId;
   }
-  const preferences = whole ? {
-    ...state, botRoleLabels: cleanRoleLabels(state.botRoleLabels),
-    hiddenBotIds: (state.hiddenBotIds || []).filter(id => wantedBots.has(id))
-  } : {};
+  const primaryBotId = whole && wantedBots.has(state.primaryBotId) ? state.primaryBotId : null;
+  const hiddenBotIds = importedHiddenBotIds(selectedBots, state.hiddenBotIds, primaryBotId);
+  const preferences = whole ? { ...state, botRoleLabels: cleanRoleLabels(state.botRoleLabels) } : {};
   const profile = meta.exportProfile({
-    ...preferences, bots, primaryBotId: whole && wantedBots.has(state.primaryBotId) ? state.primaryBotId : null,
+    ...preferences, bots, primaryBotId, hiddenBotIds,
     shared: { skills: whole ? cleanSkills(state.shared?.skills || [], meta.MAX_SHARED_SKILLS) : [] }
   }, { profiles, activeProfileId }, { appVersion, defaultProvider: { model: cleanText(defaultProvider.model, 160) } });
-  const hidden = [...new Set([...(profile.preferences.hiddenBotIds || []), ...meta.codexExecutorBotIds(selectedBots, profile.primaryBotId)])];
-  if (hidden.length) profile.preferences.hiddenBotIds = hidden;
   profile.exportedAt = now;
   return normalizeProfilePackage({ schema: SCHEMA, scope: selection.scope, profile, workspaces,
     requirements: [...requirements.values()].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) });

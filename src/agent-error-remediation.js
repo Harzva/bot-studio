@@ -233,11 +233,6 @@ function pickAlternativeWorkerBots(bots, opts = {}) {
   const delegatorBotId = String(opts.delegatorBotId || '').trim();
   const preferredAgentId = String(opts.preferredAgentId || '').trim().toLowerCase();
   const failedCodexHomeId = String(opts.failedCodexHomeId || '').trim();
-  const hiddenSet = new Set(
-    Array.isArray(opts.hiddenBotIds)
-      ? opts.hiddenBotIds.map(v => String(v || '').trim()).filter(Boolean)
-      : []
-  );
   const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, 3) : 3;
 
   const candidates = [];
@@ -247,7 +242,8 @@ function pickAlternativeWorkerBots(bots, opts = {}) {
     const id = String(bot.id || '').trim();
     const name = String(bot.name || '').trim();
     if (!id || !name) continue;
-    if (bot.deleted === true || bot.hidden === true || hiddenSet.has(id)) continue;
+    if (bot.deleted === true || bot.hidden === true || bot.archivedAt || bot.deletedAt || bot.revokedAt ||
+        bot.unsupportedReason || bot.executorReviewNeeded) continue;
     if (failedBotId && id === failedBotId) continue;
     if (delegatorBotId && id === delegatorBotId) continue;
     if (bot.executorState && bot.executorState.status === 'unknown') continue;
