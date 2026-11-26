@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.34-task-recovery-vault-switch-20261126",
-  "uiSourceCommit": "05a86c87217e3e3df1c38bce4b0466bac22c5496",
-  "kernelSourceCommit": "05a86c87217e3e3df1c38bce4b0466bac22c5496",
-  "installedSourceSha256": "97b26a8e585542c1896de9acd201ba10ee343d368336bcf75bfb617e78e95cd0",
+  "uiSourceCommit": "fec41f5d76e4a8b29d7d49bc31ea7ecf5120e540",
+  "kernelSourceCommit": "fec41f5d76e4a8b29d7d49bc31ea7ecf5120e540",
+  "installedSourceSha256": "196fcb6659953a10a79590aebce8924f2344bd7c08f259025b9c45697f371f2b",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",

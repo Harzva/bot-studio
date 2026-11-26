@@ -39,8 +39,6 @@ const EXPECTED_LEGACY = Object.freeze([
   "src/bot-scope.js",
   "src/chat-handoffs.js",
   "renderer/openbot-chat-handoffs.js",
-  "renderer/openbot-task-recovery.css",
-  "renderer/openbot-task-recovery.js",
   "renderer/openbot-chat-handoffs.css",
   "renderer/openbot-browser.js",
   "renderer/openbot-browser.css",
@@ -184,6 +182,8 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-sidebar-resize.js"
 ]);
 const EXPECTED_ADDITIONS = Object.freeze([
+  "renderer/openbot-task-recovery.css",
+  "renderer/openbot-task-recovery.js",
   "renderer/openbot-executor-assets.js",
   "renderer/openbot-shortcuts.js",
   "renderer/openbot-shortcuts.css",
@@ -577,9 +577,9 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
   assert.equal(result.id, "bot-studio-1.0.34-task-recovery-vault-switch-20261126");
-  assert.equal(result.uiSourceCommit, "05a86c87217e3e3df1c38bce4b0466bac22c5496");
+  assert.equal(result.uiSourceCommit, "fec41f5d76e4a8b29d7d49bc31ea7ecf5120e540");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "97b26a8e585542c1896de9acd201ba10ee343d368336bcf75bfb617e78e95cd0");
+  assert.equal(result.installedSourceSha256, "196fcb6659953a10a79590aebce8924f2344bd7c08f259025b9c45697f371f2b");
   assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 543); assert.equal(result.externalResourceTags, 198);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
@@ -675,7 +675,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
- assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,369);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,371);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css','renderer/openbot-session-health.css','renderer/openbot-session-health.js','renderer/openbot-mcp-activity.js'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
