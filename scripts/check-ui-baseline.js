@@ -79,10 +79,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.34-task-recovery-vault-switch-20261126",
-  "uiSourceCommit": "fec41f5d76e4a8b29d7d49bc31ea7ecf5120e540",
-  "kernelSourceCommit": "fec41f5d76e4a8b29d7d49bc31ea7ecf5120e540",
-  "installedSourceSha256": "196fcb6659953a10a79590aebce8924f2344bd7c08f259025b9c45697f371f2b"
+  "id": "bot-studio-1.0.34-vault-sidebar-visibility-20261126",
+  "uiSourceCommit": "bca8a4b2969fa0faf1516dd46cef97a9df5273a7",
+  "kernelSourceCommit": "bca8a4b2969fa0faf1516dd46cef97a9df5273a7",
+  "installedSourceSha256": "db4ba85870834aa8d9b746dd5fce5eec028ef366a3ef5d6b6b178596a036e6a4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
