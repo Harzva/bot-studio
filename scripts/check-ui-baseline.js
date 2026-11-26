@@ -77,12 +77,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified 5-thread release adding native macOS System Permissions authorization guide & floating drag card (4560d09 + 6cd8342) at 5c1fdd50be8f0242dd3f325baa290c4252b078b7.
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
-// History discovery, analyzed profiles and project Bot assignments reviewed in hidden Electron and Chromium.
+// Vault onboarding, shared project roles and right-rail file trees reviewed in hidden Electron and Chromium.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.34-project-discovery-assignments-20261126",
-  "uiSourceCommit": "79a67714e3814b27c54eca2b5d81b7cd0c2c0099",
-  "kernelSourceCommit": "79a67714e3814b27c54eca2b5d81b7cd0c2c0099",
-  "installedSourceSha256": "091ced2b946bf0afcc793b8afa4dd6c400d23cca070308619f41a5ab829fcc12"
+  "id": "bot-studio-1.0.34-vault-project-onboarding-20261126",
+  "uiSourceCommit": "a409a44728cc41abbe54e8d128515c824b62393e",
+  "kernelSourceCommit": "a409a44728cc41abbe54e8d128515c824b62393e",
+  "installedSourceSha256": "5cc3814fa7a67ea1ae662f635c028d91f75b657cea1725090e0c2f4ea65f2a51"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
