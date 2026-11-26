@@ -1282,8 +1282,8 @@ function renderDiscoveryOverviewHtml({
         var focusKey = host.contains(focused) ? focused.dataset.focusKey : '';
         var existing = rows.filter(function (row) { return row.kind === 'existing'; }).length;
         var suggested = rows.filter(function (row) { return row.kind === 'starter' && row.recommended.size; }).length;
-        var discovered = rows.filter(function (row) { return row.discovery && row.bot.configAvailable && !row.bot.alreadyImportedBotId; }).length;
-        var discoveredRecords = rows.filter(function (row) { return row.discovery && !row.bot.configAvailable; }).length;
+        var discovered = rows.filter(function (row) { return row.kind === 'discovered' && row.discovery.configAvailable && !row.discovery.alreadyImportedBotId; }).length;
+        var discoveredRecords = rows.filter(function (row) { return row.kind === 'discovered' && !row.discovery.configAvailable; }).length;
         var plannedNew = rows.filter(function (row) { return ['starter', 'dedicated'].includes(row.kind) && row.planned.size; }).length;
         var plannedImports = rows.filter(function (row) { return row.kind === 'discovered' && row.planned.size; }).length;
         var plannedExisting = rows.filter(function (row) { return row.kind === 'existing' && row.planned.size; }).length;

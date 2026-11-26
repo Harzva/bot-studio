@@ -244,7 +244,10 @@ test('GrokBot discovery shows source, preserves bound roles, and submits one reu
     configAvailable: false, projectIds: [one.id, two.id] };
   payload.discoveredBots = [{ ...profile, matchedRoots: [...profile.matchedRoots, { projectId: one.id, rootPath: 'PRIVATE UNAPPROVED ROOT' }],
     profile: { persona: 'PRIVATE PROFILE TEXT', apiKey: 'PRIVATE LEGACY KEY' } }, rosterOnly,
-    { id: 'grok-optional', name: '质量核对 BOT', source: 'grokbot', configAvailable: true, projectIds: [] }];
+    { id: 'grok-optional', name: '质量核对 BOT', source: 'grokbot', configAvailable: true, projectIds: [] },
+    { id: 'grok-imported', name: '已导入 Grok BOT', source: 'grokbot', configAvailable: true, projectIds: [],
+      alreadyImportedBotId: 'already-imported' }];
+  payload.bots.push({ ref: { type: 'BotInstanceRef', id: 'ref-grok-imported' }, botId: 'already-imported', name: '已导入 Grok BOT' });
   for (const project of [one, two, bound]) project.recommendedDiscoveredBot = { ...profile, matchKind: 'path' };
   scratch.recommendedDiscoveredBot = { ...profile, matchKind: 'name' };
   payload.bots[0] = { ...payload.bots[0], source: 'market', sourceLabel: '来自 BOT 市场' };
@@ -284,6 +287,9 @@ test('GrokBot discovery shows source, preserves bound roles, and submits one reu
   await page.locator('#graph-layout .graph-lane').first().waitFor();
   assert.match(await page.locator('#graph-layout').innerText(), /导入并复用.*工程交付 BOT.*Grok Bot Desktop/);
   await page.locator('#btn-view-bots').click();
+  assert.match(await page.locator('#bot-directory-summary').innerText(), /2 份可导入配置 · 1 条本机 BOT 名录/);
+  assert.equal(await page.locator('[data-bot-key="ref-grok-imported"]').count(), 1);
+  assert.equal(await page.locator('[data-bot-key=":discovered:grok-imported"]').count(), 0);
   const row = page.locator('[data-bot-key=":discovered:grok-role"]');
   const roster = page.locator('[data-bot-key=":discovered:grok-roster"]');
   await row.locator('summary').click();
