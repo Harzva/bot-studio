@@ -45,7 +45,7 @@ function packageHref(asset) {
           <details class="download-details">
             <summary>安装说明与校验值</summary>
             <div class="detail-body">
-              <p>已验证安装、启动、退出归档、重启、卸载和同版本重装。较长的临时目录可能影响安装。</p>
+              <p>已在 Windows 11 x64 实机验证安装、网页派单以及回执回读。较长的临时目录可能影响安装。</p>
               <p>SHA-256 <code>{{ windows.sha256 }}</code></p>
               <p>在安装包所在目录打开 PowerShell，运行 <code>Get-FileHash .\{{ windows.name }} -Algorithm SHA256</code> 核对。</p>
             </div>
@@ -74,7 +74,7 @@ function packageHref(asset) {
         </section>
       </div>
 
-      <p class="release-note">工作流网页功能正在准备发布。当前下载对应上述预览版本。</p>
+      <p class="release-note">Windows 版支持从工作流网页发起任务和查看进度，Agent 可以读取同一份回执。</p>
 
       <section class="mobile-downloads" aria-labelledby="mobile-downloads-title">
         <h2 id="mobile-downloads-title">移动设备</h2>

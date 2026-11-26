@@ -53,7 +53,7 @@ const hooks = { wrapper: '.platform-cards', card: '[data-platform-card]', action
 const metadataPath = fileURLToPath(new URL('../.vitepress/theme/platforms.ts', import.meta.url))
 const releaseManifest = JSON.parse(readFileSync(new URL('../public/downloads/releases.json', import.meta.url), 'utf8'))
 const publishedChecksums = readFileSync(new URL('../public/downloads/SHA256SUMS.txt', import.meta.url), 'utf8')
-const windowsReleaseUrl = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.33-win-x64-preview-setup.exe'
+const windowsReleaseUrl = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.34-win-x64-preview-setup.exe'
 const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.33'
 const report = {
   base, navigationTimeout, browser: executablePath, startedAt: new Date().toISOString(),
@@ -284,7 +284,7 @@ try {
     assert(!mac.action.external)
     assert.equal(mac.detail, '1.0.33 · Apple Silicon · DMG 406.1 MB · 需要仓库权限')
     const windows = platformCards.find(platform => platform.id === 'windows')
-    assert.equal(windows.detail, '1.0.33 · Windows 11 x64 实测 · EXE 297.1 MB')
+    assert.equal(windows.detail, '1.0.34 · Windows 11 x64 实测 · EXE 297.2 MB')
     assert.equal(windows.action.href, '/guide/platforms.html#windows')
     assert.equal(windows.action.label, '查看 Windows 预览下载')
     const macRelease = releaseManifest.platforms.find(platform => platform.id === 'macos')
@@ -296,11 +296,11 @@ try {
     assert.equal(dmg.bytes, 406123309)
     assert.equal(dmg.sha256, '5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d')
     assert.equal(exe.name, new URL(windowsReleaseUrl).pathname.split('/').at(-1))
-    assert.equal(exe.bytes, 297090317)
+    assert.equal(exe.bytes, 297193413)
     assert.equal(exe.signing, 'unsigned')
     assert.equal(exe.testedOn, 'Windows 11 x64')
     assert.equal(exe.url, windowsReleaseUrl)
-    assert.equal(exe.sha256, '9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0')
+    assert.equal(exe.sha256, 'd8eec6d786cba402b3d0cb4c6e2ca91934463b142f7c3ea6f090f46e54945070')
     for (const { name, sha256 } of [dmg, exe]) {
       assert(publishedChecksums.split('\n').includes(sha256 + '  ' + name))
     }
@@ -321,7 +321,7 @@ try {
     await visit(downloadGuide)
     const main = downloadPage()
     const text = await main.innerText()
-    for (const phrase of ['1.0.33', 'arm64', '仓库权限', 'Windows 11 x64', '未签名', '297.09 MB', '406.12 MB', 'Android 8.0']) {
+    for (const phrase of ['1.0.33', 'arm64', '仓库权限', 'Windows 11 x64', '1.0.34', '未签名', '297.19 MB', '工作流网页发起任务', '406.12 MB', 'Android 8.0']) {
       assert(text.includes(phrase), 'The download page must disclose: ' + phrase)
     }
     assert(await main.locator(hrefSelector(windowsReleaseUrl)).first().isVisible(), 'The public Windows installer must have a visible link')
@@ -498,7 +498,7 @@ try {
     assert.equal(await releaseDetails.getAttribute('open'), null)
     await tabTo(releaseDetails.locator('summary'), 'download: Windows installation information')
     await page.keyboard.press('Enter')
-    await releaseDetails.locator('code').filter({ hasText: '9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0' }).waitFor({ state: 'visible' })
+    await releaseDetails.locator('code').filter({ hasText: 'd8eec6d786cba402b3d0cb4c6e2ca91934463b142f7c3ea6f090f46e54945070' }).waitFor({ state: 'visible' })
     const archive = downloadPage().locator('#archive')
     await archive.locator('summary').click()
     for (const name of ['SHA256SUMS.txt', 'releases.json']) {

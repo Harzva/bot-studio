@@ -12,7 +12,7 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-苹果芯片 Mac 可下载 2026 年 11 月 24 日发布的 **Bot Studio 1.0.33 试点 DMG**。GitHub 发布页需要仓库权限，并提供 `SHA256SUMS`。Windows 11 x64 用户可以查看未签名预览安装包。 [Bot Studio 1.0.33 试点发布（需仓库权限）](https://github.com/Harzva/bot-studio/releases/tag/v1.0.33) · [查看 Windows 预览下载](/guide/platforms#windows) · [验证状态](/guide/status)
+苹果芯片 Mac 可下载 2026 年 11 月 24 日发布的 **Bot Studio 1.0.33 试点 DMG**。GitHub 发布页需要仓库权限，并提供 `SHA256SUMS`。Windows 11 x64 用户可下载 1.0.34 未签名预览版，使用工作流网页派单。 [Bot Studio 1.0.33 试点发布（需仓库权限）](https://github.com/Harzva/bot-studio/releases/tag/v1.0.33) · [查看 Windows 预览下载](/guide/platforms#windows) · [验证状态](/guide/status)
 
 ## 2. 启动应用
 

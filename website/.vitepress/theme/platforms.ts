@@ -20,7 +20,7 @@ export const platformCards: readonly PlatformCard[] = [
   {
     id: 'windows', name: 'Windows', status: 'preview', statusLabel: '未签名预览',
     description: '把 Bot 工作空间带到 Windows，复用熟悉的操作方式。',
-    detail: '1.0.33 · Windows 11 x64 实测 · EXE 297.1 MB',
+    detail: '1.0.34 · Windows 11 x64 实测 · EXE 297.2 MB',
     action: { label: '查看 Windows 预览下载', href: '/guide/platforms.html#windows' },
   },
   {
