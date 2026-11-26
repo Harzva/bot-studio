@@ -46,9 +46,9 @@ const publicCheckpoint = [
 ]
 const surfaces = [
   { route: '/', name: 'home' },
-  { route: '/guide/platforms', name: 'guide' },
   { route: '/guide/overview', name: 'overview' },
 ]
+const downloadGuide = '/guide/platforms'
 const hooks = { wrapper: '.platform-cards', card: '[data-platform-card]', action: '.platform-cards__action' }
 const metadataPath = fileURLToPath(new URL('../.vitepress/theme/platforms.ts', import.meta.url))
 const releaseManifest = JSON.parse(readFileSync(new URL('../public/downloads/releases.json', import.meta.url), 'utf8'))
@@ -60,7 +60,7 @@ const report = {
   metadataSha256: createHash('sha256').update(readFileSync(metadataPath)).digest('hex'),
   publicCheckpoint, cases: [], checks: [], screenshots: [], surfaces: [], links: [], navigation: [], keyboard: [], layouts: [], staticStates: [],
   errors: [], console: [], failedResponses: [], failedRequests: [], forbiddenRequests: [], sockets: [], currentSystem: [],
-  scope: 'Actual built homepage, platform guide and overview. Six light/dark browser layouts per surface at 390/768/1440px; these are not physical-device tests. The current-system hint is checked against emulated browser platforms, not physical hardware. Existing preview, idle-demo, companion and motion suites remain separate gates.',
+  scope: 'Homepage and overview cards in light/dark at 390/768/1440px, plus the standalone download page at 390/1440px. The current-system hint is checked against emulated browser platforms.',
   releasePolicy: 'This suite verifies the Wave installer link and restricted GitHub Mac pilot link without making external binary requests.',
   screenshotPolicy: 'PNG evidence requires independent visual review; geometry checks do not certify every painted pixel.',
 }
@@ -71,6 +71,7 @@ const card = id => page.locator('[data-platform-card=' + JSON.stringify(id) + ']
 const action = id => card(id).locator('a[href]')
 const hrefSelector = href => 'a[href=' + JSON.stringify(href) + ']'
 const expectedHref = platform => platform.action.external ? platform.action.href : site.origin + basePath + platform.action.href
+const downloadPage = () => page.locator('.VPPage main.download-page')
 
 async function screenshot(name, locator = wrapper()) {
   const filename = 'platforms-' + name + '.png'
@@ -111,9 +112,10 @@ async function newPage(contextOptions = {}) {
 }
 
 async function ready(route) {
-  await page.locator(route === '/' ? '.product-landing h1' : '.VPDoc h1').waitFor()
+  const title = route === '/' ? '.product-landing h1' : route === downloadGuide ? '.VPPage h1' : '.VPDoc h1'
+  await page.locator(title).waitFor()
   await page.waitForFunction(() => Boolean(document.querySelector('#app')?.__vue_app__))
-  await wrapper().waitFor()
+  if (route !== downloadGuide) await wrapper().waitFor()
   await page.evaluate(() => document.fonts.ready)
 }
 
@@ -310,21 +312,23 @@ try {
     assert(/开发 APK 可下载.*暂无稳定发行/.test(platformCards.find(platform => platform.id === 'android').detail), 'Android must distinguish the available development archive from a stable release')
   })
 
-  await runCase('The homepage, platform guide and overview each show the same five platforms', async () => {
+  await runCase('Homepage and overview use shared cards and the download page provides the matching release links', async () => {
     await newPage()
     for (const surface of surfaces) {
       await visit(surface.route)
       report.surfaces.push(await renderedSurface(surface))
     }
-    await visit('/guide/platforms')
-    const text = await page.locator('.VPDoc').innerText()
-    for (const phrase of ['1.0.33', 'arm64', '需要仓库权限', 'Windows 11 x64 未签名预览', '297.1 MB', '406.1 MB', '开发预览 APK', '模拟器工程包', 'SHA256SUMS', 'Intel（x86_64）', '尚无稳定渠道', 'GitHub Releases']) assert(text.includes(phrase), 'The real platform guide must disclose: ' + phrase)
-    const installer = page.getByRole('link', { name: '下载 Windows 1.0.33 x64 预览（EXE）', exact: true })
-    assert.equal(await installer.getAttribute('href'), windowsReleaseUrl)
-    assert(await installer.isVisible(), 'The public installer link must be visible')
-    const pilot = page.getByRole('link', { name: 'Bot Studio 1.0.33 试点发布（需仓库权限）', exact: true })
-    assert.deepEqual(await pilot.evaluateAll(links => links.map(link => link.href)), [macReleaseUrl, macReleaseUrl])
-    for (const platform of publicCheckpoint) assert.equal(await page.locator('h2[id=' + JSON.stringify(platform.id) + ']').count(), 1, 'Progress actions need a real, unique section for ' + platform.name)
+    await visit(downloadGuide)
+    const main = downloadPage()
+    const text = await main.innerText()
+    for (const phrase of ['1.0.33', 'arm64', '仓库权限', 'Windows 11 x64', '未签名', '297.09 MB', '406.12 MB', 'Android 8.0']) {
+      assert(text.includes(phrase), 'The download page must disclose: ' + phrase)
+    }
+    assert(await main.locator(hrefSelector(windowsReleaseUrl)).first().isVisible(), 'The public Windows installer must have a visible link')
+    assert(await main.locator(hrefSelector(macReleaseUrl)).first().isVisible(), 'The restricted Mac pilot must have a visible link')
+    for (const id of [...publicCheckpoint.map(platform => platform.id), 'archive']) {
+      assert.equal(await main.locator('[id=' + JSON.stringify(id) + ']').count(), 1, 'The established download anchor must be unique: ' + id)
+    }
   })
 
   await runCase('The current-system hint marks exactly the card matching each common browser platform', async () => {
@@ -404,7 +408,7 @@ try {
         const rect = document.getElementById(id)?.getBoundingClientRect()
         return Boolean(rect && rect.top >= -1 && rect.top < innerHeight && rect.bottom > 0)
       }, platform.id)
-      assert((await page.locator('h2[id=' + JSON.stringify(platform.id) + ']').innerText()).includes(platform.name))
+      assert((await downloadPage().locator('[id=' + JSON.stringify(platform.id) + ']').innerText()).includes(platform.name))
       const reached = page.url()
       await page.locator('.VPNavBarMenu ' + hrefSelector(pathFor('/')) + ':visible').first().click()
       await page.waitForURL(base)
@@ -419,15 +423,18 @@ try {
     }
   })
 
-  await runCase('All four platform actions receive ordinary Tab focus on each real surface', async () => {
+  await runCase('Platform cards and installer links receive visible keyboard focus', async () => {
     await newPage()
     for (const surface of surfaces) {
       await visit(surface.route)
       for (const platform of platformCards) await tabTo(action(platform.id), surface.name + ': ' + platform.name)
     }
+    await visit(downloadGuide)
+    await tabTo(downloadPage().locator(hrefSelector(windowsReleaseUrl)).first(), 'download: Windows installer')
+    await tabTo(downloadPage().locator(hrefSelector(macReleaseUrl)).first(), 'download: Mac pilot')
   })
 
-  await runCase('Six light/dark layouts per surface have four clear cards, 44px actions and no overflow or overlap', async () => {
+  await runCase('Six light/dark layouts per surface have clear cards, 44px actions and no overflow or overlap', async () => {
     await newPage()
     for (const scheme of ['light', 'dark']) {
       // Follow the actual theme control on the wide homepage; docs inherit it.
@@ -446,6 +453,59 @@ try {
           await layout(surface, width, scheme)
         }
       }
+    }
+  })
+
+  await runCase('The standalone download page uses the available width and keeps both desktop actions clear', async () => {
+    await newPage()
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
+      await visit(downloadGuide)
+      assert.equal(await page.locator('.VPSidebar').count(), 0, 'The download page must not render the documentation sidebar')
+      const main = downloadPage()
+      const geometry = await main.evaluate(element => ({
+        pageWidth: element.getBoundingClientRect().width,
+        contentWidth: element.querySelector('.download-container').getBoundingClientRect().width,
+        viewport: window.innerWidth,
+        document: document.documentElement.scrollWidth,
+      }))
+      assert(geometry.pageWidth > width * 0.9, 'The main layout should use the available width')
+      assert(geometry.document <= width + 1, 'The download page must not overflow the viewport')
+      const sections = await Promise.all(['#windows', '#macos'].map(id => main.locator(id).boundingBox()))
+      const [win, mac] = sections
+      if (width > 600) {
+        assert(geometry.contentWidth >= 960, 'Desktop should leave room for both install choices')
+        assert(win.x + win.width <= mac.x + 1 && Math.abs(win.y - mac.y) <= 1, 'Windows and macOS should sit side by side')
+      } else {
+        assert(Math.abs(win.x - mac.x) <= 1 && win.y + win.height <= mac.y + 1, 'The desktop platforms should stack on narrow screens')
+      }
+      for (const href of [macReleaseUrl, windowsReleaseUrl]) {
+        const link = main.locator(hrefSelector(href)).first()
+        const bounds = await link.boundingBox()
+        assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.height >= 44, 'Download links must stay visible and touch-friendly')
+      }
+      report.layouts.push({ surface: 'download', width, ...geometry })
+      await page.screenshot({ path: join(evidence, 'download-' + width + '.png'), fullPage: true, animations: 'disabled' })
+      report.screenshots.push('download-' + width + '.png')
+    }
+  })
+
+  await runCase('Release details reveal the installer checksum and archive links by keyboard', async () => {
+    await newPage()
+    await visit(downloadGuide)
+    const win = downloadPage().locator('#windows')
+    const releaseDetails = win.locator('details')
+    assert.equal(await releaseDetails.getAttribute('open'), null)
+    await tabTo(releaseDetails.locator('summary'), 'download: Windows installation information')
+    await page.keyboard.press('Enter')
+    await releaseDetails.locator('code').filter({ hasText: '9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0' }).waitFor({ state: 'visible' })
+    const archive = downloadPage().locator('#archive')
+    await archive.locator('summary').click()
+    for (const name of ['SHA256SUMS.txt', 'releases.json']) {
+      const path = basePath + '/downloads/' + name
+      const control = archive.locator(hrefSelector(path))
+      assert(await control.isVisible(), 'The archive link should resolve under this site’s prefix')
+      assert.notEqual(await control.getAttribute('download'), null, 'Archive files should activate as downloads')
     }
   })
 
