@@ -146,7 +146,7 @@
 
   var AGENT_LOGO_MAP = {
     Codex: { brand: 'codex', src: 'assets/agent-logos/codex.svg' },
-    Kimi: { brand: 'kimi', src: 'assets/agent-logos/kimi.svg' },
+    Kimi: { brand: 'kimi', src: 'assets/agent-hud/kimi-light.png' },
     Gemini: { brand: 'gemini', src: 'assets/agent-logos/gemini.svg' },
     Antigravity: { brand: 'agy', src: 'assets/agent-logos/agy.svg' },
     Claude: { brand: 'claude', src: 'assets/agent-logos/claude.svg' },

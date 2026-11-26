@@ -297,7 +297,7 @@ test('association rows use recorded history provenance for logos and retain navi
 
   const rows = f.mount.querySelectorAll('[data-bot-related-thread]');
   assert.deepEqual(rows.map(row => row.querySelector('img')?.src), [
-    'assets/agent-logos/codex.svg', 'assets/agent-logos/kimi.svg', 'assets/agent-hud/workbuddy-light.png',
+    'assets/agent-logos/codex.svg', 'assets/agent-hud/kimi-light.png', 'assets/agent-hud/workbuddy-light.png',
     'assets/agent-logos/generic.svg', undefined
   ]);
   assert.equal(rows[0].getAttribute('aria-label'), 'Claude review · Codex');

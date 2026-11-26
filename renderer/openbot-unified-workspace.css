@@ -220,6 +220,14 @@
 .ouw-native-session-project { flex:0 1 auto; min-width:0; max-width:100%; }
 .ouw-session-source-avatar { display:grid; flex:0 0 28px; width:28px; height:28px; place-items:center; border-radius:8px; background:var(--bg-panel,#fff); }
 .ouw-session-source-avatar > :is(img,svg) { display:block; width:20px; height:20px; object-fit:contain; }
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) img[src$="/agent-hud/kimi-light.png"] {
+  content:url("assets/agent-hud/kimi-dark.png");
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) img[src$="/agent-hud/kimi-light.png"] {
+    content:url("assets/agent-hud/kimi-dark.png");
+  }
+}
 .ouw-codex-message-list { width:100%; }
 .ouw-codex-message { max-width:min(840px,94%); min-width:0; }
 .ouw-codex-message-text { box-sizing:border-box; width:100%; max-width:100%; margin:0; color:inherit; font:inherit; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }

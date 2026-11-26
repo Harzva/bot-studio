@@ -1432,7 +1432,7 @@ test('Stage 2 #58 UI: renderBotAgentDispatchStrip shows 1 BOT -> 3 Agents (Codex
   assert.deepEqual(summaryLogos, [
     'assets/agent-logos/codex.svg',
     'assets/agent-logos/claude.svg',
-    'assets/agent-logos/kimi.svg'
+    'assets/agent-hud/kimi-light.png'
   ]);
 
   const rows = strip.querySelectorAll('[data-ouw-agent-dispatch-row]');

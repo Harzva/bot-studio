@@ -2229,7 +2229,7 @@
       var identities = {
         codex: ['Codex', 'agent-logos/codex.svg'],
         claude: ['Claude Code', 'agent-logos/claude.svg'],
-        kimi: ['Kimi', 'agent-logos/kimi.svg'],
+        kimi: ['Kimi', 'agent-hud/kimi-light.png'],
         pi: ['Pi', 'agent-logos/pi.svg'],
         opencode: ['OpenCode', 'agent-logos/opencode.svg'],
         muse: ['Muse Code', 'agent-logos/muse.svg'],
