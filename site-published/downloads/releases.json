@@ -67,6 +67,7 @@
           "name": "openbot-preview-1.0.0-dev.8.apk",
           "version": "1.0.0-dev.8",
           "arch": "android-universal",
+          "minimumOsVersion": "8.0",
           "channel": "web-download",
           "bytes": 33489,
           "sha256": "bf74710bdd2c1b02083a5a3ee96971b87d62bb776973d225235aca992f8143ba",
