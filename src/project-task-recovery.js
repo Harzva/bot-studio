@@ -297,6 +297,7 @@ async function recoverProjectTask(service, input, commandOptions) {
     const prior = existingRetry(service, spaceId, original, operationId);
     if (prior) return { ...reread(), retryRunId: prior.id, duplicate: true };
   } else if (service.repository.getOperation({ spaceId, operationId })) {
+    await service.command({ ...scope, action: 'repairReturn', runId, operationId }, commandOptions);
     return reread();
   }
   if (original.revision !== revision) fail('UW_RECOVERY_STALE', '执行记录已更新，请重新读取恢复卡。');

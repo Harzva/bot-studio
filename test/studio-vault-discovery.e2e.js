@@ -430,7 +430,7 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   await closeChild();
   const toolRunId = 'fixture-local-agent-401';
   const messageId = 'msg_tool_' + toolRunId;
-  const toolError = 'AGENT_AUTH_401';
+  const toolError = 'AGENT_AUTH_REQUIRED';
   const savedRosterFile = path.join(data, 'bots.json');
   const savedRoster = read(savedRosterFile);
   savedRoster.bots.find(bot => bot.id === botId).messages.push({
@@ -486,6 +486,7 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   assert.equal(result.recovery?.status, 'needs-review');
   assert.equal(await recovery.locator('[data-recovery-action="retry"]').count(), 0);
   assert.match(await recovery.innerText(), /待核查/);
+  await recovery.getByRole('button', { name: '检查登录或切换账号' }).waitFor();
   await recovery.locator('[data-recovery-action="inspect-run"]').click();
   await recovery.getByText(toolRunId, { exact: true }).waitFor({ state: 'visible' });
   await recovery.scrollIntoViewIfNeeded();

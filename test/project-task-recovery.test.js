@@ -213,6 +213,20 @@ test('a confirmed delegated result can repair delivery without executing the Age
   assert.equal(calls, 1);
 });
 
+test('delivery repair cannot confirm an unrelated operation with the same ID', async t => {
+  const f = await fixture(t, successful);
+  const child = f.command('delegateTask', 'child-with-receipt', { taskId: f.task.id,
+    assigneeBotRef: f.service.botReference(scope.spaceId, 'worker'), goal: 'Deliver after repair' });
+  const returnResult = f.service.returnDelegatedResult.bind(f.service);
+  f.service.returnDelegatedResult = () => { throw new Error('Synthetic destination write failure'); };
+  const original = await f.settle(f.command('sendThread', 'child-with-receipt-run', { threadId: child.thread.id, text: child.entity.goal }).runId);
+  f.service.returnDelegatedResult = returnResult;
+  const operationId = 'project-task-repair-return:' + sha([original.operationId, original.id]);
+  f.command('createProject', operationId, { name: 'Independent project' });
+  await assert.rejects(f.recover(f.card(reference(original)), 'repair-return'), { code: 'OPERATION_CONFLICT' });
+  assert.equal(f.service.read(scope.spaceId, 'Run', original.id).returnStatus, 'needs_repair');
+});
+
 test('legacy feedback and direct Agent tool failures require trusted identity and never invent a project', () => {
   const message = { id: 'msg_task-1', taskId: 'task-1', kind: 'task', role: 'bot', taskResultSaved: true, text: 'Task feedback',
     taskSourceBotId: 'worker', taskSourceRunId: 'task-1', taskConversationId: 'chat:owner' };
