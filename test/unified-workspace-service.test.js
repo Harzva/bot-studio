@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
-const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+const { UnifiedWorkspaceService, fields } = require('../src/unified-workspace-service');
 const scope = { spaceId: 'personal', scopeRevision: 1 };
 const actorRef = { sourceType: 'test-owner', storeId: 'fixture', nativeId: 'owner' };
 const ref = entity => ({ type: entity.type, id: entity.id });
@@ -68,6 +68,45 @@ async function fixture(t, options = {}) {
   return f;
 }
 function completed(run) { assert.equal(run.status, 'done', JSON.stringify(run.error || run)); }
+
+test('index-only Vault imports require a new thread unless a continuation is ready', async t => {
+  const f = await fixture(t);
+  function imported(id, transcript, continuation = {}) {
+    const thread = f.thread(id);
+    return f.service.put('personal', 'import:' + id, {
+      ...fields(thread),
+      importedSession: { schema: 'botstudio.local-vault-session/1', sourceRuntime: 'codex',
+        sourceStoreRef: 'fixture-store', sourceConversationId: 'fixture-source-' + id, transcript },
+      ...continuation,
+    }, thread);
+  }
+
+  const index = imported('vault-index', 'index-only');
+  const unverified = imported('vault-unverified', 'index-only', {
+    nativeContinuation: { mode: 'resume', nativeThreadId: 'unverified-source' },
+    historyHandoff: { status: 'reading' },
+  });
+  for (const thread of [index, unverified]) {
+    const operationId = 'blocked:' + thread.id;
+    assert.throws(() => f.command('sendThread', operationId, { threadId: thread.id, text: 'New input' }),
+      code('UW_IMPORTED_HISTORY_INDEX_ONLY'));
+    assert.equal(f.service.repository.getOperation({ spaceId: 'personal', operationId }), null);
+    assert.deepEqual((await f.detail(thread)).messages, []);
+  }
+  assert.deepEqual(f.calls, []);
+
+  const native = imported('vault-native', 'index-only', {
+    nativeContinuation: { mode: 'resume', sourceId: 'fixture-store', sourceThreadId: 'fixture-source-vault-native',
+      nativeThreadId: 'fixture-native-id', cwd: f.root, selectionEvidence: { kind: 'explicit-owner-selection' } },
+  });
+  const handoff = imported('vault-handoff', 'index-only', { historyHandoff: { status: 'ready' } });
+  const quoted = imported('vault-quoted', 'quoted');
+  const ordinary = f.thread('ordinary-titled-index', 'b1', { title: '【仅索引】普通会话' });
+  for (const thread of [native, handoff, quoted, ordinary]) {
+    completed(await f.execute(thread, 'allowed:' + thread.id));
+  }
+  assert.deepEqual(f.calls.map(call => call.threadId), [native.id, handoff.id, quoted.id, ordinary.id]);
+});
 
 test('a BOT shared by projects supplies only the selected project handoff to execution', async t => {
   const f = await fixture(t);

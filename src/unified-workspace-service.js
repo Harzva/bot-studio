@@ -97,6 +97,14 @@ function vaultHistorySourceId(thread) {
       typeof id === 'string' && id.trim() && id.length <= 8192 && !id.includes('\0')) return id;
   return null;
 }
+function isIndexOnlyVaultHistory(thread) {
+  const imported = thread.importedSession;
+  if (imported?.schema !== 'botstudio.local-vault-session/1' || imported.transcript !== 'index-only' ||
+      thread.historyHandoff?.status === 'ready') return false;
+  const native = thread.nativeContinuation;
+  return !(native?.selectionEvidence?.kind === 'explicit-owner-selection' && ['resume', 'fork'].includes(native.mode) &&
+    [native.sourceId, native.sourceThreadId, native.nativeThreadId, native.cwd].every(value => typeof value === 'string' && value.trim()));
+}
 function contextRecoveryMessage(recovery, transport) {
   if (!recovery) return null;
   if (recovery.terminal !== true) {
@@ -3719,6 +3727,9 @@ class UnifiedWorkspaceService {
     if (thread.creationRequest?.requireNativeSource && !thread.nativeContinuation) fail('UW_NATIVE_SELECTION_INCOMPLETE', '原生会话绑定尚未完成，请重试原历史接续操作');
     if (thread.creationRequest?.historySource && thread.historyHandoff?.status !== 'ready') {
       fail('UW_HISTORY_SELECTION_INCOMPLETE', '请先完成历史摘录接续再发送');
+    }
+    if (isIndexOnlyVaultHistory(thread)) {
+      fail('UW_IMPORTED_HISTORY_INDEX_ONLY', '此导入会话仅有索引，请为同一 BOT 新建会话后发送');
     }
     if (thread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '请在原 BOT 会话中继续，或创建独立任务会话');
     const taskId = input.taskId || thread.primaryTaskId;

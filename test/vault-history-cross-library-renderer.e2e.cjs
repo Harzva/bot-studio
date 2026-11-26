@@ -22,6 +22,12 @@ async function main() {
       const thread = { type: 'Thread', kind: 'chat', id: 'shared-id', title: 'Same title', botRef,
         importedSession: { schema: 'botstudio.local-vault-session/1', sourceConversationId: 'session' },
         messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'shared-id' } };
+      const indexThread = { ...thread, kind:'task', id:'index-id', title:'Imported index',
+        importedSession:{ ...thread.importedSession, sourceConversationId:'index', transcript:'index-only' },
+        messageSourceRef:{ ...thread.messageSourceRef, nativeId:'index-id' } };
+      const newThread = { ...thread, kind:'task', id:'new-id', title:'Fresh session', importedSession:undefined,
+        messageSourceRef:{ ...thread.messageSourceRef, nativeId:'new-id' } };
+      let created = false;
       const msg = position => ({ id: 'msg-' + position, role: 'user', text: [20, 71].includes(position) ? 'A repeated phrase' : 'Synthetic message ' + position });
       const hits = [['a','Library A',20],['b','Library B',20],['b','Library B',71]].map(([vaultId,vaultName,position]) => ({
         vaultId, vaultName, threadId: thread.id, messageId: msg(position).id, botRef, botName: 'Named owner', title: thread.title,
@@ -31,11 +37,17 @@ async function main() {
       window.fixtureTarget = (id, fields) => window.deliver(Object.assign({ requestId: id, vaultId:'b',
         threadId:thread.id, messageId:'msg-71', botRef, query:'repeated', canReturn:true }, fields));
       const bridge = {
-        unifiedWorkspaceState: async () => ({ ok:true, ...scope, bots:[{ ...botRef, name:'Named owner' }], threads:[thread], preferences:{} }),
-        unifiedWorkspaceDetail: async () => ({ ok:true, ...scope, entity:thread, messages:[], draft:{text:'saved draft'} }),
+        unifiedWorkspaceState: async () => ({ ok:true, ...scope, bots:[{ ...botRef, name:'Named owner' }],
+          threads:created ? [thread,indexThread,newThread] : [thread,indexThread], preferences:{} }),
+        unifiedWorkspaceDetail: async ({ ref }) => ({ ok:true, ...scope,
+          entity:ref.id === indexThread.id ? indexThread : ref.id === newThread.id ? newThread : thread,
+          messages:[], draft:{text:ref.id === thread.id ? 'saved draft' : ''} }),
         unifiedWorkspaceImportedHistory: async input => {
           evidence.reads.push(input);
           if (window.holdRead) await new Promise(resolve => { window.releaseRead = resolve; });
+          if (input.threadId === indexThread.id) {
+            return { ok:true, ...scope, threadId:indexThread.id, items:[], available:false };
+          }
           const size = 160;
           const start = input.anchor ? Math.min(size-24, Math.max(0, Number(input.anchor.slice(4))-12)) :
             input.cursor ? Number(input.cursor.slice(1)) : size-24;
@@ -61,7 +73,15 @@ async function main() {
         onVaultHistoryTarget: listener => { window.deliver = listener; return () => {}; },
         vaultHistoryTargetReady: () => { evidence.ready = true; },
         finishVaultHistoryTarget: reply => { evidence.acknowledged.push(reply); if (window.onReceipt) window.onReceipt(reply); return {ok:true}; },
-        unifiedWorkspaceCommand: async input => { evidence.commands.push(input); return {ok:true,...scope}; }
+        unifiedWorkspaceCommand: async input => {
+          evidence.commands.push(input);
+          if (input.action === 'createThread') {
+            await new Promise(resolve => { window.releaseCreate = resolve; });
+            created = true;
+            return { ok:true, ...scope, entity:newThread };
+          }
+          return { ok:true, ...scope };
+        }
       };
       window.workspace = OpenBotUnifiedWorkspace.init({ bridge, getScope: () => scope,
         sidebarMount:document.querySelector('[data-openbot-unified-workspace-sidebar]'),
@@ -136,11 +156,40 @@ async function main() {
     await page.waitForFunction(() => evidence.acknowledged.length === 5);
     assert.equal(await page.evaluate(() => evidence.acknowledged[4].code), 'VAULT_TARGET_SUPERSEDED');
     assert.equal(await page.locator('[data-ouw-imported-history-anchor-active]').count(), 0);
-    assert.equal(await page.evaluate(() => evidence.commands.some(item => item.action !== 'saveDraft')), false);
+    assert.deepEqual(await page.evaluate(() => evidence.commands.map(item => item.action)
+      .filter(action => action !== 'saveDraft' && action !== 'savePreferences')), []);
     assert.equal(await page.evaluate(() => evidence.opened[0].snapshot), 'fixture-snapshot');
     assert.equal(await hit.count(), 1);
+    const searchToggle = page.locator('[data-ouw-vault-history-search-toggle]');
+    if (await hit.isVisible()) await searchToggle.click();
+
+    await page.evaluate(() => fixtureTarget('index-graph-node', {threadId:'index-id', messageId:null, query:undefined}));
+    await page.waitForFunction(() => evidence.acknowledged.length === 6);
+    assert.deepEqual(await page.evaluate(() => evidence.acknowledged[5]),
+      {requestId:'index-graph-node', ok:true, threadId:'index-id', messageId:null});
+    const notice = page.locator('[data-ouw-imported-index-notice]');
+    await notice.waitFor();
+    await notice.locator('[data-ouw-vault-history-return]').waitFor();
+    assert.equal(await input.isVisible(), false, 'An index-only thread has no editable composer');
+    await page.locator('[data-ouw-session-view="execution"]').click();
+    assert.equal(await notice.isVisible(), true, 'Both tabs explain the continuation limit');
+    assert.equal(await input.isVisible(), false);
+    const create = notice.locator('[data-ouw-imported-start-new]');
+    await create.click();
+    await page.waitForFunction(() => typeof window.releaseCreate === 'function');
+    await page.locator('[data-ouw-session-view="conversation"]').click();
+    assert.equal(await create.isDisabled(), true, 'Repainting must preserve the pending create request');
+    await page.evaluate(() => window.releaseCreate());
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '');
+    await input.fill('A new subject');
+    await page.locator('[data-ouw-thread-send]').click();
+    const requests = await page.evaluate(() => evidence.commands.filter(item => ['createThread','sendThread'].includes(item.action)));
+    assert.deepEqual(requests.map(item => item.action), ['createThread','sendThread']);
+    assert.deepEqual(requests[0].botRef, {type:'BotInstanceRef',id:'fixture-owner'});
+    assert.equal(requests[1].threadId, 'new-id');
     assert.deepEqual(errors, []);
-    console.log('PASS cross-library grouping, exact duplicate target, browser-visible acknowledgement, literal highlight, bounded bidirectional paging, scroll anchoring, cursor result paging, return focus, saved/edited drafts, graph thread defaults, cancelled stale responses and rejected owner mismatch');
+    console.log('PASS cross-library exact navigation, paging, draft preservation, and index-only navigation, composer visibility and new-session routing');
   } finally { await browser.close(); }
 }
 

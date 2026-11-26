@@ -413,6 +413,7 @@
     var taskSessionSourceFilter = 'all';
     var sessionToolsToolbar = null;
     var sessionToolsPopover = null;
+    var sessionSourcePicker = null;
     var experimentSectionExpanded = Object.create(null);
     var experimentNativeState = {
       scopeKey: '', epoch: 0, loading: false, loaded: false, error: '', sources: [], items: [], total: 0, partial: false, warnings: []
@@ -1486,6 +1487,7 @@
     }
 
     var HUMAN_ERROR_BY_CODE = {
+      UW_IMPORTED_HISTORY_INDEX_ONLY: ['此会话只有索引。请用同一 BOT 新建会话后发送。', 'This session is an index entry. Start a new session with the same BOT to send a message.'],
       CODEX_HISTORY_SOURCE_CHANGED: ['来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.'],
       CODEX_HISTORY_UNSUPPORTED_SCHEMA: ['此历史来源的数据格式暂不兼容，请更新 Bot Studio 后重试。', 'This history format is not supported yet. Update Bot Studio and retry.'],
       CODEX_HISTORY_UNAVAILABLE: ['暂时无法读取该 Codex 历史来源，请检查目录权限或稍后重试。', 'Could not read this Codex history source right now. Check folder access or retry.'],
@@ -2199,6 +2201,16 @@
 
       var nativeRuntime = native?.adapterId || (String(native?.sourceId || '').startsWith('codex-source-') ? 'codex' : '');
       return runtimeIdentity(imported?.sourceRuntime || handoff?.sourceRuntime || nativeRuntime);
+    }
+    function isIndexOnlyImportedThread(thread) {
+      if (thread?.importedSession?.schema !== 'botstudio.local-vault-session/1' ||
+          thread.importedSession.transcript !== 'index-only' || thread.historyHandoff?.status === 'ready') return false;
+      var native = thread.nativeContinuation;
+      return !(native?.selectionEvidence?.kind === 'explicit-owner-selection' &&
+        ['resume', 'fork'].includes(native.mode) &&
+        [native.sourceId, native.sourceThreadId, native.nativeThreadId, native.cwd].every(function (value) {
+          return typeof value === 'string' && value.trim();
+        }));
     }
     function profileSessionMode(thread) {
       if (thread.nativeContinuation?.mode === 'resume') return tr('继续原会话', 'Resume original session');
@@ -3052,7 +3064,7 @@
       if (!sessionToolsToolbar) {
         var label = tr('会话工具', 'Session tools');
         var trigger = button(label, 'ouw-small-action ouw-session-tools-button', null,
-          tr('任务会话排序、来源筛选与工程操作', 'Task session sorting, source filtering, and project actions'));
+          tr('任务会话排序与工程操作', 'Task session sorting and project actions'));
         trigger.id = 'btn-session-tools';
         trigger.setAttribute('popovertarget', 'ouw-session-tools');
         sessionToolsPopover = el('section', 'ouw-session-tools');
@@ -3065,8 +3077,14 @@
           sessionToolsPopover.style.setProperty('--ouw-session-tools-top', triggerBounds.bottom + 'px');
           sessionToolsPopover.style.setProperty('--ouw-session-tools-left', triggerBounds.left + 'px');
         });
+        var sourceLabel = el('label', 'ouw-session-source-field');
+        sessionSourcePicker = el('select');
+        sessionSourcePicker.id = 'ouw-session-source-filter';
+        sourceLabel.htmlFor = sessionSourcePicker.id;
+        sessionSourcePicker.dataset.ouwSessionSourceFilter = 'true';
+        sourceLabel.append(el('span', 'ouw-session-source-label', tr('来源', 'Source')), sessionSourcePicker);
         sessionToolsToolbar = el('div', 'ouw-session-toolbar');
-        sessionToolsToolbar.append(trigger, sessionToolsPopover);
+        sessionToolsToolbar.append(sourceLabel, trigger, sessionToolsPopover);
       }
       if (!listMount.contains(sessionToolsToolbar)) listMount.appendChild(sessionToolsToolbar);
       return sessionToolsPopover;
@@ -3176,7 +3194,7 @@
         var previousToolFocus = sessionToolsPopover?.contains(activeElement) && activeElement.dataset.ouwFocusKey;
         var tools = sessionToolsForSidebar();
         tools.replaceChildren();
-        renderExperimentTaskSessionsList(listMount, tools);
+        renderExperimentTaskSessionsList(listMount, tools, sessionSourcePicker);
         markSidebarFocusTargets(tools);
         if (previousToolFocus && tools.matches(':popover-open')) {
           var tool = Array.from(tools.querySelectorAll('[data-ouw-focus-key]')).find(function (node) {
@@ -3567,18 +3585,22 @@
       var target = page.vaultTarget;
       if (!target || target.finished || (target.messageId !== null && target.messageId !== state.anchorMessageId)) return;
       // A delivered IPC notification alone cannot acknowledge a navigation.
-      // After layout, prove that the requested message is on screen and its
-      // authorized Thread owns the live composer.
+      // Verify the authorized page and the visible message or thread target after layout.
       requestAnimationFrame(function () {
         if (target.finished) return;
+        var thread = page.detail?.entity;
+        var indexOnly = isIndexOnlyImportedThread(thread);
+        if (indexOnly && target.messageId === null) node = page.importedIndexNotice;
         if (pendingVaultTarget !== target || !sameScope(target.scope, getCurrentScope()) || currentPage() !== page ||
-            page.importedHistoryTimeline !== state || !node.isConnected || node.closest('[hidden]') ||
-            !page.detail || page.detail.entity.botRef.id !== target.botRef.id || composerHost.hidden ||
-            composerState.threadId !== target.threadId || composerHost.dataset.ouwThreadId !== target.threadId) {
+            page.importedHistoryTimeline !== state || !node?.isConnected || node.closest('[hidden]') ||
+            thread?.id !== target.threadId || thread.botRef?.id !== target.botRef.id ||
+            (!indexOnly && (composerHost.hidden || composerState.threadId !== target.threadId ||
+              composerHost.dataset.ouwThreadId !== target.threadId))) {
           finishVaultTarget(target, false, 'VAULT_TARGET_SUPERSEDED');
           return;
         }
-        var host = (target.messageId === null ? composerHost : pageHost).getBoundingClientRect();
+        if (indexOnly && target.messageId === null) node.scrollIntoView({ block: 'nearest' });
+        var host = (target.messageId === null && !indexOnly ? composerHost : pageHost).getBoundingClientRect();
         var visible = Array.from(node.getClientRects()).some(function (rect) {
           var top = Math.max(0, host.top, rect.top), bottom = Math.min(innerHeight, host.bottom, rect.bottom);
           var left = Math.max(0, host.left, rect.left), right = Math.min(innerWidth, host.right, rect.right);
@@ -3610,8 +3632,18 @@
       var owner = source && thread.botRef && (snapshot && snapshot.bots || []).find(function (bot) { return bot.id === thread.botRef.id; });
       if (owner && composerState.threadId === thread.id) composerLabel.textContent = tr('在此会话发给 ', 'Send in this thread to ') + safeName(owner);
       var target = page && page.vaultTarget;
-      if (vaultReturnButton) vaultReturnButton.hidden = !(target && target.canReturn && target.finished && target.displayed &&
-          typeof bridge.returnVaultHistorySearch === 'function' && composerState.threadId === target.threadId);
+      var canReturn = !!(target && target.canReturn && target.finished && target.displayed &&
+        typeof bridge.returnVaultHistorySearch === 'function' && thread?.id === target.threadId);
+      if (vaultReturnButton) vaultReturnButton.hidden = !canReturn || composerState.threadId !== target.threadId;
+      if (page?.importedIndexReturn) page.importedIndexReturn.hidden = !canReturn;
+    }
+
+    function returnToVaultHistorySearch() {
+      var target = currentPage()?.vaultTarget;
+      if (!target?.displayed || !target.canReturn || !bridge.returnVaultHistorySearch) return;
+      Promise.resolve().then(function () { return bridge.returnVaultHistorySearch({ requestId: target.requestId }); }).then(function (reply) {
+        if (!reply || !reply.ok) throw new Error();
+      }).catch(function () { setCommandStatus(tr('来源窗口暂不可用。', 'The original search window is unavailable.'), 'error'); });
     }
 
     function createVaultHistorySearchShell() {
@@ -3926,8 +3958,7 @@
 
     function taskSessionAgent(thread, nativeItem, bots) {
       var sourceLabel = nativeItem && codexSidebarSourceLabel(nativeItem.source);
-      var identity = nativeItem ? historySourceIdentity(nativeItem.source) :
-        thread.importedSession && sessionOriginIdentity(thread);
+      var identity = nativeItem ? historySourceIdentity(nativeItem.source) : sessionOriginIdentity(thread);
       var identityLabel = tr('原生来源：', 'Native source: ');
       if (!identity) {
         var binding = thread.executionBinding;
@@ -3944,7 +3975,7 @@
         var avatar = historySpeakerAvatar(false, identity, 'ouw-session-source-avatar');
         var label = sourceLabel || identity.label;
         avatar.setAttribute('aria-label', identityLabel + label);
-        return { key: identity.id || '', name: identity.id ? identity.label : '', label: label, avatar: avatar };
+        return { key: identity.id || 'unknown', name: identity.label, label: label, avatar: avatar };
       }
       var refs = [experimentThreadExecutor(thread), thread.botRef, thread.participatingBotRef];
       for (var ref of refs) {
@@ -4032,21 +4063,14 @@
       return row;
     }
 
-    function taskSessionSourceBucket(agent, nativeItem) {
-      if (nativeItem && nativeItem.source) {
-        var rt = String(nativeItem.source.sourceType || nativeItem.source.sourceRuntime || '').toLowerCase();
-        if (rt) {
-          var ident = runtimeIdentity(rt);
-          return { key: rt, label: ident && ident.id ? ident.label : String(nativeItem.source.label || rt) };
-        }
-      }
+    function taskSessionSourceBucket(agent) {
       if (agent && agent.key && String(agent.key).indexOf('bot:') !== 0) {
         return { key: String(agent.key).toLowerCase(), label: agent.name || agent.label || String(agent.key) };
       }
       return { key: 'studio', label: tr('Bot Studio', 'Bot Studio') };
     }
 
-    function renderExperimentTaskSessionsList(host, tools) {
+    function renderExperimentTaskSessionsList(host, tools, sourcePicker) {
       var projects = new Map((snapshot.projects || []).map(function (project) {
         return [String(project.id), { key: String(project.id), name: safeName(project) }];
       }));
@@ -4080,7 +4104,7 @@
         if (nativeItem) merged.add(nativeKey);
         var project = projects.get(projectIdForThread(thread, snapshot.tasks || [])) || taskSessionNativeProject(nativeItem);
         var agent = taskSessionAgent(thread, nativeItem, bots);
-        var bucket = taskSessionSourceBucket(agent, nativeItem);
+        var bucket = taskSessionSourceBucket(agent);
         var sourceThread = nativeItem && nativeItem.thread;
         var activity = Math.max(botTimestamp(thread.updatedAt || thread.createdAt),
           botTimestamp(sourceThread && (sourceThread.updatedAt || sourceThread.createdAt)));
@@ -4090,7 +4114,7 @@
         if (merged.has(nativeKey)) return;
         var agent = taskSessionAgent(item.thread, item, bots);
         var project = taskSessionNativeProject(item);
-        var bucket = taskSessionSourceBucket(agent, item);
+        var bucket = taskSessionSourceBucket(agent);
         var key = 'CodexThread:' + nativeKey;
         addRow(experimentNativeTaskThreadRow(item, agent, project, key), key, agent, project,
           botTimestamp(item.thread.updatedAt || item.thread.createdAt), bucket);
@@ -4209,43 +4233,27 @@
         if (b.key === 'studio' && a.key !== 'studio') return 1;
         return b.count - a.count || a.label.localeCompare(b.label);
       });
-      var filterBar = null;
+      var allSources = { key: 'all', label: tr('全部来源', 'All sources'), count: records.length };
       function applySourceFilter() {
-        var selectedSource = bucketCounts.get(taskSessionSourceFilter);
-        var invoker = tools.previousElementSibling;
-        if (invoker?.id === 'btn-session-tools') {
-          var label = tr('会话工具', 'Session tools');
-          invoker.textContent = selectedSource ? label + ' · ' + selectedSource.label : label;
-        }
+        var selected = bucketCounts.get(taskSessionSourceFilter) || allSources;
+        sourcePicker.title = selected.label + ' (' + selected.count + ')';
         records.forEach(function (record) {
           record.row.hidden = taskSessionSourceFilter !== 'all' && record.bucketKey !== taskSessionSourceFilter;
         });
-        if (filterBar) {
-          Array.prototype.forEach.call(filterBar.querySelectorAll('[data-ouw-source-filter]'), function (chip) {
-            var active = chip.dataset.ouwSourceFilter === taskSessionSourceFilter;
-            chip.classList.toggle('is-active', active);
-            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-          });
-        }
       }
-      if (records.length && (orderedBuckets.length >= 2 || bucketCounts.has('codex'))) {
-        filterBar = el('div', 'ouw-session-source-filters');
-        filterBar.dataset.ouwSessionSourceFilters = 'true';
-        filterBar.setAttribute('role', 'group');
-        filterBar.setAttribute('aria-label', tr('按智能体来源筛选', 'Filter by agent source'));
-        var chips = [{ key: 'all', label: tr('全部', 'All'), count: records.length }].concat(orderedBuckets);
-        chips.forEach(function (entry) {
-          var chip = button(entry.label + ' (' + entry.count + ')', 'ouw-session-source-chip', function () {
-            taskSessionSourceFilter = entry.key;
-            applySourceFilter();
-          });
-          chip.dataset.ouwSourceFilter = entry.key;
-          chip.setAttribute('aria-pressed', taskSessionSourceFilter === entry.key ? 'true' : 'false');
-          if (taskSessionSourceFilter === entry.key) chip.classList.add('is-active');
-          filterBar.appendChild(chip);
-        });
-        tools.appendChild(filterBar);
-      }
+      var sources = [allSources].concat(orderedBuckets);
+      sourcePicker.replaceChildren(...sources.map(function (entry) {
+        var option = el('option', '', entry.label + ' (' + entry.count + ')');
+        option.value = entry.key;
+        return option;
+      }));
+      sourcePicker.value = taskSessionSourceFilter;
+      sourcePicker.disabled = !orderedBuckets.length;
+      sourcePicker.onchange = function () {
+        taskSessionSourceFilter = sourcePicker.value;
+        applySourceFilter();
+        host.scrollTop = 0;
+      };
 
       host.appendChild(list);
       reorderRows();
@@ -14060,9 +14068,10 @@
     function renderThreadBody(page, detail) {
       var thread = detail.entity;
       var messages = Array.isArray(detail.messages) ? detail.messages : [];
-      var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
+      var managed = thread.messageSourceRef?.sourceType === 'unified-thread';
+      var indexOnly = isIndexOnlyImportedThread(thread);
       var task = taskForThread(thread, snapshot && snapshot.tasks);
-      var projectId = isWritable ? projectIdForThread(thread, snapshot && snapshot.tasks) : '';
+      var projectId = managed ? projectIdForThread(thread, snapshot && snapshot.tasks) : '';
       var pageBody = page.body;
       var currentView = threadSubview(page);
       var layered = thread.kind === 'task' || thread.kind === 'legacy-task';
@@ -14090,6 +14099,9 @@
         page.body = common;
         renderThreadWorkbench(page, detail);
       }
+      page.importedIndexNotice = null;
+      page.importedIndexReturn = null;
+      if (indexOnly) renderImportedIndexNotice(page, thread, common || conversation);
       page.body = conversation;
       if (page.executionLocationNotice) conversation.appendChild(el('div', 'uw-session-location-note', page.executionLocationNotice));
       if (projectId || task) renderProjectTaskRecovery(page, detail);
@@ -14144,7 +14156,7 @@
       var importedHistory = thread.importedSession && thread.importedSession.schema === 'botstudio.local-vault-session/1';
       if (importedHistory) renderImportedHistoryTimeline(page, thread, messages);
       else if (page.pendingImportedHistoryAnchorMessageId) renderMissingImportedHistoryAnchor(page);
-      if (!isWritable) {
+      if (!managed) {
         var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
         page.body.appendChild(note);
         var botRef = normalizeRef(thread.botRef);
@@ -14241,8 +14253,48 @@
       renderThreadFiles(page);
       page.body = pageBody;
       if (layered) renderSessionExecutionTimeline(page, detail, execution);
-      if (isWritable) attachComposer(page, String(thread.id));
-      else { switchComposerThread(''); composerHost.hidden = true; }
+      if (managed && !indexOnly) attachComposer(page, String(thread.id));
+      else {
+        switchComposerThread('');
+        composerHost.hidden = true;
+        syncVaultComposerContext(page);
+      }
+    }
+
+    function renderImportedIndexNotice(page, thread, host) {
+      var notice = el('div', 'ouw-session-index-notice');
+      notice.dataset.ouwImportedIndexNotice = 'true';
+      notice.appendChild(el('p', 'ouw-source-note',
+        tr('仅索引 · 这里保存了会话条目，原会话无法从此处续聊。', 'Index only · This entry cannot resume the original session.')));
+      var owner = (snapshot?.bots || []).find(function (bot) { return bot.id === thread.botRef?.id; });
+      if (owner) {
+        if (!page.importedIndexStart || page.importedIndexStart.dataset.botId !== owner.id) {
+          var newThread = button(tr('用此 BOT 新建会话', 'Start a new session with this BOT'), 'ouw-inline-action', function () {
+            var switchSeq = perspectiveSwitchSeq;
+            runCommand('createThread', {
+              botRef: { type: 'BotInstanceRef', id: String(owner.id) },
+              title: tr('新任务会话', 'New task session')
+            }, function (result) {
+              if (switchSeq === perspectiveSwitchSeq && currentPage() === page && result.entity?.id) {
+                taskSessionSourceFilter = 'all';
+                openEntity({ type: 'Thread', id: result.entity.id });
+              }
+              refresh();
+            }, null, newThread);
+          });
+          newThread.dataset.botId = owner.id;
+          newThread.dataset.ouwImportedStartNew = 'true';
+          page.importedIndexStart = newThread;
+        }
+        notice.appendChild(page.importedIndexStart);
+      }
+      page.importedIndexReturn = button(tr('返回搜索结果', 'Back to search results'),
+        'ouw-link-button ouw-vault-history-return', returnToVaultHistorySearch);
+      page.importedIndexReturn.dataset.ouwVaultHistoryReturn = '';
+      page.importedIndexReturn.hidden = true;
+      notice.appendChild(page.importedIndexReturn);
+      page.importedIndexNotice = notice;
+      host.appendChild(notice);
     }
 
     function importedMessageItem(message, identity) {
@@ -14368,6 +14420,7 @@
         page.importedHistoryTimeline = state;
         page.pendingImportedHistoryAnchorMessageId = '';
       }
+      state.indexOnly = isIndexOnlyImportedThread(thread);
       page.body.appendChild(state.node);
       paintImportedHistoryStatus(state);
       if (!state.requested && currentPageKey === page.key && !state.node.closest('[hidden]')) {
@@ -14396,7 +14449,7 @@
         if (state.coverage === 'partial') text += tr(' · 来源记录不完整', ' · Partial source history');
       } else if (state.fallbackCount) text = tr('已保存 ' + state.fallbackCount + ' 条历史摘录', state.fallbackCount + ' saved excerpts');
       else if (state.loading) text = tr('正在读取本地历史…', 'Reading local history…');
-      else text = tr('仅保存会话索引，暂无历史正文。你可以在当前 Bot 开始新的对话。', 'Only the session index is available. You can start a new conversation with this Bot.');
+      else text = tr('暂无可读取的历史正文。', 'No readable history transcript is available.');
       if (state.anchorLocated) text += tr(' · 已定位精确消息', ' · Exact message located');
       if (state.error) text += tr(' · 历史加载失败，可重试。', ' · History could not be loaded. You can retry.');
       if (state.status.textContent !== text) state.status.textContent = text;
@@ -14413,7 +14466,7 @@
       state.newer.setAttribute('aria-disabled', state.loading ? 'true' : 'false');
       state.more.textContent = state.loading && state.loadingDirection === 'older' ? tr('正在加载…', 'Loading…') : state.error && state.errorDirection !== 'newer' ? tr('重试', 'Retry') : tr('加载更早消息', 'Load earlier messages');
       state.newer.textContent = state.loading && state.loadingDirection === 'newer' ? tr('正在加载…', 'Loading…') : state.error && state.errorDirection === 'newer' ? tr('重试较新消息', 'Retry newer messages') : tr('加载较新消息', 'Load newer messages');
-      state.boundary.hidden = !state.coverage && !state.fallbackCount;
+      state.boundary.hidden = state.indexOnly || (!state.coverage && !state.fallbackCount);
     }
 
     function loadImportedHistoryPage(page, state, cursor, direction) {
@@ -14512,7 +14565,7 @@
           state.loading = false;
           paintImportedHistoryStatus(state);
           if (direction === 'initial' && page.vaultTarget && page.vaultTarget.messageId === null && !state.error) {
-            verifyVisibleVaultTarget(page, state, composerLabel);
+            verifyVisibleVaultTarget(page, state, page.importedIndexNotice || composerLabel);
           }
         }
       });
@@ -16233,13 +16286,7 @@
       projectResumeChip.dataset.ouwProjectResumeChip = 'true';
       projectResumeChip.hidden = true;
       top.appendChild(projectResumeChip);
-      vaultReturnButton = button(tr('返回搜索结果', 'Back to search results'), 'ouw-link-button ouw-vault-history-return', function () {
-        var target = currentPage() && currentPage().vaultTarget;
-        if (!target || !target.displayed || !target.canReturn || !bridge.returnVaultHistorySearch) return;
-        Promise.resolve().then(function () { return bridge.returnVaultHistorySearch({ requestId: target.requestId }); }).then(function (reply) {
-          if (!reply || !reply.ok) throw new Error();
-        }).catch(function () { setCommandStatus(tr('来源窗口暂不可用。', 'The original search window is unavailable.'), 'error'); });
-      });
+      vaultReturnButton = button(tr('返回搜索结果', 'Back to search results'), 'ouw-link-button ouw-vault-history-return', returnToVaultHistorySearch);
       vaultReturnButton.dataset.ouwVaultHistoryReturn = '';
       vaultReturnButton.hidden = true;
       top.appendChild(vaultReturnButton);
@@ -16545,6 +16592,12 @@
 
     function syncComposerForPage(page) {
       if (vaultReturnButton) vaultReturnButton.hidden = true;
+      if (page?.ref.type === 'Thread' && isIndexOnlyImportedThread(page.detail?.entity)) {
+        switchComposerThread('');
+        composerHost.hidden = true;
+        syncVaultComposerContext(page);
+        return;
+      }
       if (page && (page.codex || page.ref.type === 'FileRef' || page.ref.type === 'RootBinding')) {
         // File and history pages have no send target. Leave the conversation's
         // draft and caret untouched for when the user returns.
@@ -16615,6 +16668,7 @@
       var actionNode = event && event.currentTarget || composerSend;
       var page = currentPage();
       var entity = page && page.detail && page.detail.entity;
+      if (isIndexOnlyImportedThread(entity)) return;
       var projectId = page && page.ref.type === 'Thread' && entity ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
       var currentChoiceId = threadChoiceOf(entity);
       var selectedChoice = (projectId && projectDispatchSelect && !projectDispatchSelect.hidden && projectDispatchSelect.value)

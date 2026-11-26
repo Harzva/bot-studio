@@ -1518,6 +1518,7 @@ test('refresh() preserves active perspective across failed or in-flight savePref
       renderContext() {},
       renderExperimentTaskSessionsList() {},
       sessionToolsToolbar: null,
+      sessionSourcePicker: null,
       sessionToolsForSidebar() { return document.createElement('section'); },
       sessionToolsPopover: null,
       renderProjectsList() {},
@@ -3439,6 +3440,7 @@ test('Session rows come first while discovery, creation, filters and history con
 
   const host = document.createElement('div');
   const tools = document.createElement('section');
+  const sourcePicker = document.createElement('select');
   const pageHost = document.createElement('div');
   const pageHeader = document.createElement('header');
   const titleNode = document.createElement('h1');
@@ -3488,7 +3490,10 @@ test('Session rows come first while discovery, creation, filters and history con
       projects: [],
       tasks: [],
       bots: [{ id: 'bot-1', name: 'Helper Bot', avatar: 'orbit', color: '#075bff' }],
-      threads: [{ id: 'th-1', title: 'Studio Session 1', kind: 'task', botRef: { type: 'BotInstanceRef', id: 'bot-1' }, updatedAt: 4000 }],
+      threads: [
+        { id: 'th-1', title: 'Studio Session 1', kind: 'task', botRef: { type: 'BotInstanceRef', id: 'bot-1' }, updatedAt: 4000 },
+        { id: 'th-kimi', title: 'Kimi session', kind: 'task', importedSession: { sourceRuntime: 'kimi' } },
+      ],
       memoryProposals: [],
       botWaits: [],
       preferences: prefsObj,
@@ -3533,14 +3538,14 @@ test('Session rows come first while discovery, creation, filters and history con
   vm.runInContext(functions(unified, [
     'el', 'button', 'normalizeRef', 'refKey', 'sectionHeading', 'emptyState', 'prefs', 'codexScopeKey', 'codexHistoryEnabled',
     'experimentNativeStateForScope', 'codexCompositeId', 'taskForThread', 'threadTaskId', 'projectIdForThread',
-    'botTimestamp', 'runtimeIdentity', 'historySourceIdentity', 'historySourceIcon', 'historySpeakerAvatar',
+    'botTimestamp', 'runtimeIdentity', 'sessionOriginIdentity', 'historySourceIdentity', 'historySourceIcon', 'historySpeakerAvatar',
     'codexSidebarSourceLabel', 'experimentThreadExecutor', 'experimentThreadRoleText', 'taskSessionAgent',
     'taskSessionNativeProject', 'taskSessionSourceBucket', 'appendTaskSessionMeta', 'experimentTaskThreadRow',
     'experimentNativeTaskThreadRow', 'appendProjectDiscoveryAction', 'appendProjectRelationshipsAction',
     'renderExperimentNativeStatus', 'renderExperimentTaskSessionsList', 'renderSessionEmptyState',
   ]), ctx);
 
-  ctx.renderExperimentTaskSessionsList(host, tools);
+  ctx.renderExperimentTaskSessionsList(host, tools, sourcePicker);
   assert.equal(host.children[0].dataset.ouwTaskSessionList, 'true', 'With zero local projects, populated session rows still come first');
   assert(tools.querySelector('[data-ouw-action="scan-local"]'), 'Session tools must include project discovery');
   assert(tools.querySelector('[data-ouw-new-project="true"]'), 'Session tools must include create project');
@@ -3550,13 +3555,20 @@ test('Session rows come first while discovery, creation, filters and history con
   assert(host.querySelector('[data-ouw-open-history-sources="true"]'), 'Native status footer must expose browse all history sources button');
   assert(host.querySelector('[data-ouw-refresh-native-sessions="true"]'), 'Native status footer must expose refresh native sessions button');
 
-  const codexChip = tools.querySelector('[data-ouw-source-filter="codex"]');
-  assert(codexChip, 'Codex source filter chip must render when Codex sessions exist');
-  codexChip.events.click[0]();
+  assert.deepEqual(Array.from(sourcePicker.children, item => item.value), ['all', 'codex', 'studio', 'kimi']);
+  sourcePicker.value = 'codex';
+  sourcePicker.onchange();
   const studioRow = host.querySelector('[data-ouw-experiment-task-thread="th-1"]');
   const codexRow = host.querySelector('[data-ouw-experiment-native-task="native-c1"]');
   assert.equal(studioRow.hidden, true, 'Filtering to Codex must hide non-Codex Bot Studio rows');
   assert.equal(codexRow.hidden, false, 'Filtering to Codex must keep native Codex rows visible');
+  const kimiRow = host.querySelector('[data-ouw-experiment-task-thread="th-kimi"]');
+  assert.equal(kimiRow.hidden, true);
+  sourcePicker.value = 'kimi';
+  sourcePicker.onchange();
+  assert.equal(codexRow.hidden, true);
+  assert.equal(kimiRow.hidden, false);
+  assert.equal(studioRow.hidden, true);
 
   ctx.renderSessionEmptyState();
   assert(pageHost.querySelector('[data-ouw-experiment-native-task="native-c1"]'), 'Session empty state quick picker must include native Codex threads');
@@ -3566,7 +3578,7 @@ test('Session rows come first while discovery, creation, filters and history con
   prefsObj.codexHistoryEnabled = false;
   host.replaceChildren();
   tools.replaceChildren();
-  ctx.renderExperimentTaskSessionsList(host, tools);
+  ctx.renderExperimentTaskSessionsList(host, tools, sourcePicker);
   const connectBtn = tools.querySelector('[data-ouw-connect-agent-history="true"]');
   assert(connectBtn, 'When Codex history is opted out, Session tools must expose the connect button');
   assert.equal(host.querySelector('[data-ouw-connect-agent-history="true"]'), null);
