@@ -111,6 +111,8 @@ const { createProjectCollaborationHost } = require('./src/project-collaboration-
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
 const { normalizeGoalSupervision } = require('./src/project-goal-evidence');
 const { createProjectGoalRegressionRunner } = require('./src/project-goal-regression-runner');
+const { makeGoalWorkflowPackage, readGoalWorkflowPackage, writeGoalWorkflowPackage,
+  goalWorkflowDefaults } = require('./src/project-goal-workflow-package');
 const { getSupervisorBotScenarioPreset } = require('./src/supervisor-bot-scenario');
 const { SUPERVISION_ACTIONS } = require('./src/unified-workspace-store');
 const { sha: unifiedDigest, projectAgentSessionThreadId } = require('./src/unified-provenance');
@@ -14643,6 +14645,8 @@ function registerIpc() {
         canAccept: status === 'awaiting_review' && goal.canAccept === true,
         evidence: evidenceView(goal.evidence),
         ...(goal.baselineEvidence ? { baselineEvidence: evidenceView(goal.baselineEvidence) } : {}),
+        ...(goal.workflowPackage?.id === 'botstudio-goal-status-retry' && goal.workflowPackage.version === 1
+          ? { workflowPackage: makeGoalWorkflowPackage() } : {}),
         review: sanitizeGoalReviewForRenderer(goal.review),
         rounds: Array.isArray(goal.rounds) ? goal.rounds.slice(0, 2).filter(item => isPlainObj(item) &&
           Number.isInteger(item.round) && item.round >= 1 && item.round <= 2).map(item => ({
@@ -15295,6 +15299,7 @@ function registerIpc() {
           ...(typeof input.goal === 'string' && input.goal.trim() ? { goal: input.goal.trim().slice(0, 1000) } : {}),
           ...(typeof input.acceptanceCriteria === 'string' && input.acceptanceCriteria.trim() ? { acceptanceCriteria: input.acceptanceCriteria.trim().slice(0, 1000) } : {}),
           ...(typeof input.prompt === 'string' && input.prompt.trim() ? { prompt: input.prompt.trim().slice(0, 8000) } : {}),
+          ...(Object.hasOwn(input, 'workflowPackage') ? { workflowPackage: input.workflowPackage } : {}),
           ...(workerBotId ? { workerBotId } : {}),
           reviewerBotId,
           ...(threadId ? { threadId } : {}),
@@ -15521,6 +15526,33 @@ function registerIpc() {
     setAppTrayEnabled,
     getSupervisorBotScenarioPreset,
     SUPERVISION_ACTIONS,
+  });
+  handle('goal-workflow:package', async (_event, action) => {
+    const filters = [{ name: 'Bot Studio Workflow JSON', extensions: ['json'] }];
+    try {
+      assertExecutionOpen();
+      if (action === 'import') {
+        const picked = await dialog.showOpenDialog(win, { title: uiText('导入 Goal 工作流', 'Import Goal workflow'),
+          properties: ['openFile'], filters });
+        assertExecutionOpen();
+        if (picked.canceled) return { ok: true, canceled: true };
+        const workflowPackage = await readGoalWorkflowPackage(picked.filePaths[0]);
+        return { ok: true, workflowPackage, goal: goalWorkflowDefaults(workflowPackage).goal };
+      }
+      if (action === 'export') {
+        const picked = await dialog.showSaveDialog(win, { title: uiText('导出 Goal 工作流', 'Export Goal workflow'),
+          defaultPath: 'botstudio-goal-status-retry.workflow.json', filters });
+        assertExecutionOpen();
+        if (picked.canceled) return { ok: true, canceled: true };
+        await writeGoalWorkflowPackage(picked.filePath);
+        return { ok: true, workflowPackage: makeGoalWorkflowPackage() };
+      }
+      return { ok: false, code: 'GOAL_WORKFLOW_UNSUPPORTED_ACTION' };
+    } catch (error) {
+      return { ok: false, code: /^GOAL_WORKFLOW_[A-Z_]+$/.test(error?.code || '') ? error.code : 'GOAL_WORKFLOW_FILE_FAILED',
+        message: uiText('工作流文件操作失败。请检查文件版本，或换一个可写位置再试。',
+          'Could not process the workflow file. Check the version or choose another writable folder.') };
+    }
   });
   handle('project-collaboration:enable', async (_event, input) => {
     try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }

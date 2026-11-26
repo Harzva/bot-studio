@@ -1,4 +1,6 @@
 'use strict';
+
+const { normalizeGoalWorkflowPackage, goalWorkflowDefaults } = require('./project-goal-workflow-package');
 // Bounded project watch & personal L1 host adapter.
 // Team spaces route exclusively through TeamAsyncService; personal space uses
 // UnifiedWorkspaceService + WorktreeLifecycleService + Codex App Server + JarvisDeliveryReview (manual L1).
@@ -673,6 +675,7 @@ function createProjectSupervisorHost({
       autoRepair: goal.autoRepair === true, autoRepairUsed: goal.autoRepairUsed === true,
       reviewDiscussion: goal.reviewDiscussion === true,
       rounds: goal.rounds || [],
+      ...(goal.workflowPackage ? { workflowPackage: goal.workflowPackage } : {}),
       outcome: unknown ? 'unknown' : goal.evidence?.status || null,
       canStop: Boolean(active && lease.status === 'active' && !['stopping', 'stopped'].includes(goal.status)),
       canContinue: Boolean(active?.continueRound && !unknown && goal.status === 'needs_user'),
@@ -783,6 +786,7 @@ function createProjectSupervisorHost({
     awaitCompletion = true,
     watchAction = null,
     goalSupervision: rawGoalSupervision,
+    workflowPackage: rawWorkflowPackage,
     operationId = null,
   } = {}) {
     assertOpen();
@@ -802,6 +806,14 @@ function createProjectSupervisorHost({
     const lifecycle = ensureWorktreeLifecycle(workspace);
     const goalSpec = normalizeGoalSupervision(rawGoalSupervision);
     const regression = goalSpec?.check.kind === 'regression';
+    const workflowPackage = rawWorkflowPackage === undefined ? null : normalizeGoalWorkflowPackage(rawWorkflowPackage);
+    if (workflowPackage) {
+      const defaults = goalWorkflowDefaults(workflowPackage);
+      if (!regression || goalSpec.check.checkId !== defaults.check.checkId || taskId) {
+        fail('GOAL_SUPERVISION_INVALID', '请为工作流创建新的隔离 Goal 并使用其登记的回归检查。');
+      }
+      ({ goal, prompt, acceptanceCriteria } = defaults);
+    }
     const projectRoot = goalSpec ? goalRoot(workspace, projectId) : resolveProjectRepoRoot(workspace, 'personal', projectId);
     const { rootId, repoPath } = projectRoot;
     const goalBot = goalSpec && goalSupervisor(workspace, goalSpec.supervisorBotId);
@@ -958,6 +970,7 @@ function createProjectSupervisorHost({
     const lease = leaseResult.lease;
     const initialGoal = goalSpec && {
       ...goalSpec, status: 'running', round: 1, maxRounds: regression ? 1 : GOAL_MAX_ROUNDS,
+      ...(workflowPackage ? { workflowPackage } : {}),
       roundTrigger: 'initial', autoRepairUsed: false,
       workerBotId: resolvedWorkerBotId, workerKind, deadlineAt: now() + GOAL_DEADLINE_MS,
       rootIdentity: projectRoot.identity, supervisorApiIdentity: hash(goalApi),

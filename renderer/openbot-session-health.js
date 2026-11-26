@@ -732,8 +732,10 @@
     }
 
     function firstInvalidGoalField(ctx, draft) {
-      if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId; })) return 'workerBotId';
+      var regression = draft.checkKind === 'regression';
+      if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId && (!regression || bot.kind === 'codex'); })) return 'workerBotId';
       if (!goalSupervisors().some(function (bot) { return bot.id === draft.supervisorBotId; })) return 'supervisorBotId';
+      if (regression) return null;
       var encoder = typeof root.TextEncoder === 'function' ? new root.TextEncoder() : null;
       if (!draft.file.trim() || encoder && encoder.encode(draft.file.trim()).length > 180) return 'file';
       if (!draft.contains.trim() || encoder && encoder.encode(draft.contains).length > 1000) return 'contains';
@@ -741,7 +743,7 @@
     }
 
     async function dispatchWorktreeL1() {
-      if (state.dispatchBusy || !bridge || typeof bridge.worktreeL1Dispatch !== 'function') return null;
+      if (state.dispatchBusy || state.goalDraft?.fileActionBusy || !bridge || typeof bridge.worktreeL1Dispatch !== 'function') return null;
       var ctx = resolveCtx();
       if (state.contextKey !== computeContextKey(ctx) || state.worktreeReadFailed) return null;
       if (ctx.spaceId !== 'personal' || !ctx.projectId) {
@@ -779,10 +781,13 @@
           projectId: ctx.projectId,
           ...(draft ? {
             workerBotId: draft.workerBotId,
+            ...(draft.workflowPackage ? { workflowPackage: draft.workflowPackage } : {}),
             goalSupervision: {
               supervisorBotId: draft.supervisorBotId,
-              check: { file: draft.file.trim(), contains: draft.contains },
-              autoRepair: draft.autoRepair === true,
+              check: draft.checkKind === 'regression'
+                ? { kind: 'regression', checkId: 'goal-status-retry' }
+                : { file: draft.file.trim(), contains: draft.contains },
+              autoRepair: draft.checkKind !== 'regression' && draft.autoRepair === true,
               reviewDiscussion: draft.reviewDiscussion === true
             }
           } : {
@@ -914,9 +919,12 @@
     }
 
     function renderGoalFields(ctx, parent, draft) {
+      var regression = draft.checkKind === 'regression';
       var hint = el(doc, 'p', 'ob-sh-usage-line', tr(
-        '宿主在隔离工作树检查证据文件。默认由你决定是否继续下一轮。',
-        'The host checks the evidence file in the isolated worktree. By default, you decide whether to start the next round.'));
+        regression ? '宿主先复现基线失败，再对候选运行同一个浏览器测试。这一检查仅适用于 Bot Studio 源码和本机 Codex。'
+          : '宿主在隔离工作树检查证据文件。默认由你决定是否继续下一轮。',
+        regression ? 'The host reproduces the baseline failure and runs the same browser test on the candidate. This check requires the Bot Studio source and local Codex.'
+          : 'The host checks the evidence file in the isolated worktree. By default, you decide whether to start the next round.'));
       hint.id = 'ob-sh-goal-hint';
       parent.appendChild(hint);
       var fields = el(doc, 'div', 'ob-sh-meta-grid');
@@ -928,9 +936,11 @@
         control.dataset.shGoalField = key;
         control.setAttribute('aria-describedby', hint.id);
         if (choices) {
-          var emptyOption = el(doc, 'option', '', tr('请选择', 'Choose…'));
-          emptyOption.value = '';
-          control.appendChild(emptyOption);
+          if (key !== 'checkKind') {
+            var emptyOption = el(doc, 'option', '', tr('请选择', 'Choose…'));
+            emptyOption.value = '';
+            control.appendChild(emptyOption);
+          }
           choices.forEach(function (bot) {
             var kind = key === 'workerBotId' ? goalWorkerKindLabel(bot.kind) : '';
             var option = el(doc, 'option', '', (bot.name || bot.id) + (kind ? ' · ' + kind : ''));
@@ -949,13 +959,76 @@
         fields.appendChild(label);
         return control;
       }
-      var workers = goalWorkers(ctx);
+      var checks = [
+        { id: 'literal', name: tr('文件包含文字', 'File contains text') },
+        { id: 'regression', name: tr('Goal 状态恢复回归', 'Goal status recovery regression') }
+      ];
+      var checkControl = field('checkKind', tr('验收方式', 'Acceptance check'), checks);
+      checkControl.addEventListener('change', function () {
+        if (draft.checkKind === 'literal') draft.workflowPackage = null;
+        if (draft.checkKind === 'regression' && !goalWorkers(ctx).some(function (bot) {
+          return bot.id === draft.workerBotId && bot.kind === 'codex';
+        })) draft.workerBotId = '';
+        render();
+        mountNode?.querySelector('[data-sh-goal-field="checkKind"]')?.focus?.();
+      });
+      var workers = goalWorkers(ctx).filter(function (bot) { return !regression || bot.kind === 'codex'; });
       var supervisors = goalSupervisors();
       var workerControl = field('workerBotId', tr('执行 Bot', 'Worker Bot'), workers);
       field('supervisorBotId', tr('监督 Bot', 'Supervising Bot'), supervisors);
-      field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
-      field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
+      if (!regression) {
+        field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
+        field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
+      }
       parent.appendChild(fields);
+      if (typeof bridge?.goalWorkflowPackage === 'function') {
+        var fileActions = el(doc, 'div', 'ob-sh-actions');
+        function addPackageButton(action, label) {
+          var button = el(doc, 'button', 'ob-sh-btn', label);
+          button.type = 'button';
+          button.disabled = state.dispatchBusy || draft.fileActionBusy === true;
+          button.dataset.shAction = 'goal-workflow-' + action;
+          button.addEventListener('click', async function () {
+            if (!isCurrentContext(ctx) || state.goalDraft !== draft || draft.fileActionBusy || state.dispatchBusy || state.worktreeReadFailed) return;
+            draft.fileActionBusy = true;
+            clearError();
+            render();
+            var fallback = tr('工作流文件操作失败。请检查文件版本，或换一个可写位置再试。',
+              'Could not process the workflow file. Check the version or choose another writable folder.');
+            try {
+              var result = await bridge.goalWorkflowPackage(action);
+              if (!isCurrentContext(ctx) || state.goalDraft !== draft || state.worktreeReadFailed) return;
+              if (!result?.ok) { setError(normalizeErrorPayload(result, fallback)); return; }
+              if (result.canceled) return;
+              if (action === 'import') {
+                draft.workflowPackage = result.workflowPackage;
+                draft.checkKind = 'regression';
+                if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId && bot.kind === 'codex'; })) draft.workerBotId = '';
+                state.dispatchGoal = result.goal;
+              } else {
+                onToast(tr('已导出 Goal 工作流。', 'Goal workflow exported.'));
+              }
+            } catch (error) {
+              if (isCurrentContext(ctx) && state.goalDraft === draft) setError(normalizeErrorPayload(error, fallback));
+            } finally {
+              draft.fileActionBusy = false;
+              if (isCurrentContext(ctx) && state.goalDraft === draft) {
+                render();
+                mountNode?.querySelector('[data-sh-action="goal-workflow-' + action + '"]')?.focus?.();
+              }
+            }
+          });
+          fileActions.appendChild(button);
+        }
+        addPackageButton('import', tr('导入工作流', 'Import workflow'));
+        addPackageButton('export', tr('导出自回归工作流', 'Export regression workflow'));
+        parent.appendChild(fileActions);
+      }
+      if (draft.workflowPackage) {
+        parent.appendChild(el(doc, 'p', 'ob-sh-usage-line',
+          tr('已导入 Bot Studio 自回归工作流 v1。请选择本机执行与监督 Bot。完成后将测试回执交给 agy 独立验收。',
+            'Bot Studio self-regression workflow v1 imported. Choose local worker and supervising Bots. Send the finished test receipt to agy for independent acceptance.')));
+      }
 
       var dshHint = el(doc, 'p', 'ob-sh-usage-line ob-sh-goal-worker-note', tr(
         '所选 DSH Bot 可能将你批准的 UTF-8 证据文件内容发送给执行模型。它的读取与写入工具仅可访问该文件。',
@@ -988,7 +1061,7 @@
         policy.appendChild(description);
         parent.appendChild(policy);
       }
-      option('autoRepair', tr('允许自动修复一次', 'Allow one automatic repair'), 'ob-sh-goal-auto-repair-hint', tr(
+      if (!regression) option('autoRepair', tr('允许自动修复一次', 'Allow one automatic repair'), 'ob-sh-goal-auto-repair-hint', tr(
         '宿主证据检查失败且监督 Bot 明确建议继续时，可在原工作树自动修复。额度 1 次，采纳仍需你确认。',
         'When the host evidence check fails and the supervising Bot explicitly recommends another round, repair can run in the same worktree. One automatic round is allowed. You still confirm acceptance.'));
       option('reviewDiscussion', tr('启用复核讨论', 'Enable review discussion'), 'ob-sh-goal-discussion-hint', tr(
@@ -1076,6 +1149,7 @@
         var dInput = el(doc, 'input', 'ob-sh-input');
         dInput.type = 'text';
         dInput.value = state.dispatchGoal;
+        dInput.readOnly = !!state.goalDraft?.workflowPackage;
         dInput.disabled = !!state.goalDraft && state.dispatchBusy;
         dInput.dataset.shGoalField = 'task';
         dInput.setAttribute('aria-label', tr('任务目标', 'Task goal'));
@@ -1088,7 +1162,7 @@
           state.dispatchBusy ? tr('执行中…', 'Running…') : draft ? tr('开始目标监督', 'Start goal supervision')
             : tr('在隔离 worktree 执行', 'Run in worktree'));
         runBtn.type = 'button';
-        runBtn.disabled = state.dispatchBusy;
+        runBtn.disabled = state.dispatchBusy || draft?.fileActionBusy === true;
         runBtn.dataset.shAction = 'worktree-dispatch';
         runBtn.addEventListener('click', function () { void dispatchWorktreeL1(); });
         dCard.appendChild(dForm);
@@ -1099,10 +1173,10 @@
           goalToggle.type = 'checkbox';
           goalToggle.dataset.shGoalField = 'toggle';
           goalToggle.checked = !!draft;
-          goalToggle.disabled = state.dispatchBusy;
+          goalToggle.disabled = state.dispatchBusy || draft?.fileActionBusy === true;
           goalToggle.addEventListener('change', function () {
             state.goalDraft = goalToggle.checked ? {
-              workerBotId: '', supervisorBotId: '', file: '', contains: '', autoRepair: false, reviewDiscussion: false
+              workerBotId: '', supervisorBotId: '', checkKind: 'literal', file: '', contains: '', autoRepair: false, reviewDiscussion: false
             } : null;
             render();
           });
@@ -1182,10 +1256,25 @@
               addMeta('SHA-256', goal.evidence.sha256, true);
             }
           }
+          if (goal.baselineEvidence) {
+            addMeta(tr('基线回归', 'Baseline regression'), goalEvidenceLabel(goal.baselineEvidence), false);
+            if (isInspected && goal.baselineEvidence.sha256) {
+              addMeta(tr('基线 SHA-256', 'Baseline SHA-256'), goal.baselineEvidence.sha256, true);
+            }
+          }
+          if (goal.workflowPackage) {
+            addMeta(tr('工作流', 'Workflow'), tr('Bot Studio 自回归 v1 · 独立验收 agy',
+              'Bot Studio self-regression v1 · agy independent acceptance'), false);
+          }
         }
 
         var verifier = delivery.verifierReceipt;
-        if (verifier) {
+        if (goal?.evidence?.kind === 'regression') {
+          addMeta(tr('宿主回归测试', 'Host regression test'), goalEvidenceLabel(goal.evidence), false);
+          if (isInspected && goal.evidence.report?.driverSha256) {
+            addMeta(tr('测试 SHA-256', 'Test SHA-256'), goal.evidence.report.driverSha256, true);
+          }
+        } else if (verifier) {
           var vPassed = verifier.passed === true || verifier.ok === true || verifier.verifierOk === true;
           var vFailed = !vPassed && (verifier.passed === false || verifier.ok === false || verifier.verifierOk === false);
           var vLabel = goal && (verifier.checksCount === 0 || Array.isArray(verifier.checks) && !verifier.checks.length)

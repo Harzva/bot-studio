@@ -28,6 +28,8 @@ const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot �
   openbot workbench list <botId>        读取指定 Bot 的工作台面板与动作
   openbot workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
   openbot workbench status <requestId>  按原请求 ID 查询动作回执
+  openbot workflow export               将自回归流程包导出为 JSON
+  openbot workflow import --stdin       校验流程包并输出规范化 JSON
   openbot publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
   openbot benchmark status              查看能力基准与真实轮次状态计数
   openbot benchmark run [--capability webgen|appgen|mediaops]
@@ -133,6 +135,47 @@ function readStdinJson() {
   catch { fail('无法读取 stdin JSON。'); }
   if (length === bytes.length) fail('workbench JSON 输入超过 32 KiB。');
   try { return JSON.parse(bytes.toString('utf8', 0, length)); } catch { fail('workbench JSON 输入不是有效 JSON。'); }
+}
+
+function workflowCommand(argv) {
+  const args = argv.filter(arg => arg !== '--json');
+  const exporting = args.length === 1 && args[0] === 'export';
+  const importing = args.length === 2 && args[0] === 'import' && args[1] === '--stdin';
+  if (!exporting && !importing) fail('用法：openbot workflow export 或 openbot workflow import --stdin。');
+
+  // The installed CLI is unpacked, but its shared package contract remains in ASAR.
+  const unpacked = path.dirname(__dirname);
+  if (!process.versions.electron && path.basename(unpacked) === 'app.asar.unpacked') {
+    const resources = path.dirname(unpacked);
+    const macos = path.resolve(resources, '..', 'MacOS');
+    const binary = ['Bot Studio', 'OpenBot'].map(name => path.join(macos, name)).find(file => fs.existsSync(file));
+    const archive = path.join(resources, 'app.asar');
+    if (!binary || !fs.existsSync(archive)) fail('找不到安装包中的工作流组件。', 4);
+    const { spawnSync } = require('node:child_process');
+    const result = spawnSync(binary, [path.join(archive, 'bin', 'openbot'), 'workflow', ...args], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit',
+    });
+    if (result.error || result.status === null) fail('无法启动安装包中的工作流组件。', 4);
+    process.exitCode = result.status;
+    return;
+  }
+
+  const { makeGoalWorkflowPackage, parseGoalWorkflowPackage, MAX_GOAL_WORKFLOW_PACKAGE_BYTES } =
+    require('../src/project-goal-workflow-package');
+  if (exporting) return process.stdout.write(JSON.stringify(makeGoalWorkflowPackage(), null, 2) + '\n');
+  if (process.stdin.isTTY) fail('请从文件或管道提供工作流 JSON。');
+  const bytes = Buffer.alloc(MAX_GOAL_WORKFLOW_PACKAGE_BYTES + 1);
+  let size = 0;
+  try {
+    while (size < bytes.length) {
+      const count = fs.readSync(0, bytes, size, bytes.length - size, null);
+      if (!count) break;
+      size += count;
+    }
+  } catch {
+    fail('无法从 stdin 读取工作流 JSON。');
+  }
+  return process.stdout.write(JSON.stringify(parseGoalWorkflowPackage(bytes.subarray(0, size)), null, 2) + '\n');
 }
 
 function strictWorkbenchRequest(input) {
@@ -329,9 +372,13 @@ async function main() {
   // Validate the command name before touching the bridge, so an unknown
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
-  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication']);
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow']);
   if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
   const rest = argv.slice(index + 1);
+  if (command === 'workflow') {
+    if (argv.slice(0, index).some(arg => arg !== '--json')) fail('工作流导入导出只支持全局 --json。');
+    return workflowCommand(rest);
+  }
   if (command === 'benchmark' && argv.filter(arg => arg === '--home').length > 1) fail('benchmark 的 --home 不能重复。');
   if (command === 'workbench' && argv.filter(arg => arg === '--home').length > 1) fail('workbench 的 --home 不能重复。');
   // Benchmark syntax and receipt files are validated before bridge discovery,
