@@ -314,8 +314,9 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   oldPage = watch(await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'source Vault renderer'));
   oldPage.setDefaultTimeout(15000);
   oldRoster = (await loadRoster(oldPage)).bots.map(bot => bot.id);
-  const sourceSwitcher = oldPage.locator('#btn-studio-vault');
-  await until(async () => (await sourceSwitcher.textContent()).trim() === '源资料库', 'current Vault shown beside Bots');
+  const sourceSwitcher = oldPage.locator('#app-rail #btn-studio-vault');
+  await until(async () => (await sourceSwitcher.getAttribute('aria-label'))?.endsWith(' · 源资料库'), 'current Vault named on the rail');
+  assert.equal(await oldPage.locator('#sidebar [aria-controls="studio-vault-dialog"]').count(), 0);
   await sourceSwitcher.focus();
   await oldPage.keyboard.press('Alt+Shift+KeyV');
   const vaultSearch = oldPage.locator('#studio-vault-search');
@@ -457,8 +458,9 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   assert.equal(await vaultSearch.evaluate(field => field === document.activeElement), true);
   await vaultSearch.press('Enter');
   const restarted = await attachChild(1);
-  await until(async () => (await restarted.locator('#btn-studio-vault').textContent()).trim() === title, 'target Vault identity shown');
-  assert.equal((await sourceSwitcher.textContent()).trim(), '源资料库');
+  const targetSwitcher = restarted.locator('#app-rail #btn-studio-vault');
+  await until(async () => (await targetSwitcher.getAttribute('aria-label'))?.endsWith(' · ' + title), 'target Vault identity shown');
+  assert.match(await sourceSwitcher.getAttribute('aria-label'), / · 源资料库$/);
   await restarted.locator('#btn-studio-vault').click();
   await restarted.locator('[data-studio-vault-id="' + vaultId + '"][aria-current="true"]').waitFor();
   await restarted.screenshot({ path: path.join(evidence, '08-vault-switcher-light.png'), animations: 'disabled' });

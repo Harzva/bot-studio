@@ -31,7 +31,7 @@ async function openRail(browser, { fallback = false } = {}) {
     document.documentElement.dataset.theme = 'light';
     const tip = document.querySelector('#sidebar-entry-tooltip');
     if (forceFallback) Object.defineProperty(tip, 'popover', { value: 'manual' });
-    const vault = document.querySelector('#btn-studio-vault-rail');
+    const vault = document.querySelector('#app-rail #btn-studio-vault');
     vault.hidden = false;
     vault.title = '切换资料库 · 工程资料库 (⌥⇧V)';
     vault.setAttribute('aria-label', '切换资料库 · 工程资料库');
@@ -64,7 +64,7 @@ test('sidebar tooltip follows the pointer and keyboard, describes the current ac
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const tip = page.locator('#sidebar-entry-tooltip');
-  const vault = page.locator('#btn-studio-vault-rail');
+  const vault = page.locator('#app-rail #btn-studio-vault');
 
   assert.equal(await tip.isHidden(), true);
   await vault.hover();
@@ -85,8 +85,7 @@ test('sidebar tooltip follows the pointer and keyboard, describes the current ac
   assert.equal(await vault.getAttribute('title'), '切换资料库 · 工程资料库 (⌥⇧V)');
   assert.equal(await vault.getAttribute('aria-expanded'), 'false', 'tooltip visibility does not overwrite the Vault dialog state');
 
-  const customize = page.locator('#btn-rail-customize');
-  await customize.focus();
+  await page.locator('#btn-rail-jarvis').focus();
   await page.keyboard.press('Tab');
   await tip.waitFor({ state: 'visible' });
   assert.equal(await vault.evaluate(button => button === document.activeElement), true);
@@ -142,7 +141,7 @@ test('the same tooltip stays within narrow windows when hint popovers are unavai
   const page = await openRail(browser, { fallback: true });
   await page.setViewportSize({ width: 340, height: 490 });
   const tip = page.locator('#sidebar-entry-tooltip');
-  const vault = page.locator('#btn-studio-vault-rail');
+  const vault = page.locator('#app-rail #btn-studio-vault');
   await vault.evaluate(button => {
     button.title = '切换资料库 · ' + '长名称'.repeat(35) + ' (⌥⇧V)';
   });

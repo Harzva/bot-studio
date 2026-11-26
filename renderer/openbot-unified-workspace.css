@@ -850,30 +850,43 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list,
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list:empty { display:none!important; }
 
-/* Session sidebar: discovery bar, agent source filters, and native status footer actions */
-.ouw-session-discovery-bar,
+/* Session tools open beside the app rail without moving the list. */
+.ouw-session-tools:popover-open {
+  position:fixed;
+  inset:auto;
+  top:clamp(8px, anchor(top, 56px), max(8px, calc(100dvh - 360px)));
+  left:calc(anchor(right, 47px) + 8px);
+  display:grid;
+  gap:10px;
+  width:min(310px, calc(100vw - 65px));
+  max-height:min(352px, calc(100dvh - 16px));
+  margin:0;
+  padding:12px;
+  overflow:auto;
+  border:1px solid var(--border-soft,var(--border,#e1e2e5));
+  border-radius:10px;
+  background:var(--bg-panel,#fff);
+  color:var(--text,#25272b);
+  box-shadow:0 8px 28px rgba(0,0,0,.14);
+}
+.ouw-session-tools-title { margin:0; font-size:13px; font-weight:600; }
+#app-rail #sidebar-bot-tools > #btn-session-tools[hidden] { display:none; }
+#app-rail #sidebar-bot-tools > #btn-session-tools.is-filtered { color:var(--accent); }
+#app-rail #sidebar-bot-tools > #btn-session-tools:has(+ .ouw-session-tools:popover-open) { background:var(--bg-hover); }
 .ouw-session-history-connect {
   display:flex;
   flex-direction:column;
   gap:6px;
-  margin:4px 2px 6px;
-  padding:8px 9px;
-  border:1px solid var(--border-soft,var(--border,#e1e2e5));
-  border-radius:8px;
-  background:var(--bg-panel,#fff);
+  padding-top:8px;
+  border-top:1px solid var(--border-soft,var(--border,#e1e2e5));
 }
 .ouw-session-discovery-note {
   color:var(--text-2,#666a72);
   font-size:11px;
   line-height:1.4;
 }
-.ouw-session-discovery-actions {
-  display:flex;
-  flex-wrap:wrap;
-  gap:6px;
-}
-.ouw-session-discovery-actions > .ouw-inline-action,
 .ouw-session-history-connect > .ouw-inline-action {
+  align-self:flex-start;
   margin:0;
   padding:4px 8px;
   font-size:11px;
@@ -881,16 +894,10 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
 .ouw-session-source-filters {
   display:flex;
   align-items:center;
-  flex-wrap:nowrap;
+  flex-wrap:wrap;
   gap:4px;
   min-width:0;
-  margin:2px 2px 5px;
-  padding:2px 0;
-  overflow-x:auto;
-  overflow-y:hidden;
-  scrollbar-width:none;
 }
-.ouw-session-source-filters::-webkit-scrollbar { display:none; }
 .ouw-session-source-chip {
   flex:0 0 auto;
   min-height:24px;
@@ -3313,19 +3320,16 @@ details[open] > :is(summary.ouw-quiet-action,.ouw-project-folder-heading,.ouw-pr
   display:flex;
   align-items:center;
   flex-wrap:wrap;
-  justify-content:flex-end;
-  gap:2px;
+  gap:4px;
   max-inline-size:100%;
   min-inline-size:0;
-  margin-inline-start:auto;
 }
-.ouw-list-heading-row:has(> .ouw-task-session-controls) > .ouw-section-heading { padding-block:0; }
 .ouw-task-session-controls select {
   flex:0 1 auto;
   min-inline-size:0;
   min-block-size:28px;
-  padding-inline:5px 2px;
-  border:1px solid transparent;
+  padding-inline:6px;
+  border:1px solid var(--border-soft,var(--border,#e1e2e5));
   border-radius:6px;
   color:var(--text-2,#62646b);
   background:transparent;
@@ -3334,18 +3338,6 @@ details[open] > :is(summary.ouw-quiet-action,.ouw-project-folder-heading,.ouw-pr
 }
 .ouw-task-session-controls > :is(select,button):hover { background:var(--bg-hover,#e9eaec); color:var(--text,#25272b); }
 .ouw-task-session-controls > :is(select,button):focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:-2px; }
-.ouw-task-session-sort { inline-size:auto; max-inline-size:68px; }
-.ouw-task-session-project-jump { inline-size:auto; max-inline-size:58px; }
-.ouw-task-session-controls [data-ouw-new-task-thread] {
-  display:grid;
-  place-items:center;
-  min-inline-size:27px;
-  min-block-size:27px;
-  padding:0 5px;
-  border-radius:6px;
-  font-size:16px;
-  line-height:1;
-}
 [data-ouw-task-session-list] { display:grid; gap:1px; min-inline-size:0; margin-block-start:4px; }
 [data-ouw-task-session-list] .ouw-task-session-item { min-inline-size:0; }
 [data-ouw-task-session-list] :is(.ouw-task-session-item.ouw-row,.ouw-task-session-item > .ouw-row) {

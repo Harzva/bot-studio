@@ -411,6 +411,8 @@
     var sessionFilesLastTabContext = '';
     var taskSessionSort = 'agent';
     var taskSessionSourceFilter = 'all';
+    var sessionToolsButton = null;
+    var sessionToolsPopover = null;
     var experimentSectionExpanded = Object.create(null);
     var experimentNativeState = {
       scopeKey: '', epoch: 0, loading: false, loaded: false, error: '', sources: [], items: [], total: 0, partial: false, warnings: []
@@ -3035,15 +3037,41 @@
       }
     }
 
-    function markSidebarFocusTargets() {
+    function markSidebarFocusTargets(host) {
       var counts = Object.create(null);
-      listMount.querySelectorAll('button, input, select, summary, [tabindex]').forEach(function (node) {
+      host.querySelectorAll('button, input, select, summary, [tabindex]').forEach(function (node) {
         var owner = node.closest('[data-ouw-row-ref], [data-ouw-root-id], [data-ouw-project-id]');
         var identity = owner && (owner.dataset.ouwRowRef || owner.dataset.ouwRootId || owner.dataset.ouwProjectId) || '';
         var key = identity + ':' + (node.dataset.ouwFocusIdentity || node.id || node.getAttribute('aria-label') || node.getAttribute('title') || node.className + ':' + node.textContent);
         counts[key] = (counts[key] || 0) + 1;
         node.dataset.ouwFocusKey = key + ':' + counts[key];
       });
+    }
+
+    function syncSessionTools() {
+      var perspective = document.querySelector('#sidebar-bot-tools > #btn-workspace-perspective');
+      if (!perspective) return;
+      var visible = view === 'projects' && !!snapshot;
+      if (visible && !sessionToolsButton) {
+        var label = tr('会话工具', 'Session tools');
+        sessionToolsButton = button('', '', null, label);
+        sessionToolsButton.id = 'btn-session-tools';
+        sessionToolsButton.setAttribute('aria-label', label);
+        sessionToolsButton.setAttribute('popovertarget', 'ouw-session-tools');
+        sessionToolsButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10m4 0h2M4 12h3m4 0h9M4 18h8m4 0h4"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>';
+        sessionToolsPopover = el('section', 'ouw-session-tools');
+        sessionToolsPopover.id = 'ouw-session-tools';
+        sessionToolsPopover.setAttribute('popover', 'auto');
+        sessionToolsPopover.setAttribute('aria-label', label);
+        perspective.after(sessionToolsButton, sessionToolsPopover);
+      }
+      if (!sessionToolsButton) return;
+      if (!visible) closeSessionTools();
+      sessionToolsButton.hidden = !visible;
+    }
+
+    function closeSessionTools() {
+      if (sessionToolsPopover?.matches(':popover-open')) sessionToolsPopover.hidePopover();
     }
 
     function renderSidebar() {
@@ -3072,6 +3100,7 @@
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
       var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
       setSwitcherState();
+      syncSessionTools();
       if (lastNotifiedView !== view) {
         lastNotifiedView = view;
         try { onViewChange(view, { experiment: experimentEnabled() }); } catch (error) {}
@@ -3141,7 +3170,19 @@
       }
       // The host's Bot list already supplies selection, avatars and primary
       // ordering. Keep this shared navigation free of a second Bot summary.
-      if (view === 'projects') renderExperimentTaskSessionsList(listMount);
+      if (view === 'projects') {
+        var previousToolFocus = sessionToolsPopover?.contains(activeElement) && activeElement.dataset.ouwFocusKey;
+        var tools = sessionToolsPopover || el('section', 'ouw-session-tools');
+        tools.replaceChildren(el('h2', 'ouw-session-tools-title', tr('会话工具', 'Session tools')));
+        renderExperimentTaskSessionsList(listMount, tools);
+        markSidebarFocusTargets(tools);
+        if (previousToolFocus && tools.matches(':popover-open')) {
+          var tool = Array.from(tools.querySelectorAll('[data-ouw-focus-key]')).find(function (node) {
+            return node.dataset.ouwFocusKey === previousToolFocus;
+          });
+          (tool && !tool.disabled ? tool : tools.querySelector('select'))?.focus({ preventScroll: true });
+        }
+      }
       else if (view === 'files') renderFilesList(listMount);
       if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus()) {
         var footer = el('div', 'ouw-inline-status');
@@ -3157,7 +3198,7 @@
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
         }
       }
-      markSidebarFocusTargets();
+      markSidebarFocusTargets(listMount);
       if (focusKey && !restoreSearchFocus) {
         var replacement = Array.from(listMount.querySelectorAll('[data-ouw-focus-key]')).find(function (node) { return node.dataset.ouwFocusKey === focusKey; });
         if (replacement) replacement.focus({ preventScroll: true });
@@ -4003,7 +4044,7 @@
       return { key: 'studio', label: tr('Bot Studio', 'Bot Studio') };
     }
 
-    function renderExperimentTaskSessionsList(host) {
+    function renderExperimentTaskSessionsList(host, tools) {
       var projects = new Map((snapshot.projects || []).map(function (project) {
         return [String(project.id), { key: String(project.id), name: safeName(project) }];
       }));
@@ -4053,8 +4094,6 @@
           botTimestamp(item.thread.updatedAt || item.thread.createdAt), bucket);
       });
 
-      var titleRow = el('div', 'ouw-list-heading-row');
-      titleRow.appendChild(sectionHeading(tr('任务会话', 'Sessions')));
       var actions = el('div', 'ouw-task-session-controls');
       var list = el('div', 'ouw-task-session-list');
       list.dataset.ouwTaskSessionList = 'true';
@@ -4112,26 +4151,30 @@
         openProject.addEventListener('change', function () {
           var projectId = openProject.value;
           openProject.value = '';
-          if (projects.has(projectId)) openProjectIsolatedThread(projectId, openProject);
+          if (projects.has(projectId)) {
+            closeSessionTools();
+            openProjectIsolatedThread(projectId);
+          }
         });
         actions.appendChild(openProject);
       }
       appendProjectDiscoveryAction(actions);
       appendProjectRelationshipsAction(actions);
-      var newProjectLabel = tr('项目+', 'Project +');
-      var newProjectAction = button(newProjectLabel, 'ouw-small-action', openCreateProjectForm, tr('新建工程', 'Create project'));
+      var newProjectAction = button(tr('新建工程', 'Create project'), 'ouw-small-action', openCreateProjectForm);
       newProjectAction.dataset.ouwNewProject = 'true';
       actions.appendChild(newProjectAction);
       var newSessionLabel = tr('新建任务会话', 'New task session');
-      var newThreadAction = button('+', 'ouw-small-action', openCreateThreadForm, newSessionLabel);
+      var newThreadAction = button(newSessionLabel, 'ouw-small-action', openCreateThreadForm);
       newThreadAction.dataset.ouwNewTaskThread = 'true';
-      newThreadAction.setAttribute('aria-label', newSessionLabel);
       actions.appendChild(newThreadAction);
-      titleRow.appendChild(actions);
-      host.appendChild(titleRow);
+      Array.from(actions.querySelectorAll('button')).forEach(function (action) {
+        action.addEventListener('click', closeSessionTools, true);
+      });
+      tools.appendChild(actions);
 
       if (collaborationOpen) {
         var overviewBtn = button(tr('空间总览', 'Space overview'), 'ouw-collab-overview', function () {
+          closeSessionTools();
           onSelectCollaborationProject('');
         }, tr('在工程协作中查看全部工程与 BOT', 'View all projects and BOTs in project collaboration'));
         overviewBtn.dataset.ouwCollabOverview = 'true';
@@ -4139,23 +4182,7 @@
           overviewBtn.classList.add('is-collab-current');
           overviewBtn.setAttribute('aria-current', 'page');
         }
-        host.appendChild(overviewBtn);
-      }
-
-      if (current && current.spaceId === 'personal' && !projects.size) {
-        var discoveryBar = el('div', 'ouw-session-discovery-bar');
-        discoveryBar.dataset.ouwSessionDiscovery = 'true';
-        discoveryBar.appendChild(el('span', 'ouw-session-discovery-note',
-          tr('尚未导入本机工程', 'No local projects imported yet')));
-        var discoveryActions = el('div', 'ouw-session-discovery-actions');
-        var scanBtn = button(tr('扫描本机发现工程', 'Scan & discover projects'), 'ouw-inline-action', openLocalDiscovery);
-        scanBtn.dataset.ouwAction = 'scan-local-banner';
-        discoveryActions.appendChild(scanBtn);
-        var createProjBtn = button(tr('新建工程', 'New project'), 'ouw-inline-action', openCreateProjectForm);
-        createProjBtn.dataset.ouwAction = 'new-project-banner';
-        discoveryActions.appendChild(createProjBtn);
-        discoveryBar.appendChild(discoveryActions);
-        host.appendChild(discoveryBar);
+        tools.appendChild(overviewBtn);
       }
 
       if (current && current.spaceId === 'personal' && !codexHistoryEnabled()) {
@@ -4167,7 +4194,7 @@
         connectBtn.dataset.ouwConnectAgentHistory = 'true';
         connectBtn.disabled = codexHistoryPreferenceBusy;
         connectBox.appendChild(connectBtn);
-        host.appendChild(connectBox);
+        tools.appendChild(connectBox);
       }
 
       if (taskSessionSourceFilter !== 'all' && !bucketCounts.has(taskSessionSourceFilter)) {
@@ -4182,6 +4209,15 @@
       });
       var filterBar = null;
       function applySourceFilter() {
+        var selectedSource = bucketCounts.get(taskSessionSourceFilter);
+        var invoker = tools.previousElementSibling;
+        if (invoker?.id === 'btn-session-tools') {
+          invoker.classList.toggle('is-filtered', !!selectedSource);
+          var label = tr('会话工具', 'Session tools');
+          if (selectedSource) label += ' · ' + tr('来源筛选', 'Source filter') + ' · ' + selectedSource.label;
+          invoker.title = label;
+          invoker.setAttribute('aria-label', label);
+        }
         records.forEach(function (record) {
           record.row.hidden = taskSessionSourceFilter !== 'all' && record.bucketKey !== taskSessionSourceFilter;
         });
@@ -4209,7 +4245,7 @@
           if (taskSessionSourceFilter === entry.key) chip.classList.add('is-active');
           filterBar.appendChild(chip);
         });
-        host.appendChild(filterBar);
+        tools.appendChild(filterBar);
       }
 
       host.appendChild(list);
@@ -17939,6 +17975,8 @@
       document.removeEventListener('pointerdown', dismissOutsideVaultHistorySearch);
       if (vaultSearchToggle) vaultSearchToggle.remove();
       if (vaultSearchMount) vaultSearchMount.remove();
+      sessionToolsButton?.remove();
+      sessionToolsPopover?.remove();
       clearTimeout(importedHistorySearch.timer);
       document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       if (typeof root.removeEventListener === 'function') {

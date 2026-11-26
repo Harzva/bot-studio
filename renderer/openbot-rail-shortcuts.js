@@ -153,7 +153,7 @@
     'btn-jarvis-attention': ['查看待审批、待回复和待验收的事项。', 'Check pending approvals, replies, and reviews.'],
     'btn-rail-customize': ['选择快捷入口并调整它们的顺序。', 'Choose shortcuts and arrange their order.'],
     'btn-studio-vault': ['查看、创建或切换工作资料库。', 'View, create, or switch workspace Vaults.'],
-    'btn-studio-vault-rail': ['查看、创建或切换工作资料库。', 'View, create, or switch workspace Vaults.'],
+    'btn-session-tools': ['筛选任务会话、扫描本机或管理工程。', 'Filter task sessions, scan this computer, or manage projects.'],
     'btn-hidden-bots': ['查看隐藏的 Bot，并随时恢复侧栏显示。', 'View hidden Bots and show them in the sidebar again.'],
     'btn-settings': ['管理外观、模型接入和应用连接。', 'Manage appearance, model connections, and apps.'],
     'ob-sidebar-account-trigger': ['打开账号和应用操作菜单。', 'Open account and app actions.']
@@ -185,7 +185,7 @@
     var hintPopover = tip.popover === 'hint' && typeof tip.showPopover === 'function';
     if (!hintPopover) tip.removeAttribute('popover');
     var selector = '#app-rail #sidebar-bot-tools > button, #app-rail .ob-rail-action, ' +
-      '#app-rail #btn-settings, #ob-sidebar-account-trigger, #btn-studio-vault, #btn-hidden-bots';
+      '#app-rail #btn-settings, #ob-sidebar-account-trigger, #btn-hidden-bots';
     var active, hovered, focused, savedTitle, showTimer, leaveTimer;
     var observer = new root.MutationObserver(update);
 

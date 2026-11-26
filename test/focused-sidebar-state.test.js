@@ -1517,6 +1517,8 @@ test('refresh() preserves active perspective across failed or in-flight savePref
       navStatusHiddenInFocusedMode: () => false,
       renderContext() {},
       renderExperimentTaskSessionsList() {},
+      syncSessionTools() {},
+      sessionToolsPopover: null,
       renderProjectsList() {},
       markSidebarFocusTargets() {},
       syncExperimentButton() {},
@@ -3417,7 +3419,7 @@ test('Session & Perspective fix 2: loadExperimentNativeTaskSessions scans all Co
   assert.equal(sidebarRenders, 1, 'Sidebar must refresh when native sessions load completes');
 });
 
-test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & renderSessionEmptyState restore discovery, project+, Codex filter chips, and opt-in prompt', () => {
+test('Session rows come first while discovery, creation, filters and history connect stay in session tools', () => {
   const document = documentPort();
   const patchDomNode = node => {
     node.insertBefore = (child, ref) => {
@@ -3435,6 +3437,7 @@ test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & render
   document.createElement = tag => patchDomNode(origCreate(tag));
 
   const host = document.createElement('div');
+  const tools = document.createElement('section');
   const pageHost = document.createElement('div');
   const pageHeader = document.createElement('header');
   const titleNode = document.createElement('h1');
@@ -3505,6 +3508,7 @@ test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & render
     openCodexThread() { calls.codexThread += 1; },
     openEntity() {},
     setCodexHistoryEnabled() { calls.connect += 1; },
+    closeSessionTools() {},
     updateSidebarCurrent() {},
     syncPageKindDataset() {},
     installLogoFallback() {},
@@ -3535,16 +3539,17 @@ test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & render
     'renderExperimentNativeStatus', 'renderExperimentTaskSessionsList', 'renderSessionEmptyState',
   ]), ctx);
 
-  ctx.renderExperimentTaskSessionsList(host);
-  assert(host.querySelector('[data-ouw-action="scan-local"]'), 'Session sidebar must include scan-local project discovery button');
-  assert(host.querySelector('[data-ouw-new-project="true"]'), 'Session sidebar must include Project + button');
-  assert(host.querySelector('[data-ouw-action="project-relationships"]'), 'Session sidebar must include project relationships button');
-  assert(host.querySelector('[data-ouw-new-task-thread="true"]'), 'Session sidebar must include new task thread button');
-  assert(host.querySelector('[data-ouw-session-discovery="true"]'), 'Session sidebar must show discovery banner when personal space has 0 projects');
+  ctx.renderExperimentTaskSessionsList(host, tools);
+  assert.equal(host.children[0].dataset.ouwTaskSessionList, 'true', 'With zero local projects, populated session rows still come first');
+  assert(tools.querySelector('[data-ouw-action="scan-local"]'), 'Session tools must include project discovery');
+  assert(tools.querySelector('[data-ouw-new-project="true"]'), 'Session tools must include create project');
+  assert(tools.querySelector('[data-ouw-action="project-relationships"]'), 'Session tools must include project relationships');
+  assert(tools.querySelector('[data-ouw-new-task-thread="true"]'), 'Session tools must include new task session');
+  assert.equal(host.querySelector('[data-ouw-action="scan-local"]'), null);
   assert(host.querySelector('[data-ouw-open-history-sources="true"]'), 'Native status footer must expose browse all history sources button');
   assert(host.querySelector('[data-ouw-refresh-native-sessions="true"]'), 'Native status footer must expose refresh native sessions button');
 
-  const codexChip = host.querySelector('[data-ouw-source-filter="codex"]');
+  const codexChip = tools.querySelector('[data-ouw-source-filter="codex"]');
   assert(codexChip, 'Codex source filter chip must render when Codex sessions exist');
   codexChip.events.click[0]();
   const studioRow = host.querySelector('[data-ouw-experiment-task-thread="th-1"]');
@@ -3556,12 +3561,14 @@ test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & render
   assert(pageHost.querySelector('[data-ouw-experiment-native-task="native-c1"]'), 'Session empty state quick picker must include native Codex threads');
   assert(pageHost.querySelector('[data-ouw-action="scan-local-empty"]'), 'Session empty state must expose Scan & discover projects action');
 
-  // Test opt-in banner when codexHistoryEnabled is false
+  // The history opt-in stays under Session tools even when the preference is off.
   prefsObj.codexHistoryEnabled = false;
   host.replaceChildren();
-  ctx.renderExperimentTaskSessionsList(host);
-  const connectBtn = host.querySelector('[data-ouw-connect-agent-history="true"]');
-  assert(connectBtn, 'When Codex history is opted out, Session sidebar must expose inline connect button');
+  tools.replaceChildren();
+  ctx.renderExperimentTaskSessionsList(host, tools);
+  const connectBtn = tools.querySelector('[data-ouw-connect-agent-history="true"]');
+  assert(connectBtn, 'When Codex history is opted out, Session tools must expose the connect button');
+  assert.equal(host.querySelector('[data-ouw-connect-agent-history="true"]'), null);
   connectBtn.events.click[0]();
   assert.equal(calls.connect, 1);
 });
