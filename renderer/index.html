@@ -14238,8 +14238,8 @@ async function runProfileImport(request, state, receiptId){
     if (r.vaultCreated) {
       var imported = tr('已创建资料库「', 'Created vault “') + r.vaultName + tr('」。', '”.');
       if (r.hiddenBots > 0) {
-        imported += ' ' + tr('其中 ', 'Find ') + r.hiddenBots + tr(' 个 Codex 执行 Bot 可在新资料库的「隐藏空间」查看。',
-          r.hiddenBots === 1 ? ' Codex executor Bot in the new Vault’s Hidden Bots.' : ' Codex executor Bots in the new Vault’s Hidden Bots.');
+        imported += ' ' + tr('其中 ', 'Find ') + r.hiddenBots + tr(' 个 Bot 已从侧栏收起，可在新资料库的「隐藏空间」查看。',
+          r.hiddenBots === 1 ? ' Bot in the new Vault’s Hidden Bots.' : ' Bots in the new Vault’s Hidden Bots.');
       }
       if (r.activation === 'requested') {
         var opened = imported + tr('已请求打开窗口。', ' A request to open its window was sent.');

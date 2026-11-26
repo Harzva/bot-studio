@@ -1282,12 +1282,14 @@ function renderDiscoveryOverviewHtml({
         var focusKey = host.contains(focused) ? focused.dataset.focusKey : '';
         var existing = rows.filter(function (row) { return row.kind === 'existing'; }).length;
         var suggested = rows.filter(function (row) { return row.kind === 'starter' && row.recommended.size; }).length;
-        var discovered = rows.filter(function (row) { return row.discovery; }).length;
+        var discovered = rows.filter(function (row) { return row.discovery && row.bot.configAvailable && !row.bot.alreadyImportedBotId; }).length;
+        var discoveredRecords = rows.filter(function (row) { return row.discovery && !row.bot.configAvailable; }).length;
         var plannedNew = rows.filter(function (row) { return ['starter', 'dedicated'].includes(row.kind) && row.planned.size; }).length;
         var plannedImports = rows.filter(function (row) { return row.kind === 'discovered' && row.planned.size; }).length;
         var plannedExisting = rows.filter(function (row) { return row.kind === 'existing' && row.planned.size; }).length;
         document.getElementById('bot-directory-summary').textContent = existing + ' 个已有 BOT · ' + suggested + ' 个建议新增共享角色' +
-          (discovered ? ' · ' + discovered + ' 个已发现 Profile' : '') + ' · ' + plannedNew + ' 个计划新建 · ' +
+          (discovered || discoveredRecords ? ' · ' + discovered + ' 份可导入配置' : '') +
+          (discoveredRecords ? ' · ' + discoveredRecords + ' 条本机 BOT 名录' : '') + ' · ' + plannedNew + ' 个计划新建 · ' +
           plannedExisting + ' 个计划复用' + (plannedImports ? ' · ' + plannedImports + ' 个计划导入并复用' : '');
         var statuses = [
           ['confirmed', '已绑定工程'],
