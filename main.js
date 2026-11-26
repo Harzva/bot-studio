@@ -6172,7 +6172,31 @@ async function getLocalDiscoveryHost() {
       ...(existingBot ? { delivered } : {})
     };
   };
-  localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
+  const { canonicalDesktopVaultPaths, VaultHistoryLibrary } = require('./src/vault-history-library');
+  const desktopVaults = canonicalDesktopVaultPaths();
+  const userData = app.getPath('userData');
+  const registeredVault = userData === desktopVaults.defaultData ||
+    (userData.startsWith(desktopVaults.depot + path.sep) && new VaultHistoryLibrary({ dataDir: userData }).list({ requireLocation: true }).some(row => row.current));
+  const botDiscovery = require('./src/discovery-bot-import').createDiscoveryBotImport({
+    appData: registeredVault ? path.dirname(desktopVaults.defaultData) : null,
+    getState: () => currentState, getConfig: () => config.data,
+    getReservedBotIds: () => [...reservedBotIds(userData, secrets.data, board.list()), ...retainedRecords(userData, { taskOwner: taskOwnerStore }).botIds],
+    getMarketBots: () => {
+      try { return marketSources?.receipts().installs.map(receipt => receipt.botId) || []; }
+      catch (_) { return []; }
+    },
+    commit(next) {
+      assertExecutionOpen();
+      settingsCommitContext.assertCurrent();
+      const saved = store.save(next);
+      if (saved?.ok) {
+        replaceCurrentState(next);
+        sendWorkbench('state:changed', currentState);
+      }
+      return saved;
+    }
+  });
+  localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(userData,'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,botDiscovery,
     handoffDir,
     reportsDir,
     vaultName: () => getStudioVaults().list().items?.find(item => item.current)?.vaultName || '',
@@ -7261,6 +7285,7 @@ function saveRendererState(incoming) {
       const next = { ...bot };
       delete next.activeAcceptance;
       delete next.profileSource;
+      delete next.localDiscoverySource;
       delete next.creationRequest;
       delete next.knowledgePacksBySpace;
       delete next.knowledgePackRevisionsBySpace;
@@ -7269,6 +7294,7 @@ function saveRendererState(incoming) {
       delete next.disabledSkillIds;
       if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
       if (old?.profileSource) next.profileSource = old.profileSource;
+      if (old?.localDiscoverySource) next.localDiscoverySource = old.localDiscoverySource;
       if (old?.creationRequest) next.creationRequest = old.creationRequest;
       if (old?.knowledgePacksBySpace) next.knowledgePacksBySpace = old.knowledgePacksBySpace;
       if (old?.knowledgePackRevisionsBySpace) next.knowledgePackRevisionsBySpace = old.knowledgePackRevisionsBySpace;

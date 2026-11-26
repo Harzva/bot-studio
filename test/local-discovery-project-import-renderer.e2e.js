@@ -31,6 +31,9 @@ async function main() {
         { path: changed, name: '移动的目录', status: 'changed', existingProjects: [] },
       ];
       const recommendedBotProfile = { name: '示例工程 BOT', executorId: 'auto', role: 'software', persona: '审阅工作树和现有会话，再按用户指示协助开发。' };
+      const discovered = { id: 'grokbot-role', name: '工程交付伙伴', source: 'grokbot', sourceLabel: 'Grok Bot Desktop',
+        matchKind: 'path', projectIds: ['candidate-repo', 'new-repo'], configAvailable: true, reason: '本机工作目录与工程一致',
+        matchedRoots: [{ projectId: 'candidate-repo', rootPath: first }, { projectId: 'new-repo', rootPath: '/fixture/new-repo' }] };
       window.fixture = { calls: [], scope: { spaceId: 'personal', scopeRevision: 2 },
         stage: 'idle', wrongBotOnce: true, stalePreview: false, multipleLinked: false, opened: [] };
       window.api = { async localDiscovery(action, input) {
@@ -55,13 +58,18 @@ async function main() {
           ok: true, scanId: f.stalePreview ? 'stale' : inventory.id, scope: input.scope,
             projects: [{ id: 'candidate-repo', name: '示例工程', type: 'software', agentMarkers: ['AGENTS.md'],
             roots, ...(f.showProfile ? { recommendedBotProfile } : {}),
+            ...(f.grokProfile ? { recommendedDiscoveredBot: discovered } : {}),
             existingProjects: [{ ...existing, bots: f.multipleLinked ? [owner, participant] : [owner] }], status: 'existing' },
             ...(f.findHistory ? [{ id: 'new-repo', name: '从历史发现的工程', type: 'software', status: 'new',
-              roots: [{ name: '项目目录', path: '/fixture/new-repo', status: 'ready' }],
+              roots: [{ name: '项目目录', path: '/fixture/new-repo', status: 'ready' },
+                ...(f.grokProfile ? [{ name: '其他工作树', path: '/fixture/other-worktree', status: 'ready' }] : [])],
+              ...(f.grokProfile ? { recommendedDiscoveredBot: discovered } : {}),
               recommendedBotProfile: f.stage === 'ready' ? { ...recommendedBotProfile, name: '工程验证 BOT',
                 persona: '按工程依赖运行对应测试。', source: 'analysis', reason: '发现测试和依赖清单', evidence: ['package.json'],
                 skills: ['工程验证'], revision: 'analysis-revision-1' } : recommendedBotProfile }] : [])],
           bots: [owner, participant],
+          ...(f.grokProfile ? { discoveredBots: [discovered, { id: 'grokbot-roster', name: '仅名单角色', projectIds: ['new-repo'],
+            source: 'grokbot', sourceLabel: 'Grok Bot', configAvailable: false }] } : {}),
           relations: [{ parentPath: first, childPath: sibling }],
         };
         if (action === 'importProjects') {
@@ -70,7 +78,10 @@ async function main() {
             projects: selection.projects.map(row => {
               let bot = row.botRef?.id === participant.ref.id ? participant : row.botRef ? owner : null;
               if (bot && f.wrongBotOnce) { f.wrongBotOnce = false; bot = owner; }
-              const link = row.createBot
+              const link = row.discoveredBotId
+                ? { botRef: { type: 'BotInstanceRef', id: 'imported-grok-ref' }, botId: 'imported-grok',
+                    botName: discovered.name, botCreated: true, discoveredBotId: f.wrongGrok ? 'wrong-profile' : row.discoveredBotId }
+                : row.createBot
                 ? { botRef: { type: 'BotInstanceRef', id: 'new-bot-ref' }, botId: 'new-bot', botName: '示例工程 BOT', botCreated: true }
                 : bot ? { botRef: bot.ref, botId: 'existing-' + bot.ref.id, botName: bot.name, botCreated: false } : { botRef: null };
               return { id: row.existingProjectId === null ? 'new-project' : existing.id, name: '示例工程', scanProjectId: row.projectId,
@@ -244,8 +255,38 @@ async function main() {
     await submit.click();
     await page.getByText('已关联此工程之前创建的 BOT，沿用它目前的设置。', { exact: true }).waitFor();
     assert.equal((await page.evaluate(() => window.fixture.calls.filter(row => row.action === 'analyze').length)), 1);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { Object.assign(window.fixture, { stage: 'idle', grokProfile: true, wrongGrok: true }); });
+    await page.locator('#launch').click();
+    assert.equal(await newBotChoice.inputValue(), ':discovered:grokbot-role');
+    assert.match(await newBotChoice.locator('option:checked').innerText(), /导入并复用.*工程交付伙伴.*Grok Bot Desktop/);
+    assert.equal(await newBotChoice.locator('option[value=":discovered:grokbot-roster"]').count(), 0);
+    assert.match(await newAssignment.innerText(), /工程交付伙伴.*Grok Bot Desktop.*导入并复用.*工程交付伙伴/s);
+    const grokRoot = form.locator('[data-owld-import-root="/fixture/new-repo"]');
+    await grokRoot.uncheck();
+    assert.equal(await newBotChoice.locator('option[value=":discovered:grokbot-role"]').count(), 0);
+    await grokRoot.check();
+    await form.locator('[data-owld-import-root="/fixture/other-worktree"]').uncheck();
+    assert.equal(await newBotChoice.inputValue(), ':discovered:grokbot-role');
+    await root.check();
+    const existingChoice = form.locator('[data-owld-import-bot="candidate-repo"]');
+    assert.equal(await existingChoice.inputValue(), 'owner-bot');
+    await root.uncheck();
+    if (process.env.OPENBOT_GROKBOT_UI_EVIDENCE) {
+      await newBotChoice.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(process.env.OPENBOT_GROKBOT_UI_EVIDENCE, 'grokbot-native.png') });
+    }
+    await submit.click();
+    await page.getByRole('status').getByText('导入回执与勾选的工程不一致。').waitFor();
+    assert.equal(await page.locator('[data-owld-import-receipt]').count(), 0);
+    await page.evaluate(() => { window.fixture.wrongGrok = false; });
+    await submit.click();
+    await page.getByText('已导入并复用 · 工程交付伙伴', { exact: true }).waitFor();
+    const retried = (await operations()).slice(-2);
+    assert.deepEqual(retried[1], retried[0]);
+    assert.deepEqual(retried[0].input.selection.projects, [{ projectId: 'new-repo', rootPaths: ['/fixture/new-repo'], discoveredBotId: 'grokbot-role' }]);
     assert.deepEqual(errors, []);
-    console.log('Project import renderer passed history discovery, ready count, recommended BOT preview and adoption, exact worktree selection, truthful receipts, retry, and navigation.');
+    console.log('Project import renderer passed history discovery, recommended BOT and GrokBot profile reuse, exact worktree selection, truthful receipts, retry, and navigation.');
   } finally {
     await browser.close();
   }

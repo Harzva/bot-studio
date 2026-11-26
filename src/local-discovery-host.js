@@ -64,8 +64,8 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null, deliverHandoff = null, getInsights = null, handoffDir = null, reportsDir = null, openExternal = null, openPath = null, vaultName = '' }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated, deliverHandoff, getInsights, openExternal, openPath, vaultName });
+  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, botDiscovery = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null, deliverHandoff = null, getInsights = null, handoffDir = null, reportsDir = null, openExternal = null, openPath = null, vaultName = '' }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, botDiscovery, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated, deliverHandoff, getInsights, openExternal, openPath, vaultName });
     this.handoffDir = handoffDir || path.join(dir, 'project-handoffs');
     this.reportsDir = reportsDir || path.join(dir, 'reports');
     this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap(); this._activityCache = null; this._overviewServer = null; this._overviewContext = null; this._managedSources = new Map();
@@ -233,6 +233,7 @@ class LocalDiscoveryHost {
     const activityBuckets = this._cachedAgentActivity(inventory.id);
     const preview = require('./discovery-project-import').previewDiscoveryProjects({
       workspace, scope, inventory, scanId: inventory.id, analysis: this.analysisForInventory(inventory),
+      discoveredBots: this.botDiscovery?.catalog(inventory.projects) || [], botOrigins: this.botDiscovery?.origins(),
       enrichOptions: {
         agentHomes: this.agentHomes || [],
         activityBuckets,
@@ -523,7 +524,11 @@ class LocalDiscoveryHost {
       await this.verifyRoots(this._rootsEnclosingPaths(selectedPaths));
       guard();
       const result = await require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
-        analysis: this.analysisForInventory(inventory), guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff });
+        analysis: this.analysisForInventory(inventory), guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff,
+        ...(this.botDiscovery ? {
+          resolveDiscoveredBot: input => this.botDiscovery.resolve(input, inventory.projects),
+          importDiscoveredBot: input => this.botDiscovery.import(input, inventory.projects)
+        } : {}) });
       this._activityCache = null;
       return result;
     });

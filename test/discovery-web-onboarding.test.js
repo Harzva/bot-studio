@@ -229,3 +229,84 @@ test('BOT view opens full existing and suggested project rosters and counts a sa
   assert.equal(await page.locator('[data-project-id="two"] details').evaluate(details => details.open), true);
   assert.equal(await newProject.locator('input[aria-label^="选择导入 "]').isChecked(), true);
 });
+
+test('GrokBot discovery shows source, preserves bound roles, and submits one reusable Profile across projects', {
+  skip: !fs.existsSync(chrome) && 'Set DISCOVERY_TEST_CHROME to a Chromium executable.',
+  timeout: 30_000,
+}, async t => {
+  const payload = fixturePayload();
+  const [one, two, bound, scratch] = payload.projects;
+  const profile = { id: 'grok-role', name: '工程交付 BOT', avatar: 'studio-kb', source: 'grokbot', sourceLabel: 'Grok Bot Desktop',
+    reason: '本机工作目录与工程一致', configAvailable: true, projectIds: [one.id, two.id, bound.id, scratch.id],
+    matchedRoots: payload.projects.map(project => ({ projectId: project.id, rootPath: project.canonicalPath })) };
+  one.roots.push({ path: '/fixture/one-sibling', name: '另一工作树', status: 'ready', existingProjects: [] });
+  const rosterOnly = { id: 'grok-roster', name: '调研名单成员', source: 'grokbot', sourceLabel: 'Grok Bot',
+    configAvailable: false, projectIds: [one.id, two.id] };
+  payload.discoveredBots = [{ ...profile, matchedRoots: [...profile.matchedRoots, { projectId: one.id, rootPath: 'PRIVATE UNAPPROVED ROOT' }],
+    profile: { persona: 'PRIVATE PROFILE TEXT', apiKey: 'PRIVATE LEGACY KEY' } }, rosterOnly,
+    { id: 'grok-optional', name: '质量核对 BOT', source: 'grokbot', configAvailable: true, projectIds: [] }];
+  for (const project of [one, two, bound]) project.recommendedDiscoveredBot = { ...profile, matchKind: 'path' };
+  scratch.recommendedDiscoveredBot = { ...profile, matchKind: 'name' };
+  payload.bots[0] = { ...payload.bots[0], source: 'market', sourceLabel: '来自 BOT 市场' };
+  assert.doesNotMatch(renderDiscoveryOverviewHtml({ payload, staticSnapshot: true }), /PRIVATE PROFILE TEXT|PRIVATE LEGACY KEY|PRIVATE UNAPPROVED ROOT/);
+  const requests = [];
+  const server = new DiscoveryOverviewServer({ getPreview: () => payload, onImport: body => {
+    requests.push(body);
+    return { projects: body.projects.map((item, index) => ({
+      id: 'saved-' + item.projectId, name: item.projectId, scanProjectId: item.projectId,
+      botRef: { type: 'BotInstanceRef', id: 'same-imported-bot' }, botName: profile.name, botCreated: index === 0,
+      discoveredBotId: item.discoveredBotId
+    })) };
+  } });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath: chrome, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1050, height: 840 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(await server.overviewUrl());
+  const card = id => page.locator('[data-project-id="' + id + '"]');
+  const select = id => card(id).locator('select[aria-label$=" 选择目标 Bot"]');
+  assert.equal(await select('one').inputValue(), ':discovered:grok-role');
+  assert.equal(await select('two').inputValue(), ':discovered:grok-role');
+  assert.equal(await select('bound').inputValue(), 'ref-existing');
+  assert.equal(await select('scratch').inputValue(), ':starter:engineering');
+  assert.equal(await select('one').locator('option[value=":discovered:grok-roster"]').count(), 0);
+  assert.equal(await select('one').locator('option[value=":discovered:grok-optional"]').count(), 1);
+  const matchedRoot = card('one').locator('[data-focus-key="one:root:0"]');
+  await matchedRoot.uncheck();
+  assert.equal(await select('one').locator('option[value=":discovered:grok-role"]').count(), 0);
+  assert.equal(await select('one').inputValue(), ':starter:engineering');
+  await matchedRoot.check();
+  await card('one').locator('[data-focus-key="one:root:1"]').uncheck();
+  assert.equal(await select('one').inputValue(), ':discovered:grok-role');
+  await page.locator('#project-graph > summary').click();
+  await page.locator('#graph-layout .graph-lane').first().waitFor();
+  assert.match(await page.locator('#graph-layout').innerText(), /导入并复用.*工程交付 BOT.*Grok Bot Desktop/);
+  await page.locator('#btn-view-bots').click();
+  const row = page.locator('[data-bot-key=":discovered:grok-role"]');
+  const roster = page.locator('[data-bot-key=":discovered:grok-roster"]');
+  await row.locator('summary').click();
+  await roster.locator('summary').click();
+  assert.match(await roster.innerText(), /档案参考.*Grok Bot/);
+  assert.equal(await roster.getByRole('checkbox').count(), 0);
+  assert.equal(await row.locator('summary img').first().evaluate(img => img.naturalWidth > 0), true);
+  assert.match(await row.innerText(), /\/fixture\/one/);
+  assert.match(await page.locator('[data-bot-key="ref-existing"] summary').innerText(), /来自 BOT 市场/);
+  await row.getByRole('checkbox', { name: '选择 工程一 给 工程交付 BOT' }).check();
+  await row.getByRole('checkbox', { name: '选择 工程二 给 工程交付 BOT' }).check();
+  assert.equal(requests.length, 0);
+  assert.match(await page.locator('#import-plan').innerText(), /已选 2 个工程.*导入并复用 1 个 BOT Profile/);
+  if (process.env.OPENBOT_GROKBOT_UI_EVIDENCE) {
+    await page.screenshot({ path: path.join(process.env.OPENBOT_GROKBOT_UI_EVIDENCE, 'grokbot-roster.png'), fullPage: true });
+    await page.locator('#btn-theme').click();
+    await page.screenshot({ path: path.join(process.env.OPENBOT_GROKBOT_UI_EVIDENCE, 'grokbot-roster-dark.png'), fullPage: true });
+  }
+  await page.locator('#btn-confirm-import').click();
+  await page.locator('#status-banner.is-success').waitFor();
+  assert.deepEqual(requests[0].projects, [one, two].map(project => ({
+    projectId: project.id, rootPaths: [project.canonicalPath], discoveredBotId: profile.id
+  })));
+  assert.match(await page.locator('#status-banner').innerText(), /已确认导入 2 个工程 · 实际新建 1 个 BOT.*已导入并复用/s);
+  assert.deepEqual(errors, []);
+});

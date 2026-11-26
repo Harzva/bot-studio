@@ -13,6 +13,7 @@ const { previewDiscoveryProjects, applyDiscoveryProjects } = require('../src/dis
 const { recommendedStarterProfileId, recommendStarterRoles, projectWorkTags, starterRequestId } = require('../src/discovery-starter-profiles');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 const { BotCreationService } = require('../src/bot-creation-service');
+const { sha } = require('../src/unified-provenance');
 
 const scope = { spaceId: 'personal', scopeRevision: 5 };
 const denied = code => error => error.code === code;
@@ -294,6 +295,106 @@ test('fresh Vault shares one starter BOT across multiple projects and reuses it 
   assert.equal(later.projects[0].botCreated, false);
   assert.equal(creationCalls, 2);
   assert.equal(f.snapshot.bots.length, 1);
+});
+
+test('discovered BOT preview exposes only eligible metadata and recommends unambiguous exact matches', async t => {
+  const f = await fixture(t);
+  const checkout = f.workspace.command({ ...scope, action: 'createProject', operationId: 'discovered-existing-project', name: 'Registered' }).entity;
+  f.workspace.bindRoot({ ...scope, projectId: checkout.id, operationId: 'discovered-existing-root' }, f.checkout);
+  f.workspace.command({ ...scope, action: 'relate', operationId: 'discovered-existing-bot', predicate: 'bot_participates_project',
+    subjectRef: f.bot('owner'), objectRef: { type: 'Project', id: checkout.id } });
+  const matched = { id: 'grokbot-work', name: 'Review helper', source: 'grokbot', sourceLabel: '来自 GrokBot',
+    avatar: 'orbit', projectIds: [f.group.id, f.second.id, 'not-in-scan', f.second.id], matchKind: 'path', configAvailable: true,
+    reason: '工作目录匹配', config: { persona: 'PRIVATE_FIXTURE_CONFIG' }, rootPaths: ['/PRIVATE_FIXTURE_ROOT'] };
+  const rosterOnly = { id: 'grokbot-roster', name: 'Roster name only', source: 'grokbot', projectIds: [f.second.id], matchKind: 'path', configAvailable: false };
+  const botOrigins = new Map([['owner', { source: 'market', sourceLabel: '来自 BOT 市场', descriptor: 'PRIVATE_FIXTURE_ORIGIN' }]]);
+  const preview = f.preview({ discoveredBots: [matched, rosterOnly, { ...matched, id: 'unknown-kind', source: 'unknown' }], botOrigins });
+  assert.deepEqual(preview.discoveredBots, [
+    { id: matched.id, name: matched.name, source: matched.source, sourceLabel: matched.sourceLabel, avatar: matched.avatar,
+      projectIds: [f.group.id, f.second.id], reason: matched.reason, matchKind: 'path', configAvailable: true },
+    { id: rosterOnly.id, name: rosterOnly.name, source: 'grokbot', sourceLabel: '来自 GrokBot',
+      projectIds: [f.second.id], matchKind: 'path', configAvailable: false },
+  ]);
+  assert.doesNotMatch(JSON.stringify(preview), /PRIVATE_FIXTURE/);
+  assert.equal(preview.bots.find(bot => bot.botId === 'owner').source, 'market');
+  assert.equal(preview.bots.find(bot => bot.botId === 'helper').sourceLabel, '现有资料库');
+  assert.equal(preview.projects.find(project => project.id === f.group.id).recommendedDiscoveredBot, undefined);
+  assert.deepEqual(preview.projects.find(project => project.id === f.second.id).recommendedDiscoveredBot, preview.discoveredBots[0]);
+  const ambiguous = f.preview({ discoveredBots: [matched, { ...matched, id: 'another-exact-match' }] });
+  assert.equal(ambiguous.projects.find(project => project.id === f.second.id).recommendedDiscoveredBot, undefined);
+  const unbound = f.preview({ discoveredBots: [{ ...matched, projectIds: [], matchKind: undefined }] });
+  assert.equal(unbound.discoveredBots[0].configAvailable, true);
+  assert.ok(unbound.projects.every(project => project.recommendedDiscoveredBot === undefined));
+});
+
+test('selected discovery config is prevalidated by the host before any project or BOT is written', async t => {
+  const f = await fixture(t);
+  const selected = { projectId: f.group.id, rootPaths: [f.checkout], discoveredBotId: 'grokbot-review' };
+  const neverImport = () => assert.fail('Invalid discovery selection must not import a Bot');
+  for (const extra of [{ botRef: f.bot('owner') }, { starterProfileId: 'engineering' }, { createBot: true },
+    { createBot: false }, { useRecommendedProfile: true }, { profileRevision: 'a'.repeat(64) }, { config: {} }]) {
+    await assert.rejects(f.apply([{ ...selected, ...extra }], 'bad-discovered', { importDiscoveredBot: neverImport }), denied('DPI_INVALID_SELECTION'));
+  }
+  const other = { projectId: f.second.id, rootPaths: [f.unrelated], discoveredBotId: 'grokbot-missing' };
+  const resolutions = [];
+  await assert.rejects(f.apply([selected, other], 'stale-discovered', {
+    resolveDiscoveredBot(input) {
+      resolutions.push(input);
+      return { eligible: true, configAvailable: input.id !== other.discoveredBotId };
+    },
+    importDiscoveredBot: neverImport,
+  }), denied('DPI_DISCOVERED_BOT_UNAVAILABLE'));
+  for (const { id, projectId, rootPaths } of resolutions) {
+    const pick = [selected, other].find(item => item.discoveredBotId === id);
+    assert.deepEqual({ projectId, rootPaths }, { projectId: pick.projectId, rootPaths: pick.rootPaths });
+  }
+  assert.equal(f.list('Project').length, 0);
+  assert.equal(f.list('RootBinding').length, 0);
+  assert.equal(f.workspace.repository.listPendingOperations({ spaceId: scope.spaceId }).length, 0);
+});
+
+test('one discovered BOT is shared across projects and its confirmed identity survives interrupted attachment', async t => {
+  const f = await fixture(t);
+  const sourceId = 'grokbot-review';
+  const selection = [{ projectId: f.group.id, rootPaths: [f.checkout], discoveredBotId: sourceId },
+    { projectId: f.second.id, rootPaths: [f.unrelated], discoveredBotId: sourceId }];
+  let importCount = 0;
+  const resolved = [];
+  const resolveDiscoveredBot = input => { resolved.push(input); return { eligible: true, config: 'PRIVATE_RESOLVED_CONFIGURATION' }; };
+  const importDiscoveredBot = async ({ id, projectId, rootPaths, guard }) => {
+    importCount++;
+    assert.equal(id, sourceId);
+    assert.deepEqual(rootPaths, selection.find(project => project.projectId === projectId).rootPaths);
+    guard();
+    f.snapshot.bots.push({ id: 'restored-reviewer', name: 'Reused reviewer' });
+    return { ok: true, botId: 'restored-reviewer', privateSource: 'PRIVATE_IMPORTED_CONFIGURATION' };
+  };
+  const command = f.workspace.command.bind(f.workspace);
+  f.workspace.command = req => {
+    if (req.action === 'attachProfileProject') throw new Error('fixture interrupted after durable Bot import');
+    return command(req);
+  };
+  const opId = 'shared-discovered';
+  await assert.rejects(f.apply(selection, opId, { resolveDiscoveredBot, importDiscoveredBot }), /interrupted after durable Bot import/);
+  assert.equal(resolved.length, 2);
+  assert.equal(importCount, 1);
+  assert.equal(f.relations('bot_participates_project').length, 0);
+  const operation = (...parts) => 'discovery-project_' + sha(parts);
+  const sourceReceipt = f.workspace.repository.getOperation({ spaceId: scope.spaceId, operationId: operation(opId, 'discovered-bot', sourceId) });
+  assert.deepEqual(sourceReceipt.intent, { discoveredBotId: sourceId });
+  assert.deepEqual(sourceReceipt.steps[0].receipt, { discoveredBotId: sourceId, botId: 'restored-reviewer', reused: false });
+  await f.restart();
+  const result = await f.apply(selection, opId);
+  assert.equal(importCount, 1);
+  assert.ok(result.projects.every(project => project.botId === 'restored-reviewer' && project.discoveredBotId === sourceId));
+  assert.deepEqual(result.projects.map(project => project.botCreated), [true, false]);
+  assert.equal(f.relations('bot_participates_project').length, 2);
+  assert.equal(f.list('Run').length, 0);
+  const receipt = f.workspace.repository.getOperation({ spaceId: scope.spaceId, operationId: operation('request', opId) });
+  assert.doesNotMatch(JSON.stringify(receipt), /PRIVATE_(?:RESOLVED|IMPORTED)_CONFIGURATION/);
+  await f.restart();
+  assert.deepEqual(await f.apply(selection, opId), result);
+  await assert.rejects(f.apply([{ ...selection[0], discoveredBotId: 'different-source' }, selection[1]], opId), denied('DPI_OPERATION_CONFLICT'));
 });
 
 test('initial roles use bounded project names and type, retaining a general fallback', () => {
