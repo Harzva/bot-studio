@@ -76,11 +76,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified multi-thread release integrating bot-forge workbench/MCP sync, human escalation channels (Feishu & WeChat ClawBot), focused core supervision & session health (Phase 1+2), and OSS slim header / Codex App Server-only cleanup at 50c207cd7a0e0641ce38b11be7adc61763a1a9f8.
 // Unified 5-thread release adding native macOS System Permissions authorization guide & floating drag card (4560d09 + 6cd8342) at 5c1fdd50be8f0242dd3f325baa290c4252b078b7.
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
+// Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-goal-regression-workflow-20261126",
-  "uiSourceCommit": "0dfbd2b7af11d1b5890a3cc12a8fd85ff756685c",
-  "kernelSourceCommit": "0dfbd2b7af11d1b5890a3cc12a8fd85ff756685c",
-  "installedSourceSha256": "c02468c98c5712917230f4e3f2b0114693816e526c2fc6101235a14a0b4d194b"
+  "id": "bot-studio-1.0.34-project-import-bot-profile-20261126",
+  "uiSourceCommit": "bcfe95d9d6a5d4efaff987e3dff56d218c9038dd",
+  "kernelSourceCommit": "bcfe95d9d6a5d4efaff987e3dff56d218c9038dd",
+  "installedSourceSha256": "6500ff983059da2740af69269e9f2e09b5e3938704bc302d15121514b51f1a5e"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
