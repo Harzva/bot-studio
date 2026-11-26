@@ -76,6 +76,14 @@ class Config {
     }
   }
 
+  initializeEmptyStudioVault() {
+    if (this.lastError || Object.keys(this.data).length) return false;
+    this.data = { studioVaultInitialization: 'empty' };
+    if (this._write()) return true;
+    this.data = {};
+    return false;
+  }
+
   /** 渲染层可见的安全视图 */
   view() {
     const eff = this.effective();

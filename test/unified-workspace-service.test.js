@@ -69,6 +69,21 @@ async function fixture(t, options = {}) {
 }
 function completed(run) { assert.equal(run.status, 'done', JSON.stringify(run.error || run)); }
 
+test('a BOT shared by projects supplies only the selected project handoff to execution', async t => {
+  const f = await fixture(t);
+  const handoffs = [
+    { projectId: 'first-project', briefText: 'First handoff' },
+    { projectId: 'second-project', briefText: 'Second handoff' },
+  ];
+  f.snapshot.bots[0].projectHandoffs = handoffs;
+  const thread = f.thread('shared-bot');
+  const privateBot = f.service.resolveThreadBot('personal', thread);
+  assert.deepEqual(privateBot.projectHandoffs, handoffs);
+  const projectBot = f.service.resolveThreadBot('personal', { ...thread, primaryProjectId: 'second-project' });
+  assert.deepEqual(projectBot.projectHandoffs, [handoffs[1]]);
+  assert.deepEqual(f.snapshot.bots[0].projectHandoffs, handoffs);
+});
+
 test('creator provenance: new owner actions persist their human creator independently of execution and replay', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const input = { ownerBotRef: f.bot(), goal: 'Created by a human, executed by a BOT' };

@@ -3,19 +3,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readJson, writeJson } = require('./persistence');
-const { scanLocalDiscovery, MAX_DISCOVERY_ROOTS } = require('./local-discovery');
+const { scanLocalDiscovery, MAX_DISCOVERY_ROOTS, safeText } = require('./local-discovery');
 const { importKey } = require('./discovery-import');
 const { detectAgentSelections, publicAgentSelections, validateAgentSelections } = require('./discovery-agent-selection');
 const { buildAnalysisBatches, createDiscoveryProfile, validateRecommendations, SCHEMA_VERSION } = require('./discovery-profile');
 const { sameDirectoryStat } = require('./fs-identity');
 const { isUsefulProjectPath } = require('./discovery-priority');
+const { projectReportDetails, reportCoverage } = require('./discovery-report-details');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const within = (file, root) => file === root || file.startsWith(root + path.sep);
 const clone = value => structuredClone(value);
 const unique = values => [...new Set(values)];
 const KNOWN_ROOT_LIMIT = 32;
+const REPORT_FAILURE = Object.freeze({ code: 'DISCOVERY_REPORT_SAVE_FAILED', message: '网页报告未保存。请检查资料库目录权限或磁盘空间，再打开工程总览重试。' });
 const historyOnlyRoot = root => root?.fromAgentHistory === true || root?.fromConnectedHistory === true;
+const overviewFilename = scanId => /^scan_[A-Za-z0-9_-]{1,43}$/.test(scanId || '') ? `discovery-overview-${scanId}.html` : null;
+const completedInventory = inventory => ['complete', 'partial'].includes(inventory?.status) && !!inventory?.id;
+const ownerIsCurrent = stat => typeof process.getuid !== 'function' || stat.uid === process.getuid();
 function scopedHistoryRoots(roots, metadata = new Map()) {
   const recursiveRoots = roots.filter(root => !historyOnlyRoot(root));
   return roots.filter(root => historyOnlyRoot(root) || metadata.has(root.path)).map(root => ({
@@ -59,11 +64,11 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null, deliverHandoff = null, getInsights = null, handoffDir = null, reportsDir = null, openExternal = null, openPath = null }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated, deliverHandoff, getInsights, openExternal, openPath });
+  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null, deliverHandoff = null, getInsights = null, handoffDir = null, reportsDir = null, openExternal = null, openPath = null, vaultName = '' }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated, deliverHandoff, getInsights, openExternal, openPath, vaultName });
     this.handoffDir = handoffDir || path.join(dir, 'project-handoffs');
     this.reportsDir = reportsDir || path.join(dir, 'reports');
-    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap(); this._activityCache = null; this._overviewServer = null; this._overviewContext = null;
+    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap(); this._activityCache = null; this._overviewServer = null; this._overviewContext = null; this._managedSources = new Map();
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
     if (['scanning','analyzing','applying'].includes(this.data.status)) { this.data.status = 'failed'; this.data.error = { code: 'DISCOVERY_INTERRUPTED', message: '上次操作被中断；扫描/生成可重试，初始化将从已保存步骤继续。' }; this.save(); }
@@ -71,19 +76,39 @@ class LocalDiscoveryHost {
   guard(scope) {
     if (this.closing) fail('DISCOVERY_CLOSING','发现服务正在退出');
     if (!scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || this.authorize(scope) !== true) fail('DISCOVERY_SCOPE','请在个人空间打开本地发现');
-    const access = this.agentAccess?.();
-    if (!access?.managed) return;
-    const revision = JSON.stringify([access.revision, access.homes.map(home => home.identity)]);
+    if (typeof this.agentAccess !== 'function') return;
+    let access;
+    try { access = this.agentAccess(); }
+    catch (error) {
+      this.agentHomes = [];
+      this._managedSources.clear();
+      this._activityCache = null;
+      throw error;
+    }
+    if (!access?.managed || !Number.isSafeInteger(access.revision) || !Array.isArray(access.homes) || !Array.isArray(access.connections)) {
+      this.agentHomes = [];
+      this._managedSources.clear();
+      this._activityCache = null;
+      fail('DISCOVERY_AGENT_CONNECTION_REQUIRED', '当前资料库的智能体连接不可用，请重新核对授权。');
+    }
+    const granted = access.connections.filter(row => row?.available === true && typeof row.sourceId === 'string');
+    const homes = access.homes.filter(home => home?.identity && granted.some(row => row.path === home.path));
+    const revision = JSON.stringify([access.revision, homes.map(home => home.identity)]);
     if (this.data.agentAccessRevision !== revision) {
       this.controller?.abort();
       this.backgroundController?.abort();
       this.backgroundEpoch++;
       this.lastBackgroundAt = 0;
+      this._activityCache = null;
       const roots = this.data.roots.filter(root => !root?.fromConnectedHistory);
       this.data = { status: 'idle', roots, agentAccessRevision: revision, inventory: null, proposal: null };
       this.save();
     }
-    this.agentHomes = access.homes;
+    this.agentHomes = homes;
+    this._managedSources = new Map(granted.flatMap(row => {
+      const home = homes.find(home => home.path === row.path);
+      return home ? [[row.sourceId, { sourceId: row.sourceId, accountLabel: safeText(row.label, 120), runtime: home.runtime }]] : [];
+    }));
     return { managed: true, connections: access.connections };
   }
   save() { writeJson(this.file, this.data); }
@@ -97,8 +122,8 @@ class LocalDiscoveryHost {
   state(scope) {
     const agentConnections = this.guard(scope);
     const rows = detectAgentSelections(this.agentHomes);
-    const { agentAccessRevision, backgroundDiscovery, ...data } = clone(this.data);
-    return { ok: true, ...data, agentOptions: publicAgentSelections(rows), selectedAgentIds: this.availableSelectedAgents(rows), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
+    const { agentAccessRevision, backgroundDiscovery, overviewReport, ...data } = clone(this.data);
+    return { ok: true, ...data, overviewReport: this.overviewReportState(), agentOptions: publicAgentSelections(rows), selectedAgentIds: this.availableSelectedAgents(rows), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
   }
   selectAgents(scope, ids) {
     this.guard(scope); this.pendingApplication();
@@ -188,6 +213,7 @@ class LocalDiscoveryHost {
     const { collectLocalAgentActivity } = require('./discovery-priority');
     let insightsBundle = null;
     try { insightsBundle = typeof this.getInsights === 'function' ? this.getInsights() : null; } catch (_) {}
+    if (this.agentAccess && !this._managedSources.has(insightsBundle?.sourceId)) insightsBundle = null;
     const buckets = collectLocalAgentActivity({ agentHomes: this.agentHomes || [], workspace, insightsBundle });
     if (!workspace) {
       this._activityCache = { scanId, rev, ts: now, buckets };
@@ -205,7 +231,7 @@ class LocalDiscoveryHost {
     if (this.job) fail('DISCOVERY_BUSY', '请等待本机扫描或导入完成');
     const inventory = this.projectImportScan(scope);
     const activityBuckets = this._cachedAgentActivity(inventory.id);
-    return require('./discovery-project-import').previewDiscoveryProjects({
+    const preview = require('./discovery-project-import').previewDiscoveryProjects({
       workspace, scope, inventory, scanId: inventory.id, analysis: this.analysisForInventory(inventory),
       enrichOptions: {
         agentHomes: this.agentHomes || [],
@@ -213,9 +239,72 @@ class LocalDiscoveryHost {
         defaultBotId: options && typeof options.defaultBotId === 'string' ? options.defaultBotId : ''
       }
     });
+    const details = projectReportDetails(inventory, [...this._managedSources.values()]);
+    const vaultName = options.vaultName ?? (typeof this.vaultName === 'function' ? this.vaultName() : this.vaultName);
+    return { ...preview, generatedAt: inventory.generatedAt || null, coverage: reportCoverage(inventory.coverage),
+      vaultName: safeText(vaultName, 120),
+      projects: preview.projects.map(project => ({ ...project, reportDetails: details.get(project.id) })) };
+  }
+  overviewReportState() {
+    const inventory = this.data.inventory;
+    if (!completedInventory(inventory)) return { status: 'pending', available: false };
+    const { id: scanId, generatedAt = null } = inventory;
+    const stored = this.data.overviewReport;
+    if (stored?.scanId !== scanId) return { status: 'pending', available: false, scanId, generatedAt };
+    const target = stored.status === 'saved' && this.privateOverviewPath(scanId);
+    if (target) return { status: 'saved', available: true, scanId, generatedAt, path: target };
+    return { status: 'failed', available: false, scanId, generatedAt, error: REPORT_FAILURE };
+  }
+  verifyReportsDirectory(create = false) {
+    if (!path.isAbsolute(this.reportsDir)) fail('DISCOVERY_REPORT_SAVE_FAILED', REPORT_FAILURE.message);
+    if (create) fs.mkdirSync(this.reportsDir, { recursive: true, mode: 0o700 });
+    const stat = fs.lstatSync(this.reportsDir);
+    if (!stat.isDirectory() || !ownerIsCurrent(stat) || (process.platform !== 'win32' && (stat.mode & 0o077))) {
+      fail('DISCOVERY_REPORT_SAVE_FAILED', REPORT_FAILURE.message);
+    }
+    return fs.realpathSync(this.reportsDir);
+  }
+  privateOverviewPath(scanId) {
+    const filename = overviewFilename(scanId);
+    if (!filename) return null;
+    try {
+      const dir = this.verifyReportsDirectory();
+      const target = path.join(dir, filename);
+      const stat = fs.lstatSync(target);
+      return stat.isFile() && ownerIsCurrent(stat) && (process.platform === 'win32' || !(stat.mode & 0o077)) ? target : null;
+    } catch (_) { return null; }
+  }
+  persistOverviewIfReady(scope, workspace, { vaultName, assertOpen = () => {}, defaultBotId } = {}) {
+    assertOpen();
+    this.guard(scope);
+    const inventory = this.data.inventory;
+    if (this.job || !workspace || !completedInventory(inventory)) return this.overviewReportState();
+
+    let preview;
+    try { preview = this.previewProjects(scope, workspace, { vaultName, defaultBotId }); }
+    catch (error) {
+      if (error?.code === 'DISCOVERY_SCOPE' || error?.code === 'DPI_SCOPE') throw error;
+    }
+    assertOpen();
+    this.projectImportScan(scope, inventory.id);
+
+    let status = 'failed';
+    try {
+      if (preview && overviewFilename(inventory.id)) {
+        const dir = this.verifyReportsDirectory(true);
+        const { writeStaticOverviewReport } = require('./discovery-web-overview');
+        const target = writeStaticOverviewReport(dir, preview);
+        if (target && target === this.privateOverviewPath(inventory.id)) status = 'saved';
+      }
+    } catch (_) { /* The scan result is still available to retry the report. */ }
+    this.data.overviewReport = { scanId: inventory.id, status };
+    try { this.save(); }
+    catch (_) { /* Keep the report status visible for the current process. */ }
+    return this.overviewReportState();
   }
   async discoverHistory(scope, workspace, assertOpen = () => {}) {
     await this.ensureInventoryForOverview(scope, workspace, { assertOpen, explicitHistory: true });
+    this.persistOverviewIfReady(scope, workspace, { assertOpen });
     return this.state(scope);
   }
   async ensureInventoryForOverview(scope, workspace, { assertOpen = () => {}, explicitHistory = false } = {}) {
@@ -224,7 +313,7 @@ class LocalDiscoveryHost {
     this.pendingApplication();
     if (this.job) fail('DISCOVERY_BUSY', '请等待当前扫描或导入完成');
     const inventory = this.data.inventory;
-    const priorInventory = inventory?.id && inventory.status !== 'aborted' && Array.isArray(inventory.projects) && inventory.projects.length ? inventory : null;
+    const priorInventory = completedInventory(inventory) && Array.isArray(inventory.projects) ? inventory : null;
     if (priorInventory && !explicitHistory) return priorInventory;
     if (this.warning) fail('DISCOVERY_STATE_DAMAGED', this.warning);
     this.backgroundController?.abort();
@@ -314,7 +403,8 @@ class LocalDiscoveryHost {
     };
     guard();
     if (!explicitHistory) appendWorkspaceRoots();
-    if (typeof this.agentHistoryReader === 'function' && (explicitHistory || candidates.size < rootLimit)) {
+    const mayReadHistory = this.agentAccess ? explicitHistory && this._managedSources.size > 0 : true;
+    if (mayReadHistory && typeof this.agentHistoryReader === 'function' && (explicitHistory || candidates.size < rootLimit)) {
       try {
         const historySignal = explicitHistory ? signal : AbortSignal.any([signal, AbortSignal.timeout(4000)]);
         const readout = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: historySignal, explicitHistory });
@@ -322,6 +412,7 @@ class LocalDiscoveryHost {
         if (explicitHistory && readout?.truncated === true) historySourcesTruncated = true;
         for (const item of Array.isArray(items) ? items : []) {
           if (historySignal.aborted) break;
+          if (this.agentAccess && !this._managedSources.has(item?.sourceId)) continue;
           const info = this._verifiedDirInfo(item?.canonicalPath);
           if (!info || !historyPathAllowed(info.canonicalPath, item)) continue;
           if (!candidates.has(info.canonicalPath) && candidates.size >= rootLimit) {
@@ -442,34 +533,37 @@ class LocalDiscoveryHost {
   }
   async openOverviewWeb(scope, workspace, options = {}) {
     this.guard(scope);
-    const defaultBotId = options && typeof options.defaultBotId === 'string' ? options.defaultBotId : '';
-    const assertOpen = typeof options.assertOpen === 'function' ? options.assertOpen : () => {};
-    await this.ensureInventoryForOverview(scope, workspace, { assertOpen });
+    const { defaultBotId, vaultName, getScope, assertOpen = () => {} } = options || {};
+    const explicitHistory = this._managedSources.size > 0 && !completedInventory(this.data.inventory);
+    const inventory = await this.ensureInventoryForOverview(scope, workspace, { assertOpen, explicitHistory });
+    const authorityKey = this.overviewAuthorityKey(scope, assertOpen);
     this._activityCache = null;
+    const report = this.persistOverviewIfReady(scope, workspace, { assertOpen, defaultBotId, vaultName });
     this._overviewContext = {
-      scope,
-      workspace,
-      defaultBotId,
-      assertOpen,
-      getScope: typeof options.getScope === 'function' ? options.getScope : null
+      scope, workspace, defaultBotId, vaultName, assertOpen,
+      getScope: typeof getScope === 'function' ? getScope : null
     };
-    const { DiscoveryOverviewServer, writeStaticOverviewReport } = require('./discovery-web-overview');
-    const { resolveSafeHandoffFile } = require('./project-handoff-pack');
-    const getPreview = () => {
-      const ctx = this._overviewContext;
-      const currentScope = ctx.getScope ? ctx.getScope() : ctx.scope;
-      return this.previewProjects(currentScope, ctx.workspace, { defaultBotId: ctx.defaultBotId });
-    };
-    const preview = getPreview();
-    let reportPath = null;
-    try { reportPath = writeStaticOverviewReport(this.reportsDir, preview); } catch (_) {}
-    if (!this._overviewServer) {
-      this._overviewServer = new DiscoveryOverviewServer({
-        getPreview,
+    if (!this._overviewServer || this._overviewAuthority !== authorityKey) {
+      const { DiscoveryOverviewServer } = require('./discovery-web-overview');
+      const { resolveSafeHandoffFile } = require('./project-handoff-pack');
+      const currentContext = () => {
+        const ctx = this._overviewContext;
+        const currentScope = ctx.getScope ? ctx.getScope() : ctx.scope;
+        if (this.overviewAuthorityKey(currentScope, ctx.assertOpen) !== authorityKey) {
+          fail('DISCOVERY_OVERVIEW_EXPIRED', '资料库或智能体授权已变化，请在 Bot Studio 重新打开工程总览。');
+        }
+        return { ...ctx, scope: currentScope };
+      };
+      const previous = this._overviewServer;
+      const server = new DiscoveryOverviewServer({
+        getPreview: () => {
+          const ctx = currentContext();
+          return this.previewProjects(ctx.scope, ctx.workspace, ctx);
+        },
         onImport: async selection => {
-          const ctx = this._overviewContext;
-          const currentScope = ctx.getScope ? ctx.getScope() : ctx.scope;
-          const receipt = await this.importProjects(currentScope, ctx.workspace, selection, ctx.assertOpen);
+          const ctx = currentContext();
+          const receipt = await this.importProjects(ctx.scope, ctx.workspace, selection, () => currentContext());
+          try { this.persistOverviewIfReady(ctx.scope, ctx.workspace, ctx); } catch (_) {}
           if (typeof this.onBackgroundUpdated === 'function') {
             try {
               this.onBackgroundUpdated({
@@ -482,20 +576,40 @@ class LocalDiscoveryHost {
           }
           return receipt;
         },
-        resolveHandoff: (projectId, format) => resolveSafeHandoffFile({ baseDir: this.handoffDir, projectId, format })
+        resolveHandoff: (projectId, format) => {
+          currentContext();
+          return resolveSafeHandoffFile({ baseDir: this.handoffDir, projectId, format });
+        }
       });
+      this._overviewServer = server;
+      this._overviewAuthority = authorityKey;
+      this._overviewUrl = server.overviewUrl().catch(error => {
+        if (this._overviewServer === server) this._overviewServer = null;
+        throw error;
+      });
+      if (previous) void previous.close();
     }
-    const url = await this._overviewServer.overviewUrl();
-    if (options.launch !== false && typeof this.openExternal === 'function') {
+    const url = await this._overviewUrl;
+    const currentScope = typeof getScope === 'function' ? getScope() : scope;
+    if (this.overviewAuthorityKey(currentScope, assertOpen) !== authorityKey) {
+      fail('DISCOVERY_OVERVIEW_EXPIRED', '资料库或智能体授权已变化，请在 Bot Studio 重新打开工程总览。');
+    }
+    if (options?.launch !== false && typeof this.openExternal === 'function') {
       await this.openExternal(url);
     }
     return {
       ok: true,
       url,
-      reportPath,
-      scanId: preview.scanId,
-      projectCount: Array.isArray(preview.projects) ? preview.projects.length : 0
+      reportPath: report.path || null,
+      report,
+      scanId: inventory.id,
+      projectCount: inventory.projects.length
     };
+  }
+  overviewAuthorityKey(scope, assertOpen) {
+    assertOpen();
+    this.guard(scope);
+    return JSON.stringify([scope.spaceId, scope.scopeRevision, this.data.agentAccessRevision]);
   }
   async generateHandoffs(scope, workspace, { projectId = '', projectIds = [], botId = '' } = {}) {
     this.guard(scope);
@@ -641,35 +755,59 @@ class LocalDiscoveryHost {
       this.rememberImport();
     });
   }
-  begin(scope, status, work) {
+  begin(scope, status, work, onCompleted = null) {
     this.guard(scope); if (this.warning) fail('DISCOVERY_STATE_DAMAGED',this.warning); if (this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
     this.backgroundController?.abort();
     this.backgroundEpoch++;
     const controller = new AbortController(); this.controller = controller;
+    const accessRevision = this.data.agentAccessRevision;
     this.data.status=status; this.data.error=null; this.data.progress={phase:status,completed:0}; this.save();
-    this.job=Promise.resolve().then(async()=>{ await this.verifyRoots(); this.guard(scope); await work(controller.signal); this.guard(scope); if(controller.signal.aborted) fail('ABORTED','操作已停止'); }).catch(error=>{
-      this.data.status=controller.signal.aborted?'cancelled':'failed'; this.data.error={code:error.code||'DISCOVERY_FAILED',message:error.message||'操作失败，请重试'};
-    }).finally(()=>{ this.save(); this.job=null; this.controller=null; });
+    let completed = false;
+    this.job = Promise.resolve().then(async () => {
+      await this.verifyRoots();
+      this.guard(scope);
+      if (controller.signal.aborted) fail('ABORTED', '操作已停止');
+      await work(controller.signal);
+      this.guard(scope);
+      if (controller.signal.aborted) fail('ABORTED', '操作已停止');
+      completed = true;
+    }).catch(error => {
+      if (this.data.agentAccessRevision !== accessRevision) return;
+      this.data.status = controller.signal.aborted ? 'cancelled' : 'failed';
+      this.data.error = { code: error.code || 'DISCOVERY_FAILED', message: error.message || '操作失败，请重试' };
+    }).finally(() => {
+      try { this.save(); }
+      finally { this.job = null; this.controller = null; }
+      if (completed && onCompleted) onCompleted();
+    });
     return this.state(scope);
   }
-  scan(scope, selectedAgentIds = this.selectedAgents()) {
+  scan(scope, selectedAgentIds, workspace = null) {
+    this.guard(scope);
     this.pendingApplication();
     if (!this.data.roots.length) fail('DISCOVERY_ROOTS','请先选择目录');
-    this.guard(scope); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
+    if (this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
+    if (selectedAgentIds === undefined) selectedAgentIds = this.selectedAgents();
     validateAgentSelections(selectedAgentIds, detectAgentSelections(this.agentHomes));
     this.data.selectedAgentIds = [...selectedAgentIds];
+    const historyMetadata = new Map((this.data.inventory?.evidence || []).filter(row => row.kind === 'agent-history-workdir')
+      .map(row => [row.path, { runtime: row.marker, sessionCount: row.sessionCount }]));
     this.data.inventory=null; this.data.proposal=null; this.data.profileId=null; this.data.generation=null; this.data.application=null; this.data.applyStarted=false;
+    this.data.overviewReport = null;
     const accessRevision = this.data.agentAccessRevision;
     return this.begin(scope,'scanning',async signal=>{
       const selectedHomes = validateAgentSelections(this.data.selectedAgentIds, detectAgentSelections(this.agentHomes));
-      const historyRoots = scopedHistoryRoots(this.data.roots);
+      const historyRoots = scopedHistoryRoots(this.data.roots, historyMetadata);
       const inventory = await this.scanner({ roots:this.data.roots.map(r=>r.path), agentHomes:selectedHomes, signal,
         ...(historyRoots.length ? { historyRoots } : {}),
-        onBatch: value=>{ this.data.progress={phase:'scanning',projects:(this.data.progress?.projects||0)+(value.projects?.length||0)}; } });
+        onBatch: value=>{ if (!signal.aborted) this.data.progress={phase:'scanning',projects:(this.data.progress?.projects||0)+(value.projects?.length||0)}; } });
       this.guard(scope);
       if (this.data.agentAccessRevision !== accessRevision) fail('ABORTED','智能体连接已变化');
       this.data.inventory=inventory; this.data.proposal=null; this.data.profileId=null;
       this.data.status=inventory.status==='aborted'?'cancelled':'scanned';
+      this._activityCache = null;
+    }, () => {
+      try { this.persistOverviewIfReady(scope, workspace); } catch (_) {}
     });
   }
   analyze(scope) {
@@ -913,7 +1051,7 @@ class LocalDiscoveryHost {
       }
       const reasonAfterScan = staleReason();
       if (reasonAfterScan) return { ok: false, skipped: reasonAfterScan };
-      if (typeof this.agentHistoryReader === 'function') {
+      if (!this.agentAccess && typeof this.agentHistoryReader === 'function') {
         try {
           const agentProjects = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: controller.signal });
           if (!staleReason() && Array.isArray(agentProjects)) {

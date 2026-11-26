@@ -826,7 +826,11 @@
     this.render();
     this.dialog.focus();
     this.loadState().then(function (loaded) {
-      if (loaded && self.options.discoverHistory === true && !self.canReviewProjects() && self.canStartDiscovery()) self.discoverHistory();
+      var connections = self.state.agentConnections;
+      var historyAvailable = connections?.managed === true
+        ? connections.connections?.some(function (row) { return row.available; })
+        : !self.options.webFirst || self.state.agentOptions?.some(function (row) { return row.available; });
+      if (loaded && historyAvailable && self.options.discoverHistory === true && !self.canReviewProjects() && self.canStartDiscovery()) self.discoverHistory();
     });
   };
 
@@ -1509,7 +1513,7 @@
     var agentActions = el('div', 'owld-root-actions');
     agents.appendChild(el('h3', '', managedConnections ? tr('本机智能体来源', 'Local agent sources') : tr('导入智能体', 'Import from agents')));
     if (managedConnections) {
-      var connectionHelp = tr('连接本机 Codex 后，即可在当前 Vault 发现已有工程和会话。', 'Connect local Codex to discover existing projects and sessions in this Vault.');
+      var connectionHelp = tr('每个资料库可连接一个本机 Codex 账号。也可以直接选择工程目录。', 'Each Vault can connect one local Codex account. You can also choose project folders.');
       if (connections.length) connectionHelp = connections.some(function (connection) { return connection.available === false; })
         ? tr('Codex 数据目录不可用。可撤销此连接后重新选择。', 'The Codex data folder is unavailable. Revoke this connection to choose it again.')
         : tr('来源仅连接到当前 Vault。勾选后可扫描已有工程和会话。', 'This source is connected to this Vault only. Check it to scan existing projects and sessions.');
@@ -1532,7 +1536,12 @@
         agents.appendChild(connectedSources);
       } else {
         var connect = button(tr('连接本机 Codex…', 'Connect local Codex…'), 'owld-secondary', function () {
-          self.runAction('connectAgent', {});
+          self.runAction('connectAgent', {}).then(function (connected) {
+            if (connected && self.options.discoverHistory === true &&
+                self.state.agentConnections?.connections?.some(function (row) { return row.available; })) {
+              return self.discoverHistory();
+            }
+          });
         });
         connect.dataset.owldAction = 'connect-agent';
         connect.dataset.owldFocusKey = 'vault-agent-connection';
@@ -1611,8 +1620,18 @@
       this.content.appendChild(historyProgress);
     }
     if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
-    if (this.canReviewProjects()) this.renderProjectImport(this.content);
-    if (!(this.canReviewProjects() && this.projectPreview) && (this.overviewError || (this.overviewReceipt && this.overviewReceipt.url))) {
+    if (this.options.webFirst && this.canReviewProjects()) {
+      var report = this.state.overviewReport;
+      var reportCopy = report?.status === 'failed'
+        ? tr('工程已发现，报告暂未保存。可打开网页重试，或核对磁盘空间和资料库写入权限后重新扫描。', 'Projects were found. Open the web overview to retry saving, or check disk space and Vault permissions and scan again.')
+        : report?.status === 'saved'
+          ? tr('工程报告已保存到当前资料库。可在网页核对会话并确认 BOT 分配。', 'The project report was saved to this Vault. Review sessions and confirm Bot assignments in the browser.')
+          : tr('可在网页核对工程、会话与 BOT 推荐，再确认导入。', 'Review projects, sessions, and Bot suggestions in the browser before importing.');
+      var reportStatus = el('p', 'owld-help', reportCopy);
+      reportStatus.setAttribute('role', 'status');
+      this.content.appendChild(reportStatus);
+    } else if (this.canReviewProjects()) this.renderProjectImport(this.content);
+    if ((this.options.webFirst || !(this.canReviewProjects() && this.projectPreview)) && (this.overviewError || (this.overviewReceipt && this.overviewReceipt.url))) {
       var overviewSection = el('section', 'owld-section owld-overview-feedback');
       overviewSection.dataset.owldOverviewFeedback = 'true';
       if (this.overviewError) {
@@ -1711,7 +1730,13 @@
     var footerRight = this.footerRight;
     var canResumeApply = this.state.applyStarted === true && (this.state.status === 'failed' || this.state.status === 'cancelled');
     var canApply = this.draftProposal && (this.state.status === 'ready' || this.state.status === 'failed' || this.state.status === 'cancelled');
-    if (this.draftProposal && (canApply || this.state.status === 'applied')) {
+    if (this.options.webFirst && this.canReviewProjects()) {
+      var openReport = button(tr('在网页查看并导入', 'Review and import in browser'), 'owld-primary', function () { self.openWebOverview(); });
+      openReport.dataset.owldAction = 'onboarding-open-report';
+      openReport.dataset.owldFocusKey = 'onboarding-open-report';
+      openReport.disabled = busy;
+      footerRight.appendChild(openReport);
+    } else if (this.draftProposal && (canApply || this.state.status === 'applied')) {
       var exportButton = button(tr('导出 JSON', 'Export JSON'), 'owld-secondary', function () { self.export(); });
       exportButton.dataset.owldAction = 'export';
       exportButton.disabled = busy;

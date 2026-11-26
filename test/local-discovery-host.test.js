@@ -9,6 +9,7 @@ const { scanLocalDiscovery, MAX_DISCOVERY_ROOTS } = require('../src/local-discov
 const { validateRecommendations, SCHEMA_VERSION } = require('../src/discovery-profile');
 const scope = Object.freeze({ spaceId: 'personal', scopeRevision: 1 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; };
+const emptyWorkspace = { selection: () => ({ bots: [] }), repository: { listEntities: () => [], queryRelations: () => [] } };
 function planFor(request) {
   const input = typeof request === 'string' ? JSON.parse(request) : request;
   const projects = input.metadata.projects, evidenceRefs = [...new Set(projects.flatMap(p => p.evidenceRefs))];
@@ -25,6 +26,78 @@ async function fixture(t, options={}) {
   return {base,root,dir,write,calls,deps,host};
 }
 async function ready(f) { await f.host.chooseRoots(scope,[f.root]); f.host.scan(scope);await f.host.job;assert.equal(f.host.state(scope).status,'scanned');f.host.analyze(scope);await f.host.job;assert.equal(f.host.state(scope).status,'ready');return f.host.state(scope); }
+
+test('manual scan automatically saves a private dated report and restores its availability after restart', async t => {
+  const f = await fixture(t, { vaultName: () => '新资料库' });
+  await f.write('app/package.json', '{"name":"scanner-report"}');
+  await f.write('app/README.md', '# Scan docs\nHIDDEN_README_BODY');
+  await f.write('app/AGENTS.md', 'HIDDEN_RULE_BODY');
+  await f.host.chooseRoots(scope, [f.root]);
+  const running = f.host.scan(scope, [], emptyWorkspace);
+  assert.equal(running.status, 'scanning');
+  assert.equal(running.overviewReport.available, false);
+  await f.host.job;
+  const state = f.host.state(scope);
+  assert.equal(state.status, 'scanned');
+  assert.equal(state.overviewReport.status, 'saved');
+  assert.equal(state.overviewReport.generatedAt, state.inventory.generatedAt);
+  const file = state.overviewReport.path;
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  const html = await fs.readFile(file, 'utf8');
+  assert.match(html, /scanner-report/);
+  assert.match(html, /新资料库/);
+  assert.doesNotMatch(html, /HIDDEN_README_BODY|HIDDEN_RULE_BODY/);
+  const preview = f.host.previewProjects(scope, emptyWorkspace);
+  assert.equal(preview.generatedAt, state.inventory.generatedAt);
+  assert.equal(preview.coverage.filesRead, state.inventory.coverage.filesRead);
+  assert.equal(preview.projects[0].reportDetails.fileEvidenceCount, 3);
+  assert.equal(preview.projects[0].reportDetails.fileCount, null);
+  assert.equal(preview.projects[0].reportDetails.quality.score, 60);
+  assert.deepEqual(new LocalDiscoveryHost(f.deps).state(scope).overviewReport, state.overviewReport);
+});
+
+test('report write failure stays separate from scanned inventory and retries against the same scan', async t => {
+  const f = await fixture(t);
+  await f.write('package.json', '{"name":"report-retry"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  const dir = path.join(f.dir, 'reports');
+  await fs.writeFile(dir, 'not a directory');
+  f.host.scan(scope, [], emptyWorkspace);
+  await f.host.job;
+  const state = f.host.state(scope);
+  assert.equal(state.status, 'scanned');
+  assert.equal(state.overviewReport.status, 'failed');
+  assert.equal(state.overviewReport.error.code, 'DISCOVERY_REPORT_SAVE_FAILED');
+  await fs.unlink(dir);
+  const report = f.host.persistOverviewIfReady(scope, emptyWorkspace);
+  assert.equal(report.status, 'saved');
+  assert.equal(report.scanId, state.inventory.id);
+});
+
+test('live overview capability is rejected after a managed Vault grant is revoked', async t => {
+  let revision = 1;
+  let project;
+  const homePath = '/codex-grant';
+  const sourceId = 'codex-source-fixture';
+  const f = await fixture(t, {
+    agentAccess: () => ({ managed: true, revision,
+      homes: revision === 1 ? [{ runtime: 'codex', path: homePath, identity: '1:2' }] : [],
+      connections: revision === 1 ? [{ sourceId, path: homePath, available: true }] : [] }),
+    agentHistoryReader: async () => [{ canonicalPath: project, sourceId, runtime: 'codex' }],
+  });
+  t.after(() => f.host.close());
+  await f.write('app/package.json', '{"name":"revoked-project"}');
+  project = await fs.realpath(path.join(f.root, 'app'));
+  const opened = await f.host.openOverviewWeb(scope, emptyWorkspace, { launch: false });
+  const preview = new URL(opened.url);
+  preview.pathname = '/api/preview';
+  assert.equal((await fetch(preview)).status, 200);
+  revision++;
+  const rejected = await fetch(preview);
+  assert.equal(rejected.status, 400);
+  assert.equal((await rejected.json()).code, 'DISCOVERY_OVERVIEW_EXPIRED');
+  assert.equal(f.host.state(scope).overviewReport.available, false);
+});
 
 test('real scanner + DSH callback produces evidence-bound proposal without raw bodies or credentials',async t=>{
   const f=await fixture(t);await f.write('app/package.json',JSON.stringify({name:'Example',description:'PRIVATE_DESCRIPTION',apiKey:'PRIVATE_MANIFEST_KEY',scripts:{start:'PRIVATE_SCRIPT'}}));await f.write('app/README.md','# Application\nPRIVATE_README_BODY');await f.write('app/AGENTS.md','PRIVATE_RULE_BODY');await f.write('app/.env','PRIVATE_ENV');
@@ -58,12 +131,16 @@ test('explicit history discovery previews connected roots and drops them if the 
   let revision = 1;
   let reads = 0;
   let project;
+  const homePath = '/codex-grant';
+  const sourceId = 'codex-source-fixture';
   const f = await fixture(t, {
-    agentAccess: () => ({ managed: true, revision, homes: [], connections: [] }),
+    agentAccess: () => ({ managed: true, revision,
+      homes: revision === 1 ? [{ runtime: 'codex', path: homePath, identity: '1:2' }] : [],
+      connections: revision === 1 ? [{ sourceId, path: homePath, label: 'Codex · 合作账号', available: true }] : [] }),
     agentHistoryReader: async ({ explicitHistory }) => {
       assert.equal(explicitHistory, true);
       reads++;
-      return [{ canonicalPath: project }];
+      return [{ canonicalPath: project, sourceId, runtime: 'codex', sessionCount: 7 }];
     },
   });
   await f.write('connected/package.json', '{"name":"history-project"}');
@@ -71,8 +148,11 @@ test('explicit history discovery previews connected roots and drops them if the 
   const manual = path.join(f.base, 'manual');
   await fs.mkdir(manual);
   await f.host.chooseRoots(scope, [manual]);
-  const discovered = await f.host.discoverHistory(scope, null);
+  const discovered = await f.host.discoverHistory(scope, emptyWorkspace);
   assert.equal(discovered.status, 'scanned');
+  assert.equal(discovered.overviewReport.status, 'saved');
+  assert.deepEqual(f.host.previewProjects(scope, emptyWorkspace).projects[0].reportDetails.sourceRecords,
+    [{ runtime: 'codex', sessionCount: 7, accountLabel: 'Codex · 合作账号', sourceId }]);
   assert.deepEqual(discovered.inventory.projects.map(row => row.canonicalPath), [project]);
   assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, discovered.inventory.id);
   assert.equal(reads, 2);
@@ -81,6 +161,9 @@ test('explicit history discovery previews connected roots and drops them if the 
   revision++;
   const revoked = f.host.state(scope);
   assert.equal(revoked.inventory, null);
+  assert.equal(revoked.overviewReport.available, false);
+  await assert.rejects(f.host.discoverHistory(scope, emptyWorkspace), error => error.code === 'DISCOVERY_EMPTY');
+  assert.equal(reads, 2);
   assert.deepEqual(revoked.roots.map(row => row.path), [await fs.realpath(manual)]);
 });
 

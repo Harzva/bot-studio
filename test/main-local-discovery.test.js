@@ -105,13 +105,13 @@ test('model absence fails before DSH dispatch rather than selecting another prov
 test('initializer binds only its own new bot and preserves every existing bot field',async()=>{
   const existing={id:'old',name:'Owner bot',providerId:'owner-provider',model:'owner-model',privateConfig:{key:'PRIVATE_OLD_KEY'}};
   const fresh={id:'created',name:'New',providerId:'',model:'deepseek-flash',creationRequest:{id:'request_1'},toolsEnabled:false};
-  const f=fixture({...configured(),bots:[existing,fresh]});await f.context.getLocalDiscoveryHost();const callback=f.observed.application.createBot;
+  const f=fixture({...configured(),bots:[existing,fresh]});await f.context.getLocalDiscoveryHost();await f.context.localDiscoveryHost.apply({});const callback=f.observed.application.createBot;
   const input={requestId:'request_1',name:'New',executorId:'dsh',model:'deepseek-flash'};await callback(input);assert.equal(f.context.botById('created').providerId,'flash-provider');assert.deepEqual(f.context.botById('old'),existing);assert.equal(f.context.botById('created').toolsEnabled,false);assert.equal(f.observed.saves.length,1);assert.equal(f.observed.creation,input);
   await callback(input);assert.equal(f.observed.saves.length,1,'already-bound retry must not rewrite the bot');
 });
 test('initializer rejects unrelated bot identity and owner-modified provider without overwriting either',async()=>{
   for(const created of [{id:'created',providerId:'',creationRequest:{id:'unrelated'}},{id:'created',providerId:'owner-changed-provider',creationRequest:{id:'request_1'}}]) {
-    const f=fixture({...configured(),bots:[created]});await f.context.getLocalDiscoveryHost();await assert.rejects(f.observed.application.createBot({requestId:'request_1'}),error=>created.providerId?error.code==='DISCOVERY_BOT_CHANGED':/身份冲突/.test(error.message));assert.equal(f.observed.saves.length,0);assert.deepEqual(f.context.botById('created'),created);
+    const f=fixture({...configured(),bots:[created]});const host=await f.context.getLocalDiscoveryHost();await host.apply({});await assert.rejects(f.observed.application.createBot({requestId:'request_1'}),error=>created.providerId?error.code==='DISCOVERY_BOT_CHANGED':/身份冲突/.test(error.message));assert.equal(f.observed.saves.length,0);assert.deepEqual(f.context.botById('created'),created);
   }
 });
 test('personal import creates a saved roster BOT without model credentials and reuses the project identity', async () => {
@@ -177,6 +177,25 @@ test('recommended project profile is persisted and reused only with an honest se
   assert.deepEqual(f.context.botById(legacy.botId), original);
   assert.equal(f.context.currentState.bots.length, 2);
 });
+test('starter-role identity survives project changes without overwriting the BOT profile', async () => {
+  const f = fixture();
+  f.context.getOrgWorkspaceService = async () => { throw new Error('Organization must stay unopened'); };
+  const host = await f.context.getLocalDiscoveryHost();
+  const creation = new (require('../src/bot-creation-service').BotCreationService)({
+    getState: () => f.context.currentState,
+    commitState: next => { f.context.currentState = next; return { ok: true }; },
+  });
+  f.context.botCreation.create = (input, guard) => creation.create(structuredClone(input), guard);
+  const { getStarterProfile } = require('../src/discovery-starter-profiles');
+  const first = { projectId: 'p1', name: 'One', guard() {}, starterProfileId: 'engineering',
+    recommendedProfile: getStarterProfile('engineering') };
+  const result = await host.createProjectBot(first);
+  assert.equal(f.context.currentState.primaryBotId, result.botId);
+  assert.match(f.context.botById(result.botId).creationRequest.id, /^starter_bot_[a-f0-9]{64}$/);
+  assert.equal((await host.createProjectBot({ ...first, projectId: 'p2', name: 'Two' })).botId, result.botId);
+  assert.equal(f.context.currentState.bots.length, 1);
+});
+
 test('profile import idle check is false while local discovery has a live job',()=>{
   const context={cliBridgeHost:()=>({isBusy:()=>false}),executionClosing:false,desktopPluginHost:null,multiCodexHomeManager:null,marketFleetService:null,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,browserRecordingHost:null,optionalRuntimePackManager:null,gameSpaceService:null,gameMarket:null,localDiscoveryHost:{job:Promise.resolve()},projectWatchDesktop:null,projectCollaborationHost:null,magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,weixinClawbotManager:null,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
   vm.createContext(context);vm.runInContext(extract('function profileIdle(','function profileRevision()'),context);assert.equal(context.profileIdle(),false);context.localDiscoveryHost.job=null;assert.equal(context.profileIdle(),true);context.projectWatchDesktop={isBusy:()=>true};assert.equal(context.profileIdle(),false);context.projectWatchDesktop={isBusy:()=>false};assert.equal(context.profileIdle(),true);

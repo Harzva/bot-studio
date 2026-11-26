@@ -511,6 +511,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   transcriptShare: (action, input) => ipcRenderer.invoke('transcript-share:action', action, input),
   guestRoom: (action, input) => ipcRenderer.invoke('guest-room:action', action, input),
   listStudioVaults: () => ipcRenderer.invoke('studio-vaults:list'),
+  createEmptyStudioVault: input => ipcRenderer.invoke('studio-vaults:create-empty', input),
   openStudioVault: input => ipcRenderer.invoke('studio-vaults:open', input),
   // 记忆迁移：只读导入 Grok Bot 与本机其他智能体的会话。
   memoryMigrationSources: () => ipcRenderer.invoke('memory-migration:sources'),

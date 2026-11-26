@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 const { redactSecrets } = require('./secret-redactor');
 const { safeText } = require('./local-discovery');
@@ -45,6 +46,8 @@ function runtimeLabel(runtime) {
   const key = String(runtime || '').toLowerCase();
   return RUNTIME_LABELS[key] || cleanString(String(runtime || 'Agent'), 40) || 'Agent';
 }
+
+const telemetryCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 
 function normalizePathKey(raw) {
   if (typeof raw !== 'string' || !raw || raw.includes('\0')) return '';
@@ -204,7 +207,7 @@ function addActivityRecord(buckets, rawCwd, entry = {}) {
   const sessionCountAdd = hasExplicitSessionCount
     ? Math.max(0, Number(entry.sessionCount) || 0)
     : (entry.sessionId ? 1 : 0);
-  const sessionKey = entry.sessionId ? `${runtime}:${entry.sessionId}` : '';
+  const sessionKey = entry.sessionId ? `${entry.sourceId || runtime}:${entry.sessionId}` : '';
 
   if (hasExplicitSessionCount) {
     if (sessionCountAdd > 0) {
@@ -227,43 +230,55 @@ function addActivityRecord(buckets, rawCwd, entry = {}) {
   const ts = normalizeTimestampMs(entry.updatedAtMs || entry.updatedAt);
   if (ts > bucket.lastActiveAt) bucket.lastActiveAt = ts;
 
-  const tokens = Number(entry.tokens);
-  if (Number.isFinite(tokens) && tokens >= 0 && entry.tokenKnown !== false) {
+  const tokens = telemetryCount(entry.tokens);
+  if (tokens !== null && entry.tokenKnown !== false) {
     bucket.tokenTotal += tokens;
-    bucket.tokenKnownSessions += Math.max(1, sessionCountAdd || 1);
+    bucket.tokenKnownSessions += entry.tokenKnownSessions ?? Math.max(1, sessionCountAdd);
     if (entry.tokenEstimated === true) bucket.tokenEstimated = true;
   }
 
-  const humanTurns = Number(entry.humanTurns);
-  if (Number.isFinite(humanTurns) && humanTurns > 0) {
-    bucket.humanInterventions += Math.round(humanTurns);
-    if (entry.humanMeasured !== false) bucket.humanMeasuredSessions += Math.max(1, sessionCountAdd || 1);
-    else bucket.humanFloorSessions += Math.max(1, sessionCountAdd || 1);
-  } else if (entry.humanFloorSessions > 0) {
-    bucket.humanInterventions += Math.round(entry.humanFloorSessions);
-    bucket.humanFloorSessions += Math.round(entry.humanFloorSessions);
-  }
+  const humanTurns = telemetryCount(entry.humanTurns);
+  const measuredSessions = entry.humanMeasuredSessions ?? (humanTurns !== null && entry.humanMeasured !== false ? Math.max(1, sessionCountAdd) : 0);
+  const floorSessions = entry.humanFloorSessions || 0;
+  bucket.humanInterventions += (humanTurns || 0) + floorSessions;
+  bucket.humanMeasuredSessions += measuredSessions;
+  bucket.humanFloorSessions += floorSessions;
 
   if (!bucket.gitBranch && typeof entry.gitBranch === 'string' && entry.gitBranch.trim()) {
     bucket.gitBranch = cleanString(entry.gitBranch.trim(), 80);
   }
 
   const title = cleanString(entry.title || '', 120);
-  if (title) {
+  if (title || entry.sessionId) {
     const id = entry.sessionId ? String(entry.sessionId) : '';
-    const existing = id ? bucket.recentSessions.find(row => row.runtime === runtime && row.id === id) : null;
+    const accountLabel = cleanString(entry.accountLabel || '', 120) || null;
+    const sourceId = entry.sourceId || null;
+    const single = !hasExplicitSessionCount && !!id;
+    const knownTokens = telemetryCount(entry.sessionTokens ?? (single && entry.tokenKnown !== false ? entry.tokens : undefined));
+    const knownTurns = telemetryCount(entry.sessionUserTurns ?? (single ? entry.humanTurns : undefined));
+    const tokenStatus = knownTokens === null ? 'unavailable' : (entry.sessionTokenPartial || single && entry.tokenEstimated ? 'partial' : 'measured');
+    const userTurnsStatus = knownTurns === null ? 'unavailable' : (entry.sessionUserTurnsPartial || single && entry.humanMeasured === false ? 'partial' : 'measured');
+    const existing = id ? bucket.recentSessions.find(row => row.runtime === runtime && row.id === id && row.sourceId === sourceId) : null;
     if (existing) {
       if (ts > existing.updatedAtMs) {
         existing.updatedAtMs = ts;
         existing.updatedAt = ts ? new Date(ts).toISOString() : null;
       }
       if (!existing.title && title) existing.title = title;
+      if (existing.tokenStatus !== 'measured' && knownTokens !== null) Object.assign(existing, { tokens: knownTokens, tokenStatus });
+      if (existing.userTurnsStatus !== 'measured' && knownTurns !== null) Object.assign(existing, { userTurns: knownTurns, userTurnsStatus });
     } else {
       bucket.recentSessions.push({
         id: id || `${runtime}-${bucket.recentSessions.length + 1}`,
         runtime,
         runtimeLabel: runtimeLabel(runtime),
         title,
+        accountLabel,
+        sourceId,
+        tokens: knownTokens,
+        tokenStatus,
+        userTurns: knownTurns,
+        userTurnsStatus,
         updatedAtMs: ts,
         updatedAt: ts ? new Date(ts).toISOString() : null,
         model: cleanString(entry.model || '', 64) || null
@@ -289,7 +304,32 @@ function openSnapshotSqlite(homeDir, dbFilename, shape, snapshotRoot) {
   }
 }
 
-function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snapshotRoot, budget }) {
+function codexRolloutUserTurns(rolloutPath, homeDir, budget) {
+  if (typeof rolloutPath !== 'string' || !path.isAbsolute(rolloutPath) ||
+      !rolloutPath.startsWith(homeDir + path.sep) || budget.timedOut() || budget.bytes >= MAX_TOTAL_SCAN_BYTES) return null;
+  try {
+    if (fs.realpathSync(rolloutPath) !== rolloutPath) return null;
+    const size = fs.lstatSync(rolloutPath).size;
+    const raw = safeReadSmallText(rolloutPath, Math.min(MAX_ROLLOUT_SAMPLE_BYTES, MAX_TOTAL_SCAN_BYTES - budget.bytes));
+    if (!raw) return null;
+    const bytes = Buffer.byteLength(raw, 'utf8');
+    budget.bytes += bytes;
+    let complete = size === bytes;
+    let turns = 0;
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const record = JSON.parse(line);
+        if (record.type === 'event_msg' && record.payload?.type === 'user_message') turns++;
+      } catch { complete = false; }
+    }
+    // Codex stores a parallel response_item user message for display. Counting
+    // both streams would double-count prompts and include injected context.
+    return turns > 0 ? { turns, complete } : null;
+  } catch { return null; }
+}
+
+function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snapshotRoot, budget, accountLabel, sourceId }) {
   const handle = openSnapshotSqlite(homeDir, 'state_5.sqlite', { threads: ['id', 'cwd'] }, snapshotRoot);
   if (!handle) return;
   try {
@@ -312,8 +352,9 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
     const groupedRows = handle.db.prepare(`
       SELECT cwd,
              COUNT(*) AS sessions,
-             ${hasTokens ? 'SUM(COALESCE(tokens_used, 0))' : '0'} AS tokens,
-             ${hasUserEv ? 'SUM(COALESCE(has_user_event, 0))' : '0'} AS user_events,
+             ${hasTokens ? 'SUM(CASE WHEN tokens_used >= 0 THEN tokens_used END)' : 'NULL'} AS tokens,
+             ${hasTokens ? 'COUNT(CASE WHEN tokens_used >= 0 THEN 1 END)' : '0'} AS token_sessions,
+             ${hasUserEv ? 'COUNT(CASE WHEN has_user_event > 0 THEN 1 END)' : '0'} AS sessions_with_user_input,
              MAX(${updatedExpr}) AS last_active
       FROM threads
       WHERE ${whereArchived} cwd IS NOT NULL AND cwd != ''
@@ -329,6 +370,8 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
              ${hasFirstMsg ? 'substr(first_user_message, 1, 200) AS first_user_message,' : "'' AS first_user_message,"}
              ${hasBranch ? 'substr(git_branch, 1, 100) AS git_branch,' : "'' AS git_branch,"}
              ${hasModel ? 'substr(model, 1, 100) AS model,' : "'' AS model,"}
+             ${hasTokens ? 'tokens_used,' : 'NULL AS tokens_used,'}
+             ${hasUserEv ? 'has_user_event,' : '0 AS has_user_event,'}
              ${hasRollout ? 'rollout_path,' : "'' AS rollout_path,"}
              ${updatedExpr} AS ts
       FROM threads
@@ -342,93 +385,40 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
       const cwd = normalizePathKey(row.cwd);
       if (!isUsefulProjectPath(cwd)) continue;
       let sampleRows = [];
-      try { sampleRows = perCwdRecentStmt.all(row.cwd); } catch { sampleRows = []; }
-
-      let insightTurns = 0;
-      let insightMatches = 0;
-      for (const s of sampleRows) {
-        const ins = s?.id && insightsBySessionId.get(s.id);
-        if (ins && Number.isFinite(ins.userTurns)) {
-          insightTurns += ins.userTurns;
-          insightMatches++;
-        }
-      }
-
-      // Sample up to 3 latest rollout files if neither has_user_event nor insights gave turns
-      let rolloutTurns = 0;
-      let rolloutSampled = 0;
-      if (insightMatches === 0 && Number(row.user_events || 0) === 0 && hasRollout) {
-        for (const s of sampleRows.slice(0, MAX_ROLLOUT_SAMPLES_PER_ROOT)) {
-          if (budget.timedOut() || budget.bytes >= MAX_TOTAL_SCAN_BYTES) break;
-          const rp = typeof s.rollout_path === 'string' ? s.rollout_path : '';
-          if (!rp || !path.isAbsolute(rp) || !rp.startsWith(homeDir + path.sep)) continue;
-          const raw = safeReadSmallText(rp, MAX_ROLLOUT_SAMPLE_BYTES);
-          if (!raw) continue;
-          budget.bytes += Buffer.byteLength(raw, 'utf8');
-          rolloutSampled++;
-          const lines = raw.split('\n');
-          let turnsInFile = 0;
-          for (const line of lines) {
-            if (!line || line[0] !== '{') continue;
-            if (line.includes('"user_message"') || (line.includes('"response_item"') && line.includes('"role":"user"'))) {
-              try {
-                const parsed = JSON.parse(line);
-                if ((parsed.type === 'event_msg' && parsed.payload?.type === 'user_message') ||
-                    (parsed.type === 'response_item' && parsed.payload?.type === 'message' && parsed.payload?.role === 'user')) {
-                  turnsInFile++;
-                }
-              } catch {}
-            }
-          }
-          rolloutTurns += Math.max(1, turnsInFile);
-        }
-      }
-
-      const sessions = Math.max(0, Number(row.sessions) || 0);
+      try { sampleRows = perCwdRecentStmt.all(row.cwd); } catch {}
       let humanTurns = 0;
-      let humanMeasured = false;
-      let humanFloor = 0;
-      if (Number(row.user_events || 0) > 0) {
-        humanTurns = Number(row.user_events);
-        humanMeasured = true;
-      } else if (insightMatches > 0) {
-        const avg = Math.max(1, Math.round(insightTurns / insightMatches));
-        humanTurns = sessions > insightMatches ? insightTurns + (sessions - insightMatches) * avg : insightTurns;
-        humanMeasured = sessions <= insightMatches;
-      } else if (rolloutSampled > 0) {
-        const avg = Math.max(1, Math.round(rolloutTurns / rolloutSampled));
-        humanTurns = sessions > rolloutSampled ? rolloutTurns + (sessions - rolloutSampled) * avg : rolloutTurns;
-        humanMeasured = sessions <= rolloutSampled;
-      } else if (sessions > 0) {
-        // Conservative verified floor: each recorded session had at least 1 human start when non-empty
-        humanFloor = sessions;
-      }
+      let measuredSessions = 0;
+      let unsampledFlags = Number(row.sessions_with_user_input) || 0;
 
-      const latest = sampleRows[0] || {};
-      addActivityRecord(buckets, cwd, {
-        runtime: 'codex',
-        sessionCount: sessions,
-        tokens: hasTokens ? Number(row.tokens) || 0 : undefined,
-        tokenKnown: hasTokens && Number(row.tokens) >= 0,
-        humanTurns: humanMeasured ? humanTurns : humanTurns || 0,
-        humanMeasured,
-        humanFloorSessions: humanMeasured || humanTurns ? 0 : humanFloor,
-        updatedAtMs: row.last_active,
-        gitBranch: latest.git_branch || '',
-        model: latest.model || '',
-        title: latest.name || latest.title || latest.first_user_message || '',
-        sessionId: latest.id || ''
-      });
-      for (const s of sampleRows.slice(1)) {
+      for (const [index, sample] of sampleRows.entries()) {
+        const turnFlag = Number(sample.has_user_event) > 0;
+        if (turnFlag) unsampledFlags--;
+        const insightTurns = telemetryCount(insightsBySessionId.get(sample.id)?.userTurns);
+        const rollout = insightTurns === null && index < MAX_ROLLOUT_SAMPLES_PER_ROOT
+          ? codexRolloutUserTurns(sample.rollout_path, homeDir, budget) : null;
+        const turns = insightTurns ?? rollout?.turns ?? (turnFlag ? 1 : null);
+        const measured = insightTurns !== null || rollout?.complete === true;
+        if (measured) measuredSessions++;
+        humanTurns += turns || 0;
         addActivityRecord(buckets, cwd, {
-          runtime: 'codex',
-          sessionCount: 0,
-          updatedAtMs: s.ts,
-          title: s.name || s.title || s.first_user_message || '',
-          model: s.model || '',
-          sessionId: s.id || ''
+          runtime: 'codex', sourceId, accountLabel, sessionCount: 0, sessionId: sample.id,
+          sessionTokens: telemetryCount(sample.tokens_used),
+          sessionUserTurns: turns, sessionUserTurnsPartial: !measured,
+          updatedAtMs: sample.ts, gitBranch: sample.git_branch, model: sample.model,
+          title: sample.name || sample.title || sample.first_user_message
         });
       }
+
+      addActivityRecord(buckets, cwd, {
+        runtime: 'codex',
+        sessionCount: Number(row.sessions) || 0,
+        tokens: telemetryCount(row.tokens),
+        tokenKnownSessions: Number(row.token_sessions) || 0,
+        humanTurns,
+        humanMeasuredSessions: measuredSessions,
+        humanFloorSessions: Math.max(0, unsampledFlags),
+        updatedAtMs: row.last_active
+      });
     }
   } finally {
     handle.close();
@@ -447,16 +437,16 @@ function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
   if (!handle) return;
   try {
     const cols = new Set(handle.db.prepare('PRAGMA table_info(session)').all().map(c => c.name));
-    const hasTokens = ['tokens_input', 'tokens_output', 'tokens_reasoning', 'tokens_cache_read', 'tokens_cache_write'].some(c => cols.has(c));
-    const tokenExpr = hasTokens
-      ? ['tokens_input', 'tokens_output', 'tokens_reasoning', 'tokens_cache_read', 'tokens_cache_write']
-          .filter(c => cols.has(c)).map(c => `COALESCE(${c}, 0)`).join(' + ')
-      : '0';
+    const tokenColumns = ['tokens_input', 'tokens_output', 'tokens_reasoning', 'tokens_cache_read', 'tokens_cache_write'].filter(c => cols.has(c));
+    const tokenExpr = tokenColumns.length
+      ? `CASE WHEN ${tokenColumns.map(c => `${c} IS NOT NULL`).join(' OR ')} THEN ${tokenColumns.map(c => `COALESCE(${c}, 0)`).join(' + ')} END`
+      : 'NULL';
 
     const rows = handle.db.prepare(`
       SELECT directory,
              COUNT(*) AS sessions,
              SUM(${tokenExpr}) AS tokens,
+             COUNT(${tokenExpr}) AS token_sessions,
              MAX(time_updated) AS last_active
       FROM session
       WHERE COALESCE(time_archived, 0) = 0 AND directory IS NOT NULL AND directory != ''
@@ -465,7 +455,8 @@ function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
       LIMIT 300
     `).all();
 
-    let userCountsByDir = new Map();
+    let userCountsByDir = null;
+    let userCountForSession = null;
     const tables = new Set(handle.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     if (tables.has('message')) {
       try {
@@ -474,34 +465,40 @@ function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
           FROM message m
           JOIN session s ON s.id = m.session_id
           WHERE COALESCE(s.time_archived, 0) = 0 AND s.directory IS NOT NULL AND s.directory != ''
-            AND (json_extract(m.data, '$.role') = 'user' OR m.data LIKE '%"role":"user"%')
+            AND CASE WHEN json_valid(m.data) THEN json_extract(m.data, '$.role') = 'user' END
           GROUP BY s.directory
         `).all();
         userCountsByDir = new Map(msgRows.map(r => [r.directory, Number(r.turns) || 0]));
+        userCountForSession = handle.db.prepare(`
+          SELECT COUNT(*) AS turns FROM message
+          WHERE session_id = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.role') = 'user' END
+        `);
       } catch {}
     }
 
-    const recentStmt = handle.db.prepare('SELECT id, substr(title, 1, 180) AS title, time_updated FROM session WHERE directory = ? AND COALESCE(time_archived, 0) = 0 ORDER BY time_updated DESC LIMIT 3');
+    const recentStmt = handle.db.prepare(`SELECT id, substr(title, 1, 180) AS title, time_updated,
+      ${tokenExpr} AS tokens FROM session
+      WHERE directory = ? AND COALESCE(time_archived, 0) = 0 ORDER BY time_updated DESC LIMIT 3`);
     for (const row of rows) {
       const cwd = normalizePathKey(row.directory);
       if (!isUsefulProjectPath(cwd)) continue;
       let samples = [];
       try { samples = recentStmt.all(row.directory); } catch {}
-      const userTurns = userCountsByDir.get(row.directory);
+      const userTurns = userCountsByDir ? userCountsByDir.get(row.directory) || 0 : undefined;
       addActivityRecord(buckets, cwd, {
         runtime,
         sessionCount: Number(row.sessions) || 0,
-        tokens: hasTokens ? Number(row.tokens) || 0 : undefined,
-        tokenKnown: hasTokens,
-        humanTurns: userTurns || 0,
+        tokens: row.tokens,
+        tokenKnownSessions: Number(row.token_sessions) || 0,
+        humanTurns: userTurns,
         humanMeasured: userTurns !== undefined,
-        humanFloorSessions: userTurns === undefined ? Number(row.sessions) || 0 : 0,
         updatedAtMs: row.last_active,
-        title: samples[0]?.title || '',
-        sessionId: samples[0]?.id || ''
       });
-      for (const s of samples.slice(1)) {
-        addActivityRecord(buckets, cwd, { runtime, sessionCount: 0, updatedAtMs: s.time_updated, title: s.title, sessionId: s.id });
+      for (const s of samples) {
+        let observedTurns;
+        try { observedTurns = userCountForSession?.get(s.id)?.turns; } catch (_) {}
+        addActivityRecord(buckets, cwd, { runtime, sessionCount: 0, updatedAtMs: s.time_updated, title: s.title, sessionId: s.id,
+          sessionTokens: s.tokens, sessionUserTurns: observedTurns });
       }
     }
   } finally {
@@ -560,15 +557,12 @@ function collectClaudeActivity(homeDir, buckets, { budget }) {
       const recTs = normalizeTimestampMs(rec.timestamp || rec.time);
       if (recTs > lastTs) lastTs = recTs;
       if (rec.type === 'user' && !rec.isMeta && !rec.isSidechain) {
-        userTurns++;
-        if (!firstUserText) {
-          const content = rec.message?.content;
-          if (typeof content === 'string') firstUserText = content;
-          else if (Array.isArray(content)) {
-            const part = content.find(c => c && typeof c.text === 'string');
-            if (part) firstUserText = part.text;
-          }
-        }
+        const content = rec.message?.content;
+        const text = typeof content === 'string' ? content : Array.isArray(content)
+          ? content.find(part => typeof part?.text === 'string')?.text : '';
+        const userInput = text?.trim() || (Array.isArray(content) && content.some(part => part?.type === 'image' || part?.type === 'document'));
+        if (userInput) userTurns++;
+        if (!firstUserText && text) firstUserText = text;
       }
       const usage = rec.message?.usage || rec.usage;
       if (usage && typeof usage === 'object') {
@@ -595,7 +589,6 @@ function collectClaudeActivity(homeDir, buckets, { budget }) {
       tokenEstimated: f.size > 64 * 1024,
       humanTurns: userTurns,
       humanMeasured: f.size <= 64 * 1024,
-      humanFloorSessions: userTurns > 0 ? 0 : 1,
       gitBranch: branch,
       model
     });
@@ -713,7 +706,6 @@ function collectAgyActivity(homeDir, buckets, { snapshotRoot }) {
           sessionId: r.conversation_id,
           title: r.title || r.preview || 'Antigravity conversation',
           updatedAtMs: r.last_modified_time,
-          humanFloorSessions: 1,
           model: r.agent_name || ''
         });
       }
@@ -747,7 +739,6 @@ function collectWorkBuddyActivity(homeDir, runtime, buckets, { snapshotRoot }) {
         sessionId: r.id,
         title: r.title || `${runtimeLabel(runtime)} session`,
         updatedAtMs: r.updated_at,
-        humanFloorSessions: 1,
         model: r.model || ''
       });
     }
@@ -785,7 +776,6 @@ function collectGrokOrKimiActivity(homeDir, runtime, buckets, { budget }) {
           sessionId: (runtime === 'grok' ? doc?.info?.id : doc?.id) || path.basename(dir),
           title: (runtime === 'grok' ? (doc?.generated_title || doc?.session_summary) : doc?.custom?.title) || `${runtimeLabel(runtime)} session`,
           updatedAtMs: doc?.updated_at || doc?.updatedAt || doc?.last_active_at || 0,
-          humanFloorSessions: 1,
           model: doc?.current_model_id || doc?.model_id || doc?.model || ''
         });
       }
@@ -820,8 +810,7 @@ function collectWorkspaceStudioActivity(workspace, buckets) {
           runtime: 'studio',
           sessionId: thread.id,
           title: thread.title || 'Studio session',
-          updatedAtMs: thread.updatedAt || thread.createdAt,
-          humanFloorSessions: 1
+          updatedAtMs: thread.updatedAt || thread.createdAt
         });
       }
     }
@@ -864,7 +853,13 @@ function collectLocalAgentActivity({ agentHomes = [], workspace = null, insights
     if (visitedHomes.has(visitKey)) continue;
     visitedHomes.add(visitKey);
     try {
-      if (runtime === 'codex') collectCodexHomeActivity(realHome, buckets, { insightsBySessionId, snapshotRoot, budget });
+      if (runtime === 'codex') {
+        const sourceId = 'codex-source-' + createHash('sha256').update(realHome).digest('hex').slice(0, 32);
+        const base = path.basename(realHome);
+        const accountLabel = home.label || (base === '.codex' ? 'Codex' : `Codex · ${base}`);
+        collectCodexHomeActivity(realHome, buckets, { sourceId, accountLabel, snapshotRoot, budget,
+          insightsBySessionId: insightsBundle?.sourceId === sourceId ? insightsBySessionId : new Map() });
+      }
       else if (runtime === 'opencode' || runtime === 'zcode') collectOpenCodeActivity(realHome, runtime, buckets, { snapshotRoot });
       else if (runtime === 'claude') collectClaudeActivity(realHome, buckets, { budget });
       else if (runtime === 'gemini') collectGeminiActivity(realHome, buckets, { budget });
@@ -912,6 +907,7 @@ function inspectProjectSummary(canonicalPath, project = {}) {
     readmeExcerpt: '',
     ruleFiles: [],
     topEntries: [],
+    rootVisibleFileCount: null,
     dirMtimeMs: 0
   };
   if (!realDir) return summary;
@@ -933,6 +929,7 @@ function inspectProjectSummary(canonicalPath, project = {}) {
 
   const dirs = entries.filter(e => e.isDirectory()).map(e => e.name + '/').sort((a, b) => a.localeCompare(b));
   const files = entries.filter(e => e.isFile()).map(e => e.name).sort((a, b) => a.localeCompare(b));
+  summary.rootVisibleFileCount = files.length;
   summary.topEntries = [...dirs.slice(0, 10), ...files.slice(0, 8)].slice(0, 16);
 
   const rulePattern = /^(?:AGENTS|CLAUDE|GEMINI|MEMORY|HANDOFF|CONTINUITY|OPENBOT-CURRENT)\.md$/i;
@@ -1167,6 +1164,7 @@ function enrichPreviewProjects({
   const rootEntries = [];
   for (const proj of projects) {
     for (const r of Array.isArray(proj.roots) ? proj.roots : []) {
+      if (r.status && r.status !== 'ready') continue;
       const canon = normalizePathKey(r.path);
       if (canon) rootEntries.push({ projectId: proj.id, path: canon });
     }
@@ -1185,10 +1183,10 @@ function enrichPreviewProjects({
   for (const [cwd, bucket] of studioBuckets.entries()) assignBucket(cwd, bucket);
 
   const enriched = projects.map(project => {
-    const primaryRoot = (project.roots || []).find(r => r.status === 'ready')?.path || project.roots?.[0]?.path || '';
+    const primaryRoot = (project.roots || []).find(r => !r.status || r.status === 'ready')?.path || '';
     const summary = primaryRoot ? inspectProjectSummary(primaryRoot, project) : {
       canonicalPath: '', gitBranch: '', manifests: [], packageDescription: '', scripts: [],
-      readmeTitle: '', readmeExcerpt: '', ruleFiles: [], topEntries: [], dirMtimeMs: 0
+      readmeTitle: '', readmeExcerpt: '', ruleFiles: [], topEntries: [], rootVisibleFileCount: null, dirMtimeMs: 0
     };
 
     const matchedBuckets = bucketsByProject.get(project.id) || [];
@@ -1229,13 +1227,14 @@ function enrichPreviewProjects({
     }
     const sessionCount = aggregateSessionCount + sessionKeys.size;
 
-    const activeAgents = [...agentsMap.values()].sort((a, b) => b.sessions - a.sessions || a.label.localeCompare(b.label));
+    const activeAgents = [...agentsMap.values()].filter(agent => agent.sessions > 0)
+      .sort((a, b) => b.sessions - a.sessions || a.label.localeCompare(b.label));
     const markerAgents = [...new Set((project.agentMarkers || []).map(markerToRuntime))].filter(Boolean);
     recentSessions.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
     const dedupRecentSessions = [];
     const seenSessionIds = new Set();
     for (const rs of recentSessions) {
-      const k = `${rs.runtime}:${rs.id}`;
+      const k = `${rs.sourceId || rs.runtime}:${rs.id}`;
       if (seenSessionIds.has(k)) continue;
       seenSessionIds.add(k);
       dedupRecentSessions.push(rs);
@@ -1243,9 +1242,9 @@ function enrichPreviewProjects({
     }
 
     const tokenStatus = tokenKnownSessions > 0
-      ? (tokenEstimated ? 'partial' : 'measured')
+      ? (tokenEstimated || tokenKnownSessions < sessionCount ? 'partial' : 'measured')
       : 'unavailable';
-    const humanInterventionsSource = humanMeasuredSessions > 0 && humanFloorSessions === 0
+    const humanInterventionsSource = sessionCount > 0 && humanMeasuredSessions >= sessionCount && humanFloorSessions === 0
       ? 'measured'
       : humanMeasuredSessions > 0
         ? 'mixed'

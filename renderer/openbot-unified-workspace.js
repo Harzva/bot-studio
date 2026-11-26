@@ -5852,7 +5852,8 @@
 
     function availableFolderRoots(state) {
       return (state && state.roots || []).filter(function (root) {
-        return root && root.id && !root.deletedAt && !root.revokedAt && root.status !== 'revoked' && !revokedIndexRoots.has(String(root.id));
+        return root && root.id && !root.deletedAt && !root.archivedAt && !root.revokedAt &&
+          root.status !== 'revoked' && !revokedIndexRoots.has(String(root.id));
       });
     }
 
@@ -6136,16 +6137,20 @@
       if (!state || (!botRef && !projectId)) return [];
       var navigation = state.navigation || {};
       var botId = String(botRef && botRef.id || '');
+      var visibleBotProjects = navigation.botProjects instanceof Map
+        ? navigation.botProjects.get(botId) : navigation.botProjects && navigation.botProjects[botId];
       var projectIds = botRef
-        ? (typeof botBoundProjectIds === 'function' ? botBoundProjectIds(botRef) : normalizedIds(navigation.botProjects && navigation.botProjects[botId]))
+        ? (Array.isArray(visibleBotProjects) ? normalizedIds(visibleBotProjects) : botBoundProjectIds(botRef))
         : [String(projectId)];
       var roots = new Map(availableFolderRoots(state).map(function (folder) { return [String(folder.id), folder]; }));
       return (state.projects || []).filter(function (project) {
         var id = String(project.id);
         return !project.deletedAt && !project.archivedAt && projectIds.indexOf(id) >= 0 && (!projectId || String(projectId) === id);
       }).map(function (project) {
-        var navIds = normalizedIds(navigation.projectRoots && navigation.projectRoots[String(project.id)]);
-        var ids = navIds.length ? navIds : (typeof rootsForProjectIds === 'function' ? rootsForProjectIds(project.id) : rootIdsForProject(project.id));
+        var id = String(project.id);
+        var visibleProjectRoots = navigation.projectRoots instanceof Map
+          ? navigation.projectRoots.get(id) : navigation.projectRoots && navigation.projectRoots[id];
+        var ids = Array.isArray(visibleProjectRoots) ? normalizedIds(visibleProjectRoots) : rootsForProjectIds(id);
         return { project: project, botId: botId, roots: ids.map(function (id) { return roots.get(id); }).filter(Boolean) };
       });
     }
@@ -8089,7 +8094,7 @@
     function projectFolderForTree(host) {
       var source = projectFolderTreeSources.get(host);
       if (!source || !sameScope(source.scope, getCurrentScope())) return null;
-      if (source.botId && listMount && listMount.contains(host)) {
+      if (source.botId && (listMount && listMount.contains(host) || associationsMount && associationsMount.contains(host))) {
         var bot = legacyContextBot();
         if (!bot || String(bot.id) !== source.botId) return null;
       }
@@ -8259,7 +8264,11 @@
           var chevron = el('span', 'ouw-tree-directory-chevron', expanded ? '⌄' : '›');
           chevron.setAttribute('aria-hidden', 'true');
           select.appendChild(chevron);
-        } else select.appendChild(el('span', 'ouw-tree-glyph', isUnsupported ? '◌' : '·'));
+        } else {
+          var glyph = el('span', 'ouw-tree-glyph', isUnsupported ? '◌' : '·');
+          glyph.setAttribute('aria-hidden', 'true');
+          select.appendChild(glyph);
+        }
         select.appendChild(el('span', 'ouw-row-title', item.name || item.relativePath || tr('未命名文件', 'Unnamed file')));
         if (isUnsupported) select.appendChild(el('span', 'ouw-row-meta', item.kind === 'symlink' ? tr('符号链接未跟随', 'Symlink not followed') : tr('不支持的条目', 'Unsupported entry')));
         select.title = item.relativePath || item.name || '';

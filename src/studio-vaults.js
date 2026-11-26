@@ -171,6 +171,19 @@ class StudioVaults {
       { useImportedPrimary: true, applyPreferences: true });
     if (!planned.ok) throw failure(planned.code, planned.message);
     planned.state.bots = tagProfileSource(planned.state.bots, profileSource);
+    const created = await this.#createReadyVault(vaultName, planned, { initializeOrganization, profileSource, sharePackage });
+    return { ...created, primaryDefaulted };
+  }
+
+  async createEmpty(name) {
+    const vaultName = validateVaultName(name);
+    return this.#createReadyVault(vaultName, {
+      state: { version: 3, bots: [], activeId: '', primaryBotId: '', shared: { files: [], skills: [] } },
+      configData: { profiles: [], studioVaultInitialization: 'empty' }
+    });
+  }
+
+  async #createReadyVault(vaultName, planned, { initializeOrganization, profileSource, sharePackage } = {}) {
     const root = this.catalog.catalogRoot();
     if (!root) throw failure('VAULT_CREATE_UNAVAILABLE', '当前资料目录不支持新建资料库。');
     try { fs.mkdirSync(root, { mode: 0o700 }); }
@@ -211,7 +224,7 @@ class StudioVaults {
     const bots = planned.state.bots.length;
     publishMarker(vaultDir, { schema: 'botstudio.vault/1', vaultId, name: vaultName, bots, sourceSessions: 0 });
     syncDirectory(root);
-    return { vaultId, vaultName, bots, primaryDefaulted };
+    return { vaultId, vaultName, bots };
   }
 }
 

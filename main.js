@@ -5795,6 +5795,15 @@ function commitAgentSettingsState(next, ctx = {}) {
   return result;
 }
 
+function isEmptyStudioVault() {
+  return config?.data?.studioVaultInitialization === 'empty';
+}
+
+function withStudioPresenter(state) {
+  return isEmptyStudioVault() ? { state, changed: false }
+    : require('./src/seeduplex-voice').ensurePresenterBotInState(state);
+}
+
 function assertWorkspaceHostIdentityReady() {
   // This is a pre-initialization check only. Preserve every existing service
   // promise, including a failure after a possibly durable write.
@@ -5912,6 +5921,7 @@ function getHumanTeamDesktop() {
 
 function getTeamModeService() {
   assertExecutionOpen();
+  if (!teamModeServicePromise) assertWorkspaceHostIdentityReady();
   if (!teamModeServicePromise) teamModeServicePromise = openTeamModeService({
     home: path.join(app.getPath('userData'), 'team-mode'),
     getOrgService: getOrgWorkspaceService,
@@ -6057,31 +6067,36 @@ function discoveryProvider() {
 }
 async function getLocalDiscoveryHost() {
   if (localDiscoveryHost) return localDiscoveryHost;
-  const workspace = await getUnifiedWorkspaceService(), organization = await getOrgWorkspaceService();
+  const workspace = await getUnifiedWorkspaceService();
   if (localDiscoveryHost) return localDiscoveryHost;
   const authorize = scope => { assertExecutionOpen(); workspace.selection(scope.spaceId); return true; };
   const actor = () => ({ id:'meta_profile_generator', name:'Meta Profile', providerId:discoveryProvider(), model:'deepseek-flash', harness:'dsh', toolsEnabled:false, executionLocation:'local', temperature:0.2 });
   const executor = createOrgWorkspaceExecutor({ rootDir:path.join(app.getPath('userData'),'local-discovery','analysis-runtime'),
     getBot: id => id === 'meta_profile_generator' ? actor() : null,
     getEffectiveConfig: id => config.effective(id), apiSettings:botApiSettings, assertOpen:assertExecutionOpen });
-  const application = new DiscoveryApplication({ dir:path.join(app.getPath('userData'),'local-discovery','applications'),workspace,organization,
-    getBots:()=>currentState.bots,
-    authorize:({scope})=>authorize(scope),
-    createBot:async input=>{
-      const providerId=discoveryProvider();
-      const result=await botCreation.create(input); assertExecutionOpen();
-      const bot=botById(result.botId);
-      // Only this initializer's own new, idempotently created bot may be bound.
-      if(bot?.creationRequest?.id !== input.requestId) throw new Error('初始化 BOT 身份冲突');
-      if(bot.providerId && bot.providerId !== providerId) throw Object.assign(new Error('初始化 BOT 的模型连接已变化，请核查现有 BOT 后重试'),{code:'DISCOVERY_BOT_CHANGED'});
-      if(bot.providerId !== providerId) {
-        const next={...currentState,bots:currentState.bots.map(row=>row.id===bot.id?{...row,providerId}:row)};
-        const saved=store.save(next); if(!saved.ok) throw new Error('初始化 BOT 模型绑定未保存'); replaceCurrentState(next);
-      }
-      sendWorkbench('state:changed',currentState);
-      return result;
-    },
-    bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
+  let application;
+  const applyPlan = async input => {
+    const organization = await getOrgWorkspaceService();
+    application ??= new DiscoveryApplication({ dir:path.join(app.getPath('userData'),'local-discovery','applications'),workspace,organization,
+      getBots:()=>currentState.bots,
+      authorize:({scope})=>authorize(scope),
+      createBot:async input=>{
+        const providerId=discoveryProvider();
+        const result=await botCreation.create(input); assertExecutionOpen();
+        const bot=botById(result.botId);
+        // Only this initializer's own new, idempotently created bot may be bound.
+        if(bot?.creationRequest?.id !== input.requestId) throw new Error('初始化 BOT 身份冲突');
+        if(bot.providerId && bot.providerId !== providerId) throw Object.assign(new Error('初始化 BOT 的模型连接已变化，请核查现有 BOT 后重试'),{code:'DISCOVERY_BOT_CHANGED'});
+        if(bot.providerId !== providerId) {
+          const next={...currentState,bots:currentState.bots.map(row=>row.id===bot.id?{...row,providerId}:row)};
+          const saved=store.save(next); if(!saved.ok) throw new Error('初始化 BOT 模型绑定未保存'); replaceCurrentState(next);
+        }
+        sendWorkbench('state:changed',currentState);
+        return result;
+      },
+      bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
+    return application.apply(input);
+  };
   const connections = getVaultAgentConnections();
   let homeCandidates = connections.managed() ? [] : require('./src/agent-history-catalog').defaultAgentHomes();
   if (!connections.managed() && process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
@@ -6160,6 +6175,7 @@ async function getLocalDiscoveryHost() {
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
     handoffDir,
     reportsDir,
+    vaultName: () => getStudioVaults().list().items?.find(item => item.current)?.vaultName || '',
     openExternal: url => shell.openExternal(url),
     openPath: target => shell.openPath(target),
     getInsights: () => { try { return getLocalSessionInsights().read(); } catch (_) { return null; } },
@@ -6240,12 +6256,18 @@ async function getLocalDiscoveryHost() {
       const result=await trackExecution(executor.runText({bot,scope:{botId:bot.id,orgSpaceId:null,conversationId:'meta-profile-'+require('node:crypto').randomUUID(),mode:'private'},messages,
         signal:AbortSignal.any([signal,AbortSignal.timeout(180000)]),beforeModel:()=>authorize(scope)}));
       return result.text;
-    },apply:input=>application.apply(input),
-    createProjectBot: async ({ projectId, name, guard, recommendedProfile }) => {
+    },apply:applyPlan,
+    createProjectBot: async ({ projectId, name, guard, recommendedProfile, starterProfileId }) => {
       guard();
-      const requestId = 'project_bot_' + crypto.createHash('sha256').update(projectId).digest('hex');
+      const requestId = starterProfileId
+        ? require('./src/discovery-starter-profiles').starterRequestId(starterProfileId)
+        : 'project_bot_' + crypto.createHash('sha256').update(projectId).digest('hex');
       const findPrior = () => currentState.bots.find(bot => bot.creationRequest?.id === requestId);
       const prior = findPrior();
+      if (starterProfileId && prior && (prior.archivedAt || prior.deletedAt || prior.revokedAt ||
+          prior.unsupportedReason || currentState.hiddenBotIds?.includes(prior.id))) {
+        throw Object.assign(new Error('共享 BOT 当前不可用。请检查或显示该 BOT，或选择其他 BOT。'), { code: 'DPI_STARTER_BOT_UNAVAILABLE' });
+      }
       const label = name.trim().slice(0, 36).toWellFormed() || '工程';
       let result;
       let profileConflict = false;
@@ -6253,7 +6275,8 @@ async function getLocalDiscoveryHost() {
         result = { ok: true, botId: prior.id, reused: true };
       } else {
         const request = recommendedProfile
-          ? { requestId, name: recommendedProfile.name, executorId: recommendedProfile.executorId, persona: recommendedProfile.persona }
+          ? { requestId, name: recommendedProfile.name, executorId: recommendedProfile.executorId,
+            persona: recommendedProfile.persona, ...(starterProfileId && recommendedProfile.avatar ? { avatar: recommendedProfile.avatar } : {}) }
           : { requestId, name: label + ' BOT', executorId: 'auto',
             persona: '负责已关联的工程。先查看对应工作树、原会话和正在进行的工作，再按用户指示继续。' };
         try {
@@ -6444,13 +6467,34 @@ async function warmUnifiedWorkspaceThread(input) {
 async function getUnifiedWorkspaceService() {
   assertExecutionOpen();
   // Check before creating the async initializer: its rejected result is cached.
-  if (!unifiedWorkspaceServicePromise) assertWorkspaceHostIdentityReady();
+  const startsEmpty = config?.data?.studioVaultInitialization === 'empty';
+  if (!unifiedWorkspaceServicePromise && !startsEmpty) assertWorkspaceHostIdentityReady();
+  const personalOnly = startsEmpty && currentState.bots.length === 0 && !orgWorkspaceServicePromise;
+  const openSharedSpaces = async () => {
+    try {
+      const org = await getOrgWorkspaceService();
+      const spaces = org.state().spaces;
+      const team = await getTeamModeService();
+      return { org, spaces, team };
+    } catch (error) {
+      if (!startsEmpty) throw error;
+      return {};
+    }
+  };
   if (!unifiedWorkspaceServicePromise) unifiedWorkspaceServicePromise = (async () => {
-    const org = await getOrgWorkspaceService();
-    org.state();
-    const team = await getTeamModeService();
+    const { org, spaces = [], team } = personalOnly ? {} : await openSharedSpaces();
     const dir = path.join(app.getPath('userData'), 'unified-workspace');
-    const effectiveBot = ({ spaceId, botId }) => spaceId === 'personal' ? botById(botId) : org.unifiedContext({ spaceId, botId });
+    const requireOrganization = () => {
+      const organization = org || orgWorkspaceService;
+      if (!organization || !(team || wikiTeamHost)) {
+        throw Object.assign(new Error(currentState.bots.length
+          ? '组织工作空间暂不可用。请检查工作空间设置，或继续使用个人工程。'
+          : '请先创建此资料库的主 BOT，再打开工作空间。'), { code: 'ORG_HOST_NOT_READY' });
+      }
+      return organization;
+    };
+    const effectiveBot = ({ spaceId, botId }) => spaceId === 'personal' ? botById(botId)
+      : requireOrganization().unifiedContext({ spaceId, botId });
     const profiles = threadExecutionProfiles();
     const describeExecution = ({ spaceId, bot, thread }) => {
       if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
@@ -6505,7 +6549,7 @@ async function getUnifiedWorkspaceService() {
     const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
-    const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+    const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...spaces.map(space => space.id)],
       agentConnections: getVaultAgentConnections(),
       ...(typeof getDelegationRegistry === 'function' ? { delegationRegistry: getDelegationRegistry() } : {}),
       ...(typeof getWorktreeLockRegistry === 'function' ? { worktreeLockRegistry: getWorktreeLockRegistry() } : {}),
@@ -6522,7 +6566,7 @@ async function getUnifiedWorkspaceService() {
           assertExecutionOpen(); settingsCommitContext.assertCurrent();
           const spaceId = request.scopeRef?.startsWith('workspace:') ? request.scopeRef.slice('workspace:'.length) : null;
           if (!spaceId) throw Object.assign(new Error('Invalid workspace scope'), { code: 'SCOPE_DENIED' });
-          const organizationRevision = spaceId === 'personal' ? 0 : org.state().organizationRevision;
+          const organizationRevision = spaceId === 'personal' ? 0 : requireOrganization().state().organizationRevision;
           const revision = (currentState.ownerSettingsRevision || 0) + organizationRevision;
           if (!Number.isSafeInteger(revision) || revision < 0) throw Object.assign(new Error('Invalid authority revision'), { code: 'SCOPE_DENIED' });
           // SQLite revalidates the exact space/Thread/Bot on every read and write.
@@ -6531,10 +6575,10 @@ async function getUnifiedWorkspaceService() {
       prewarm: typeof prewarmUnifiedWorkspaceThread === 'function' ? prewarmUnifiedWorkspaceThread : null,
       bindThreadExecution: input => profiles.bind(input), resolveThreadExecution: input => profiles.resolve(input),
       getSnapshot: spaceId => {
-        const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
-        return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
+        const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : requireOrganization().state();
+        return { bots: currentState.bots, hiddenBotIds: currentState.hiddenBotIds, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : (team || wikiTeamHost).sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
       },
-      getBot: effectiveBot, describeExecution, authorizeBotContextEntry: input => org.authorizeUnifiedContextSource(input),
+      getBot: effectiveBot, describeExecution, authorizeBotContextEntry: input => (org || orgWorkspaceService)?.authorizeUnifiedContextSource(input) === true,
       getMarketKnowledge: ({ spaceId, bot, query, includeLocal }) =>
         marketKnowledgeContext.lookup({ spaceId, bot: workspaceKnowledgeMarketBot(spaceId, bot), query, includeLocal }),
       getMarketKnowledgeBinding: ({ spaceId, bot }) =>
@@ -6549,7 +6593,7 @@ async function getUnifiedWorkspaceService() {
             ...(task.output ? [{ id: task.id + ':output', role: 'bot', text: task.output, ts: task.endedAt || task.createdAt || 0 }] : [])];
         }
         if (spaceId === 'personal') return botById(botId)?.messages || [];
-        return org.view({ spaceId, botId, mode: 'private' }).messages;
+        return requireOrganization().view({ spaceId, botId, mode: 'private' }).messages;
       },
       execute: async options => {
         assertExecutionOpen(); options.beforeExecute();
@@ -6854,7 +6898,9 @@ async function getUnifiedWorkspaceService() {
     jarvisDeliveryReview.wake();
     return workspace;
   })();
-  return unifiedWorkspaceServicePromise;
+  const workspace = await unifiedWorkspaceServicePromise;
+  if (!personalOnly && startsEmpty && !wikiTeamHost) await openSharedSpaces();
+  return workspace;
 }
 
 function threadExecutionProfiles() {
@@ -14192,12 +14238,15 @@ function registerIpc() {
     if (store.lastError) { profileWriteBlocked = true; return currentState; }
     if (st) {
       const normalized = normalizePrimary(st);
-      const ensured = require('./src/seeduplex-voice').ensurePresenterBotInState(normalized);
+      const ensured = withStudioPresenter(normalized);
       st = ensured.state;
       replaceCurrentState(st);
       if (ensured.changed && !profileWriteBlocked) {
         try { store.save(st); } catch (_) {}
       }
+    }
+    if (isEmptyStudioVault()) {
+      return { ...(st || currentState), studioVaultInitialization: 'empty', ...(!st ? { mayRecoverLegacyState: true } : {}) };
     }
     return st;
   });
@@ -14450,7 +14499,7 @@ function registerIpc() {
       if(action==='selectAgents')return host.selectAgents(scope,input.selectedAgentIds);
       if(action==='scan') {
         if(!Array.isArray(input.selectedAgentIds))throw Object.assign(new Error('请确认要导入的智能体来源'),{code:'DISCOVERY_AGENT_SELECTION'});
-        return host.scan(scope,input.selectedAgentIds);
+        return host.scan(scope,input.selectedAgentIds,await getUnifiedWorkspaceService());
       }
       if(action==='analyze')return host.analyze(scope);
       if(action==='cancel')return host.cancel(scope);
@@ -18233,6 +18282,18 @@ function registerIpc() {
     return guestRoomAction(action, req);
   });
   handle('studio-vaults:list', () => getStudioVaults().list());
+  handle('studio-vaults:create-empty', async (event, input) => {
+    if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame ||
+        !input || typeof input !== 'object' || Object.keys(input).some(key => key !== 'name')) {
+      return { ok: false, code: 'STUDIO_VAULT_INPUT' };
+    }
+    try {
+      assertExecutionOpen();
+      return { ok: true, ...await getStudioVaults().createEmpty(input.name) };
+    } catch (error) {
+      return { ok: false, code: error.code, message: uiText('无法新建资料库。请核对名称和存储位置后重试。', 'Could not create the Vault. Check its name and storage location, then try again.') };
+    }
+  });
   handle('studio-vaults:open', async (_e, req) => {
     try { return await getStudioVaults().open(req?.vaultId); }
     catch (error) {
@@ -19932,9 +19993,10 @@ app.whenReady().then(async () => {
   // A backup can predate a dispatched effect. Permit a read-only recovery
   // view, never resume execution from a silently rolled-back idle receipt.
   if (store.lastError) profileWriteBlocked = true;
+  if (!prev && !profileWriteBlocked) config.initializeEmptyStudioVault();
   if (prev && Array.isArray(prev.bots)) {
     const normalized = normalizePrimary(prev);
-    const ensured = require('./src/seeduplex-voice').ensurePresenterBotInState(normalized);
+    const ensured = withStudioPresenter(normalized);
     currentState = ensured.state;
     syncReplySpeechContext();
     if (ensured.changed && !profileWriteBlocked) {

@@ -7,6 +7,7 @@ const { safeText } = require('./local-discovery');
 const { inspectWorktree, stableId } = require('./unified-workspace-service');
 const { enrichPreviewProjects } = require('./discovery-priority');
 const { filesystemIdentity, sameFilesystemIdentity, sameDirectoryStat } = require('./fs-identity');
+const { starterProfiles, getStarterProfile, starterRequestId, projectWorkTags, recommendStarterRoles } = require('./discovery-starter-profiles');
 
 const kind = 'discovery-project-import';
 const reference = (type, id) => ({ type, id });
@@ -184,19 +185,29 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
   const rows = catalog(workspace, scope, inventory);
   const inactiveBotRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
     .filter(row => !active(row)).map(row => row.id));
-  const visibleBots = bots.map(bot => ({
-    ref: workspace.botReference(scope.spaceId, bot.id),
-    botId: bot.id,
-    name: safeText(bot.name)
-  })).filter(bot => !inactiveBotRefs.has(bot.ref.id));
+  const starterIdentities = new Map(starterProfiles.map(profile => [starterRequestId(profile.id), profile.id]));
   const hiddenBotIds = new Set(snapshot?.hiddenBotIds || []);
   const activeBotIds = new Set(bots.filter(bot => active(bot) && !bot.unsupportedReason && !hiddenBotIds.has(bot.id)).map(bot => bot.id));
-  const reusableBots = new Map(visibleBots.filter(bot => activeBotIds.has(bot.botId)).map(bot => [bot.botId, bot]));
+  const unavailableProfiles = new Set();
+  const visibleBots = bots.flatMap(bot => {
+    const ref = workspace.botReference(scope.spaceId, bot.id);
+    const starterProfileId = starterIdentities.get(bot.creationRequest?.id);
+    const available = activeBotIds.has(bot.id) && !inactiveBotRefs.has(ref.id);
+    if (starterProfileId && !available) unavailableProfiles.add(starterProfileId);
+    if (inactiveBotRefs.has(ref.id)) return [];
+    return [{
+      ref, botId: bot.id, name: safeText(bot.name), available,
+      ...(starterProfileId && available ? { starterProfileId } : {}),
+      ...(typeof bot.avatar === 'string' && /^[a-z0-9_-]{1,50}$/i.test(bot.avatar) ? { avatar: bot.avatar } : {}),
+    }];
+  });
+  const reusableBots = new Map(visibleBots.filter(bot => bot.available).map(bot => [bot.botId, bot]));
   const recommendations = projectRecommendations(inventory, analysis, reusableBots);
   const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
   const baseProjects = [...rows.values()].map(({ project, roots, existingProjects }) => ({
     id: project.id, name: project.name, type: project.type,
     canonicalPath: project.canonicalPath || [...roots.keys()][0] || '',
+    gitCommonDir: project.gitCommonDir || '',
     manifests: project.manifests || [],
     status: existingProjects.length ? 'existing' : 'new', agentMarkers: project.agentMarkers || [],
     existingProjects: existingProjects.map(({ id, name }) => ({ id, name, bots: [...(linkedBots.get(id)?.values() || [])] })),
@@ -210,10 +221,35 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
     workspace,
     ...(enrichOptions && typeof enrichOptions === 'object' ? enrichOptions : {})
   });
+  const existingProfiles = new Map([...reusableBots.values()]
+    .filter(bot => bot.starterProfileId).map(bot => [bot.starterProfileId, bot.ref]));
+  const { groups, byProject } = recommendStarterRoles(enrichedProjects, existingProfiles, unavailableProfiles);
+  const scannedByProject = new Map();
+  for (const scanned of baseProjects) {
+    for (const existing of scanned.existingProjects) {
+      if (!scannedByProject.has(existing.id)) scannedByProject.set(existing.id, []);
+      scannedByProject.get(existing.id).push(scanned.id);
+    }
+  }
+  const botBindings = new Map();
+  for (const project of workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'Project' }).filter(active)) {
+    for (const binding of linkedBots.get(project.id)?.values() || []) {
+      if (!botBindings.has(binding.ref.id)) botBindings.set(binding.ref.id, { botRef: binding.ref, projects: [] });
+      botBindings.get(binding.ref.id).projects.push({ id: project.id, name: safeText(project.name),
+        scanProjectIds: scannedByProject.get(project.id) || [], role: binding.role });
+    }
+  }
   return { ok: true, scanId, spaceId: scope.spaceId, scopeRevision: scope.scopeRevision,
     defaultBotId: enrichOptions?.defaultBotId || '',
-    projects: enrichedProjects.map(project => ({ ...project,
-      recommendedBot: recommendations.get(project.id).recommendedBot || project.recommendedBot })),
+    starterProfiles: starterProfiles.filter(profile => !unavailableProfiles.has(profile.id)),
+    starterRoleGroups: groups,
+    botBindings: [...botBindings.values()],
+    projects: enrichedProjects.map(({ gitCommonDir: _gitCommonDir, ...project }) => {
+      const starterRecommendations = byProject.get(project.id) || [];
+      return { ...project, workTags: projectWorkTags(project), starterRecommendations, recommendedStarterProfileId: starterRecommendations[0]?.profileId || '',
+        recommendedBot: project.recommendedBot?.matchKind === 'binding'
+          ? project.recommendedBot : recommendations.get(project.id).recommendedBot || project.recommendedBot };
+    }),
     bots: visibleBots,
     agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
     relations: parentRelations(rows),
@@ -228,11 +264,13 @@ function parseSelection(selection, scanId, rows) {
   }
   const chosen = new Set(), chosenPaths = new Set();
   return selection.projects.map(item => {
-    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef', 'createBot', 'useRecommendedProfile', 'profileRevision']) || !validId(item.projectId) ||
+    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef', 'createBot', 'useRecommendedProfile', 'profileRevision', 'starterProfileId']) || !validId(item.projectId) ||
         !rows.has(item.projectId) || chosen.has(item.projectId) || !Array.isArray(item.rootPaths) ||
         !item.rootPaths.length || item.rootPaths.length > 24 ||
         item.existingProjectId != null && !validId(item.existingProjectId) ||
         Object.hasOwn(item, 'createBot') && typeof item.createBot !== 'boolean' || item.createBot === true && item.botRef != null ||
+        Object.hasOwn(item, 'starterProfileId') && (!getStarterProfile(item.starterProfileId) || item.botRef != null ||
+          Object.hasOwn(item, 'createBot') || Object.hasOwn(item, 'useRecommendedProfile') || Object.hasOwn(item, 'profileRevision')) ||
         Object.hasOwn(item, 'useRecommendedProfile') && (item.useRecommendedProfile !== true || item.createBot !== true) ||
         Object.hasOwn(item, 'profileRevision') && (item.useRecommendedProfile !== true ||
           typeof item.profileRevision !== 'string' || !/^[a-f0-9]{64}$/.test(item.profileRevision)) ||
@@ -249,6 +287,7 @@ function parseSelection(selection, scanId, rows) {
     }
     return { projectId: item.projectId, rootPaths: item.rootPaths.slice().sort(), botRef: item.botRef || null,
       ...(item.createBot === true ? { createBot: true } : {}),
+      ...(item.starterProfileId ? { starterProfileId: item.starterProfileId } : {}),
       ...(item.useRecommendedProfile === true ? { useRecommendedProfile: true } : {}),
       ...(item.profileRevision ? { profileRevision: item.profileRevision } : {}),
       ...(Object.hasOwn(item, 'existingProjectId') ? { existingProjectId: item.existingProjectId } : {}) };
@@ -308,13 +347,30 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   if (previous && (previous.kind !== kind || previous.intent?.digest !== digest || !Array.isArray(previous.intent.targets))) {
     fail('DPI_OPERATION_CONFLICT', '此导入记录对应另一份选择，请重新确认');
   }
-  if (previous?.status !== 'confirmed' && chosen.some(item => item.createBot) && typeof createProjectBot !== 'function') {
+  if (previous?.status !== 'confirmed' && chosen.some(item => item.createBot || item.starterProfileId) && typeof createProjectBot !== 'function') {
     fail('DPI_BOT_CREATION_UNAVAILABLE', '当前资料库无法创建工程 BOT');
   }
   const recommendations = !previous && chosen.some(item => item.profileRevision) ? projectRecommendations(inventory, analysis) : null;
   const profiles = new Map();
+  const selectedStarters = new Map();
+  const savedStarters = Array.isArray(previous?.intent?.starters) ? previous.intent.starters : [];
+  const { bots, snapshot } = workspace.selection(spaceId);
+  const hiddenIds = new Set(snapshot?.hiddenBotIds || []);
   for (const item of chosen) {
-    if (!item.useRecommendedProfile) continue;
+    if (!item.useRecommendedProfile && !item.starterProfileId) continue;
+    if (item.starterProfileId) {
+      const profile = previous ? savedStarters.find(row => row?.id === item.starterProfileId)
+        : getStarterProfile(item.starterProfileId);
+      if (profile?.id !== item.starterProfileId || profile.source !== 'starter') {
+        fail('DPI_OPERATION_CONFLICT', '原共享 BOT 配置无法确认，请核对导入记录');
+      }
+      const prior = bots.find(bot => bot.creationRequest?.id === starterRequestId(profile.id));
+      if (previous?.status !== 'confirmed' && prior && (!active(prior) || prior.unsupportedReason || hiddenIds.has(prior.id))) {
+        fail('DPI_STARTER_BOT_UNAVAILABLE', '该共享 BOT 当前不可用。请检查或显示该 BOT，或为这些工程选择其他 BOT。');
+      }
+      selectedStarters.set(profile.id, profile);
+      continue;
+    }
     const saved = previous?.intent.targets.find(plan => plan.scanProjectId === item.projectId);
     const profile = !item.profileRevision ? recommendProjectBotProfile(rows.get(item.projectId).project)
       : previous ? saved?.recommendedProfile : recommendations.get(item.projectId)?.profile;
@@ -377,8 +433,10 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   check();
   if (!previous) workspace.repository.prepareOperation({ spaceId, operationId: requestId, kind,
     intent: { digest, targets: plans.map(({ item, target, recommendedProfile }) => ({ scanProjectId: item.projectId, projectId: target,
-      ...(item.profileRevision ? { recommendedProfile } : {}) })) } });
+      ...(item.profileRevision ? { recommendedProfile } : {}) })),
+    ...(selectedStarters.size ? { starters: [...selectedStarters.values()] } : {}) } });
   const projects = [];
+  const starterBots = new Map();
   for (const { item, project, target, projectId, commonDirectory, roots, id, recommendedProfile } of plans) {
     check();
     const workspaceProject = target === null
@@ -405,21 +463,26 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
     check();
     let botRef = item.botRef, botCreated = false;
     let botProfileApplied;
-    if (item.createBot) {
-      const created = await createProjectBot({ projectId, name: workspaceProject.name, guard: check,
-        ...(recommendedProfile ? { recommendedProfile } : {}) });
+    if (item.createBot || item.starterProfileId) {
+      const starterCreation = starterBots.get(item.starterProfileId);
+      const profile = selectedStarters.get(item.starterProfileId) || recommendedProfile;
+      const created = starterCreation || await createProjectBot({ projectId, name: workspaceProject.name, guard: check,
+        ...(profile ? { recommendedProfile: profile } : {}),
+        ...(item.starterProfileId ? { starterProfileId: item.starterProfileId } : {}) });
       check();
       if (created?.ok !== true || !validId(created.botId)) fail('DPI_BOT_CREATE_FAILED', '工程 BOT 未保存，请重试');
-      if (recommendedProfile && typeof created.botProfileApplied !== 'boolean') {
+      if (profile && typeof created.botProfileApplied !== 'boolean') {
         fail('DPI_BOT_CREATE_FAILED', '暂时无法确认工程 BOT 配置，请重试');
       }
-      workspace.projectSources(spaceId);
+      if (!starterCreation) workspace.projectSources(spaceId);
+      if (item.starterProfileId) starterBots.set(item.starterProfileId, created);
       botRef = workspace.botReference(spaceId, created.botId);
-      botCreated = created.reused !== true;
-      botProfileApplied = recommendedProfile ? created.botProfileApplied : undefined;
+      botCreated = !starterCreation && created.reused !== true;
+      botProfileApplied = profile ? created.botProfileApplied : undefined;
     }
     const imported = { id: projectId, name: workspaceProject.name, scanProjectId: item.projectId, roots: receiptRoots,
       ...(botRef ? botDetails(botRef, botCreated) : { botRef: null }),
+      ...(item.starterProfileId ? { starterProfileId: item.starterProfileId } : {}),
       ...(botProfileApplied === undefined ? {} : { botProfileApplied }) };
     if (botRef && !workspace.repository.getOperation({ spaceId, operationId: id('attach') })) {
       workspace.command({ ...attachment(imported, id('attach')), action: 'attachProfileProject' });

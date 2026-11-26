@@ -250,8 +250,10 @@ test('collectLocalAgentActivity reads Codex, OpenCode and Claude telemetry and e
   assert.equal(parentBucket.sessionCount, 3);
   // Codex 120000 + OpenCode (30000 + 10000) + Claude (1500 + 500) = 162000
   assert.equal(parentBucket.tokenTotal, 162000);
-  // OpenCode 2 user turns + Claude 2 user turns + Codex 1 session floor = 5
-  assert.equal(parentBucket.humanInterventions, 5);
+  assert.equal(parentBucket.humanInterventions, 4);
+  assert.deepEqual(parentBucket.recentSessions.map(({ id, tokens, userTurns }) => [id, tokens, userTurns]), [
+    ['c-1', 120000, null], ['oc-1', 40000, 2], ['claude-sess-1', 2000, 2],
+  ]);
 
   // Verify deepest-root matching does not double-count nestedRepo into parentRepo
   const enriched = enrichPreviewProjects({
@@ -278,6 +280,56 @@ test('collectLocalAgentActivity reads Codex, OpenCode and Claude telemetry and e
   assert.equal(childItem.metrics.tokenTotal, 45000);
   assert.equal(childItem.recommendedBot.botId, 'bot-child');
   assert.equal(childItem.recommendedBot.reason, 'Bot 名称匹配');
+});
+
+test('Codex samples count observed user events once and label boolean-only and missing telemetry independently', t => {
+  const root = makeRealTmpDir(t, 'openbot-codex-telemetry-');
+  const home = path.join(root, 'work-profile');
+  const project = path.join(root, 'project');
+  fs.mkdirSync(home);
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, 'visible.txt'), 'file');
+  fs.writeFileSync(path.join(project, '.env'), 'excluded');
+  const rollout = path.join(home, 'rollout.jsonl');
+  const event = type => JSON.stringify({ type: 'event_msg', payload: { type, message: 'LOCAL_PRIVATE_PROMPT' } });
+  const duplicate = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user' } });
+  fs.writeFileSync(rollout, [event('user_message'), duplicate, event('user_message'), duplicate, event('user_message')].join('\n') + '\n');
+  const db = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, tokens_used INTEGER, updated_at INTEGER, has_user_event INTEGER, rollout_path TEXT)');
+  const put = db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?)');
+  const now = Math.floor(Date.now() / 1000);
+  put.run('full', project, 120, now, 1, rollout);
+  put.run('flag', project, null, now - 1, 1, null);
+  put.run('unknown', project, 0, now - 2, 0, null);
+  db.close();
+
+  const workspace = { repository: {
+    listEntities: ({ type }) => ({ Project: [{ id: 'studio-project' }], RootBinding: [{ id: 'studio-root', canonicalPath: project }] }[type] || []),
+    queryRelations: () => [{ subjectRef: { type: 'Project', id: 'studio-project' }, objectRef: { type: 'RootBinding', id: 'studio-root' } }],
+  } };
+
+  const [reported] = enrichPreviewProjects({
+    projects: [{ id: 'project', name: 'Project', roots: [{ path: project, status: 'ready' }] }],
+    agentHomes: [{ runtime: 'codex', path: home, label: 'Codex · 工作账号' }],
+    workspace,
+  });
+  assert.equal(reported.summary.rootVisibleFileCount, 1);
+  const metrics = reported.metrics;
+  assert.equal(metrics.sessionCount, 3);
+  assert.equal(metrics.agentCount, 1);
+  assert.deepEqual(metrics.activeAgents.map(agent => agent.runtime), ['codex']);
+  assert.equal(metrics.tokenTotal, 120);
+  assert.equal(metrics.tokenStatus, 'partial');
+  assert.equal(metrics.humanInterventions, 4);
+  assert.equal(metrics.humanInterventionsSource, 'mixed');
+  assert.deepEqual(metrics.recentSessions.map(({ id, tokens, tokenStatus, userTurns, userTurnsStatus }) =>
+    [id, tokens, tokenStatus, userTurns, userTurnsStatus]), [
+    ['full', 120, 'measured', 3, 'measured'],
+    ['flag', null, 'unavailable', 1, 'partial'],
+    ['unknown', 0, 'measured', null, 'unavailable'],
+  ]);
+  assert.ok(metrics.recentSessions.every(session => session.accountLabel === 'Codex · 工作账号' && /^codex-source-[a-f0-9]{32}$/.test(session.sourceId)));
+  assert.doesNotMatch(JSON.stringify(metrics), /LOCAL_PRIVATE_PROMPT/);
 });
 
 test('writeProjectHandoffPack, deliverHandoffToBot and Context.assemble never write to user repo, redact secrets, escape HTML, and inject system context', t => {

@@ -1124,8 +1124,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   <main id="main">
     <div id="empty-state" class="empty-state hidden">
       <div class="es-title" data-i18n-zh="还没有机器人" data-i18n-en="No Bots yet">还没有机器人</div>
-      <div class="es-sub" data-i18n-zh="机器人是这里唯一的管理对象：人设、模型、渠道、会话，以及它自己的空间（文件与技能），全部挂在它下面。" data-i18n-en="Each Bot brings together its persona, model, channels, conversations, files and skills.">机器人是这里唯一的管理对象：人设、模型、渠道、会话，以及它自己的空间（文件与技能），全部挂在它下面。</div>
-      <button class="btn primary" id="empty-new" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button>
+      <div class="es-sub" data-i18n-zh="发现本机工程后，可以在网页查看历史与 BOT 推荐，再决定导入哪些工程。" data-i18n-en="Discover local projects, review their history and suggested Bots in a browser, then choose what to import.">发现本机工程后，可以在网页查看历史与 BOT 推荐，再决定导入哪些工程。</div>
+      <div class="studio-vault-actions">
+        <button type="button" class="btn primary" id="empty-discover-projects" data-i18n-zh="发现工程" data-i18n-en="Discover projects">发现工程</button>
+        <button type="button" class="btn" id="empty-new" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button>
+      </div>
     </div>
     <div id="workspace" class="hidden">
       <header id="bot-header"></header>
@@ -2472,9 +2475,20 @@ node integrations/channels/weixin.mjs login</code></pre>
     <div class="studio-vault-actions">
       <button type="button" class="btn" id="studio-vault-retry" data-i18n-zh="重试" data-i18n-en="Retry" hidden>重试</button>
       <button type="button" class="btn" id="studio-vault-export" aria-haspopup="dialog" data-i18n-zh="导出 Profile…" data-i18n-en="Export Profile…" hidden>导出 Profile…</button>
+      <button type="button" class="btn" id="studio-vault-create" data-i18n-zh="新建空白资料库…" data-i18n-en="New empty Vault…" hidden>新建空白资料库…</button>
       <button type="button" class="btn" id="studio-vault-import" data-i18n-zh="导入配置…" data-i18n-en="Import profile…">导入配置…</button>
     </div>
   </section>
+  <form id="studio-vault-empty-form" hidden>
+    <label class="profile-share-field" for="studio-vault-empty-name">
+      <span data-i18n-zh="资料库名称" data-i18n-en="Vault name">资料库名称</span>
+      <input id="studio-vault-empty-name" type="text" maxlength="48" autocomplete="off" required aria-describedby="studio-vault-empty-note studio-vault-status">
+    </label>
+    <p class="studio-vault-note" id="studio-vault-empty-note" data-i18n-zh="从零开始，之后可以连接智能体历史并按工程初始化 BOT。" data-i18n-en="Start from scratch, then connect agent history and set up Bots for your projects.">从零开始，之后可以连接智能体历史并按工程初始化 BOT。</p>
+    <div class="studio-vault-actions">
+      <button type="submit" class="btn primary" id="studio-vault-empty-submit" data-i18n-zh="创建并打开" data-i18n-en="Create and open">创建并打开</button>
+    </div>
+  </form>
   <form id="studio-vault-import-form" hidden>
     <div class="profile-share-link-entry" id="studio-vault-share-source" hidden>
       <label class="profile-share-field" for="studio-vault-share-link">
@@ -13706,6 +13720,10 @@ function updateStudioVaultForm(state){
   var waitingLink = linkMode && !state.sharePreview;
   var canCreate = state.canCreate && state.sharePreview?.canCreateVault !== false;
   var linkInput = $('#studio-vault-share-link');
+  var createEmpty = $('#studio-vault-create');
+  createEmpty.hidden = typeof bridge.createEmptyStudioVault !== 'function';
+  createEmpty.disabled = state.pending || state.loading || !state.canCreate;
+  $('#studio-vault-empty-name').disabled = state.pending;
   fresh.disabled = !canCreate;
   if (fresh.disabled && fresh.checked) current.checked = true;
   var name = $('#studio-vault-name');
@@ -13740,8 +13758,10 @@ function setStudioVaultBusy(state, pending){
 function showStudioVaultPage(state, page){
   state.page = page;
   $('#studio-vault-title').textContent = page === 'result' ? (state.importedRoleOnly ? tr('已导入 BOT Profile', 'BOT Profile imported') : tr('已导入配置', 'Profile imported'))
-    : page === 'import' ? tr('导入配置', 'Import profile') : tr('工作资料库', 'Vaults');
+    : page === 'import' ? tr('导入配置', 'Import profile')
+    : page === 'empty' ? tr('新建空白资料库', 'New empty Vault') : tr('工作资料库', 'Vaults');
   $('#studio-vault-picker').hidden = page !== 'list';
+  $('#studio-vault-empty-form').hidden = page !== 'empty';
   $('#studio-vault-import-form').hidden = page !== 'import';
   $('#studio-vault-share-result').hidden = page !== 'result';
   $('#studio-vault-back').hidden = !state.fromPicker;
@@ -13749,6 +13769,7 @@ function showStudioVaultPage(state, page){
   updateStudioVaultForm(state);
   if ($('#studio-vault-dialog').open) {
     if (page === 'list') $('#studio-vault-import').focus();
+    if (page === 'empty') $('#studio-vault-empty-name').focus();
     if (page === 'import') (state.importSource === 'link' && !state.sharePreview
       ? $('#studio-vault-share-link') : $('#studio-vault-destinations [value="current"]')).focus();
   }
@@ -13892,6 +13913,7 @@ function openStudioVaultDialog(page, opener){
   studioVaultDialogState = state;
   $('#studio-vault-destinations [value="current"]').checked = true;
   $('#studio-vault-name').value = '';
+  $('#studio-vault-empty-name').value = '';
   $('#studio-vault-share-link').value = '';
   setStudioVaultBusy(state, false);
   showStudioVaultPage(state, page);
@@ -13909,6 +13931,44 @@ function bindStudioVaultDialog(){
   opener.addEventListener('click', function(){ openStudioVaultDialog('list', opener); });
   $('#studio-vault-dialog-close').addEventListener('click', function(){ dialog.close(); });
   $('#studio-vault-import').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'file'); });
+  $('#studio-vault-create').addEventListener('click', function(){
+    var state = studioVaultDialogState;
+    if (state?.canCreate && !state.pending) showStudioVaultPage(state, 'empty');
+  });
+  $('#studio-vault-empty-form').addEventListener('submit', async function(event){
+    event.preventDefault();
+    var state = studioVaultDialogState;
+    if (!state?.canCreate || state.pending) return;
+    var field = $('#studio-vault-empty-name');
+    var name = field.value.trim();
+    if (!name) {
+      setProfileShareStatus('#studio-vault-status', tr('请填写资料库名称。', 'Enter a Vault name.'), true);
+      field.focus();
+      return;
+    }
+    setStudioVaultBusy(state, true);
+    setProfileShareStatus('#studio-vault-status', tr('正在创建资料库…', 'Creating Vault…'));
+    var created;
+    try {
+      created = await bridge.createEmptyStudioVault({ name: name });
+      if (!created?.ok) throw new Error(created?.message || tr('未能创建资料库。', 'Could not create the Vault.'));
+      var opened = await bridge.openStudioVault({ vaultId: created.vaultId });
+      if (!opened?.ok || opened.requested !== true) throw new Error(opened?.message);
+      toast(tr('已创建资料库，正在打开。', 'Vault created. Opening its window.'));
+      dialog.close();
+    } catch (error) {
+      if (created?.ok) {
+        showStudioVaultPage(state, 'list');
+        reloadStudioVaults(state);
+        setProfileShareStatus('#studio-vault-status', tr('资料库已创建。请在列表中选择它来打开。', 'The Vault was created. Select it in the list to open it.'), true);
+      } else {
+        setProfileShareStatus('#studio-vault-status', error.message || tr('检查名称和存储位置后重试，也可打开现有资料库。', 'Check the name and storage location, or open an existing Vault.'), true);
+      }
+    } finally {
+      setStudioVaultBusy(state, false);
+      if (dialog.open && state.page === 'empty') field.focus();
+    }
+  });
   $('#studio-vault-back').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'list'); });
   $('#studio-vault-retry').addEventListener('click', function(){ reloadStudioVaults(studioVaultDialogState); });
   $('#studio-vault-destinations').addEventListener('change', function(){
@@ -20403,6 +20463,12 @@ function init(){
   }
   $('#btn-settings').addEventListener('click', openSettings);
   $('#empty-new').addEventListener('click', openModal);
+  var discoverProjects = $('#empty-discover-projects');
+  discoverProjects.hidden = typeof bridge?.localDiscovery !== 'function';
+  discoverProjects.addEventListener('click', function(){
+    window.OpenBotLocalDiscovery?.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope,
+      discoverHistory: true, webFirst: true, onProjectsImported: refreshRecentProjectsCache });
+  });
   $('#org-close').addEventListener('click', closeOrgDrawer);
   $('#org-drawer').addEventListener('click', function(e){ if (e.target === this) closeOrgDrawer(); });
   Array.prototype.forEach.call(document.querySelectorAll('.org-tab'), function(tab){
@@ -21765,9 +21831,17 @@ function init(){
   var boot = bridge
     ? bridge.loadState().catch(function(){ return null; }).then(function(remote){
         if (remote && remote.recoveryWarning) bootRecoveryWarning = String(remote.recoveryWarning);
-        if (remote && Array.isArray(remote.bots) && remote.bots.length){ applySnapshot(remote); return; }
+        var startsEmpty = remote?.studioVaultInitialization === 'empty';
+        if (remote && Array.isArray(remote.bots) && (remote.bots.length || startsEmpty && !remote.mayRecoverLegacyState)){
+          applySnapshot(remote);
+          return;
+        }
         var local = readLocal();
         if (local) applySnapshot(local);  // v0.1 数据迁移
+        if (startsEmpty && !state.bots.length) {
+          applySnapshot(remote);
+          return;
+        }
         ensureData();
         // A workspace read can cache its initialization failure for the
         // process lifetime. Wait for the host to commit the first identity.

@@ -1783,6 +1783,9 @@ class UnifiedWorkspaceService {
           importedContexts: [],
           sharedAssets: null,
           unifiedContextItems: undefined,
+          projectHandoffs: Array.isArray(cloned.projectHandoffs)
+            ? cloned.projectHandoffs.filter(handoff => handoff?.projectId === thread.primaryProjectId)
+            : [],
           toolsEnabled: false,
           containerEnabled: false,
           desktopEnabled: false,

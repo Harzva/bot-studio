@@ -10,13 +10,14 @@ const { scanLocalDiscovery } = require('../src/local-discovery');
 const { LocalDiscoveryHost } = require('../src/local-discovery-host');
 const { SCHEMA_VERSION } = require('../src/discovery-profile');
 const { previewDiscoveryProjects, applyDiscoveryProjects } = require('../src/discovery-project-import');
+const { recommendedStarterProfileId, recommendStarterRoles, projectWorkTags, starterRequestId } = require('../src/discovery-starter-profiles');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 const { BotCreationService } = require('../src/bot-creation-service');
 
 const scope = { spaceId: 'personal', scopeRevision: 5 };
 const denied = code => error => error.code === code;
 
-async function fixture(t) {
+async function fixture(t, { emptyBots = false } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'discovery-project-import-')));
   const dir = path.join(home, 'workspace');
   const checkout = path.join(home, 'src', 'Desk');
@@ -34,13 +35,17 @@ async function fixture(t) {
   git(checkout, 'worktree', 'add', '-qb', 'fixture-sibling', sibling);
   createProject(unrelated);
   createProject(nested);
-  const snapshot = { bots: [{ id: 'owner', name: 'Project owner' }, { id: 'helper', name: 'Engineering helper' }], legacyTasks: [] };
+  const snapshot = { bots: emptyBots ? [] : [{ id: 'owner', name: 'Project owner' }, { id: 'helper', name: 'Engineering helper' }], legacyTasks: [] };
   const creation = new BotCreationService({ getState: () => snapshot,
     commitState: next => { Object.assign(snapshot, next); return { ok: true }; },
     executorCatalog: { preflight: async ({ executorId, model }) => ({ id: executorId, model, agent: null, harness: 'dsh', transport: 'api' }) } });
-  const createProjectBot = ({ projectId, name, guard, recommendedProfile }) => creation.create({ requestId: 'fixture_' + projectId,
-    name: recommendedProfile?.name || name + ' BOT', executorId: 'auto',
-    ...(recommendedProfile ? { persona: recommendedProfile.persona } : {}) }, guard);
+  const createProjectBot = async ({ projectId, name, guard, recommendedProfile, starterProfileId }) => {
+    const requestId = starterProfileId ? 'starter_fixture_' + starterProfileId : 'fixture_' + projectId;
+    const result = await creation.create({ requestId,
+      name: recommendedProfile?.name || name + ' BOT', executorId: 'auto',
+      ...(recommendedProfile ? { persona: recommendedProfile.persona } : {}) }, guard);
+    return starterProfileId ? { ...result, botProfileApplied: true } : result;
+  };
   const config = { dir, getSnapshot: () => structuredClone(snapshot), getBot: ({ botId }) => snapshot.bots.find(bot => bot.id === botId),
     getLegacyMessages: () => [], describeExecution: () => assert.fail('Discovery requires no execution setup'),
     execute: () => assert.fail('Discovery must not execute an agent'), fileOptions: { watch: false } };
@@ -246,6 +251,115 @@ test('unavailable creation or mutually exclusive choices fail before registering
   assert.equal(f.snapshot.bots.length, 2);
 });
 
+test('fresh Vault shares one starter BOT across multiple projects and reuses it after restart', async t => {
+  const f = await fixture(t, { emptyBots: true });
+  const preview = f.preview();
+  assert.deepEqual(preview.bots, []);
+  assert.deepEqual(preview.starterProfiles.map(profile => profile.id), ['engineering', 'research', 'content', 'quality', 'release', 'general']);
+  const first = preview.projects.find(project => project.id === f.group.id);
+  const starter = preview.starterProfiles.find(profile => profile.id === first.recommendedStarterProfileId);
+  assert.equal(starter.id, 'engineering');
+  assert.equal(starter.skillSuggestionsOnly, true);
+  assert.match(starter.persona, /当前工程/);
+  const projectChoice = (id, root) => ({ projectId: id, rootPaths: [root], starterProfileId: starter.id });
+  const selection = [projectChoice(f.group.id, f.checkout), projectChoice(f.second.id, f.unrelated)];
+  let creationCalls = 0;
+  const createProjectBot = async input => {
+    creationCalls++;
+    assert.equal(input.starterProfileId, starter.id);
+    assert.deepEqual(input.recommendedProfile, starter);
+    return f.createProjectBot(input);
+  };
+  const result = await f.apply(selection, 'shared-first', { createProjectBot });
+  assert.equal(creationCalls, 1);
+  const [a, b] = result.projects;
+  assert.notEqual(a.id, b.id);
+  assert.equal(a.botId, b.botId);
+  assert.equal(a.botCreated, true);
+  assert.equal(b.botCreated, false);
+  assert.ok(result.projects.every(project => project.starterProfileId === starter.id && project.botProfileApplied));
+  assert.deepEqual(new Set(f.relations('bot_participates_project').map(edge => edge.objectRef.id)), new Set([a.id, b.id]));
+  const [bot] = f.snapshot.bots;
+  assert.equal(f.snapshot.bots.length, 1);
+  assert.equal(bot.persona, starter.persona);
+  assert.deepEqual(bot.skills, []);
+  assert.equal(bot.toolsEnabled, false);
+  assert.equal(f.list('Run').length, 0);
+  await f.restart();
+  assert.deepEqual(await f.apply(selection, 'shared-first'), result);
+
+  const nested = f.inventory.projects.find(project => project.checkoutPaths.includes(f.nested));
+  const later = await f.apply([projectChoice(nested.id, f.nested)], 'shared-later', { createProjectBot });
+  assert.equal(later.projects[0].botId, bot.id);
+  assert.equal(later.projects[0].botCreated, false);
+  assert.equal(creationCalls, 2);
+  assert.equal(f.snapshot.bots.length, 1);
+});
+
+test('initial roles use bounded project names and type, retaining a general fallback', () => {
+  assert.equal(recommendedStarterProfileId({ type: 'software', name: 'Firmware Driver' }), 'engineering');
+  assert.equal(recommendedStarterProfileId({ type: 'software', name: 'CIMA_ICLR_2027' }), 'research');
+  assert.equal(recommendedStarterProfileId({ type: 'history-candidate', canonicalPath: '/projects/media-ops' }), 'content');
+  assert.equal(recommendedStarterProfileId({ type: 'content-candidate' }), 'content');
+  assert.equal(recommendedStarterProfileId({ type: 'history-candidate', canonicalPath: '/research/unknown' }), 'general');
+});
+
+test('one import can combine explicit existing Bot association with a shared initial profile', async t => {
+  const f = await fixture(t);
+  const existingBot = structuredClone(f.snapshot.bots.find(bot => bot.id === 'owner'));
+  const result = await f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], botRef: f.bot('owner') },
+    { projectId: f.second.id, rootPaths: [f.unrelated], starterProfileId: 'engineering' }], 'mixed-initialization',
+  { createProjectBot: f.createProjectBot });
+  const explicit = result.projects.find(project => project.scanProjectId === f.group.id);
+  const shared = result.projects.find(project => project.scanProjectId === f.second.id);
+  assert.equal(explicit.botId, 'owner');
+  assert.equal(explicit.starterProfileId, undefined);
+  assert.equal(explicit.botCreated, false);
+  assert.notEqual(shared.botId, 'owner');
+  assert.equal(shared.starterProfileId, 'engineering');
+  assert.deepEqual(f.snapshot.bots.find(bot => bot.id === 'owner'), existingBot);
+  assert.deepEqual(new Set(f.relations('bot_participates_project').map(edge => edge.subjectRef.id)),
+    new Set([explicit.botRef.id, shared.botRef.id]));
+});
+
+test('shared choices reject untrusted input and conflicts before creating a project or BOT', async t => {
+  const f = await fixture(t);
+  const selection = { projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' };
+  const createProjectBot = () => assert.fail('Must not call BOT creation');
+  for (const bad of [
+    { starterProfileId: 'fake' }, { starterProfileId: null }, { starterProfileId: { id: 'engineering' } },
+    { botRef: f.bot('owner') }, { createBot: true }, { createBot: false }, { useRecommendedProfile: true },
+    { profileRevision: 'a'.repeat(64) }, { recommendedProfile: { persona: 'untrusted' } },
+  ]) {
+    await assert.rejects(f.apply([{ ...selection, ...bad }], 'invalid-shared', { createProjectBot }), denied('DPI_INVALID_SELECTION'));
+  }
+  await assert.rejects(f.apply([selection], 'shared-unavailable'), denied('DPI_BOT_CREATION_UNAVAILABLE'));
+  assert.equal(f.list('Project').length, 0);
+  assert.equal(f.snapshot.bots.length, 2);
+});
+
+test('partially imported starter Bot is preserved across interrupted attachment and operation replay', async t => {
+  const f = await fixture(t);
+  const selection = [{ projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' },
+    { projectId: f.second.id, rootPaths: [f.unrelated], starterProfileId: 'engineering' }];
+  let permitted = true;
+  await assert.rejects(f.apply(selection, 'interrupted-shared', { guard: () => permitted, createProjectBot: async input => {
+    const result = await f.createProjectBot(input);
+    permitted = false;
+    return result;
+  } }), denied('DPI_SCOPE'));
+  const botId = f.snapshot.activeId;
+  assert.equal(f.snapshot.bots.length, 3);
+  assert.equal(f.relations('bot_participates_project').length, 0);
+  await f.restart();
+  await assert.rejects(f.apply([{ ...selection[0], starterProfileId: 'research' }, selection[1]], 'interrupted-shared',
+    { createProjectBot: f.createProjectBot }), denied('DPI_OPERATION_CONFLICT'));
+  const result = await f.apply(selection, 'interrupted-shared', { createProjectBot: f.createProjectBot });
+  assert.ok(result.projects.every(project => project.botId === botId && !project.botCreated));
+  assert.equal(f.snapshot.bots.length, 3);
+  assert.equal(f.relations('bot_participates_project').length, 2);
+});
+
 test('explicit adoption sends the displayed profile to creation and preserves the receipt on replay', async t => {
   const f = await fixture(t);
   const { recommendedBotProfile: profile } = f.preview().projects.find(project => project.id === f.group.id);
@@ -397,4 +511,32 @@ test('a revoked scope after BOT creation cannot acknowledge or bind until the sa
   assert.equal(f.snapshot.bots.length, 3);
   assert.deepEqual(f.relations('bot_participates_project').map(edge => edge.subjectRef), [project.botRef]);
   assert.deepEqual(f.relations('bot_links_project_root').map(edge => edge.objectRef.id), [project.roots[0].id]);
+});
+
+
+test('shared role discovery needs independent project evidence and preserves single-project labels', () => {
+  const a = { id: 'a', name: 'Paper research', type: 'software', gitCommonDir: '/repo/a/.git',
+    canonicalPath: '/repo/a', summary: { scripts: ['test:e2e'] } };
+  const aWorktree = { ...a, id: 'a-worktree', canonicalPath: '/repo/a-worktree' };
+  const b = { id: 'b', name: 'Content production', type: 'content-candidate',
+    canonicalPath: '/repo/b', workTags: ['测试验收'] };
+  assert.ok(projectWorkTags(a).includes('论文科研'));
+  assert.deepEqual(recommendStarterRoles([a, aWorktree]).groups, []);
+  const result = recommendStarterRoles([a, aWorktree, b]);
+  assert.deepEqual(result.groups.map(group => group.profileId), ['quality']);
+  assert.equal(result.byProject.get('b')[0].profileId, 'quality');
+  assert.ok(result.byProject.get('a')[0].evidence[0].includes('端到端'));
+});
+
+test('a hidden starter is not offered for automatic reuse or accepted as a new shared BOT', async t => {
+  const f = await fixture(t);
+  f.snapshot.bots[1].creationRequest = { id: starterRequestId('engineering') };
+  f.snapshot.hiddenBotIds = ['helper'];
+  const preview = f.preview();
+  assert.ok(!preview.starterProfiles.some(profile => profile.id === 'engineering'));
+  assert.equal(preview.bots.find(bot => bot.botId === 'helper').available, false);
+  assert.ok(!preview.starterRoleGroups.some(group => group.profileId === 'engineering'));
+  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], starterProfileId: 'engineering' }],
+    'hidden-starter', { createProjectBot: () => assert.fail('A hidden Bot must not be reused') }), denied('DPI_STARTER_BOT_UNAVAILABLE'));
+  assert.equal(f.list('Project').length, 0);
 });

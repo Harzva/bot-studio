@@ -101,6 +101,35 @@ test('creating a new Vault reuses Meta Profile porting and publishes a ready own
   assert(studio.list().items.some(item => item.vaultId === created.vaultId));
 });
 
+test('creating an empty Vault publishes an isolated, restartable owner with zero Bots or inherited credentials', async t => {
+  const root = isolatedDirectory(t);
+  const active = addVault(root, 'research', '研究内容');
+  const originalBots = '{"bots":[{"id":"prior"}]}\n';
+  const originalConfig = '{"apiKey":"fixture-source-key","profiles":[{"id":"source"}]}\n';
+  fs.writeFileSync(path.join(active.dataDir, 'bots.json'), originalBots, { mode: 0o600 });
+  fs.writeFileSync(path.join(active.dataDir, 'config.json'), originalConfig, { mode: 0o600 });
+  fs.writeFileSync(path.join(active.vault, 'home', 'private-agent-fixture'), 'source home only', { mode: 0o600 });
+  const requested = [];
+  const studio = new StudioVaults({ dataDir: active.dataDir, launch: target => requested.push(target) });
+  const created = await studio.createEmpty(' 新用户 ');
+  assert.deepEqual(created, { vaultId: created.vaultId, vaultName: '新用户', bots: 0 });
+  assert.deepEqual(requested, []);
+  assert.deepEqual(await studio.open(created.vaultId), { ok: true, requested: true });
+  const [{ dataDir, homeDir, vaultDir }] = requested;
+  assert.notEqual(dataDir, active.dataDir);
+  assert.deepEqual(fs.readdirSync(homeDir), []);
+  for (const file of [path.join(dataDir, 'bots.json'), path.join(dataDir, 'config.json'), path.join(vaultDir, 'vault.json')]) {
+    assert.equal(fs.lstatSync(file).mode & 0o777, 0o600);
+  }
+  const read = which => JSON.parse(fs.readFileSync(path.join(dataDir, which), 'utf8'));
+  assert.deepEqual(read('bots.json'), { version: 3, bots: [], activeId: '', primaryBotId: '', shared: { files: [], skills: [] } });
+  assert.deepEqual(read('config.json'), { profiles: [], studioVaultInitialization: 'empty' });
+  assert.equal(preflightUnifiedProfile({ home: dataDir }).recoveryAllowed, true);
+  assert(new StudioVaults({ dataDir }).list().items.some(item => item.current && item.vaultId === created.vaultId));
+  assert.equal(fs.readFileSync(path.join(active.dataDir, 'bots.json'), 'utf8'), originalBots);
+  assert.equal(fs.readFileSync(path.join(active.dataDir, 'config.json'), 'utf8'), originalConfig);
+});
+
 test('a fresh Vault retries a different directory when its fixed gate belongs to another listener', async t => {
   const root = isolatedDirectory(t);
   const active = addVault(root, 'research', '研究内容');
@@ -132,6 +161,7 @@ test('invalid imports and unregistered data directories do not create any files'
   assert.equal(validateVaultName('  文献  '), '文献');
   for (const bad of [null, '', '../out', '..', 'one/two', 'bad\u202e', 'bad\nname', '一'.repeat(49)]) {
     await assert.rejects(studio.create(bad, profile()), { code: 'VAULT_NAME_INVALID' });
+    await assert.rejects(studio.createEmpty(bad), { code: 'VAULT_NAME_INVALID' });
   }
   await assert.rejects(studio.create('Wrong bundle', { schema: 'openbot.fleet/1' }), { code: 'UNSUPPORTED_META_PROFILE_SCHEMA' });
   const scratch = path.join(root, 'standalone-test-profile');
@@ -139,5 +169,6 @@ test('invalid imports and unregistered data directories do not create any files'
   const separated = new StudioVaults({ dataDir: scratch });
   assert.deepEqual(separated.list(), { ok: true, canCreate: false, items: [{ vaultId: '@current', vaultName: '当前资料库', current: true }] });
   await assert.rejects(separated.create('Foreign', profile()), { code: 'VAULT_CREATE_UNAVAILABLE' });
+  await assert.rejects(separated.createEmpty('Foreign'), { code: 'VAULT_CREATE_UNAVAILABLE' });
   assert.deepEqual(fs.readdirSync(root).sort(), ['research', 'standalone-test-profile']);
 });
