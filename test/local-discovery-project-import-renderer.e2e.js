@@ -120,6 +120,8 @@ async function main() {
     assert.equal(await page.locator('[data-owld-import-root="/fixture/project/missing"]').isDisabled(), true);
     assert.match(await form.textContent(), /父目录 · \/fixture\/project\/main/);
     assert.match(await form.textContent(), /负责 原负责人/);
+    const existingAssignment = form.locator('[data-owld-bot-assignment="candidate-repo"]');
+    assert.match(await existingAssignment.innerText(), /负责 原负责人.*本次未选/s);
     await submit.click();
     assert.equal((await operations()).length, 0);
     assert.equal(await root.evaluate(node => node === document.activeElement), true);
@@ -132,6 +134,7 @@ async function main() {
     const bot = form.locator('[data-owld-import-bot]');
     assert.equal(await bot.inputValue(), 'owner-bot', 'only the confirmed BOT for the destination is selected automatically');
     await bot.selectOption('participant-bot');
+    assert.match(await existingAssignment.innerText(), /拟关联 工程 BOT/);
     assert.equal((await operations()).length, 0);
     await submit.click();
     await page.getByRole('status').getByText('导入回执与勾选的工程不一致。').waitFor();
@@ -203,6 +206,8 @@ async function main() {
     assert.equal(await page.locator('[data-owld-action=import-projects]').count(), 1);
     const newBotChoice = form.locator('[data-owld-import-bot="new-repo"]');
     assert.equal(await newBotChoice.inputValue(), ':project-only', 'discovery does not opt the user into BOT creation');
+    const newAssignment = form.locator('[data-owld-bot-assignment="new-repo"]');
+    assert.match(await newAssignment.innerText(), /新建 示例工程 BOT.*仅导入工程/s);
     await newBotChoice.selectOption(':recommended-bot');
     const profile = form.locator('[data-owld-recommended-profile="new-repo"]');
     assert.equal(await profile.evaluate(node => node.open), true);
@@ -215,6 +220,11 @@ async function main() {
     assert.equal(await form.locator('[data-owld-import-root="/fixture/new-repo"]').isChecked(), true);
     await newBotChoice.selectOption(':recommended-bot');
     assert.match(await profile.innerText(), /工程验证 BOT[\s\S]*发现测试和依赖清单[\s\S]*package.json[\s\S]*工程验证/);
+    assert.match(await newAssignment.innerText(), /拟新建 工程验证 BOT/);
+    if (process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE) {
+      await newAssignment.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE, 'assignments-light.png') });
+    }
     if (process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE) {
       for (const [theme, width] of [['light', 1440], ['dark', 980]]) {
         await page.setViewportSize({ width, height: 820 });

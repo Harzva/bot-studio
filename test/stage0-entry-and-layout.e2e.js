@@ -259,6 +259,7 @@ Object.assign(env, {
         throw error;
       }
       assert.equal(await count.getAttribute('data-owld-importable-count'), '19');
+      assert.equal(await page.locator('[data-owld-bot-assignment]').count(), 19);
       await page.screenshot({ path: path.join(shotsDir, 'history-count.png') });
       const row = page.locator('[data-owld-import-project]').filter({ hasText: discoveredRepo });
       await page.locator('[data-owld-import-clear-all]').click();
@@ -269,6 +270,7 @@ Object.assign(env, {
       assert.equal(await row.locator('input[type=checkbox]').isChecked(), true);
       const profile = row.locator('[data-owld-recommended-profile]');
       await row.locator('[data-owld-import-bot]').selectOption(':recommended-bot');
+      await page.locator('[data-owld-bot-assignment]').filter({ hasText: 'Alpha Stage0 Project' }).getByText(/拟新建 工程分析 BOT/).waitFor();
       assert.equal(await profile.evaluate(node => node.open), true);
       assert.match(await profile.innerText(), /Auto/);
       const [name, , persona] = await profile.locator('dd').allTextContents();

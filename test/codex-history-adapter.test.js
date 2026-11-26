@@ -101,6 +101,10 @@ test('host project directories group local assigned and unassigned CWDs before a
   assert.deepEqual(snapshot(f.home), before);
   await assert.rejects(service.read({ ...scope, action: 'projectDirectories' }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
   await assert.rejects(service.projectDirectories({ ...scope, spaceId: 'team' }), { code: 'CODEX_HISTORY_SCOPE_DENIED' });
+  fs.writeFileSync(desktop, '{damaged');
+  const partial = await service.projectDirectories({ ...scope, sourceIds: [f.sourceId] });
+  assert.equal(partial.truncated, true);
+  assert.deepEqual(partial.directories.map(row => row.canonicalPath), ['/private/repo']);
 });
 test('project sessions read only exact local, nonarchived Codex metadata through the host worker', async t => {
   const first = fixture(t, { wal: true });

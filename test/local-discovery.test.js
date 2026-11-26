@@ -27,15 +27,37 @@ test('an exact history working directory needs its live identity and does not in
   const stat = await fs.lstat(folder, { bigint: true });
   const trusted = { path: folder, dev: String(stat.dev), ino: String(stat.ino),
     birthtime: String(stat.birthtimeNs || stat.birthtimeMs), scanChildren: false };
-  const found = await scanLocalDiscovery({ roots: [folder], historyRoots: [trusted] });
+  const batches = [];
+  const found = await scanLocalDiscovery({ roots: [folder], historyRoots: [trusted], onBatch: value => batches.push(value) });
   assert.deepEqual(found.projects.map(project => [project.name, project.type]), [['working', 'history-candidate']]);
   assert.equal(found.coverage.directoriesVisited, 1);
+  assert.deepEqual(batches[0].evidence, found.evidence);
   await assert.rejects(scanLocalDiscovery({ roots: [root], historyRoots: [trusted] }), /explicitly authorized root paths/);
   await fs.rename(folder, path.join(root, 'original'));
   await write('working/package.json', '{"name":"replacement"}');
   const replaced = await scanLocalDiscovery({ roots: [folder], historyRoots: [trusted] });
   assert.equal(replaced.projects.length, 0);
   assert.ok(replaced.coverage.exceptions.some(error => error.code === 'HISTORY_ROOT_CHANGED'));
+});
+test('plain history directories merge into the deepest observed repository but explicit independent roots stay distinct', async t => {
+  const { root, write } = await fixture(t);
+  await write('outer/.git/HEAD', 'ref: refs/heads/main');
+  await write('outer/inner/.git/HEAD', 'ref: refs/heads/main');
+  await write('outer/inner/plain/subfolder/scratch.txt');
+  await write('outer/manual/scratch.txt');
+  const roots = ['outer', 'outer/inner', 'outer/inner/plain/subfolder', 'outer/manual'].map(folder => path.join(root, folder));
+  const historyRoots = await Promise.all(roots.map(async (folder, index) => {
+    const stat = await fs.lstat(folder, { bigint: true });
+    return { path: folder, dev: String(stat.dev), ino: String(stat.ino), birthtime: String(stat.birthtimeNs || stat.birthtimeMs),
+      scanChildren: false, selectedManually: index === 3 };
+  }));
+  const found = await scanLocalDiscovery({ roots, historyRoots });
+  const [outer, inner, subfolder, manual] = roots;
+  assert.deepEqual(found.projects.map(project => project.checkoutPaths[0]).sort(), [outer, inner, manual].sort());
+  const childEvidence = found.evidence.find(row => row.kind === 'agent-history-workdir' && row.path === subfolder);
+  const nearest = found.projects.find(project => project.canonicalPath === inner);
+  assert.ok(nearest.evidenceRefs.includes(childEvidence.id));
+  assert.deepEqual(nearest.checkoutPaths, [inner]);
 });
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-discovery-'));

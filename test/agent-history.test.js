@@ -4,6 +4,21 @@ const {DatabaseSync}=require('node:sqlite');
 const {createAgentHistoryAdapter}=require('../src/agent-history-adapter');
 const {defaultAgentHomes}=require('../src/agent-history-catalog');
 const {CodexHistoryService}=require('../src/codex-history-service');
+
+test('project directory metadata reports active agent CWDs without archived-only candidates or message fields', async t => {
+  const base = root(t);
+  const claude = makeAgentFixture(base, 'claude', '/owned/active');
+  const kimi = makeAgentFixture(base, 'kimi', '/owned/archived');
+  const statePath = path.join(kimi.home, 'sessions/workspace/native-1/state.json');
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  fs.writeFileSync(statePath, JSON.stringify({ ...state, archived: true }));
+  const adapter = createAgentHistoryAdapter({ homes: [claude.source, kimi.source] });
+  const grouped = adapter.projectDirectories();
+  assert.deepEqual(grouped.directories.map(row => row.canonicalPath), ['/owned/active']);
+  assert.equal(grouped.directories[0].threadCount, 1);
+  assert.doesNotMatch(JSON.stringify(grouped), /title|content|HISTORY_CONFIRMATION_MARKER/);
+  assert.deepEqual(adapter.projectDirectories(undefined, Date.now() - 1), { directories: [], truncated: true });
+});
 const {makeAgentFixture}=require('./agent-history-fixtures');
 function root(t){const p=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-history-owned-')));t.after(()=>fs.rmSync(p,{recursive:true,force:true}));return p;}
 function snapshot(dir){const result={};function visit(p){for(const e of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,e.name);if(e.isDirectory())visit(f);else result[path.relative(dir,f)]=crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');}}visit(dir);return result;}

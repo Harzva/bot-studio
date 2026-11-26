@@ -129,6 +129,17 @@
 .owld-project-import > h3 { font-size:16px; }
 .owld-profile-analysis { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:8px 0; }
 .owld-profile-analysis .owld-help { margin:0; }
+.owld-assignment-review { margin:9px 0 12px; }
+.owld-assignment-review > summary { width:fit-content; padding:4px 2px; cursor:pointer; font-size:12px; font-weight:600; }
+.owld-assignment-scroll { max-height:188px; overflow:auto; margin-top:4px; border:1px solid var(--border-soft,var(--border,#dedfe3)); border-radius:6px; }
+.owld-assignment-scroll table { width:100%; min-width:370px; table-layout:fixed; border-spacing:0; font-size:11px; line-height:1.45; }
+.owld-assignment-scroll thead th { position:sticky; top:0; z-index:1; background:var(--bg-panel,#fff); }
+.owld-assignment-scroll th,.owld-assignment-scroll td { padding:6px 8px; text-align:start; vertical-align:top; overflow-wrap:anywhere; border-bottom:1px solid var(--border-soft,var(--border,#dedfe3)); }
+.owld-assignment-scroll tbody tr:last-child > * { border-bottom:0; }
+.owld-assignment-scroll th:first-child { width:28%; }
+.owld-assignment-scroll .owld-link { padding:0; min-height:0; text-align:start; }
+.owld-assignment-plan { color:var(--text-2,#656a72); }
+.owld-assignment-scroll .is-selected .owld-assignment-plan { color:var(--text,#25272b); font-weight:600; }
 .owld-import-cta-banner { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:4px 0; margin:0 0 6px; }
 .owld-import-cta-copy { min-width:0; flex:1 1 220px; }
 .owld-import-cta-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; }

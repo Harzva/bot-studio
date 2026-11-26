@@ -819,8 +819,10 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       if (Date.now() >= deadlineAt) { truncated = true; break; }
       try {
         const c = catalog(source, deadlineAt);
+        // This catalog's projects are inferred from sessions, including archived
+        // rows. Only Codex has independently registered project directories.
         const local = limitProjectDirectories(collectProjectDirectories({ sourceId: source.id, runtime: source.runtime,
-          projects: c.projects, threads: c.threads }), c.truncated);
+          projects: [], threads: c.threads }), c.truncated);
         directories.push(...local.directories);
         truncated ||= local.truncated;
       } catch (error) {

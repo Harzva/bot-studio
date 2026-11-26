@@ -337,9 +337,20 @@ async function scanLocalDiscovery(options = {}) {
   // Explicit history roots are direct evidence of a working directory, even
   // when the usual project markers are missing or the metadata budget ran out.
   const projectsByCheckout = new Map();
+  const softwareByCheckout = new Map();
   for (const project of inventory.projects) {
-    for (const checkout of project.checkoutPaths) projectsByCheckout.set(checkout, project);
+    for (const checkout of project.checkoutPaths) {
+      projectsByCheckout.set(checkout, project);
+      if (project.type === 'software') softwareByCheckout.set(checkout, project);
+    }
     for (const component of project.components) projectsByCheckout.set(component.path, project);
+  }
+  function historyAncestor(dir) {
+    for (let parent = path.dirname(dir); parent !== dir; dir = parent, parent = path.dirname(dir)) {
+      const project = softwareByCheckout.get(parent);
+      if (project) return project;
+    }
+    return null;
   }
   for (const [dir, root] of historyRoots) {
     if (aborted()) break;
@@ -355,7 +366,7 @@ async function scanLocalDiscovery(options = {}) {
       exception(dir, error.code || 'IO_ERROR');
       continue;
     }
-    const existing = projectsByCheckout.get(dir);
+    const existing = projectsByCheckout.get(dir) || (!root.selectedManually && historyAncestor(dir));
     if (!existing && inventory.projects.length >= limits.maxProjects) { limited('maxProjects'); continue; }
     const marker = safeText(root.runtime, 40);
     const evidenceRef = addEvidence('agent-history-workdir', dir, { confidence: 0.8,
@@ -371,7 +382,10 @@ async function scanLocalDiscovery(options = {}) {
       canonicalPath: dir, checkoutPaths: [dir], checkoutIdentities: [checkoutIdentity], gitCommonDir: null,
       manifests: [], agentMarkers: [], components: [], confidence: 0.8, evidenceRefs: [evidenceRef], ownership: 'unknown' };
     inventory.projects.push(project);
-    if (typeof options.onBatch === 'function') await options.onBatch({ projects: [structuredClone(project)], evidence: [evidenceById.get(evidenceRef)] });
+    if (typeof options.onBatch === 'function') await options.onBatch({
+      projects: [structuredClone(project)],
+      evidence: inventory.evidence.filter(evidence => evidence.id === evidenceRef)
+    });
   }
   // Homes are separate explicit authorization, and only immediate whitelisted entry metadata is exposed.
   if (!Array.isArray(options.agentHomes || []) || (options.agentHomes || []).length > 32) throw new TypeError('agentHomes must be an array of at most 32 explicit sources');

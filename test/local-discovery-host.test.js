@@ -166,6 +166,69 @@ test('an explicit refresh lets newly active folders enter a full cached result a
   assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, refreshed.inventory.id);
 });
 
+test('stored history roots stay shallow across manual and overview rescans and passive refresh', async t => {
+  let folder;
+  const f = await fixture(t, { agentHistoryReader: async ({ explicitHistory }) =>
+    explicitHistory ? [{ canonicalPath: folder, runtime: 'codex' }] : [] });
+  await f.write('unapproved-child/package.json', '{"name":"unapproved-child"}');
+  folder = await fs.realpath(f.root);
+  const result = await f.host.discoverHistory(scope, null);
+  assert.deepEqual(result.inventory.projects.map(project => project.canonicalPath), [folder]);
+  assert.equal(result.roots[0].fromAgentHistory, true);
+
+  await f.host.backgroundRefresh(scope, { force: true });
+  assert.doesNotMatch(JSON.stringify(f.host.data.backgroundDiscovery), /unapproved-child/);
+  f.host.data.inventory = null;
+  const overview = await f.host.ensureInventoryForOverview(scope, null);
+  assert.deepEqual(overview.projects.map(project => project.canonicalPath), [folder]);
+  f.host.scan(scope);
+  await f.host.job;
+  assert.deepEqual(f.host.state(scope).inventory.projects.map(project => project.canonicalPath), [folder]);
+
+  await f.host.chooseRoots(scope, [folder]);
+  f.host.scan(scope);
+  await f.host.job;
+  assert.deepEqual(f.host.state(scope).inventory.projects.map(project => project.name), ['unapproved-child']);
+});
+
+test('a new history subfolder refresh adds provenance to its existing checkout without adding a bindable root', async t => {
+  let directories = [];
+  const f = await fixture(t, { agentHistoryReader: async () => directories });
+  await f.write('repo/.git/HEAD', 'ref: refs/heads/main');
+  await f.write('repo/plain/subfolder/scratch.txt');
+  const repository = await fs.realpath(path.join(f.root, 'repo'));
+  const subfolder = await fs.realpath(path.join(repository, 'plain/subfolder'));
+  directories = [{ canonicalPath: repository }];
+  const before = await f.host.discoverHistory(scope, null);
+  directories.push({ canonicalPath: subfolder, runtime: 'codex' });
+  const after = await f.host.discoverHistory(scope, null);
+  assert.notEqual(after.inventory.id, before.inventory.id);
+  assert.deepEqual(after.inventory.projects.map(project => project.checkoutPaths), [[repository]]);
+  assert.ok(after.inventory.evidence.some(row => row.kind === 'agent-history-workdir' && row.path === subfolder &&
+    after.inventory.projects[0].evidenceRefs.includes(row.id)));
+  assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, after.inventory.id);
+});
+
+test('recent-project open checks the exact live historical directory and honours native folder descendants', async t => {
+  let folder;
+  const f = await fixture(t, { agentHistoryReader: async () => [{ canonicalPath: folder }] });
+  await f.write('child/scratch.txt');
+  folder = await fs.realpath(f.root);
+  const child = path.join(folder, 'child');
+  await f.host.discoverHistory(scope, null);
+  const allowed = new Error('admitted by host guard');
+  const options = { workspace: { command: () => { throw allowed; } }, conversationService: {} };
+  await assert.rejects(f.host.openRecentProject(scope, { ...options, canonicalPath: child }),
+    error => error.code === 'DISCOVERY_ROOT_SCOPE');
+  await assert.rejects(f.host.openRecentProject(scope, { ...options, canonicalPath: folder }), allowed);
+  await fs.rename(folder, path.join(f.base, 'previous'));
+  await fs.mkdir(child, { recursive: true });
+  await assert.rejects(f.host.openRecentProject(scope, { ...options, canonicalPath: folder }),
+    error => error.code === 'DISCOVERY_PROJECT_OFFLINE');
+  await f.host.chooseRoots(scope, [folder]);
+  await assert.rejects(f.host.openRecentProject(scope, { ...options, canonicalPath: child }), allowed);
+});
+
 test('history discovery cancellation and empty results preserve the prior scan state', async t => {
   const entered = deferred();
   const release = deferred();

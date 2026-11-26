@@ -261,16 +261,21 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     try {
       projects = handle.db.prepare(directoriesOnly ? 'SELECT id FROM projects ORDER BY position,id' : 'SELECT id,name,position FROM projects ORDER BY position,id').all();
       roots = handle.db.prepare('SELECT project_id,path FROM project_roots ORDER BY position').all();
-      rows = directoriesOnly
-        ? handle.db.prepare(`SELECT cwd, COUNT(*) AS threadCount, MAX(updated_at) * 1000 AS lastActiveAt
+      if (directoriesOnly && warnings.length) {
+        // A damaged Desktop index can hide remote ownership. Keep registered roots only.
+        rows = [];
+      } else if (directoriesOnly) {
+        rows = handle.db.prepare(`SELECT cwd, COUNT(*) AS threadCount, MAX(updated_at) * 1000 AS lastActiveAt
           FROM threads WHERE archived = 0 AND typeof(cwd) = 'text' AND length(cwd) BETWEEN 1 AND 8192
             AND typeof(id) = 'text' AND length(id) BETWEEN 1 AND 1024
             AND id NOT IN (SELECT value FROM json_each(?))
           GROUP BY cwd COLLATE BINARY
           ORDER BY lastActiveAt DESC, threadCount DESC, cwd COLLATE BINARY LIMIT ?`)
-          .all(JSON.stringify([...remoteThreadIds(desktop)]), rowLimit + 1)
-        : handle.db.prepare(`SELECT id,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived
+          .all(JSON.stringify([...remoteThreadIds(desktop)]), rowLimit + 1);
+      } else {
+        rows = handle.db.prepare(`SELECT id,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived
           FROM threads ORDER BY updated_at DESC,id LIMIT ?`).all(rowLimit + 1);
+      }
     } finally { handle.close(); }
     const truncated = rows.length > rowLimit;
     if (truncated) { rows.pop(); if (!directoriesOnly) warnings.push('CODEX_HISTORY_THREAD_LIMIT'); }

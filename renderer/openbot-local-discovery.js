@@ -122,7 +122,7 @@
     DISCOVERY_INVALID_IMPORT: ['所选工程导入配置无效，请核对工作树与目标工程。', 'The project import selection is invalid. Review worktrees and destination.'],
     DISCOVERY_IMPORT_RECEIPT_DAMAGED: ['工程导入回执损坏，请刷新状态后核对已导入工程。', 'The project import receipt is damaged. Refresh state to verify imported projects.'],
     DISCOVERY_IMPORT_EXISTS: ['所选工程或工作树已导入当前空间，无需重复导入。', 'The selected project or worktree is already imported in this space.'],
-    DPI_PROFILE_STALE: ['工程推荐已更新。请查看最新配置，再重新选择。', 'The project recommendation changed. Review the latest profile and select it again.'],
+    DPI_PROFILE_STALE: ['工程推荐已更新。请查看新配置后重选，也可以关联已有 BOT 或仅导入工程。', 'The recommendation changed. Review the new profile, link an existing BOT, or import the project only.'],
     DISCOVERY_APPLY_PENDING: ['请先继续完成已开始的初始化；已创建的对象会被复用。', 'Complete the in-progress initialization first; existing items will be reused.'],
     DISCOVERY_SCOPE: ['请在个人空间打开本机发现。', 'Open local discovery in the personal workspace.'],
     DISCOVERY_CLOSING: ['发现服务正在退出，请稍后再试。', 'Local discovery is closing. Try again shortly.'],
@@ -691,6 +691,7 @@
     this.projectImportReceipt = null;
     this.preselectedScanId = '';
     this.projectSort = 'priority';
+    this.assignmentReviewOpen = true;
     this.overviewReceipt = null;
     this.overviewError = '';
     this.overviewErrorDetail = '';
@@ -1450,6 +1451,7 @@
     var focusKey = this.pendingFocusKey;
     var selection = focusKey && active && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
     var scrollTop = this.content.scrollTop;
+    var assignmentScrollTop = this.content.querySelector?.('.owld-assignment-scroll')?.scrollTop || 0;
     this.content.replaceChildren();
     this.footerLeft.replaceChildren();
     this.footerRight.replaceChildren();
@@ -1740,6 +1742,8 @@
     if (this.exportReceipt) this.renderExportReceipt(this.content);
 
     this.content.scrollTop = scrollTop;
+    var assignmentScroll = this.content.querySelector?.('.owld-assignment-scroll');
+    if (assignmentScroll) assignmentScroll.scrollTop = assignmentScrollTop;
     if (focusKey && hadDialogFocus) {
       var next = Array.from(this.dialog.querySelectorAll('[data-owld-focus-key], [data-owld-action]')).find(function (node) {
         return !node.disabled && (node.dataset.owldFocusKey || node.dataset.owldAction) === focusKey;
@@ -1931,6 +1935,84 @@
     });
     return details;
   }
+
+  function projectBotAssignment(project, draft, bots, defaultBotRefId) {
+    var currentBots = new Map();
+    (project.existingProjects || []).forEach(function (existing) {
+      (existing.bots || []).forEach(function (bot) {
+        if (bot.ref?.id && (!currentBots.has(bot.ref.id) || bot.role === 'owner')) currentBots.set(bot.ref.id, bot);
+      });
+    });
+    var current = Array.from(currentBots.values(), function (bot) {
+      return (bot.role === 'owner' ? tr('负责 ', 'Owner ') : tr('参与 ', 'Participant ')) + bot.name;
+    }).join(' · ');
+    var recommendation = project.recommendedBot;
+    var profile = project.recommendedBotProfile;
+    var suggested = recommendation?.botName && recommendation.matchKind !== 'current'
+      ? tr('复用 ', 'Reuse ') + recommendation.botName
+      : profile ? (profile.source === 'fallback' ? tr('基础配置 · ', 'Basic profile · ') : tr('新建 ', 'Create ')) + profile.name : '';
+    var roots = project.roots.filter(function (row) { return draft.paths.has(row.path); });
+    var planned = tr('本次未选', 'Not selected');
+    if (roots.length) {
+      var destination = projectImportDestination(projectImportTargets(project, roots), draft);
+      var choice = destination === undefined ? '' : projectImportBotChoice(project, destination, draft, bots, defaultBotRefId);
+      if (destination === undefined) planned = tr('待选择目标工程', 'Select a destination project');
+      else if (choice === createRecommendedBot) planned = tr('拟新建 ', 'Create ') + profile.name;
+      else if (choice === createProjectBot) planned = tr('拟新建 ', 'Create ') + (destination?.name || project.name).trim().slice(0, 36).toWellFormed() + ' BOT';
+      else if (choice === importProjectOnly) planned = tr('仅导入工程', 'Import project only');
+      else if (choice) planned = (destinationHasBotRef(destination, choice) ? tr('沿用 ', 'Keep ') : tr('拟关联 ', 'Link ')) +
+        bots.find(function (bot) { return bot.ref.id === choice; }).name;
+      else planned = tr('待选择 BOT', 'Select a BOT');
+    }
+    return { current: current, suggested: suggested, planned: planned, selected: roots.length > 0 };
+  }
+
+  DiscoveryDialog.prototype.renderBotAssignments = function (projects, bots, defaultBotRefId) {
+    var self = this;
+    var review = el('details', 'owld-assignment-review');
+    review.dataset.owldBotAssignments = '';
+    review.open = this.assignmentReviewOpen;
+    var summary = el('summary', '', tr('工程与 BOT 分配', 'Project and BOT assignments'));
+    summary.dataset.owldFocusKey = 'project-bot-assignments';
+    var scroll = el('div', 'owld-assignment-scroll');
+    var table = el('table');
+    table.setAttribute('aria-label', tr('工程与 BOT 分配', 'Project and BOT assignments'));
+    var columns = el('tr');
+    [tr('工程', 'Project'), tr('已有 BOT', 'Current BOT'), tr('建议 BOT', 'Suggested BOT'), tr('本次导入', 'Import plan')].forEach(function (label) {
+      var column = el('th', '', label);
+      column.scope = 'col';
+      columns.appendChild(column);
+    });
+    var head = el('thead');
+    head.appendChild(columns);
+    var body = el('tbody');
+    projects.forEach(function (project) {
+      var draft = choiceFor(self, project.id);
+      var assignment = projectBotAssignment(project, draft, bots, defaultBotRefId);
+      var row = el('tr');
+      row.dataset.owldBotAssignment = project.id;
+      row.classList.toggle('is-selected', assignment.selected);
+      var projectCell = el('th');
+      projectCell.scope = 'row';
+      var jump = button(project.name, 'owld-link', function () {
+        var target = Array.from(self.content.querySelectorAll('[data-owld-import-project]')).find(function (item) {
+          return item.dataset.owldImportProject === project.id;
+        });
+        target?.scrollIntoView({ block: 'nearest' });
+        target?.querySelector('input:not(:disabled)')?.focus({ preventScroll: true });
+      });
+      jump.title = project.canonicalPath || project.roots[0]?.path || project.name;
+      projectCell.appendChild(jump);
+      row.append(projectCell, el('td', '', assignment.current || '—'), el('td', '', assignment.suggested || '—'),
+        el('td', 'owld-assignment-plan', assignment.planned));
+      body.appendChild(row);
+    });
+    table.append(head, body);
+    scroll.appendChild(table);
+    review.append(summary, scroll);
+    review.addEventListener('toggle', function () { self.assignmentReviewOpen = review.open; });
+    return review;
+  };
 
   DiscoveryDialog.prototype.renderProjectImport = function (host) {
     var self = this;
@@ -2137,6 +2219,7 @@
     }
     ctaBanner.appendChild(ctaActions);
     form.append(ctaBanner, toolsBar);
+    if (sortedProjects.length) form.appendChild(this.renderBotAssignments(sortedProjects, bots, defaultBotRefId));
     var relationNotes = new Map();
     (preview.relations || []).forEach(function (relation) {
       var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;
