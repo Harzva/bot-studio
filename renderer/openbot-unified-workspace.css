@@ -854,8 +854,8 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
 .ouw-session-tools:popover-open {
   position:fixed;
   inset:auto;
-  top:clamp(8px, anchor(top, 56px), max(8px, calc(100dvh - 360px)));
-  left:calc(anchor(right, 47px) + 8px);
+  top:clamp(8px, var(--ouw-session-tools-top), max(8px, calc(100dvh - 360px)));
+  left:calc(var(--ouw-session-tools-left) + 12px);
   display:grid;
   gap:10px;
   width:min(310px, calc(100vw - 65px));
@@ -3340,6 +3340,7 @@ details[open] > :is(summary.ouw-quiet-action,.ouw-project-folder-heading,.ouw-pr
 .ouw-task-session-controls > :is(select,button):focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:-2px; }
 [data-ouw-task-session-list] { display:grid; gap:1px; min-inline-size:0; margin-block-start:4px; }
 [data-ouw-task-session-list] .ouw-task-session-item { min-inline-size:0; }
+[data-ouw-task-session-list] .ouw-task-session-item[hidden] { display:none; }
 [data-ouw-task-session-list] :is(.ouw-task-session-item.ouw-row,.ouw-task-session-item > .ouw-row) {
   min-block-size:43px;
   margin:0;

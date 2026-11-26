@@ -3063,6 +3063,12 @@
         sessionToolsPopover.id = 'ouw-session-tools';
         sessionToolsPopover.setAttribute('popover', 'auto');
         sessionToolsPopover.setAttribute('aria-label', label);
+        sessionToolsPopover.addEventListener('beforetoggle', function (event) {
+          if (event.newState !== 'open') return;
+          var triggerBounds = sessionToolsButton.getBoundingClientRect();
+          sessionToolsPopover.style.setProperty('--ouw-session-tools-top', triggerBounds.top + 'px');
+          sessionToolsPopover.style.setProperty('--ouw-session-tools-left', triggerBounds.right + 'px');
+        });
         perspective.after(sessionToolsButton, sessionToolsPopover);
       }
       if (!sessionToolsButton) return;
