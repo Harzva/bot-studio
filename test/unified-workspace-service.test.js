@@ -632,6 +632,54 @@ test('service fixture: repeated metadata edit and archive preserve idempotency w
   assert.deepEqual(archivedReplay.results[0].entity, archived.results[0].entity);
 });
 
+test('project logo can be saved, updated, and cleared without changing historical project creation receipts', { timeout: 15000 }, async t => {
+  const f = await fixture(t), { sha } = require('../src/unified-provenance');
+  const legacyOperationId = 'legacy-project-without-logo';
+  const legacyProject = f.service.put('personal', legacyOperationId, { type: 'Project',
+    id: 'project_' + sha([legacyOperationId]).slice(0, 40), name: 'Legacy project', description: '', status: 'active' });
+  assert.deepEqual(f.command('createProject', legacyOperationId, { name: 'Legacy project' }).entity, legacyProject);
+  assert.deepEqual(f.command('createProject', legacyOperationId, { name: 'Legacy project', logo: null }).entity, legacyProject);
+  assert.equal(Object.hasOwn(legacyProject, 'logo'), false);
+
+  const logo = { kind: 'monogram', value: ' 工🧑‍💻程 ', color: '#12AB34' };
+  const input = { name: 'Logo project', logo };
+  const created = f.command('createProject', 'project-logo-create', input).entity;
+  assert.deepEqual(created.logo, { kind: 'monogram', value: '工🧑‍💻程', color: '#12ab34' });
+  assert.deepEqual(f.command('createProject', 'project-logo-create', input).entity, created);
+
+  const editInput = { id: created.id, expectedRevision: created.revision, patch: { logo: { kind: 'builtin', value: 'terminal', color: null } } };
+  const updated = f.command('updateProject', 'project-logo-update', editInput).entity;
+  assert.deepEqual(updated.logo, { kind: 'builtin', value: 'terminal' });
+  assert.deepEqual(f.command('updateProject', 'project-logo-update', editInput).entity, updated);
+  await f.restart();
+  assert.deepEqual(f.state().projects.find(project => project.id === created.id).logo, updated.logo);
+  assert.deepEqual((await f.detail(created)).entity.logo, updated.logo);
+  const cleared = f.command('updateProject', 'project-logo-clear', { id: updated.id, expectedRevision: updated.revision, patch: { logo: null } }).entity;
+  assert.equal(cleared.logo, null);
+  assert.equal(f.service.read('personal', 'Project', updated.id).logo, null);
+});
+
+test('project logo rejects arbitrary icon sources, excessive monograms, and invalid colors', { timeout: 15000 }, async t => {
+  const f = await fixture(t), invalid = [
+    { kind: 'builtin', value: 'https://example.test/logo.svg' },
+    { kind: 'builtin', value: '../folder' },
+    { kind: 'photo', value: 'folder' },
+    { kind: 'monogram', value: 'ABCD' },
+    { kind: 'monogram', value: 'A\u202eB' },
+    { kind: 'monogram', value: '\u200b' },
+    { kind: 'monogram', value: 'A', color: 'var(--accent)' },
+    { kind: 'monogram', value: 'A', url: 'https://example.test/logo.svg' }
+  ];
+  for (const [index, logo] of invalid.entries()) {
+    assert.throws(() => f.command('createProject', 'project-logo-invalid-' + index, { name: 'Invalid', logo }), code('INVALID_ARGUMENT'));
+  }
+  const created = f.command('createProject', 'project-logo-unset', { name: 'No logo' }).entity;
+  assert.throws(() => f.command('updateProject', 'project-logo-invalid-edit', {
+    id: created.id, expectedRevision: created.revision, patch: { logo: invalid[0] }
+  }), code('INVALID_ARGUMENT'));
+  assert.deepEqual(f.state().projects, [created]);
+});
+
 test('service fixture: injected output storage failure preserves uncertain receipt and never resends execution', { timeout: 15000 }, async t => {
   const f = await fixture(t), thread = f.thread('write-failure-thread');
   const append = f.service.transcripts.append.bind(f.service.transcripts);

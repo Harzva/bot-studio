@@ -33,6 +33,8 @@ const SCHEMA_MIGRATIONS = Object.freeze([
 const SCHEMA_VERSION = SCHEMA_MIGRATIONS[SCHEMA_MIGRATIONS.length - 1].version;
 const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage', 'ProjectLivingBrief', 'WorktreeLease', 'HandoffTransaction']);
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
+const PROJECT_LOGO_ICONS = new Set(['folder', 'terminal', 'document', 'board', 'organization']);
+const PROJECT_LOGO_SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const WORKTREE_LEASE_STATUSES = Object.freeze(['active', 'settled', 'quarantined', 'released']);
 const WORKTREE_LEASE_TRANSITIONS = Object.freeze({
   active: new Set(['active', 'settled', 'quarantined', 'released']),
@@ -88,6 +90,24 @@ function string(value, name, max = 1024) {
 function object(value, name) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
   return value;
+}
+function normalizeProjectLogo(logo) {
+  object(logo, 'project logo');
+  if (Object.keys(logo).some(key => !['kind', 'value', 'color'].includes(key))) fail('INVALID_ARGUMENT', 'Invalid project logo fields.');
+  const value = string(logo.value, 'project logo value', 64).trim();
+  const { kind, color } = logo;
+  if (kind === 'builtin') {
+    if (!PROJECT_LOGO_ICONS.has(value)) fail('INVALID_ARGUMENT', 'Invalid project logo icon.');
+  } else if (kind === 'monogram') {
+    if (/[\p{Cc}\p{Cs}\p{Bidi_Control}]/u.test(value) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(value) ||
+        [...PROJECT_LOGO_SEGMENTER.segment(value)].length > 3) {
+      fail('INVALID_ARGUMENT', 'Project monogram must contain one to three visible characters.');
+    }
+  } else fail('INVALID_ARGUMENT', 'Invalid project logo kind.');
+  if (color != null && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) {
+    fail('INVALID_ARGUMENT', 'Invalid project logo color.');
+  }
+  return { kind, value, ...(color == null ? {} : { color: color.toLowerCase() }) };
 }
 function canonical(value) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
@@ -279,7 +299,11 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         object(entity.budget, 'watch budget'); object(entity.actions, 'watch actions');
         if (previous && (entity.projectId !== previous.projectId || entity.generation < previous.generation)) fail('IMMUTABLE', 'Watch scope and generation cannot regress.');
         break;
-      case 'Project': required('name'); optionalRef('defaultBotRef', 'BotInstanceRef'); break;
+      case 'Project':
+        required('name');
+        optionalRef('defaultBotRef', 'BotInstanceRef');
+        if (entity.logo != null) entity.logo = normalizeProjectLogo(entity.logo);
+        break;
       case 'WorkTask':
         required('goal');
         if (!TASK_STATUSES.includes(entity.status)) fail('INVALID_ARGUMENT', 'Invalid WorkTask status.');

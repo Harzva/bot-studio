@@ -34,6 +34,7 @@
     unsupported: ['已发现，历史格式待适配', 'Detected; history format unsupported'],
     draft: ['草稿', 'Draft'], ready: ['待开始', 'Ready'], queued: ['排队中', 'Queued'], running: ['运行中', 'Running'],
     waiting_input: ['等待输入', 'Waiting for input'], awaiting_review: ['等待验收', 'Awaiting review'],
+    preparing: ['正在准备', 'Preparing'], unverified: ['运行待核对', 'Run unverified'], needs_review: ['待核对', 'Needs check'], approval: ['待审批', 'Awaiting approval'],
     completed: ['已完成', 'Completed'], done: ['已完成', 'Completed'], failed: ['失败', 'Failed'], canceled: ['已取消', 'Canceled'],
     online: ['在线', 'Online'], offline: ['离线', 'Offline'], unavailable: ['不可用', 'Unavailable'],
     denied: ['无权访问', 'Access denied'], stale: ['索引过期', 'Index stale'],
@@ -2274,32 +2275,126 @@
       return [executorLabel, hostLabel, folderLabel, status].filter(Boolean).join(' · ');
     }
 
-    function appendBotProjectRuns(detail, host, open) {
-      var projects = new Map((snapshot && snapshot.projects || []).map(function (project) { return [String(project.id), project]; }));
-      var threads = new Map((detail.threads || []).map(function (thread) { return [String(thread.id), thread]; }));
+    function projectWorkStatus(run, summary) {
+      if (run.outcomeUnknown) return 'needs_review';
+      if (summary?.latestRunId === run.id && ['approval', 'waiting_input'].includes(summary.status)) return summary.status;
+      if (run.status === 'running') {
+        if (run.activeHere && run.dispatchStatus === 'confirmed') return 'running';
+        return run.activeHere && run.dispatchStatus === 'unknown' ? 'preparing' : 'unverified';
+      }
+      return run.status;
+    }
+
+    function projectProgressText(project) {
+      var id = String(project.id);
+      var runs = (snapshot?.projectWork || []).filter(function (run) { return String(run.projectRef?.id) === id; });
+      var tasks = (snapshot?.tasks || []).filter(function (task) { return String(task.primaryProjectId) === id && !task.archivedAt && !task.deletedAt; });
+      var statuses = runs.map(function (run) { return projectWorkStatus(run, snapshot?.sessionSummaries?.[run.threadId]); })
+        .concat((snapshot?.projectSubagents || []).filter(function (item) { return String(item.projectId) === id; })
+          .map(function (item) { return item.status === 'unknown' ? 'needs_review' : item.status; }));
+      var parts = [];
+      var running = statuses.filter(function (status) { return status === 'running'; }).length;
+      var queued = statuses.filter(function (status) { return ['queued', 'preparing'].includes(status); }).length;
+      if (running) parts.push(tr(running + ' 项执行中', running + (running === 1 ? ' execution running' : ' executions running')));
+      if (statuses.some(function (status) { return ['approval', 'waiting_input'].includes(status); }) || tasks.some(function (task) { return task.status === 'waiting_input'; })) parts.push(tr('待处理', 'Needs input'));
+      if (tasks.some(function (task) { return task.status === 'awaiting_review'; })) parts.push(tr('待验收', 'Awaiting review'));
+      if (statuses.some(function (status) { return ['needs_review', 'unverified'].includes(status); })) parts.push(tr('待核对', 'Needs check'));
+      if (queued) parts.push(tr('排队或准备中 ', 'Queued or preparing ') + queued);
+      if (tasks.some(function (task) { return task.status === 'failed'; })) parts.push(tr('有失败任务', 'Tasks failed'));
+      return parts.join(' · ') || (project.status === 'paused' || project.status === 'completed' ? formatStatus(project.status) : tr('暂无运行', 'No active runs'));
+    }
+
+    function botProjectWork(detail) {
+      var projects = new Map((snapshot?.projects || []).filter(function (project) {
+        return !project.archivedAt && !project.deletedAt;
+      }).map(function (project) { return [String(project.id), project]; }));
+      var threads = new Map((snapshot?.threads || []).map(function (thread) { return [String(thread.id), thread]; }));
+      var relatedThreads = new Set((detail.threads || []).map(function (thread) { return String(thread.id); }));
+      (detail.threads || []).forEach(function (thread) { threads.set(String(thread.id), thread); });
+      var tasks = new Map((snapshot?.tasks || []).map(function (task) { return [String(task.id), task]; }));
+      var bots = new Map((snapshot?.bots || []).map(function (bot) { return [String(bot.id), bot]; }));
+      var botsByIdentity = new Map((snapshot?.bots || []).map(function (bot) { return [bot.botId, bot]; }));
+      var botId = String(detail.entity?.id || '');
       var groups = new Map();
-      (detail.runs || []).filter(threadWorkbenchActive).forEach(function (run) {
+      var ownRuns = (detail.runs || []).filter(threadWorkbenchActive);
+      var ownRunIds = new Set(ownRuns.map(function (run) { return run.id; }));
+      var runs = uniqueBy((snapshot?.projectWork || []).concat(ownRuns), function (run) { return run.id; });
+      runs.forEach(function (run) {
         var projectRef = normalizeRef(run.projectRef);
         var project = projectRef && projectRef.type === 'Project' && projects.get(projectRef.id);
         var thread = threads.get(String(run.threadId || ''));
         if (!project || !thread || !run.id) return;
+        var task = tasks.get(String(run.taskRef?.id || thread.primaryTaskId || ''));
+        var parent = task && tasks.get(String(task.parentWorkTaskId || ''));
+        var taskHere = task && String(task.primaryProjectId) === projectRef.id;
+        var parentHere = parent && String(parent.primaryProjectId) === projectRef.id;
+        var parentThread = thread.parentThreadRef?.kind === 'thread' && threads.get(String(thread.parentThreadRef.id));
+        var dispatchedHere = (taskHere && parentHere && String(parent.ownerBotRef?.id) === botId) ||
+          (parentThread && String(projectIdForThread(parentThread, snapshot?.tasks)) === projectRef.id &&
+            [parentThread.botRef?.id, parentThread.participatingBotRef?.id].some(function (id) { return String(id) === botId; }));
+        if (!ownRunIds.has(run.id) && !relatedThreads.has(String(thread.id)) && !dispatchedHere &&
+            !(taskHere && String(task.ownerBotRef?.id) === botId)) return;
         if (!groups.has(projectRef.id)) groups.set(projectRef.id, { project: project, items: [] });
-        groups.get(projectRef.id).items.push({ ref: { type: 'Run', id: String(run.id) }, label: safeName(thread), roles: [runLocationLabel(run)] });
+        var executor = bots.get(String(run.executorBotRef?.id || thread.botRef?.id || ''));
+        var status = projectWorkStatus(run, snapshot?.sessionSummaries?.[thread.id]);
+        var runLabel = runLocationLabel(Object.assign({}, run, { status: status }));
+        groups.get(projectRef.id).items.push({ ref: { type: 'Run', id: String(run.id) }, label: taskHere ? safeName(task) : safeName(thread),
+          roles: [executor && safeName(executor), runLabel].filter(Boolean), executor: executor, run: run, status: status, createdAt: run.createdAt });
       });
-      groups.forEach(function (group, projectId) {
-        var section = el('section', 'bot-associations-section');
-        section.dataset.botRelatedSection = 'runs';
-        section.dataset.ouwActiveProjectRuns = projectId;
-        section.appendChild(el('h3', 'bot-associations-heading', safeName(group.project) + ' · ' + tr('进行中的工作', 'Work in progress')));
-        var list = el('div', 'bot-associations-list');
-        group.items.forEach(function (item) {
-          var control = renderAssociationRow(item, 'bot-associations-link', open);
-          control.dataset.botRelatedRun = item.ref.id;
-          list.appendChild(control);
+      (snapshot?.projectSubagents || []).forEach(function (item) {
+        var projectId = String(item.projectId);
+        var project = projects.get(projectId);
+        var thread = threads.get(String(item.threadId));
+        var recipient = botsByIdentity.get(item.botId);
+        if (!project || !thread || !recipient) return;
+        if (!relatedThreads.has(String(thread.id)) && recipient.id !== botId) return;
+        if (!groups.has(projectId)) groups.set(projectId, { project: project, items: [] });
+        var status = item.status === 'unknown' ? 'needs_review' : item.status;
+        groups.get(projectId).items.push({ ref: { type: 'Thread', id: String(thread.id) }, subagentId: item.id,
+          label: item.title || safeName(thread), roles: [safeName(recipient), formatStatus(status)],
+          executor: recipient, status: status, createdAt: item.createdAt });
+      });
+      groups.forEach(function (group) {
+        group.items.sort(function (a, b) {
+          return Number(b.status === 'running') - Number(a.status === 'running') ||
+            botTimestamp(b.createdAt) - botTimestamp(a.createdAt);
         });
-        section.appendChild(list);
-        host.appendChild(section);
       });
+      return groups;
+    }
+
+    function appendBotProjectRuns(card, project, group, open) {
+      if (arguments.length < 4) {
+        var legacyDetail = card, legacyHost = project, legacyOpen = group;
+        botProjectWork(legacyDetail).forEach(function (legacyGroup, projectId) {
+          var section = el('section', 'bot-associations-section');
+          section.dataset.botRelatedSection = 'runs';
+          section.dataset.ouwActiveProjectRuns = projectId;
+          section.appendChild(el('h3', 'bot-associations-heading', safeName(legacyGroup.project) + ' · ' + tr('进行中的工作', 'Work in progress')));
+          var list = el('div', 'bot-associations-list');
+          legacyGroup.items.forEach(function (item) {
+            var control = renderAssociationRow(item, 'bot-associations-link', legacyOpen);
+            if (item.subagentId) control.dataset.ouwProjectSubagent = item.subagentId;
+            else control.dataset.botRelatedRun = item.ref.id;
+            list.appendChild(control);
+          });
+          section.appendChild(list);
+          legacyHost.appendChild(section);
+        });
+        return;
+      }
+      if (!group || !group.items.length) return;
+      var list = el('div', 'bot-associations-list ouw-project-run-list');
+      list.dataset.ouwActiveProjectRuns = String(project.id);
+      group.items.forEach(function (item) {
+        var control = renderAssociationRow(item, 'bot-associations-link', open);
+        if (item.subagentId) {
+          control.dataset.ouwProjectSubagent = item.subagentId;
+          control.dataset.ouwAssociationFocus = 'subagent:' + item.subagentId;
+        } else control.dataset.botRelatedRun = item.ref.id;
+        list.appendChild(control);
+      });
+      card.appendChild(list);
     }
 
     function associationSessionEntry(thread, role) {
@@ -2357,6 +2452,11 @@
       } else if (entry.ref.type === 'BotInstanceRef') {
         var bot = (snapshot.bots || []).find(function (candidate) { return String(candidate.id) === entry.ref.id; });
         avatar.appendChild(botSpeakerAvatar(bot, 'ouw-association-bot-avatar'));
+      } else if (entry.projectObj) {
+        avatar.appendChild(projectLogo(entry.projectObj, 'mini'));
+      } else if (entry.run || entry.subagentId) {
+        if (entry.executor) avatar.appendChild(botSpeakerAvatar(entry.executor, 'ouw-association-bot-avatar'));
+        else avatar.appendChild(historySourceIcon(runtimeIdentity(String(entry.run?.adapterId || '').replace(/^agent:/, '')), 'bot-associations-origin-icon'));
       } else if (root.OpenBotIcons) {
         var iconName = entry.ref.type === 'Run' ? 'terminal' : entry.ref.type === 'FileRef' ? 'document' : 'folder';
         avatar.innerHTML = root.OpenBotIcons.svg(iconName);
@@ -2431,10 +2531,6 @@
       appendFocusedProjectActions(associationsMount);
       function openRelated(ref, control) {
         if (key !== currentAssociationKey() || associationDetail !== detail || botAssociationMode() !== mode || !associationsMount.contains(control)) return;
-        if (ref && ref.type === 'Project') {
-          openProjectIsolatedThread(ref.id, control);
-          return;
-        }
         openEntity(ref);
       }
       function group(name, label, items, emptyLabel, folders) {
@@ -2620,7 +2716,7 @@
           });
         };
         var headRow = el('div', 'ouw-bound-projects-head');
-        headRow.appendChild(el('h3', 'bot-associations-heading', tr('绑定工程', 'Bound projects')));
+        headRow.appendChild(el('h3', 'bot-associations-heading', tr('工程', 'Projects')));
         if (isPersonalAssoc) {
           var headActions = el('div', 'ouw-bound-projects-head-actions');
           if (typeof openProfileAssociations === 'function' && snapshot && Array.isArray(snapshot.projects) &&
@@ -2657,6 +2753,9 @@
         }
         section.appendChild(headRow);
         section.appendChild(sectionStatus);
+        if (snapshot?.projectSubagentsUnavailable && items.length) {
+          section.appendChild(el('p', 'bot-associations-empty', tr('部分派单回执待核对。', 'Some dispatch receipts need checking.')));
+        }
         var list = el('div', 'bot-associations-list ouw-bound-projects-list');
         if (!items.length) {
           var emptyCard = el('div', 'ouw-bound-project-empty');
@@ -2707,13 +2806,17 @@
           associationsMount.appendChild(section);
           return section;
         }
-        items.slice(0, 12).forEach(function (item) {
-          var card = el('div', 'ouw-bound-project-card');
+        function renderCards(limit) {
+          list.replaceChildren();
+          items.slice(0, limit).forEach(function (item) {
+          var card = el('article', 'ouw-bound-project-card');
+          card.dataset.ouwBotProjectCard = item.ref.id;
           var control = renderAssociationRow(item, 'bot-associations-link', openRelated);
           control.dataset.botRelatedRef = refKey(item.ref);
           control.dataset.botRelatedType = item.ref.type;
           control.setAttribute('data-bot-related-project', item.ref.id);
           card.appendChild(control);
+          appendBotProjectRuns(card, item.projectObj, projectWorkById.get(item.ref.id), openRelated);
           var handoff = findProjectHandoff(item, item.projectObj);
           var hoWrap = el('div', 'ouw-bound-project-handoff');
           if (handoff) {
@@ -2774,12 +2877,29 @@
           }
           if (hoWrap.children.length) card.appendChild(hoWrap);
           list.appendChild(card);
-        });
+          });
+        }
+        renderCards(associationExpanded.projects ? items.length : 12);
         section.appendChild(list);
+        if (items.length > 12) {
+          var more = button('', 'bot-associations-more', function () {
+            if (key !== currentAssociationKey() || associationDetail !== detail) return;
+            associationExpanded.projects = !associationExpanded.projects;
+            renderCards(associationExpanded.projects ? items.length : 12);
+            updateMore();
+          });
+          function updateMore() {
+            more.textContent = associationExpanded.projects ? tr('收起', 'Show fewer') : tr('查看全部工程', 'View all projects');
+            more.setAttribute('aria-expanded', String(Boolean(associationExpanded.projects)));
+          }
+          more.dataset.botRelatedRef = 'more:projects';
+          updateMore();
+          section.appendChild(more);
+        }
         associationsMount.appendChild(section);
         return section;
       };
-      var scopedBotIds = new Set([botEntityId, botLegacyId, activeBotIdAssoc].filter(Boolean));
+      var scopedBotIds = new Set([botEntityId, botLegacyId, targetLegacyBotId].filter(Boolean));
       var isMainBotAssoc = !primaryBotIdAssoc || scopedBotIds.has(primaryBotIdAssoc);
       var linkedThreads = profileLinkedThreadIds(detail);
       var archivedOrDeletedProjects = new Set((snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [])
@@ -2831,6 +2951,22 @@
       });
       var projects = Array.from(projectLinks.values());
       var scopedDetail = isMainBotAssoc ? detail : Object.assign({}, detail, { threads: scopedThreads });
+      var projectWorkById = botProjectWork(scopedDetail);
+      projectWorkById.forEach(function (group, id) {
+        if (!projectLinks.has(id)) projects.push({ ref: { type: 'Project', id: id }, label: safeName(group.project), roles: [] });
+      });
+      var visibleProjects = new Map((snapshot?.projects || []).filter(function (project) {
+        return !project.archivedAt && !project.deletedAt;
+      }).map(function (project) { return [String(project.id), project]; }));
+      projects.forEach(function (item) {
+        var project = visibleProjects.get(item.ref.id);
+        if (!project) return;
+        item.projectObj = project;
+        item.roles.unshift(projectProgressText(project));
+      });
+      projects.sort(function (a, b) {
+        return Number(projectWorkById.has(b.ref.id)) - Number(projectWorkById.has(a.ref.id));
+      });
       if (mode === 'files') {
         var folders = projectFolderGroups(detail.entity);
         var files = associationFileEntries(scopedDetail, folders);
@@ -2838,13 +2974,10 @@
         if(detail.filesTruncated)filesSection.appendChild(el('p','bot-associations-empty',tr('已登记 '+detail.filesTotal+' 个文件，更多文件可在关联目录中查看。',detail.filesTotal+' registered files. Open a linked folder to browse more.')));
       }else if(mode==='projects'){
         renderBoundProjectsSection(projects);
-        appendBotProjectRuns(scopedDetail, associationsMount, openRelated);
       }else{
-        appendBotProjectRuns(scopedDetail, associationsMount, openRelated);
+        if (projects.length) renderBoundProjectsSection(projects);
         group('sessions',tr('会话','Sessions'),sessions,tr('暂无会话','No sessions'));
-        if (projects.length || isPersonalAssoc) {
-          renderBoundProjectsSection(projects);
-        }
+        if (!projects.length && isPersonalAssoc) renderBoundProjectsSection(projects);
       }
       if(associationsMount.querySelector('button'))associationsMount.removeAttribute('tabindex');
       else associationsMount.tabIndex=0;
@@ -2860,9 +2993,13 @@
       var snapshotValid=!!snapshot&&sameScope(scope,current)&&String(snapshot.spaceId)===String(current&&current.spaceId)&&String(snapshot.scopeRevision)===String(current&&current.scopeRevision);
       var bot=snapshotValid?legacyContextBot():null;
       var requestKey=key+'|'+String(snapshot&&snapshot.revision)+'|'+String(bot&&bot.id||'');
+      var keepRendered = associationsMount.dataset.renderedKey === key && associationsMount.dataset.state === 'ready';
       if(force||associationKey!==requestKey){
-        associationEpoch++;associationKey=requestKey;associationStatus='idle';associationDetail=null;associationExpanded={};
-        associationsMount.replaceChildren();associationsMount.dataset.state='empty';delete associationsMount.dataset.botId;
+        if (associationsMount.dataset.renderedKey !== key) {
+          associationExpanded = {};
+          associationsMount.replaceChildren();associationsMount.dataset.state='empty';delete associationsMount.dataset.botId;
+        }
+        associationEpoch++;associationKey=requestKey;associationStatus='idle';associationDetail=null;
       }
       if(!current||!bot){
         associationMessage(snapshotValid?tr('当前空间中没有此 Bot 的关联资料。','No linked information for this Bot in the current space.'):tr('正在核对当前 Bot…','Checking the current Bot…'),snapshotValid?'empty':'loading');
@@ -2877,7 +3014,7 @@
       if(associationsMount.hidden||associationsMount.closest('[hidden]'))return Promise.resolve(false);
       if(!bridge||typeof bridge.unifiedWorkspaceDetail!=='function'){associationMessage(tr('暂时无法读取关联资料。','Linked information is unavailable.'),'error');return Promise.resolve(false);}
       var ticket=++associationEpoch,expectedBot=String(bot.id);associationStatus='loading';
-      associationMessage(tr('正在读取…','Loading…'),'loading');
+      if (!keepRendered) associationMessage(tr('正在读取…','Loading…'),'loading');
       return Promise.resolve().then(function(){return bridge.unifiedWorkspaceDetail({spaceId:current.spaceId,scopeRevision:current.scopeRevision,ref:{type:'BotInstanceRef',id:expectedBot}});}).then(function(result){
         if(stopped||(typeof view==='string'&&view==='projects')||ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey){
           if(ticket===associationEpoch&&associationStatus==='loading')associationStatus='idle';
@@ -3846,7 +3983,7 @@
       }
       projects.forEach(function (project) {
         if (!project || !project.id) return;
-        var group = el('section', 'ouw-project-group ouw-engineering-card');
+        var group = el('article', 'ouw-project-group ouw-engineering-card');
         group.dataset.ouwProjectId = String(project.id);
         var titleRow = el('div', 'ouw-project-row');
         var expanded = localExpanded.projects[String(project.id)] !== false;
@@ -3860,13 +3997,14 @@
         disclosure.setAttribute('aria-label', expanded ? tr('折叠项目', 'Collapse project') : tr('展开项目', 'Expand project'));
         titleRow.appendChild(disclosure);
         var isCollabProject = collaborationOpen && String(collaborationProjectId || '') === String(project.id);
-        var projectTitleBtn = button(safeName(project), 'ouw-project-title', function () {
+        var projectTitleBtn = button('', 'ouw-project-title ouw-project-title-with-mark', function () {
           if (collaborationOpen) {
             onSelectCollaborationProject(String(project.id));
             return;
           }
           openProjectIsolatedThread(project.id, projectTitleBtn);
         }, safeName(project));
+        projectTitleBtn.append(projectLogo(project, 'mini'), el('span', 'ouw-project-title-name', safeName(project)));
         projectTitleBtn.dataset.ouwCollabProject = String(project.id);
         if (isCollabProject) {
           projectTitleBtn.classList.add('is-collab-current');
@@ -3885,6 +4023,8 @@
           openProjectActionMenu(actionMenu.menu, actionMenu.trigger);
         });
         if (project.description) group.appendChild(el('div', 'ouw-project-description', project.description));
+        var progress = projectProgressText(project);
+        if (progress) group.appendChild(el('div', 'ouw-project-progress', progress));
         var evidence = el('div', 'ouw-project-evidence ouw-project-evidence-compact');
         evidence.dataset.ouwProjectEvidence = String(project.id);
         group.appendChild(evidence);
@@ -4019,7 +4159,13 @@
       var count = 0;
       items.forEach(function (item) {
         if (!item[0]) return;
-        meta.appendChild(el('span', item[1], (count++ ? '· ' : '') + item[0]));
+        var prefix = count++ ? '· ' : '';
+        if (item[1].includes('ouw-native-session-project') && project && project.entity) {
+          var projectLabel = el('span', item[1] + ' ouw-session-project-with-mark');
+          if (prefix) projectLabel.appendChild(el('span', '', prefix.trim()));
+          projectLabel.append(projectLogo(project.entity, 'inline'), el('span', 'ouw-project-title-name', item[0]));
+          meta.appendChild(projectLabel);
+        } else meta.appendChild(el('span', item[1], prefix + item[0]));
       });
       if (merged) meta.dataset.ouwNativeSourceMerged = String(nativeItem.source.id);
       labels.appendChild(meta);
@@ -4072,7 +4218,7 @@
 
     function renderExperimentTaskSessionsList(host, tools, sourcePicker) {
       var projects = new Map((snapshot.projects || []).map(function (project) {
-        return [String(project.id), { key: String(project.id), name: safeName(project) }];
+        return [String(project.id), { key: String(project.id), name: safeName(project), entity: project }];
       }));
       var bots = new Map((snapshot.bots || []).map(function (bot) { return [String(bot.id), bot]; }));
       var current = getCurrentScope();
@@ -7090,6 +7236,45 @@
       return Array.from(text)[0].toUpperCase();
     }
 
+    var projectMarkIcons = {
+      folder: ['文件夹', 'Folder'], terminal: ['终端', 'Terminal'], document: ['文档', 'Document'],
+      board: ['看板', 'Board'], organization: ['团队', 'Team']
+    };
+    var projectMarkPalette = ['#426998', '#6d5091', '#267468', '#8e5926', '#9c4959', '#3b687b'];
+
+    function projectLogoColor(project) {
+      var color = project && project.logo && project.logo.color;
+      if (typeof color === 'string' && /^#[a-f\d]{6}$/i.test(color)) return color;
+      var seed = String(project && project.id || safeName(project));
+      var hash = 0;
+      for (var i = 0; i < seed.length; i += 1) hash = (Math.imul(hash, 31) + seed.charCodeAt(i)) >>> 0;
+      return projectMarkPalette[hash % projectMarkPalette.length];
+    }
+
+    function projectLogo(project, size) {
+      var mark = el('span', 'ouw-project-logo ouw-project-logo-' + size);
+      var logo = project && project.logo;
+      var color = projectLogoColor(project);
+      mark.dataset.ouwProjectLogo = '';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.style.backgroundColor = color;
+      var luminance = [0.2126, 0.7152, 0.0722].reduce(function (total, weight, index) {
+        var channel = parseInt(color.slice(1 + 2 * index, 3 + 2 * index), 16) / 255;
+        return total + weight * (channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4));
+      }, 0);
+      mark.style.color = luminance > 0.179 ? '#000' : '#fff';
+      if (logo && logo.kind === 'builtin' && Object.hasOwn(projectMarkIcons, logo.value) && root.OpenBotIcons) {
+        mark.innerHTML = root.OpenBotIcons.svg(logo.value);
+      } else if (logo && logo.kind === 'monogram' && typeof logo.value === 'string') {
+        mark.textContent = logo.value;
+      } else {
+        var initials = creatorInitials(safeName(project));
+        if (initials) mark.textContent = initials;
+        else if (root.OpenBotIcons) mark.innerHTML = root.OpenBotIcons.svg('folder');
+      }
+      return mark;
+    }
+
     function creatorAvatar(creator) {
       creator = creator && typeof creator === 'object' ? creator : {};
       var kind = ['human', 'bot'].indexOf(creator.kind) >= 0 ? creator.kind : 'unknown';
@@ -8611,6 +8796,7 @@
       if (composerHost) composerHost.hidden = true;
       var titleNode = pageHeader && pageHeader.querySelector('[data-ouw-title]');
       if (titleNode) titleNode.textContent = tr('任务会话', 'Sessions');
+      syncProjectThreadHeader(null);
       var backButton = pageHeader && pageHeader.querySelector('[data-ouw-back]');
       if (backButton) backButton.hidden = true;
       var closeButton = pageHeader && pageHeader.querySelector('[data-ouw-close]');
@@ -9538,8 +9724,16 @@
       var entity = page && page.detail && page.detail.entity;
       var projectId = page && page.ref.type === 'Thread' && entity
         ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
+      var project = page && page.ref.type === 'Project' ? entity : projectId &&
+        (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === String(projectId); });
+      var previousMark = pageHeader.querySelector('[data-ouw-header-project-mark]');
+      if (previousMark) previousMark.remove();
+      if (titleNode && project) {
+        var mark = projectLogo(project, 'header');
+        mark.dataset.ouwHeaderProjectMark = '';
+        pageHeader.insertBefore(mark, titleNode);
+      }
       if (projectId) {
-        var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === String(projectId); });
         var projectName = project ? safeName(project) : tr('未命名工程', 'Project');
         var principal = resolveProjectPrincipalBot(projectId, page.detail);
         var breadcrumbText = principal.name + ' / ' + tr('工程：', 'Project: ') + projectName;
@@ -11263,6 +11457,12 @@
 
     function renderProjectBody(page, detail) {
       var project = detail.entity;
+      var progress = projectProgressText(project);
+      if (progress) {
+        var progressNode = el('p', 'ouw-project-progress', progress);
+        progressNode.dataset.ouwProjectProgress = String(project.id);
+        page.body.appendChild(progressNode);
+      }
       var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
       var linkedThreads = detail.threads || [];
       var chatState = page.projectChat || (page.projectChat = { operationId: '', busy: false, error: '' });
@@ -15482,14 +15682,20 @@
 
     function openCreateProjectForm() {
       var form = createInlineForm(tr('新建项目', 'Create project'));
+      form.dataset.ouwCreateProject = '';
       var name = field(tr('名称', 'Name'), 'text', tr('项目名称', 'Project name'));
       var description = field(tr('目标说明', 'Goal description'), 'textarea', tr('此项目要完成什么？', 'What should this project accomplish?'));
-      form.append(name.wrap, description.wrap);
+      var logoField = projectLogoField(name.input);
+      form.append(name.wrap, description.wrap, logoField.node);
       form.appendChild(button(tr('创建项目', 'Create project'), 'ouw-primary-action', function () {
         var value = name.input.value.trim();
         if (!value) { name.input.focus(); return; }
+        if (!logoField.validate()) return;
+        var payload = { name: value, description: description.input.value.trim() };
+        var logo = logoField.changedValue();
+        if (logo) payload.logo = logo;
         var createProjSeq = perspectiveSwitchSeq;
-        runCommand('createProject', { name: value, description: description.input.value.trim() }, function (result) {
+        runCommand('createProject', payload, function (result) {
           closeForm(form); refresh().then(function () { if (createProjSeq === perspectiveSwitchSeq && result.entity && result.entity.id) openEntity({ type: 'Project', id: result.entity.id }); });
         }, form);
       }, 'ouw-primary-action'));
@@ -15825,15 +16031,21 @@
 
     function openEditProjectForm(project) {
       var form = createInlineForm(tr('编辑项目', 'Edit project'));
+      form.dataset.ouwEditProject = String(project.id);
       var name = field(tr('名称', 'Name'), 'text', safeName(project));
       var description = field(tr('目标说明', 'Goal description'), 'textarea', '');
       name.input.value = String(project.name || '');
       description.input.value = String(project.description || '');
-      form.append(name.wrap, description.wrap);
+      var logoField = projectLogoField(name.input, project);
+      form.append(name.wrap, description.wrap, logoField.node);
       var submit = button(tr('保存项目', 'Save project'), 'ouw-primary-action', function () {
         var nextName = name.input.value.trim();
         if (!nextName) { name.input.focus(); return; }
-        runCommand('updateProject', { id: String(project.id), expectedRevision: project.revision, patch: { name: nextName, description: description.input.value.trim() } }, function () {
+        if (!logoField.validate()) return;
+        var patch = { name: nextName, description: description.input.value.trim() };
+        var logo = logoField.changedValue();
+        if (logo !== undefined) patch.logo = logo;
+        runCommand('updateProject', { id: String(project.id), expectedRevision: project.revision, patch: patch }, function () {
           closeForm(form);
           refresh().then(function () { var page = currentPage(); if (page && page.ref.type === 'Project') loadDetail(page); });
         }, form, submit);
@@ -15841,6 +16053,74 @@
       form.appendChild(submit);
       var page = currentPage(); if (page && page.ref.type === 'Project') page.body.prepend(form); else listMount.prepend(form);
       name.input.focus();
+    }
+
+    function projectLogoField(nameInput, project) {
+      var initialLogo = project && project.logo || null;
+      var node = el('div', 'ouw-project-logo-field');
+      var controls = el('div', 'ouw-project-logo-controls');
+      var style = field(tr('工程标识', 'Project mark'), 'select');
+      style.input.dataset.ouwProjectLogoChoice = '';
+      var monogram = field(tr('标识文字', 'Monogram'), 'text', tr('1–3 个字符', '1–3 characters'));
+      monogram.input.dataset.ouwProjectLogoMonogram = '';
+      monogram.input.maxLength = 64;
+      var color = field(tr('标识颜色', 'Mark color'), 'color');
+      color.input.dataset.ouwProjectLogoColor = '';
+      var preview = el('div', 'ouw-project-logo-preview');
+      var choices = [['auto', tr('自动生成', 'Automatic')], ['monogram', tr('自定义文字', 'Custom monogram')]];
+      Object.entries(projectMarkIcons).forEach(function (entry) {
+        choices.push([entry[0], tr(entry[1][0], entry[1][1])]);
+      });
+      choices.forEach(function (entry) {
+        var option = el('option', '', entry[1]);
+        option.value = entry[0];
+        style.input.appendChild(option);
+      });
+      style.input.value = initialLogo && initialLogo.kind === 'builtin' ? initialLogo.value : initialLogo && initialLogo.kind === 'monogram' ? 'monogram' : 'auto';
+      if (!style.input.value) style.input.value = 'auto';
+      if (initialLogo && initialLogo.kind === 'monogram') monogram.input.value = initialLogo.value;
+      color.input.value = projectLogoColor(project);
+      var colorChanged = false;
+      var segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+      function readLogo() {
+        if (style.input.value === 'auto') return null;
+        var isMonogram = style.input.value === 'monogram';
+        var logo = { kind: isMonogram ? 'monogram' : 'builtin', value: isMonogram ? monogram.input.value.trim() : style.input.value };
+        if (colorChanged || initialLogo && initialLogo.color) logo.color = color.input.value;
+        return logo;
+      }
+
+      function syncPreview() {
+        var logo = readLogo();
+        monogram.wrap.hidden = !logo || logo.kind !== 'monogram';
+        color.wrap.hidden = !logo;
+        var value = logo && logo.kind === 'monogram' ? logo.value : '';
+        var invalid = !monogram.wrap.hidden && (value.length > 64 || Array.from(segmenter.segment(value)).length > 3 ||
+          /[\p{Cc}\p{Cs}\p{Bidi_Control}]/u.test(value) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(value));
+        monogram.input.setCustomValidity(invalid ? tr('请输入 1–3 个字符。', 'Enter 1–3 characters.') : '');
+        var draft = { id: project && project.id, name: nameInput.value, logo: invalid ? null : logo };
+        if (!colorChanged && !(initialLogo && initialLogo.color)) color.input.value = projectLogoColor(draft);
+        preview.replaceChildren(projectLogo(draft, 'header'));
+      }
+
+      style.input.addEventListener('change', syncPreview);
+      monogram.input.addEventListener('input', syncPreview);
+      nameInput.addEventListener('input', syncPreview);
+      color.input.addEventListener('input', function () { colorChanged = true; syncPreview(); });
+      controls.append(style.wrap, monogram.wrap, color.wrap);
+      node.append(preview, controls);
+      syncPreview();
+      return {
+        node: node,
+        validate: function () { return monogram.wrap.hidden || monogram.input.reportValidity(); },
+        changedValue: function () {
+          var next = readLogo();
+          if (!initialLogo) return next || undefined;
+          if (next && next.kind === initialLogo.kind && next.value === initialLogo.value && next.color === (initialLogo.color || undefined)) return undefined;
+          return next;
+        }
+      };
     }
 
     function openEditTaskForm(task) {
@@ -17112,6 +17392,11 @@
         if (event.taskId) sessionSubagentDetailCache.delete(String(event.taskId));
         if (view === 'projects' && rightPaneVisibleState && rightPaneActiveTabState === 'session-bots') {
           syncRightPane(true, 'session-bots');
+        }
+        if (event.threadId && (snapshot?.threads || []).some(function (thread) {
+          return String(thread.id) === String(event.threadId) && Boolean(projectIdForThread(thread, snapshot?.tasks));
+        })) {
+          refresh();
         }
         return;
       }

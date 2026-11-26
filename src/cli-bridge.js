@@ -688,6 +688,23 @@ class CliBridge {
     });
   }
 
+  activeStudioSubagents(threadIds) {
+    if (!threadIds.size) return [];
+    if (this.executor?.storageWarning) fail('TASK_ACCEPTANCE_UNKNOWN', '子任务回执待核对。');
+    const board = this.executor?.board;
+    if (!board) return [];
+    return board.list().flatMap(task => {
+      const command = task.acceptedCommand;
+      const threadId = command?.studioThreadId || (isStudioThreadId(task.conversationId) ? task.conversationId : null);
+      if (command?.ownerNamespace !== SUBAGENT_NAMESPACE || !threadIds.has(threadId) ||
+          !['queued', 'running', 'interrupted'].includes(task.status) && !task.resultPending ||
+          board.findAccepted(command)?.acceptedRunRef.runId !== task.id) return [];
+      const receipt = this.subagentSnapshot(task);
+      return [{ id: receipt.id, threadId, botId: receipt.botId, title: String(task.title || '').slice(0, 240),
+        status: receipt.status, createdAt: receipt.createdAt }];
+    });
+  }
+
   subagentChild(threadIdOrQuery, taskId) {
     const task = this.subagentTask(taskId, { kind: 'owner' });
     const targetIds = normalizeQueryIds(threadIdOrQuery);

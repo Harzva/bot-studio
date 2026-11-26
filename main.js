@@ -6044,7 +6044,7 @@ function getProjectCollaborationHost() {
           getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
           authorizeProject: selection => authorize(selection), assertOpen: assertExecutionOpen,
           watchGuard: input => watch.assertExecution(input), watchReserve: input => watch.reserveUsage(input),
-          onChanged: payload => projectCollaborationHost?.invalidate('changed', payload),
+          onChanged: payload => workspace.changed(payload.spaceId, 'metadata', { rootId: payload.rootId }),
           onError: error => console.warn('工程协作：' + (error.code || 'TA_FAILED')) });
         watch.bindExecutionPorts(workspace, service);
         service.restore(org.state().spaces.map(space => space.id));
@@ -6583,6 +6583,7 @@ async function getUnifiedWorkspaceService() {
         ? { agentMcpChecker: ({ descriptor }) => agents.agentMcpStrategy(descriptor?.spec, descriptor?.transport) !== 'none' }
         : {}),
       codexSubagents: { list: threadId => cliBridgeHost().subagentChildren(threadId),
+        activeStudio: threadIds => cliBridge?.activeStudioSubagents(threadIds) || [],
         task: (threadId, taskId) => cliBridgeHost().subagentChild(threadId, taskId),
         cancel: taskId => cliBridgeHost().cancel(taskId, { kind: 'owner' }) },
       botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,

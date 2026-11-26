@@ -791,6 +791,30 @@ class UnifiedWorkspaceService {
     // projection selects exact task membership from authorized metadata only.
     const sessionSummaries = Object.fromEntries(threads.map(thread => [thread.id,
       projectSessionSummary({ thread, runs: readableRuns, tasks, relations: summaryRelations, botWaits, activities: approvalEvents })]));
+    const projectWork = readableRuns.filter(run => run.projectRef?.type === 'Project' &&
+      (['queued', 'running', 'waiting_input', 'approval', 'needs_review'].includes(run.status) || run.outcomeUnknown === true))
+      .map(run => {
+        const activeHere = this.hasActiveRun(spaceId, run) || Boolean(run.asyncAttempt && this.hasActiveTeamRun?.(spaceId, run.id));
+        const dispatchStatus = activeHere ? this.runWithDispatchStatus(spaceId, run).dispatchStatus : null;
+        return { id: run.id, projectRef: run.projectRef, threadId: run.threadId, taskRef: run.taskRef,
+          executorBotRef: run.executorBotRef, adapterId: run.adapterId, status: run.status,
+          outcomeUnknown: run.outcomeUnknown === true || run.asyncAttempt?.error?.outcomeUnknown === true,
+          rootId: run.rootId, hostId: run.hostId, activeHere, dispatchStatus, createdAt: run.createdAt };
+      });
+    const projects = list('Project'), bots = list('BotInstanceRef');
+    const projectIds = new Set(projects.map(project => project.id));
+    const taskProjects = new Map(tasks.map(task => [task.id, task.primaryProjectId]));
+    const projectThreads = new Map(threads.map(thread => [thread.id, thread.primaryProjectId || taskProjects.get(thread.primaryTaskId)])
+      .filter(([, projectId]) => projectIds.has(projectId)));
+    const visibleBotIds = new Set(bots.map(bot => bot.botId));
+    let projectSubagents = [], projectSubagentsUnavailable = false;
+    if (spaceId === 'personal' && projectThreads.size && this.codexSubagents?.activeStudio) {
+      try {
+        projectSubagents = this.codexSubagents.activeStudio(new Set(projectThreads.keys()))
+          .filter(item => projectThreads.has(item.threadId) && visibleBotIds.has(item.botId))
+          .map(item => ({ ...item, projectId: projectThreads.get(item.threadId) }));
+      } catch (_) { projectSubagentsUnavailable = true; }
+    }
     const rawPreferences = this.transcripts.preferences({ spaceId });
     const preferences = {
       ...rawPreferences,
@@ -798,7 +822,7 @@ class UnifiedWorkspaceService {
       experimentalMainPerspective: rawPreferences.experimentalMainPerspective === 'projects' ? 'projects' : 'bots',
     };
     return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences,
-      bots: list('BotInstanceRef'), projects: list('Project'), tasks, threads, sessionSummaries,
+      bots, projects, tasks, threads, sessionSummaries, projectWork, projectSubagents, projectSubagentsUnavailable,
       memoryProposals: list('MemoryProposal'),
       botMessages: list('BotMessage'),
       // M12 UI 补全：等待面板数据源（与 listBotWaits 同源）。
@@ -1277,7 +1301,8 @@ class UnifiedWorkspaceService {
     catch (_) { return { ...result, subagentTasksUnavailable: true }; }
   }
   runWithDispatchStatus(spaceId, run) {
-    const operation = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
+    const operationId = run.operationId || run.asyncAttempt?.operationId;
+    const operation = operationId ? this.repository.getOperation({ spaceId, operationId }) : null;
     const steps = (operation?.steps || []).filter(step => step.receipt?.runId === run.id);
     const submitted = steps.some(step => step.stepId === 'dispatch' && step.status === 'dispatched');
     const notSent = steps.some(step => step.receipt?.externalDispatch === false);
@@ -2603,7 +2628,13 @@ class UnifiedWorkspaceService {
     switch (action) {
       case 'savePreferences': return { ok: true, spaceId, scopeRevision, ...this.transcripts.savePreferences(input) };
       case 'saveDraft': this.thread(spaceId, input.threadId); return { ok: true, spaceId, scopeRevision, ...this.transcripts.saveDraft(input) };
-      case 'createProject': return reply({ entity: this.put(spaceId, operationId, { type: 'Project', id: stableId('project', operationId), name: text(input.name, 160), description: String(input.description || '').slice(0, 8192), status: 'active' }) });
+      case 'createProject': {
+        const entity = { type: 'Project', id: stableId('project', operationId), name: text(input.name, 160),
+          description: String(input.description || '').slice(0, 8192), status: 'active' };
+        // Preserve the request digest for creates recorded before logos existed.
+        if (input.logo != null) entity.logo = input.logo;
+        return reply({ entity: this.put(spaceId, operationId, entity) });
+      }
       case 'attachProfileProject': return reply(this.attachProfileProject(input));
       case 'updateProject': case 'updateTask': {
         const type = action === 'updateProject' ? 'Project' : 'WorkTask';
@@ -2611,7 +2642,7 @@ class UnifiedWorkspaceService {
         const previous = this.repository.getHistory({ spaceId, ref: { type, id: input.id } }).find(entity => entity.revision === input.expectedRevision);
         if (!previous) fail('REVISION_CONFLICT', '对象版本不可用，请重新读取');
         if (previous.asyncTeam || previous.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块修改');
-        const keys = type === 'Project' ? ['name', 'description', 'status'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
+        const keys = type === 'Project' ? ['name', 'description', 'status', 'logo'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
         if (!input.patch || Object.keys(input.patch).some(key => !keys.includes(key))) fail('UW_INVALID_INPUT', '不支持的对象字段');
         const entity = { ...fields(previous), ...input.patch }, commands = [{ kind: 'put', entity, expectedRevision: input.expectedRevision }];
         // The conversation's completion action is tied to the displayed output.

@@ -74,6 +74,7 @@ class TeamAsyncService {
         });
         onChanged(input);
       } });
+    workspace.hasActiveTeamRun = (spaceId, runId) => this.core.hasActiveRun(spaceId, runId);
   }
   async withProjectWatchSubmission(binding, invoke) {
     if (!binding?.requestId || !binding.watchId || this.watchSubmissions.has(binding.requestId)) fail('TA_WATCH_BINDING_REQUIRED');
