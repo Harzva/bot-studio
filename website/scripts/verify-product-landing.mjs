@@ -188,6 +188,7 @@ try {
   const downloadLinks = await landing().locator('a[href]').evaluateAll(elements => elements.filter(element => element.hasAttribute('download') || /\.(?:dmg|pkg|exe|msi|deb|AppImage|zip)(?:[?#]|$)/i.test(element.getAttribute('href')) || /下载|download/i.test(element.textContent)).map(element => ({ text: element.textContent.trim(), href: element.getAttribute('href'), platform: element.closest('[data-platform-card]')?.getAttribute('data-platform-card') || null })))
   assert.deepEqual(downloadLinks, [
     { text: '平台与下载', href: '#platforms', platform: null },
+    { text: '查看 Windows 预览下载', href: pathFor('/guide/platforms') + '#windows', platform: 'windows' },
   ], 'The public landing should route users to platform information without offering private downloads')
   assert.equal(await landing().locator('[data-platform-card="macos"] a').getAttribute('href'), pathFor('/guide/platforms') + '#macos')
   check('Product copy stays consumer-facing and its hero offers a real guide and actual preview without a fake download')
