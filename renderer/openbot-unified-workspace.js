@@ -411,7 +411,7 @@
     var sessionFilesLastTabContext = '';
     var taskSessionSort = 'agent';
     var taskSessionSourceFilter = 'all';
-    var sessionToolsButton = null;
+    var sessionToolsToolbar = null;
     var sessionToolsPopover = null;
     var experimentSectionExpanded = Object.create(null);
     var experimentNativeState = {
@@ -3048,32 +3048,28 @@
       });
     }
 
-    function syncSessionTools() {
-      var perspective = document.querySelector('#sidebar-bot-tools > #btn-workspace-perspective');
-      if (!perspective) return;
-      var visible = view === 'projects' && !!snapshot;
-      if (visible && !sessionToolsButton) {
+    function sessionToolsForSidebar() {
+      if (!sessionToolsToolbar) {
         var label = tr('会话工具', 'Session tools');
-        sessionToolsButton = button('', '', null, label);
-        sessionToolsButton.id = 'btn-session-tools';
-        sessionToolsButton.setAttribute('aria-label', label);
-        sessionToolsButton.setAttribute('popovertarget', 'ouw-session-tools');
-        sessionToolsButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10m4 0h2M4 12h3m4 0h9M4 18h8m4 0h4"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>';
+        var trigger = button(label, 'ouw-small-action ouw-session-tools-button', null,
+          tr('任务会话排序、来源筛选与工程操作', 'Task session sorting, source filtering, and project actions'));
+        trigger.id = 'btn-session-tools';
+        trigger.setAttribute('popovertarget', 'ouw-session-tools');
         sessionToolsPopover = el('section', 'ouw-session-tools');
         sessionToolsPopover.id = 'ouw-session-tools';
         sessionToolsPopover.setAttribute('popover', 'auto');
         sessionToolsPopover.setAttribute('aria-label', label);
         sessionToolsPopover.addEventListener('beforetoggle', function (event) {
           if (event.newState !== 'open') return;
-          var triggerBounds = sessionToolsButton.getBoundingClientRect();
-          sessionToolsPopover.style.setProperty('--ouw-session-tools-top', triggerBounds.top + 'px');
-          sessionToolsPopover.style.setProperty('--ouw-session-tools-left', triggerBounds.right + 'px');
+          var triggerBounds = trigger.getBoundingClientRect();
+          sessionToolsPopover.style.setProperty('--ouw-session-tools-top', triggerBounds.bottom + 'px');
+          sessionToolsPopover.style.setProperty('--ouw-session-tools-left', triggerBounds.left + 'px');
         });
-        perspective.after(sessionToolsButton, sessionToolsPopover);
+        sessionToolsToolbar = el('div', 'ouw-session-toolbar');
+        sessionToolsToolbar.append(trigger, sessionToolsPopover);
       }
-      if (!sessionToolsButton) return;
-      if (!visible) closeSessionTools();
-      sessionToolsButton.hidden = !visible;
+      if (!listMount.contains(sessionToolsToolbar)) listMount.appendChild(sessionToolsToolbar);
+      return sessionToolsPopover;
     }
 
     function closeSessionTools() {
@@ -3106,7 +3102,6 @@
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
       var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
       setSwitcherState();
-      syncSessionTools();
       if (lastNotifiedView !== view) {
         lastNotifiedView = view;
         try { onViewChange(view, { experiment: experimentEnabled() }); } catch (error) {}
@@ -3116,7 +3111,8 @@
         // Keep the live form mounted so a background refresh preserves its draft,
         // caret and any text composition. A perspective or scope change clears it.
         Array.from(listMount.children).forEach(function (child) {
-          if (!child.classList.contains('ouw-inline-form')) child.remove();
+          var keepSessionTools = child === sessionToolsToolbar && view === 'projects' && snapshot;
+          if (!keepSessionTools && !child.classList.contains('ouw-inline-form')) child.remove();
         });
       } else listMount.replaceChildren();
       listMount.classList.remove('ouw-files-list');
@@ -3178,8 +3174,8 @@
       // ordering. Keep this shared navigation free of a second Bot summary.
       if (view === 'projects') {
         var previousToolFocus = sessionToolsPopover?.contains(activeElement) && activeElement.dataset.ouwFocusKey;
-        var tools = sessionToolsPopover || el('section', 'ouw-session-tools');
-        tools.replaceChildren(el('h2', 'ouw-session-tools-title', tr('会话工具', 'Session tools')));
+        var tools = sessionToolsForSidebar();
+        tools.replaceChildren();
         renderExperimentTaskSessionsList(listMount, tools);
         markSidebarFocusTargets(tools);
         if (previousToolFocus && tools.matches(':popover-open')) {
@@ -4218,11 +4214,8 @@
         var selectedSource = bucketCounts.get(taskSessionSourceFilter);
         var invoker = tools.previousElementSibling;
         if (invoker?.id === 'btn-session-tools') {
-          invoker.classList.toggle('is-filtered', !!selectedSource);
           var label = tr('会话工具', 'Session tools');
-          if (selectedSource) label += ' · ' + tr('来源筛选', 'Source filter') + ' · ' + selectedSource.label;
-          invoker.title = label;
-          invoker.setAttribute('aria-label', label);
+          invoker.textContent = selectedSource ? label + ' · ' + selectedSource.label : label;
         }
         records.forEach(function (record) {
           record.row.hidden = taskSessionSourceFilter !== 'all' && record.bucketKey !== taskSessionSourceFilter;
@@ -17981,8 +17974,6 @@
       document.removeEventListener('pointerdown', dismissOutsideVaultHistorySearch);
       if (vaultSearchToggle) vaultSearchToggle.remove();
       if (vaultSearchMount) vaultSearchMount.remove();
-      sessionToolsButton?.remove();
-      sessionToolsPopover?.remove();
       clearTimeout(importedHistorySearch.timer);
       document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       if (typeof root.removeEventListener === 'function') {

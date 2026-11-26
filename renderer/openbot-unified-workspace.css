@@ -850,15 +850,27 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list,
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list:empty { display:none!important; }
 
-/* Session tools open beside the app rail without moving the list. */
+/* A single Session menu keeps the list controls within the Session view. */
+.ouw-session-toolbar { display:flex; margin:0 2px 2px; }
+.ouw-session-tools-button { display:inline-flex; align-items:center; gap:7px; }
+.ouw-session-tools-button::after {
+  content:'';
+  width:5px;
+  height:5px;
+  margin-block-start:-2px;
+  border:solid currentColor;
+  border-width:0 1px 1px 0;
+  rotate:45deg;
+}
+.ouw-session-toolbar:has(.ouw-session-tools:popover-open) .ouw-session-tools-button { background:var(--bg-hover); }
 .ouw-session-tools:popover-open {
   position:fixed;
   inset:auto;
-  top:clamp(8px, var(--ouw-session-tools-top), max(8px, calc(100dvh - 360px)));
-  left:calc(var(--ouw-session-tools-left) + 12px);
+  top:clamp(8px, calc(var(--ouw-session-tools-top) + 4px), max(8px, calc(100dvh - 360px)));
+  left:clamp(8px, var(--ouw-session-tools-left), max(8px, calc(100vw - 318px)));
   display:grid;
   gap:10px;
-  width:min(310px, calc(100vw - 65px));
+  width:min(310px, calc(100vw - 16px));
   max-height:min(352px, calc(100dvh - 16px));
   margin:0;
   padding:12px;
@@ -869,10 +881,6 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
   color:var(--text,#25272b);
   box-shadow:0 8px 28px rgba(0,0,0,.14);
 }
-.ouw-session-tools-title { margin:0; font-size:13px; font-weight:600; }
-#app-rail #sidebar-bot-tools > #btn-session-tools[hidden] { display:none; }
-#app-rail #sidebar-bot-tools > #btn-session-tools.is-filtered { color:var(--accent); }
-#app-rail #sidebar-bot-tools > #btn-session-tools:has(+ .ouw-session-tools:popover-open) { background:var(--bg-hover); }
 .ouw-session-history-connect {
   display:flex;
   flex-direction:column;
