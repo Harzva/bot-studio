@@ -77,12 +77,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified 5-thread release adding native macOS System Permissions authorization guide & floating drag card (4560d09 + 6cd8342) at 5c1fdd50be8f0242dd3f325baa290c4252b078b7.
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
-// Vault onboarding, shared project roles and right-rail file trees reviewed in hidden Electron and Chromium.
+// Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.34-vault-project-onboarding-20261126",
-  "uiSourceCommit": "a409a44728cc41abbe54e8d128515c824b62393e",
-  "kernelSourceCommit": "a409a44728cc41abbe54e8d128515c824b62393e",
-  "installedSourceSha256": "5cc3814fa7a67ea1ae662f635c028d91f75b657cea1725090e0c2f4ea65f2a51"
+  "id": "bot-studio-1.0.34-task-recovery-vault-switch-20261126",
+  "uiSourceCommit": "05a86c87217e3e3df1c38bce4b0466bac22c5496",
+  "kernelSourceCommit": "05a86c87217e3e3df1c38bce4b0466bac22c5496",
+  "installedSourceSha256": "97b26a8e585542c1896de9acd201ba10ee343d368336bcf75bfb617e78e95cd0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -120,6 +120,8 @@ const FILES = Object.freeze([
   "src/bot-scope.js",
   "src/chat-handoffs.js",
   "renderer/openbot-chat-handoffs.js",
+  "renderer/openbot-task-recovery.css",
+  "renderer/openbot-task-recovery.js",
   "renderer/openbot-chat-handoffs.css",
   "renderer/openbot-browser.js",
   "renderer/openbot-browser.css",
