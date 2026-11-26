@@ -732,10 +732,8 @@
     }
 
     function firstInvalidGoalField(ctx, draft) {
-      var regression = draft.checkKind === 'regression';
-      if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId && (!regression || bot.kind === 'codex'); })) return 'workerBotId';
+      if (!goalWorkers(ctx).some(function (bot) { return bot.id === draft.workerBotId; })) return 'workerBotId';
       if (!goalSupervisors().some(function (bot) { return bot.id === draft.supervisorBotId; })) return 'supervisorBotId';
-      if (regression) return null;
       var encoder = typeof root.TextEncoder === 'function' ? new root.TextEncoder() : null;
       if (!draft.file.trim() || encoder && encoder.encode(draft.file.trim()).length > 180) return 'file';
       if (!draft.contains.trim() || encoder && encoder.encode(draft.contains).length > 1000) return 'contains';
@@ -783,10 +781,8 @@
             workerBotId: draft.workerBotId,
             goalSupervision: {
               supervisorBotId: draft.supervisorBotId,
-              check: draft.checkKind === 'regression'
-                ? { kind: 'regression', checkId: 'goal-status-retry' }
-                : { file: draft.file.trim(), contains: draft.contains },
-              autoRepair: draft.checkKind !== 'regression' && draft.autoRepair === true,
+              check: { file: draft.file.trim(), contains: draft.contains },
+              autoRepair: draft.autoRepair === true,
               reviewDiscussion: draft.reviewDiscussion === true
             }
           } : {
@@ -918,12 +914,9 @@
     }
 
     function renderGoalFields(ctx, parent, draft) {
-      var regression = draft.checkKind === 'regression';
       var hint = el(doc, 'p', 'ob-sh-usage-line', tr(
-        regression ? '宿主先复现基线失败，再对候选运行同一个浏览器测试。这一检查仅适用于 Bot Studio 源码和本机 Codex。'
-          : '宿主在隔离工作树检查证据文件。默认由你决定是否继续下一轮。',
-        regression ? 'The host reproduces the baseline failure and runs the same browser test on the candidate. This check requires the Bot Studio source and local Codex.'
-          : 'The host checks the evidence file in the isolated worktree. By default, you decide whether to start the next round.'));
+        '宿主在隔离工作树检查证据文件。默认由你决定是否继续下一轮。',
+        'The host checks the evidence file in the isolated worktree. By default, you decide whether to start the next round.'));
       hint.id = 'ob-sh-goal-hint';
       parent.appendChild(hint);
       var fields = el(doc, 'div', 'ob-sh-meta-grid');
@@ -935,11 +928,9 @@
         control.dataset.shGoalField = key;
         control.setAttribute('aria-describedby', hint.id);
         if (choices) {
-          if (key !== 'checkKind') {
-            var emptyOption = el(doc, 'option', '', tr('请选择', 'Choose…'));
-            emptyOption.value = '';
-            control.appendChild(emptyOption);
-          }
+          var emptyOption = el(doc, 'option', '', tr('请选择', 'Choose…'));
+          emptyOption.value = '';
+          control.appendChild(emptyOption);
           choices.forEach(function (bot) {
             var kind = key === 'workerBotId' ? goalWorkerKindLabel(bot.kind) : '';
             var option = el(doc, 'option', '', (bot.name || bot.id) + (kind ? ' · ' + kind : ''));
@@ -958,26 +949,12 @@
         fields.appendChild(label);
         return control;
       }
-      var checks = [
-        { id: 'literal', name: tr('文件包含文字', 'File contains text') },
-        { id: 'regression', name: tr('Goal 状态恢复回归', 'Goal status recovery regression') }
-      ];
-      var checkControl = field('checkKind', tr('验收方式', 'Acceptance check'), checks);
-      checkControl.addEventListener('change', function () {
-        if (draft.checkKind === 'regression' && !goalWorkers(ctx).some(function (bot) {
-          return bot.id === draft.workerBotId && bot.kind === 'codex';
-        })) draft.workerBotId = '';
-        render();
-        mountNode?.querySelector('[data-sh-goal-field="checkKind"]')?.focus?.();
-      });
-      var workers = goalWorkers(ctx).filter(function (bot) { return !regression || bot.kind === 'codex'; });
+      var workers = goalWorkers(ctx);
       var supervisors = goalSupervisors();
       var workerControl = field('workerBotId', tr('执行 Bot', 'Worker Bot'), workers);
       field('supervisorBotId', tr('监督 Bot', 'Supervising Bot'), supervisors);
-      if (!regression) {
-        field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
-        field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
-      }
+      field('file', tr('证据文件（相对工作树）', 'Evidence file (worktree-relative)'), null, 180);
+      field('contains', tr('文件须包含的文字', 'Required file text'), null, 1000);
       parent.appendChild(fields);
 
       var dshHint = el(doc, 'p', 'ob-sh-usage-line ob-sh-goal-worker-note', tr(
@@ -1011,7 +988,7 @@
         policy.appendChild(description);
         parent.appendChild(policy);
       }
-      if (!regression) option('autoRepair', tr('允许自动修复一次', 'Allow one automatic repair'), 'ob-sh-goal-auto-repair-hint', tr(
+      option('autoRepair', tr('允许自动修复一次', 'Allow one automatic repair'), 'ob-sh-goal-auto-repair-hint', tr(
         '宿主证据检查失败且监督 Bot 明确建议继续时，可在原工作树自动修复。额度 1 次，采纳仍需你确认。',
         'When the host evidence check fails and the supervising Bot explicitly recommends another round, repair can run in the same worktree. One automatic round is allowed. You still confirm acceptance.'));
       option('reviewDiscussion', tr('启用复核讨论', 'Enable review discussion'), 'ob-sh-goal-discussion-hint', tr(
@@ -1125,7 +1102,7 @@
           goalToggle.disabled = state.dispatchBusy;
           goalToggle.addEventListener('change', function () {
             state.goalDraft = goalToggle.checked ? {
-              workerBotId: '', supervisorBotId: '', checkKind: 'literal', file: '', contains: '', autoRepair: false, reviewDiscussion: false
+              workerBotId: '', supervisorBotId: '', file: '', contains: '', autoRepair: false, reviewDiscussion: false
             } : null;
             render();
           });
@@ -1205,21 +1182,10 @@
               addMeta('SHA-256', goal.evidence.sha256, true);
             }
           }
-          if (goal.baselineEvidence) {
-            addMeta(tr('基线回归', 'Baseline regression'), goalEvidenceLabel(goal.baselineEvidence), false);
-            if (isInspected && goal.baselineEvidence.sha256) {
-              addMeta(tr('基线 SHA-256', 'Baseline SHA-256'), goal.baselineEvidence.sha256, true);
-            }
-          }
         }
 
         var verifier = delivery.verifierReceipt;
-        if (goal?.evidence?.kind === 'regression') {
-          addMeta(tr('宿主回归测试', 'Host regression test'), goalEvidenceLabel(goal.evidence), false);
-          if (isInspected && goal.evidence.report?.driverSha256) {
-            addMeta(tr('测试 SHA-256', 'Test SHA-256'), goal.evidence.report.driverSha256, true);
-          }
-        } else if (verifier) {
+        if (verifier) {
           var vPassed = verifier.passed === true || verifier.ok === true || verifier.verifierOk === true;
           var vFailed = !vPassed && (verifier.passed === false || verifier.ok === false || verifier.verifierOk === false);
           var vLabel = goal && (verifier.checksCount === 0 || Array.isArray(verifier.checks) && !verifier.checks.length)
