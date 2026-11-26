@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "Bot Studio",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "openbotMobileWeb": 1,
   "description": "Bot Studio - local AI bots, private workspaces and task execution",
   "main": "main.js",
