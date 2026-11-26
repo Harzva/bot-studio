@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T04:39:24.992Z",
+  "generatedAt": "2026-11-26T07:32:14Z",
   "platforms": [
     {
       "id": "macos",
@@ -35,6 +35,18 @@
       "status": "preview",
       "statusLabel": "未签名预览",
       "packages": [
+        {
+          "name": "Bot-Studio-1.0.34-win-x64-preview-setup.exe",
+          "version": "1.0.34",
+          "arch": "win32-x64",
+          "signing": "unsigned",
+          "testedOn": "Windows 11 x64",
+          "channel": "web-download",
+          "bytes": 297193413,
+          "sha256": "d8eec6d786cba402b3d0cb4c6e2ca91934463b142f7c3ea6f090f46e54945070",
+          "url": "https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.34-win-x64-preview-setup.exe",
+          "releaseDate": "2026-11-26"
+        },
         {
           "name": "Bot-Studio-1.0.33-win-x64-preview-setup.exe",
           "version": "1.0.33",

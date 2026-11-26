@@ -6,10 +6,10 @@ GitHub Pages publishes the frozen static files in `site-published/` at
 allowing for the Pages base, repository links, and the documentation describing
 those paths.
 
-This branch freezes the Pages version of website 0.1.20 with 652 files and 48,961,162 bytes.
-Its documentation source commit is `fb0a05af1de0250a1b2b1301798d2d0f05d90841`.
+This branch freezes the Pages version of website 0.1.20 with 652 files and 48,962,961 bytes.
+Its documentation source commit is `2ff9bbffbbc465afa3ff725ebe2c6ea1b669e79a`.
 The artifact map SHA-256 is
-`9ec41f63bb6d99b1678f1e27d1d87424a458d272199d3bfc97b209d0853373f5`.
+`f1a1432f71881c71e4584a07367422cb812fcfb4c7cab4db17a0f0ebf55791ef`.
 The 1.0.33 synthetic preview keeps its renderer provenance
 `39a51c8cf12a749090439b3a47dab2f883c38292` and all 495 preview files from
 the preceding 0.1.19 snapshot.

@@ -1,4 +1,5 @@
 5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d  Bot.Studio-1.0.33-arm64.dmg
+d8eec6d786cba402b3d0cb4c6e2ca91934463b142f7c3ea6f090f46e54945070  Bot-Studio-1.0.34-win-x64-preview-setup.exe
 9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0  Bot-Studio-1.0.33-win-x64-preview-setup.exe
 1c204c9eed06959111a358047074a989b2f7fdfe3bba1ad00b6c4ca0b89305d3  openbot-macos-ui-upgrade-1.0.28-r11.patch
 d62012b491c626bd2f94903b595690d09cb50c88e5ea0d788b32dd409b5af370  openbot-win32-x64-packaging-kit-1.0.28.tar.gz
