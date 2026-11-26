@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { LocalDiscoveryHost, mergeRecommendations } = require('../src/local-discovery-host');
-const { scanLocalDiscovery } = require('../src/local-discovery');
+const { scanLocalDiscovery, MAX_DISCOVERY_ROOTS } = require('../src/local-discovery');
 const { validateRecommendations, SCHEMA_VERSION } = require('../src/discovery-profile');
 const scope = Object.freeze({ spaceId: 'personal', scopeRevision: 1 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; };
@@ -103,6 +103,69 @@ test('explicit history discovery can add a project after a successful manual sca
   assert.ok(found.roots.some(row => row.path === f.root));
 });
 
+test('explicit history discovery lists direct working folders, deduplicates Git worktrees and reports the root limit', async t => {
+  const candidates = [];
+  const f = await fixture(t, { agentHistoryReader: async () => candidates });
+  await f.write('main/.git/HEAD', 'ref: refs/heads/main');
+  await f.write('worktree/.git', `gitdir: ${f.root}/main/.git/worktrees/sibling\n`);
+  await f.write('plain-0/hidden/package.json', '{"name":"unrelated-nested"}');
+  await f.write('plain-0/session.jsonl', 'PRIVATE_HISTORY_BODY');
+  await f.write('.cache/internal/package.json', '{"name":"excluded"}');
+  await fs.mkdir(f.dir);
+  await fs.symlink(path.join(f.root, 'plain-0'), path.join(f.root, 'alias'));
+  for (const name of ['main', 'worktree', ...Array.from({ length: MAX_DISCOVERY_ROOTS + 2 }, (_, index) => 'plain-' + index)]) {
+    const folder = path.join(f.root, name);
+    await fs.mkdir(folder, { recursive: true });
+    candidates.push({ canonicalPath: folder, runtime: 'codex', sessionCount: 3 });
+  }
+  candidates.unshift({ canonicalPath: path.join(f.root, 'missing') }, { canonicalPath: path.join(f.root, 'alias') },
+    { canonicalPath: path.join(f.root, '.cache/internal') }, { canonicalPath: f.dir });
+  const result = await f.host.discoverHistory(scope, null);
+  assert.equal(result.roots.length, MAX_DISCOVERY_ROOTS);
+  assert.equal(result.inventory.projects.length, MAX_DISCOVERY_ROOTS - 1);
+  assert.ok(result.inventory.projects.some(project => project.checkoutPaths.length === 2));
+  assert.equal(result.inventory.projects.filter(project => project.type === 'history-candidate').length, MAX_DISCOVERY_ROOTS - 2);
+  assert.ok(result.inventory.coverage.limitsReached.includes('maxHistoryRoots'));
+  assert.equal(result.inventory.status, 'partial');
+  assert.ok(result.inventory.evidence.some(evidence => evidence.kind === 'agent-history-workdir' && evidence.marker === 'codex' && evidence.sessionCount === 3));
+  assert.doesNotMatch(JSON.stringify(result.inventory), /PRIVATE_HISTORY_BODY|unrelated-nested|excluded/);
+  assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, result.inventory.id);
+});
+
+test('an explicit refresh lets newly active folders enter a full cached result and keeps manually approved folders', async t => {
+  let candidates = [];
+  let unavailable = false;
+  const f = await fixture(t, { agentHistoryReader: async () => {
+    if (unavailable) throw Object.assign(new Error('Source timed out'), { name: 'TimeoutError' });
+    return candidates;
+  } });
+  await f.write('package.json', '{"name":"manual"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  const historyRoot = async name => {
+    const canonicalPath = path.join(f.base, name);
+    await fs.mkdir(canonicalPath);
+    return { canonicalPath, runtime: 'codex' };
+  };
+  candidates = await Promise.all(Array.from({ length: MAX_DISCOVERY_ROOTS - 1 }, (_, index) => historyRoot('prior-' + index)));
+  const first = await f.host.discoverHistory(scope, null);
+  assert.equal(first.roots.length, MAX_DISCOVERY_ROOTS);
+  assert.equal(first.inventory.projects.length, MAX_DISCOVERY_ROOTS);
+  const newlyActive = await historyRoot('newly-active');
+  candidates = [newlyActive, ...candidates];
+
+  const refreshed = await f.host.discoverHistory(scope, null);
+  assert.equal(refreshed.roots.length, MAX_DISCOVERY_ROOTS);
+  assert.notEqual(refreshed.inventory.id, first.inventory.id);
+  assert.ok(refreshed.inventory.projects.some(project => project.canonicalPath === newlyActive.canonicalPath));
+  assert.ok(refreshed.inventory.projects.some(project => project.canonicalPath === f.root));
+  assert.ok(refreshed.inventory.coverage.limitsReached.includes('maxHistoryRoots'));
+
+  candidates = [];
+  assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, refreshed.inventory.id);
+  unavailable = true;
+  assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, refreshed.inventory.id);
+});
+
 test('history discovery cancellation and empty results preserve the prior scan state', async t => {
   const entered = deferred();
   const release = deferred();
@@ -127,8 +190,20 @@ test('history discovery cancellation and empty results preserve the prior scan s
   await assert.rejects(discovery, error => error.code === 'DISCOVERY_ABORTED');
   assert.deepEqual(f.host.state(scope), before);
 
+  project = path.join(f.root, 'missing');
   await assert.rejects(f.host.discoverHistory(scope, null), error => error.code === 'DISCOVERY_EMPTY');
   assert.deepEqual(f.host.state(scope), before);
+});
+
+test('history source limits retain ready directories and mark coverage partial', async t => {
+  let project;
+  const f = await fixture(t, { agentHistoryReader: async () => ({ directories: [{ canonicalPath: project }], truncated: true }) });
+  await f.write('package.json', '{"name":"ready-project"}');
+  project = await fs.realpath(f.root);
+  const state = await f.host.discoverHistory(scope, null);
+  assert.equal(state.inventory.projects[0].canonicalPath, project);
+  assert.equal(state.inventory.coverage.complete, false);
+  assert.ok(state.inventory.coverage.limitsReached.includes('historySourceLimit'));
 });
 test('apply freezes caller proposal and retries keep profile id and proposal stable',async t=>{
   const applied=[];const wait=deferred();let attempts=0;const f=await fixture(t,{apply:async args=>{applied.push(args);attempts++;if(attempts===1){await wait.promise;throw Object.assign(new Error('interrupted'),{code:'TEST_INTERRUPTED'});}return {status:'complete',idempotencyKey:args.profileId};}});await f.write('app/package.json','{"name":"app"}');const generated=await ready(f);const edited=structuredClone(generated.proposal);const expected=structuredClone(edited);

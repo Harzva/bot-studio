@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readJson, writeJson } = require('./persistence');
-const { scanLocalDiscovery } = require('./local-discovery');
+const { scanLocalDiscovery, MAX_DISCOVERY_ROOTS } = require('./local-discovery');
 const { importKey } = require('./discovery-import');
 const { detectAgentSelections, publicAgentSelections, validateAgentSelections } = require('./discovery-agent-selection');
 const { buildAnalysisBatches, createDiscoveryProfile, validateRecommendations, SCHEMA_VERSION } = require('./discovery-profile');
@@ -185,12 +185,19 @@ class LocalDiscoveryHost {
     }
     return buckets;
   }
+  analysisForInventory(inventory) {
+    const { generation, profileId, proposal } = this.data;
+    if (generation?.harness !== 'dsh' || generation.model !== 'deepseek-flash' || !profileId || !proposal) return null;
+    const profile = createDiscoveryProfile({ inventory, recommendation: proposal, existingBots: this.getBots() });
+    if (!profile.canApply || profile.id !== profileId) return null;
+    return { id: profile.id, bots: profile.recommendations.bots };
+  }
   previewProjects(scope, workspace, options = {}) {
     if (this.job) fail('DISCOVERY_BUSY', '请等待本机扫描或导入完成');
     const inventory = this.projectImportScan(scope);
     const activityBuckets = this._cachedAgentActivity(inventory.id);
     return require('./discovery-project-import').previewDiscoveryProjects({
-      workspace, scope, inventory, scanId: inventory.id,
+      workspace, scope, inventory, scanId: inventory.id, analysis: this.analysisForInventory(inventory),
       enrichOptions: {
         agentHomes: this.agentHomes || [],
         activityBuckets,
@@ -227,11 +234,38 @@ class LocalDiscoveryHost {
   }
   async scanKnownRoots(scope, workspace, { signal, guard, explicitHistory, priorInventory }) {
     guard();
+    const rootLimit = explicitHistory ? MAX_DISCOVERY_ROOTS : KNOWN_ROOT_LIMIT;
     const candidates = new Set();
     const survivingExistingRoots = new Map();
+    const cachedHistoryPaths = [];
     const blockedReplacedPaths = new Set();
-    const connectedHistoryRoots = new Set();
+    const historyByPath = new Map();
+    const registeredPaths = new Set();
+    let historyRootsTruncated = false;
+    let historySourcesTruncated = false;
     const isBlockedRoot = directory => [...blockedReplacedPaths].some(root => within(directory, root));
+    const historyPathAllowed = (directory, item) => isUsefulProjectPath(directory) && !isBlockedRoot(directory) &&
+      (!explicitHistory || path.normalize(item.canonicalPath) === directory && !within(directory, this.dir) &&
+        !within(directory, '/private/var/folders') && !within(directory, '/var/folders') &&
+        !this.agentHomes.some(home => typeof home.path === 'string' && within(directory, home.path)));
+    const recordHistoryLimit = inventory => {
+      const limitsReached = inventory.coverage?.limitsReached || [];
+      const additions = [];
+      if (historyRootsTruncated && !limitsReached.includes('maxHistoryRoots')) additions.push('maxHistoryRoots');
+      if (historySourcesTruncated && !limitsReached.includes('historySourceLimit')) additions.push('historySourceLimit');
+      if (!additions.length) return inventory;
+      return { ...inventory, status: 'partial', coverage: { ...inventory.coverage, complete: false,
+        limitsReached: [...limitsReached, ...additions] } };
+    };
+    const keepPriorInventory = () => {
+      const retained = recordHistoryLimit(priorInventory);
+      if (retained !== priorInventory) {
+        const next = { ...this.data, inventory: retained };
+        writeJson(this.file, next);
+        this.data = next;
+      }
+      return retained;
+    };
     for (const r of (this.data.roots || [])) {
       if (typeof r?.path !== 'string' || !isUsefulProjectPath(r.path)) continue;
       let st, real;
@@ -249,11 +283,14 @@ class LocalDiscoveryHost {
         continue;
       }
       survivingExistingRoots.set(real, r);
-      candidates.add(real);
-      if (candidates.size >= KNOWN_ROOT_LIMIT) break;
+      if (explicitHistory && (r.fromAgentHistory || r.fromConnectedHistory)) {
+        if (historyPathAllowed(real, { canonicalPath: real })) cachedHistoryPaths.push(real);
+      } else if (candidates.size < rootLimit) {
+        candidates.add(real);
+      }
     }
     const appendWorkspaceRoots = () => {
-      if (candidates.size >= KNOWN_ROOT_LIMIT || typeof workspace?.repository?.listEntities !== 'function') return;
+      if (candidates.size >= rootLimit || typeof workspace?.repository?.listEntities !== 'function') return;
       for (const root of workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'RootBinding' })) {
         if (!root || root.hostId !== 'local' || root.revokedAt || root.archivedAt || root.deletedAt) continue;
         const info = this._verifiedDirInfo(root.canonicalPath);
@@ -261,29 +298,47 @@ class LocalDiscoveryHost {
         if (typeof workspace.root === 'function') {
           try { workspace.root(scope.spaceId, root.id); } catch (_) { continue; }
         }
+        registeredPaths.add(info.canonicalPath);
         candidates.add(info.canonicalPath);
-        if (candidates.size >= KNOWN_ROOT_LIMIT) break;
+        if (candidates.size >= rootLimit) break;
       }
     };
     guard();
     if (!explicitHistory) appendWorkspaceRoots();
-    if (typeof this.agentHistoryReader === 'function' && candidates.size < KNOWN_ROOT_LIMIT) {
+    if (typeof this.agentHistoryReader === 'function' && (explicitHistory || candidates.size < rootLimit)) {
       try {
-        const historySignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
-        const items = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: historySignal, explicitHistory });
+        const historySignal = explicitHistory ? signal : AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+        const readout = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: historySignal, explicitHistory });
+        const items = Array.isArray(readout) ? readout : readout?.directories;
+        if (explicitHistory && readout?.truncated === true) historySourcesTruncated = true;
         for (const item of Array.isArray(items) ? items : []) {
-          if (signal.aborted) break;
+          if (historySignal.aborted) break;
           const info = this._verifiedDirInfo(item?.canonicalPath);
-          if (info && isUsefulProjectPath(info.canonicalPath) && !isBlockedRoot(info.canonicalPath)) {
-            candidates.add(info.canonicalPath);
-            if (explicitHistory && this.data.agentAccessRevision) connectedHistoryRoots.add(info.canonicalPath);
+          if (!info || !historyPathAllowed(info.canonicalPath, item)) continue;
+          if (!candidates.has(info.canonicalPath) && candidates.size >= rootLimit) {
+            if (explicitHistory) historyRootsTruncated = true;
+            break;
           }
-          if (candidates.size >= KNOWN_ROOT_LIMIT) break;
+          candidates.add(info.canonicalPath);
+          if (explicitHistory && !historyByPath.get(info.canonicalPath)?.runtime) {
+            historyByPath.set(info.canonicalPath, { runtime: item.runtime, sessionCount: item.sessionCount ?? item.threadCount });
+          }
         }
-      } catch (_) {}
+      } catch (_) { if (explicitHistory && !signal.aborted) historySourcesTruncated = true; }
     }
     guard();
     if (explicitHistory) appendWorkspaceRoots();
+    // History comes in most-recent-first order. Cached roots fill any remaining
+    // slots so a full previous scan cannot crowd out newly active projects.
+    for (const dirPath of cachedHistoryPaths) {
+      if (candidates.has(dirPath) || isBlockedRoot(dirPath)) continue;
+      if (candidates.size >= rootLimit) {
+        historyRootsTruncated = true;
+        break;
+      }
+      candidates.add(dirPath);
+      historyByPath.set(dirPath, {});
+    }
     const validRoots = [];
     for (const dirPath of candidates) {
       if (!isUsefulProjectPath(dirPath) || isBlockedRoot(dirPath)) continue;
@@ -301,30 +356,41 @@ class LocalDiscoveryHost {
             validRoots.push(nextRoot);
           } else {
             validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino), birthtime: String(st.birthtimeNs || st.birthtimeMs),
-              ...(connectedHistoryRoots.has(dirPath) ? { fromConnectedHistory: true } : {}) });
+              ...(historyByPath.has(dirPath) && !registeredPaths.has(dirPath) ? { fromAgentHistory: true,
+                ...(this.data.agentAccessRevision ? { fromConnectedHistory: true } : {}) } : {}) });
           }
         }
       } catch (_) {}
     }
     guard();
-    const previousCheckouts = new Set(priorInventory?.projects.flatMap(project => project?.checkoutPaths || []) || []);
-    if (priorInventory && !validRoots.some(root => !survivingExistingRoots.has(root.path) && !previousCheckouts.has(root.path))) {
-      return priorInventory;
+    const previousCheckouts = new Set(priorInventory?.projects.flatMap(project => [
+      ...(project?.checkoutPaths || []), ...(project?.components || []).map(component => component.path)
+    ]) || []);
+    if (priorInventory && !validRoots.some(root => !previousCheckouts.has(root.path) &&
+        (!survivingExistingRoots.has(root.path) || historyByPath.has(root.path)))) {
+      return keepPriorInventory();
     }
     if (!validRoots.length) fail('DISCOVERY_EMPTY', '尚未发现可展示的本机工程，请先选择目录扫描');
     const agentRows = detectAgentSelections(this.agentHomes);
     const selectedAgentIds = this.availableSelectedAgents(agentRows);
     const selectedHomes = validateAgentSelections(selectedAgentIds, agentRows);
-    const inventory = await this.scanner({
+    const recursiveRoots = validRoots.filter(root => !root.fromAgentHistory && !root.fromConnectedHistory);
+    const historyRoots = validRoots.filter(root => historyByPath.has(root.path)).map(root => ({
+      path: root.path, dev: root.dev, ino: root.ino, birthtime: root.birthtime, ...historyByPath.get(root.path),
+      scanChildren: recursiveRoots.some(approved => within(root.path, approved.path))
+    }));
+    const scan = await this.scanner({
       roots: validRoots.map(r => r.path),
+      ...(historyRoots.length ? { historyRoots } : {}),
       agentHomes: selectedHomes,
       signal,
       limits: priorInventory ? undefined : { maxDepth: 2, maxEntries: 5000, maxProjects: 200 }
     });
     guard();
-    if (inventory.status === 'aborted') fail('DISCOVERY_ABORTED', '本机工程发现已停止，请重试');
+    if (scan.status === 'aborted') fail('DISCOVERY_ABORTED', '本机工程发现已停止，请重试');
+    const inventory = recordHistoryLimit(scan);
     if (priorInventory && !inventory.projects.some(project => project.checkoutPaths.some(checkout => !previousCheckouts.has(checkout)))) {
-      return priorInventory;
+      return keepPriorInventory();
     }
     if (!inventory.projects.length) fail('DISCOVERY_EMPTY', '尚未发现可展示的本机工程，请先选择目录扫描');
     await this.verifyRoots(validRoots);
@@ -359,7 +425,7 @@ class LocalDiscoveryHost {
       await this.verifyRoots(this._rootsEnclosingPaths(selectedPaths));
       guard();
       const result = await require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
-        guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff });
+        analysis: this.analysisForInventory(inventory), guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff });
       this._activityCache = null;
       return result;
     });
@@ -804,6 +870,7 @@ class LocalDiscoveryHost {
           for (const root of this.data.roots) {
             const info = this._verifiedDirInfo(root?.path);
             if (info) validRoots.push(info.canonicalPath);
+            if (validRoots.length >= KNOWN_ROOT_LIMIT) break;
           }
           if (validRoots.length) {
             const scan = await this.scanner({

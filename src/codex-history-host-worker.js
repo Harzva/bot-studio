@@ -3,6 +3,7 @@
 const { parentPort, workerData } = require('node:worker_threads');
 const { createCodexHistoryAdapter } = require('./codex-history/index.cjs');
 const { redactSecrets } = require('./agent-memory-migration');
+const PROJECT_DIRECTORY_BUDGET_MS = 11000;
 const adapter = workerData.homes.some(home => home.runtime)
   ? require('./agent-history-adapter').createAgentHistoryAdapter({ homes: workerData.homes, snapshotRoot: workerData.snapshotRoot })
   : createCodexHistoryAdapter({ homes: workerData.homes, snapshotRoot: workerData.snapshotRoot });
@@ -17,6 +18,7 @@ parentPort.on('message', message => {
       else if (method === 'listThreads') result = await adapter.listThreads(input.sourceId, { projectId: input.projectId ?? null, archived: input.archived ?? false, query: input.query || '', cursor: input.cursor, limit: input.limit || 30 });
       else if (method === 'readThread') result = await adapter.readThread(input.sourceId, input.threadId, { cursor: input.cursor, limit: input.limit || 30 });
       else if (method === 'inspectThread' && typeof adapter.inspectThread === 'function') result = await adapter.inspectThread(input.sourceId, input.threadId);
+      else if (method === 'projectDirectories') result = adapter.projectDirectories(input.sourceIds, Date.now() + PROJECT_DIRECTORY_BUDGET_MS);
       else if (method === 'projectSessions' && typeof adapter.projectSessions === 'function') {
         result = adapter.projectSessions(input.cwd);
         for (const session of result.sessions) {

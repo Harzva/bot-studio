@@ -4,9 +4,11 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
+const { Config } = require('../src/config');
 const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
@@ -53,6 +55,52 @@ fs.writeFileSync(
   ].join('\n') + '\n',
   { mode: 0o600 }
 );
+if (profileImportOnly) {
+  for (let index = 0; index < 17; index++) {
+    const cwd = path.join(projectsDir, 'history-folder-' + index);
+    fs.mkdirSync(cwd, { recursive: true });
+    const sessionId = 'history-session-' + index;
+    fs.writeFileSync(path.join(claudeProjectsDir, sessionId + '.jsonl'), JSON.stringify({
+      type: 'session', sessionId, cwd, timestamp: new Date().toISOString(),
+    }) + '\n');
+  }
+}
+
+let analysisRequests = 0;
+const profileModel = profileImportOnly ? http.createServer(async (request, response) => {
+  try {
+    assert.equal(request.url, '/v1/chat/completions');
+    let raw = '';
+    for await (const part of request) raw += part;
+    const input = JSON.parse(raw);
+    const batch = input.messages.filter(message => message.role === 'user').map(message => {
+      try { return JSON.parse(message.content); } catch (_) { return null; }
+    }).find(message => message?.metadata?.projects);
+    assert.equal(input.model, 'deepseek-flash');
+    assert.equal(input.tools?.length || 0, 0);
+    assert(!raw.includes(projectsDir));
+    const projects = batch.metadata.projects;
+    assert.equal(projects.length, 19);
+    const bots = projects.map((project, index) => ({ id: 'analysis-bot-' + index, name: '工程分析 BOT ' + index,
+      role: '按工程证据检查当前依赖和交付状态。', action: 'create', projectIds: [project.id], skillIds: [],
+      evidenceRefs: project.evidenceRefs, reason: '来自工程清单和已授权的历史工作目录' }));
+    const modelOutput = JSON.stringify({ schemaVersion: 'openbot.discovery-recommendations/1', bots, skills: [], continuity: [],
+      workspaces: [{ id: 'analysis-workspace', name: '工程验证', projectIds: projects.map(project => project.id),
+        botIds: bots.map(bot => bot.id), evidenceRefs: [projects[0].evidenceRefs[0]], reason: '验证工程建议' }] });
+    analysisRequests++;
+    if (input.stream) {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.end('data: ' + JSON.stringify({ choices: [{ delta: { content: modelOutput }, finish_reason: null }] }) + '\n\n'
+        + 'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+    } else {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: modelOutput }, finish_reason: 'stop' }] }));
+    }
+  } catch (error) {
+    console.error('Profile analysis fixture', error.message);
+    response.writeHead(500).end('{}');
+  }
+}) : null;
 
 // Seed 49 resident BOTs with 1,568 total messages (>= 1,534) + 4 Vaults metadata file
 const bots = [];
@@ -154,6 +202,13 @@ Object.assign(env, {
 });
 
 (async () => {
+  if (profileModel) {
+    await new Promise(resolve => profileModel.listen(0, '127.0.0.1', resolve));
+    const config = new Config(userData);
+    assert.equal(config.upsertProfile({ id: 'flash-fixture', name: 'Flash Fixture', baseUrl: 'http://127.0.0.1:' + profileModel.address().port + '/v1',
+      apiKey: 'fixture-key', model: 'deepseek-flash' }).ok, true);
+    assert.equal(config.selectProfile('flash-fixture').ok, true);
+  }
   const watchdog = setTimeout(() => {
     console.error('TIMEOUT stage0-entry-and-layout.e2e.js exceeded 75s');
     process.exit(1);
@@ -203,10 +258,15 @@ Object.assign(env, {
         console.error('Discovery did not produce a review:', await dialog.count() ? await dialog.innerText() : 'dialog was not opened', pageErrors);
         throw error;
       }
-      assert.equal(await count.getAttribute('data-owld-importable-count'), '2');
+      assert.equal(await count.getAttribute('data-owld-importable-count'), '19');
+      await page.screenshot({ path: path.join(shotsDir, 'history-count.png') });
       const row = page.locator('[data-owld-import-project]').filter({ hasText: discoveredRepo });
-      const other = page.locator('[data-owld-import-project]').filter({ hasText: offlineRepo });
-      await other.locator('input[type=checkbox]').uncheck();
+      await page.locator('[data-owld-import-clear-all]').click();
+      await row.locator('input[type=checkbox]').check();
+      await page.getByRole('button', { name: '按工程生成 Bot Profile' }).click();
+      await row.getByText('工程分析推荐', { exact: false }).waitFor({ timeout: 20000 });
+      assert.equal(analysisRequests, 1);
+      assert.equal(await row.locator('input[type=checkbox]').isChecked(), true);
       const profile = row.locator('[data-owld-recommended-profile]');
       await row.locator('[data-owld-import-bot]').selectOption(':recommended-bot');
       assert.equal(await profile.evaluate(node => node.open), true);
@@ -238,7 +298,7 @@ Object.assign(env, {
       } finally {
         await gracefulClose(reopened, runBase, { timeoutMs: 8000 });
       }
-      console.log('PASS native project Profile import:', JSON.stringify({ count: 2, botId, hidden: true, persisted: true, associationAfterRestart: true, shotsDir }));
+      console.log('PASS native project Profile import:', JSON.stringify({ count: 19, analysisRequests, botId, hidden: true, persisted: true, associationAfterRestart: true, shotsDir }));
       return;
     }
 
@@ -464,4 +524,4 @@ Object.assign(env, {
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;
-});
+}).finally(() => profileModel?.close());

@@ -122,6 +122,7 @@
     DISCOVERY_INVALID_IMPORT: ['所选工程导入配置无效，请核对工作树与目标工程。', 'The project import selection is invalid. Review worktrees and destination.'],
     DISCOVERY_IMPORT_RECEIPT_DAMAGED: ['工程导入回执损坏，请刷新状态后核对已导入工程。', 'The project import receipt is damaged. Refresh state to verify imported projects.'],
     DISCOVERY_IMPORT_EXISTS: ['所选工程或工作树已导入当前空间，无需重复导入。', 'The selected project or worktree is already imported in this space.'],
+    DPI_PROFILE_STALE: ['工程推荐已更新。请查看最新配置，再重新选择。', 'The project recommendation changed. Review the latest profile and select it again.'],
     DISCOVERY_APPLY_PENDING: ['请先继续完成已开始的初始化；已创建的对象会被复用。', 'Complete the in-progress initialization first; existing items will be reused.'],
     DISCOVERY_SCOPE: ['请在个人空间打开本机发现。', 'Open local discovery in the personal workspace.'],
     DISCOVERY_CLOSING: ['发现服务正在退出，请稍后再试。', 'Local discovery is closing. Try again shortly.'],
@@ -871,6 +872,13 @@
       this.projectImportRequest = null;
       this.projectImportReceipt = null;
       this.preselectedScanId = '';
+    } else if (this.projectPreview && result.status !== 'analyzing' && this.projectPreviewProfileId !== (result.profileId || '')) {
+      this.projectPreview = null;
+      this.projectImportRequest = null;
+      this.clearProjectPreviewError();
+      this.projectImportDraft.forEach(function (draft) {
+        if (draft.botChoice === createRecommendedBot) draft.botChoice = importProjectOnly;
+      });
     } else if (['scan', 'analyze', 'apply'].indexOf(action) >= 0) {
       this.clearProjectImportError();
       this.clearOverviewError();
@@ -1127,6 +1135,7 @@
         throw new Error(tr('工程列表已变化，请重新扫描。', 'The project list changed. Scan the folders again.'));
       }
       self.projectPreview = result;
+      self.projectPreviewProfileId = self.state.profileId || '';
       self.autoPreselectDiscoveredProjects(result);
     }).catch(function (error) {
       if (!self.closed) {
@@ -1249,7 +1258,10 @@
         })?.focus();
         return Promise.resolve(false);
       }
-      if (botChoice === createRecommendedBot) Object.assign(entry, { createBot: true, useRecommendedProfile: true });
+      if (botChoice === createRecommendedBot) {
+        Object.assign(entry, { createBot: true, useRecommendedProfile: true });
+        if (project.recommendedBotProfile.revision) entry.profileRevision = project.recommendedBotProfile.revision;
+      }
       else if (botChoice === createProjectBot) entry.createBot = true;
       else if (botChoice !== importProjectOnly) entry.botRef = { type: 'BotInstanceRef', id: botChoice };
       entries.push(entry);
@@ -1308,7 +1320,16 @@
       }
       return true;
     }).catch(function (error) {
-      if (!self.closed) self.setProjectImportError(error);
+      if (!self.closed) {
+        if (error.code === 'DPI_PROFILE_STALE') {
+          self.projectPreview = null;
+          self.projectImportRequest = null;
+          self.projectImportDraft.forEach(function (draft) {
+            if (draft.botChoice === createRecommendedBot) draft.botChoice = importProjectOnly;
+          });
+        }
+        self.setProjectImportError(error);
+      }
       return false;
     }).finally(function () {
       if (self.closed) return;
@@ -1659,7 +1680,7 @@
         footerLeft.appendChild(scan);
       }
       var inventory = this.state.inventory;
-      if (this.canStartDiscovery() && inventory?.projects?.length && inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
+      if (!this.projectPreview && this.canStartDiscovery() && inventory?.projects?.length && inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
         var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), this.draftProposal || this.projectPreview ? 'owld-secondary' : 'owld-primary', function () { self.analyze(); });
         analyze.dataset.owldAction = 'analyze';
         footerLeft.appendChild(analyze);
@@ -1694,7 +1715,8 @@
       exportButton.disabled = busy;
       if (!(canRetry && retryAction === 'export')) footerRight.appendChild(exportButton);
       if (canApply && !(canRetry && retryAction === 'apply')) {
-        var applyButton = button(canResumeApply ? tr('继续初始化', 'Resume initialization') : tr('应用初始化', 'Apply initialization'), 'owld-primary', function () { self.apply(); });
+        var applyButton = button(canResumeApply ? tr('继续初始化', 'Resume initialization') : tr('应用初始化', 'Apply initialization'),
+          this.projectPreview ? 'owld-secondary' : 'owld-primary', function () { self.apply(); });
         applyButton.dataset.owldAction = 'apply';
         applyButton.disabled = busy;
         footerRight.appendChild(applyButton);
@@ -1889,13 +1911,18 @@
     var details = el('details', 'owld-recommended-profile');
     details.dataset.owldRecommendedProfile = project.id;
     details.open = choice.profileOpen;
-    var summary = el('summary', '', tr('推荐 Bot Profile · ', 'Recommended Bot Profile · ') + (roles[profile.role] || roles.general));
+    var source = profile.source === 'analysis' ? tr('工程分析推荐', 'Recommended from project analysis')
+      : profile.source === 'fallback' ? tr('基础 Bot 配置', 'Basic BOT profile') : tr('推荐 Bot Profile', 'Recommended Bot Profile');
+    var summary = el('summary', '', source + ' · ' + (roles[profile.role] || roles.general));
     summary.dataset.owldFocusKey = 'profile-' + project.id;
     summary.appendChild(el('span', 'owld-profile-executor', tr('Auto 路由', 'Auto routing')));
     var settings = el('dl');
     settings.append(el('dt', '', tr('名称', 'Name')), el('dd', '', profile.name),
       el('dt', '', tr('执行器', 'Executor')), el('dd', '', tr('Auto 智能路由', 'Auto routing')),
       el('dt', '', tr('职责', 'Instructions')), el('dd', '', profile.persona));
+    if (profile.reason) settings.append(el('dt', '', tr('推荐理由', 'Why this profile')), el('dd', '', profile.reason));
+    if (profile.evidence?.length) settings.append(el('dt', '', tr('工程依据', 'Project evidence')), el('dd', '', profile.evidence.join(' · ')));
+    if (profile.skills?.length) settings.append(el('dt', '', tr('建议技能', 'Suggested skills')), el('dd', '', profile.skills.join(' · ')));
     details.append(summary, settings);
     if (selected) summary.appendChild(el('span', 'owld-profile-selected', tr('已选', 'Selected')));
     details.addEventListener('toggle', function () {
@@ -2030,6 +2057,25 @@
     heading.textContent = newCount === 0 ? tr('没有新的可导入工程', 'No new projects to import')
       : tr('发现 ' + newCount + ' 个可导入工程', newCount === 1 ? '1 project available to import' : newCount + ' projects available to import');
     heading.dataset.owldImportableCount = String(newCount);
+    var coverageLimits = this.state.inventory?.coverage?.limitsReached || [];
+    if (coverageLimits.includes('maxHistoryRoots') || coverageLimits.includes('historySourceLimit')) {
+      section.appendChild(el('p', 'owld-help', tr('本轮历史覆盖不完整，可选择目录补扫。', 'This scan covered part of the history. Choose folders to look for more projects.')));
+    }
+    var canAnalyze = ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0;
+    if (canAnalyze || this.state.status === 'analyzing') {
+      var analyzed = !!this.state.profileId;
+      var profileBar = el('div', 'owld-profile-analysis');
+      var analyzeProfile = button(this.state.status === 'analyzing' ? tr('正在分析工程…', 'Analyzing projects…')
+        : analyzed ? tr('重新生成 Bot Profile', 'Regenerate Bot Profiles') : tr('按工程生成 Bot Profile', 'Generate project Bot Profiles'),
+        'owld-secondary', function () { self.analyze(); });
+      analyzeProfile.dataset.owldAction = 'analyze';
+      analyzeProfile.disabled = busy;
+      profileBar.appendChild(analyzeProfile);
+      profileBar.appendChild(el('p', 'owld-help', analyzed
+        ? tr('根据工程线索生成，选用后随工程导入。', 'Generated from project evidence. Choose a profile to import it with the project.')
+        : tr('使用已配置的 DeepSeek Flash 分析工程线索，生成职责和技能建议。', 'Use your configured DeepSeek Flash to generate roles and skill suggestions from project evidence.')));
+      section.appendChild(profileBar);
+    }
     var countText = count
       ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedProjectCount + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedProjectCount + (selectedProjectCount === 1 ? ' project.' : ' projects.'))
       : tr('尚未选择工作树。', 'No worktrees selected yet.');
@@ -2105,6 +2151,7 @@
       fieldset.dataset.owldImportProject = project.id;
       fieldset.appendChild(el('legend', '', project.name));
       fieldset.disabled = busy;
+      if (project.type === 'history-candidate') fieldset.appendChild(el('p', 'owld-help', tr('来自本机 Agent 会话的工作目录', 'Working folder found in local agent history')));
       if (project.priority || project.metrics) {
         var prioBar = el('div', 'owld-priority-bar');
         if (project.priority && typeof project.priority.score === 'number') {
@@ -2135,7 +2182,8 @@
       if (excerpt) fieldset.appendChild(el('p', 'owld-help owld-project-digest', excerpt));
       if (project.recommendedBot && project.recommendedBot.reason && project.recommendedBot.botName && project.recommendedBot.matchKind !== 'current') {
         fieldset.appendChild(el('p', 'owld-help owld-recommend-hint',
-          tr('推荐交接 BOT · ', 'Suggested BOT · ') + project.recommendedBot.botName + '（' + project.recommendedBot.reason + '）'));
+          (project.recommendedBot.matchKind === 'analysis' ? tr('工程分析建议复用 · ', 'Project analysis suggests reusing · ')
+            : tr('推荐交接 BOT · ', 'Suggested BOT · ')) + project.recommendedBot.botName + '（' + project.recommendedBot.reason + '）'));
       }
       if (project.agentMarkers?.length) fieldset.appendChild(el('p', 'owld-help',
         tr('来源标记 · ', 'Source markers · ') + project.agentMarkers.join(' · ')));
@@ -2205,7 +2253,8 @@
         var destination = projectImportDestination(target, choice);
         if (destination !== undefined) {
           var availableChoices = project.recommendedBotProfile ? [{ id: createRecommendedBot,
-            name: tr('用推荐配置新建 BOT', 'Create BOT with recommended profile') }].concat(botChoices) : botChoices;
+            name: project.recommendedBotProfile.source === 'fallback' ? tr('用基础配置新建 BOT', 'Create BOT with basic profile')
+              : tr('用推荐配置新建 BOT', 'Create BOT with recommended profile') }].concat(botChoices) : botChoices;
           var botField = importSelect(tr('工程 BOT', 'Project BOT'), projectImportFormId + '-bot-' + projectIndex,
             tr('请选择 BOT', 'Choose a BOT'), availableChoices);
           botField.select.dataset.owldImportBot = project.id;

@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { scanLocalDiscovery } = require('../src/local-discovery');
+const { LocalDiscoveryHost } = require('../src/local-discovery-host');
+const { SCHEMA_VERSION } = require('../src/discovery-profile');
 const { previewDiscoveryProjects, applyDiscoveryProjects } = require('../src/discovery-project-import');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 const { BotCreationService } = require('../src/bot-creation-service');
@@ -54,7 +56,7 @@ async function fixture(t) {
   const input = () => ({ scope, workspace, inventory, scanId: inventory.id });
   return {
     get workspace() { return workspace; }, home, checkout, sibling, unrelated, nested, group, second, inventory, snapshot, createProjectBot,
-    preview: () => previewDiscoveryProjects(input()),
+    preview: extra => previewDiscoveryProjects({ ...input(), ...extra }),
     apply(projects, operationId = 'fixture-import', extra = {}) {
       return applyDiscoveryProjects({ ...input(), guard: () => true, selection: { scanId: inventory.id, projects, operationId }, ...extra });
     },
@@ -272,6 +274,106 @@ test('explicit adoption sends the displayed profile to creation and preserves th
     denied('DPI_INVALID_SELECTION'));
   await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout, f.sibling], createBot: true }],
     'adopt-profile'), denied('DPI_OPERATION_CONFLICT'));
+});
+
+test('validated analysis projects roles, reasons and inert suggestions by scan ID', async t => {
+  const f = await fixture(t);
+  const evidenceId = f.group.evidenceRefs[0];
+  f.inventory.skills.push({ id: 'fixture_skill', name: 'Check the release evidence' });
+  const fields = { projectIds: [f.group.id], skillIds: ['fixture_skill'], evidenceRefs: [evidenceId] };
+  const analysis = { id: 'profile_fixture', bots: [
+    { ...fields, id: 'recommended', action: 'create', name: 'Desk Release Reviewer', role: 'Verify the release diff and test evidence.', reason: 'Desk has a linked Git worktree.' },
+    { ...fields, id: 'helper', action: 'reuse', existingBotId: 'helper', reason: 'The engineering assistant can review the change.' },
+  ] };
+  const preview = f.preview({ analysis });
+  const main = preview.projects.find(project => project.id === f.group.id);
+  const unrelatedSameName = preview.projects.find(project => project.id === f.second.id);
+  const profile = main.recommendedBotProfile;
+  assert.deepEqual(profile, {
+    name: 'Desk Release Reviewer', executorId: 'auto', persona: 'Verify the release diff and test evidence.', role: 'software',
+    source: 'analysis', reason: 'Desk has a linked Git worktree.', evidence: ['git-common-dir'],
+    skills: ['Check the release evidence'], revision: profile.revision,
+  });
+  assert.match(profile.revision, /^[a-f0-9]{64}$/);
+  assert.deepEqual(main.recommendedBot, { botRef: f.bot('helper'), botId: 'helper', botName: 'Engineering helper',
+    matchKind: 'analysis', reason: 'The engineering assistant can review the change.', evidence: ['git-common-dir'],
+    skills: ['Check the release evidence'] });
+  assert.equal(unrelatedSameName.recommendedBotProfile.source, 'fallback');
+  assert.equal(unrelatedSameName.recommendedBotProfile.revision, undefined);
+
+  f.snapshot.hiddenBotIds = ['helper'];
+  const hidden = f.preview({ analysis }).projects.find(project => project.id === f.group.id);
+  assert.notEqual(hidden.recommendedBot?.matchKind, 'analysis');
+  assert.deepEqual(hidden.recommendedBotProfile, profile);
+});
+
+test('the existing Meta Profile analysis feeds the same scan’s import preview after a host restart', async t => {
+  const f = await fixture(t);
+  const evidenceRefs = [f.group.evidenceRefs[0]];
+  const projectIds = [f.group.id];
+  let analyzed = 0;
+  const options = {
+    dir: path.join(f.home, 'discovery-state'), authorize: () => true, getBots: () => f.snapshot.bots,
+    scanner: async () => structuredClone(f.inventory),
+    analyze: async ({ messages }) => {
+      analyzed++;
+      const batch = JSON.parse(messages.find(message => message.role === 'user').content).metadata;
+      assert.ok(batch.projects.some(project => project.id === f.group.id));
+      return JSON.stringify({ schemaVersion: SCHEMA_VERSION, skills: [], continuity: [],
+        workspaces: [{ id: 'fixture_space', name: 'Desktop Engineering', projectIds, botIds: ['fixture_bot'], evidenceRefs, reason: 'Related checkout' }],
+        bots: [{ id: 'fixture_bot', name: 'Release Reviewer', role: 'Review release evidence', action: 'create', projectIds, skillIds: [], evidenceRefs, reason: 'Git worktree' }],
+      });
+    },
+  };
+  const original = new LocalDiscoveryHost(options);
+  await original.chooseRoots(scope, f.inventory.roots);
+  original.scan(scope);
+  await original.job;
+  original.analyze(scope);
+  await original.job;
+  assert.equal(original.state(scope).status, 'ready');
+  assert.equal(analyzed, 1);
+  const projectFor = host => host.previewProjects(scope, f.workspace).projects.find(project => project.id === f.group.id);
+  const profile = projectFor(original).recommendedBotProfile;
+  assert.equal(profile.source, 'analysis');
+  assert.equal(profile.name, 'Release Reviewer');
+  assert.equal(profile.persona, 'Review release evidence');
+  const restarted = new LocalDiscoveryHost(options);
+  assert.deepEqual(projectFor(restarted).recommendedBotProfile, profile);
+  assert.equal(analyzed, 1);
+});
+
+test('a stale analyzed recommendation is rejected before import and accepted settings survive a retry', async t => {
+  const f = await fixture(t);
+  const bot = { id: 'reviewer', action: 'create', name: 'Release Review BOT', role: 'Check release tests.',
+    reason: 'Git worktrees were found.', projectIds: [f.group.id], skillIds: [], evidenceRefs: [f.group.evidenceRefs[0]] };
+  const analysis = { id: 'profile_old', bots: [bot] };
+  const changed = { id: 'profile_new', bots: [{ ...bot, role: 'Review the changes.' }] };
+  const profile = f.preview({ analysis }).projects.find(project => project.id === f.group.id).recommendedBotProfile;
+  const item = { projectId: f.group.id, rootPaths: [f.checkout], createBot: true,
+    useRecommendedProfile: true, profileRevision: profile.revision };
+  await assert.rejects(f.apply([item], 'stale', { analysis: changed, createProjectBot: () => assert.fail('Must reject stale preview') }),
+    denied('DPI_PROFILE_STALE'));
+  assert.equal(f.list('Project').length, 0);
+  assert.equal(f.list('RootBinding').length, 0);
+  await assert.rejects(f.apply([{ ...item, useRecommendedProfile: undefined }], 'bad', { analysis, createProjectBot: f.createProjectBot }),
+    denied('DPI_INVALID_SELECTION'));
+
+  await assert.rejects(f.apply([item], 'retry-analysis', { analysis, createProjectBot: async input => {
+    assert.deepEqual(input.recommendedProfile, profile);
+    throw Object.assign(new Error('Interrupted before Bot creation'), { code: 'INTERRUPTED' });
+  } }), denied('INTERRUPTED'));
+  const created = await f.apply([item], 'retry-analysis', { analysis: changed, createProjectBot: async input => {
+    assert.deepEqual(input.recommendedProfile, profile);
+    return { ...await f.createProjectBot(input), botProfileApplied: true };
+  } });
+  assert.equal(created.projects[0].botProfileApplied, true);
+  const saved = f.snapshot.bots.find(row => row.id === created.projects[0].botId);
+  assert.equal(saved.name, profile.name);
+  assert.equal(saved.persona, profile.persona);
+  assert.deepEqual(saved.skills, []);
+  assert.equal(saved.toolsEnabled, false);
+  assert.deepEqual(await f.apply([item], 'retry-analysis'), created);
 });
 
 test('a revoked scope after BOT creation cannot acknowledge or bind until the same request resumes', async t => {

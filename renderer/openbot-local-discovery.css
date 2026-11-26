@@ -127,6 +127,8 @@
 .owld-unavailable-agent-list { margin-top:4px; }
 .owld-project-import { padding-bottom:12px; margin-bottom:12px; }
 .owld-project-import > h3 { font-size:16px; }
+.owld-profile-analysis { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:8px 0; }
+.owld-profile-analysis .owld-help { margin:0; }
 .owld-import-cta-banner { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:4px 0; margin:0 0 6px; }
 .owld-import-cta-copy { min-width:0; flex:1 1 220px; }
 .owld-import-cta-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; }

@@ -31,7 +31,54 @@ const inside = (parent, child) => {
 function recommendProjectBotProfile(project) {
   const role = project.type === 'software' ? 'software' : project.type === 'content-candidate' ? 'content' : 'general';
   const label = safeText(project.name, 36).toWellFormed() || '工程';
-  return { name: label + ' BOT', executorId: 'auto', persona: profilePersonas[role], role };
+  return { name: label + ' BOT', executorId: 'auto', persona: profilePersonas[role], role, source: 'fallback' };
+}
+
+function groupProjectRecommendations(analysis) {
+  const groups = new Map();
+  for (const bot of analysis?.bots || []) {
+    for (const projectId of bot.projectIds) {
+      const suggestions = groups.get(projectId) || [];
+      suggestions.push(bot);
+      groups.set(projectId, suggestions);
+    }
+  }
+  return groups;
+}
+
+function recommendationDetails(bot, evidenceById, skillsById) {
+  const evidence = [...new Set(bot.evidenceRefs.map(id => {
+    const row = evidenceById.get(id);
+    return safeText(row?.title || row?.format || row?.marker || row?.filename || row?.kind, 120);
+  }).filter(Boolean))].slice(0, 8);
+  const skills = [...new Set(bot.skillIds.map(id => safeText(skillsById.get(id)?.name, 120)).filter(Boolean))].slice(0, 8);
+  return { reason: safeText(bot.reason, 500), evidence, skills };
+}
+
+function projectRecommendations(inventory, analysis, reusableBots = new Map()) {
+  const groups = groupProjectRecommendations(analysis);
+  const evidenceById = new Map((inventory.evidence || []).map(row => [row.id, row]));
+  const skillsById = new Map((inventory.skills || []).map(row => [row.id, row]));
+  return new Map(inventory.projects.map(project => {
+    const suggestions = groups.get(project.id) || [];
+    const fallback = recommendProjectBotProfile(project);
+    let profile = fallback;
+    for (const bot of suggestions) {
+      if (bot.action !== 'create') continue;
+      const name = safeText(bot.name, 40).toWellFormed();
+      const persona = safeText(bot.role, 1000).toWellFormed();
+      if (!name || !persona) continue;
+      profile = { name, executorId: 'auto', persona, role: fallback.role, source: 'analysis',
+        ...recommendationDetails(bot, evidenceById, skillsById) };
+      profile.revision = sha([inventory.id, analysis.id, project.id, bot.id, profile]);
+      break;
+    }
+    const reuse = suggestions.find(bot => bot.action === 'reuse' && reusableBots.has(bot.existingBotId));
+    const visible = reuse && reusableBots.get(reuse.existingBotId);
+    const recommendedBot = visible ? { botRef: visible.ref, botId: visible.botId, botName: visible.name, matchKind: 'analysis',
+      ...recommendationDetails(reuse, evidenceById, skillsById) } : null;
+    return [project.id, { profile, recommendedBot }];
+  }));
 }
 
 function checkedScope({ workspace, scope, inventory, scanId }) {
@@ -132,8 +179,8 @@ function projectBots(workspace, spaceId, bots) {
   return projects;
 }
 
-function previewDiscoveryProjects({ workspace, scope, inventory, scanId, enrichOptions = null }) {
-  const { bots } = checkedScope({ workspace, scope, inventory, scanId });
+function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysis = null, enrichOptions = null }) {
+  const { bots, snapshot } = checkedScope({ workspace, scope, inventory, scanId });
   const rows = catalog(workspace, scope, inventory);
   const inactiveBotRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
     .filter(row => !active(row)).map(row => row.id));
@@ -142,6 +189,10 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, enrichO
     botId: bot.id,
     name: safeText(bot.name)
   })).filter(bot => !inactiveBotRefs.has(bot.ref.id));
+  const hiddenBotIds = new Set(snapshot?.hiddenBotIds || []);
+  const activeBotIds = new Set(bots.filter(bot => active(bot) && !bot.unsupportedReason && !hiddenBotIds.has(bot.id)).map(bot => bot.id));
+  const reusableBots = new Map(visibleBots.filter(bot => activeBotIds.has(bot.botId)).map(bot => [bot.botId, bot]));
+  const recommendations = projectRecommendations(inventory, analysis, reusableBots);
   const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
   const baseProjects = [...rows.values()].map(({ project, roots, existingProjects }) => ({
     id: project.id, name: project.name, type: project.type,
@@ -150,7 +201,7 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, enrichO
     status: existingProjects.length ? 'existing' : 'new', agentMarkers: project.agentMarkers || [],
     existingProjects: existingProjects.map(({ id, name }) => ({ id, name, bots: [...(linkedBots.get(id)?.values() || [])] })),
     roots: [...roots.values()].map(({ path, name, status, existingProjects }) => ({ path, name, status, existingProjects })),
-    recommendedBotProfile: recommendProjectBotProfile(project),
+    recommendedBotProfile: recommendations.get(project.id).profile,
   }));
   const enrichedProjects = enrichPreviewProjects({
     projects: baseProjects,
@@ -161,7 +212,8 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, enrichO
   });
   return { ok: true, scanId, spaceId: scope.spaceId, scopeRevision: scope.scopeRevision,
     defaultBotId: enrichOptions?.defaultBotId || '',
-    projects: enrichedProjects,
+    projects: enrichedProjects.map(project => ({ ...project,
+      recommendedBot: recommendations.get(project.id).recommendedBot || project.recommendedBot })),
     bots: visibleBots,
     agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
     relations: parentRelations(rows),
@@ -176,12 +228,14 @@ function parseSelection(selection, scanId, rows) {
   }
   const chosen = new Set(), chosenPaths = new Set();
   return selection.projects.map(item => {
-    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef', 'createBot', 'useRecommendedProfile']) || !validId(item.projectId) ||
+    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef', 'createBot', 'useRecommendedProfile', 'profileRevision']) || !validId(item.projectId) ||
         !rows.has(item.projectId) || chosen.has(item.projectId) || !Array.isArray(item.rootPaths) ||
         !item.rootPaths.length || item.rootPaths.length > 24 ||
         item.existingProjectId != null && !validId(item.existingProjectId) ||
         Object.hasOwn(item, 'createBot') && typeof item.createBot !== 'boolean' || item.createBot === true && item.botRef != null ||
         Object.hasOwn(item, 'useRecommendedProfile') && (item.useRecommendedProfile !== true || item.createBot !== true) ||
+        Object.hasOwn(item, 'profileRevision') && (item.useRecommendedProfile !== true ||
+          typeof item.profileRevision !== 'string' || !/^[a-f0-9]{64}$/.test(item.profileRevision)) ||
         item.botRef != null && (!allowedKeys(item.botRef, ['type', 'id']) || item.botRef.type !== 'BotInstanceRef' ||
           !validId(item.botRef.id) || item.botRef.id.startsWith('threadexec_'))) {
       fail('DPI_INVALID_SELECTION', '所选的项目、工作目录或 BOT 无法确认');
@@ -196,6 +250,7 @@ function parseSelection(selection, scanId, rows) {
     return { projectId: item.projectId, rootPaths: item.rootPaths.slice().sort(), botRef: item.botRef || null,
       ...(item.createBot === true ? { createBot: true } : {}),
       ...(item.useRecommendedProfile === true ? { useRecommendedProfile: true } : {}),
+      ...(item.profileRevision ? { profileRevision: item.profileRevision } : {}),
       ...(Object.hasOwn(item, 'existingProjectId') ? { existingProjectId: item.existingProjectId } : {}) };
   }).sort((a, b) => a.projectId.localeCompare(b.projectId));
 }
@@ -237,7 +292,7 @@ function verifyWorktrees(row, roots, target) {
   return common;
 }
 
-async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard, createProjectBot, deliverHandoff = null }) {
+async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard, createProjectBot, analysis = null, deliverHandoff = null }) {
   const { spaceId } = scope || {};
   const workspaceScope = { spaceId, scopeRevision: scope?.scopeRevision };
   const check = () => {
@@ -255,6 +310,18 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   }
   if (previous?.status !== 'confirmed' && chosen.some(item => item.createBot) && typeof createProjectBot !== 'function') {
     fail('DPI_BOT_CREATION_UNAVAILABLE', '当前资料库无法创建工程 BOT');
+  }
+  const recommendations = !previous && chosen.some(item => item.profileRevision) ? projectRecommendations(inventory, analysis) : null;
+  const profiles = new Map();
+  for (const item of chosen) {
+    if (!item.useRecommendedProfile) continue;
+    const saved = previous?.intent.targets.find(plan => plan.scanProjectId === item.projectId);
+    const profile = !item.profileRevision ? recommendProjectBotProfile(rows.get(item.projectId).project)
+      : previous ? saved?.recommendedProfile : recommendations.get(item.projectId)?.profile;
+    if (item.profileRevision && profile?.revision !== item.profileRevision) {
+      fail(previous ? 'DPI_OPERATION_CONFLICT' : 'DPI_PROFILE_STALE', '推荐 BOT 配置已变化，请刷新工程列表后重新确认');
+    }
+    profiles.set(item.projectId, profile);
   }
   const existingBotRefs = new Set(workspace.repository.listEntities({ spaceId, type: 'BotInstanceRef' }).map(row => row.id));
   if (chosen.some(item => item.botRef && !existingBotRefs.has(item.botRef.id))) {
@@ -299,7 +366,7 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
       fail('DPI_PROJECT_TARGET_CONFLICT', '原导入工程已不可用');
     }
     const commonDirectory = verifyWorktrees(row, roots, target);
-    return { item, project: row.project, target, projectId, commonDirectory,
+    return { item, project: row.project, target, projectId, commonDirectory, recommendedProfile: profiles.get(item.projectId),
       roots: roots.map(root => ({ ...root, binding: reuseRoot(root, projectId) })), id };
   });
   if (previous?.status === 'confirmed') {
@@ -309,9 +376,10 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   }
   check();
   if (!previous) workspace.repository.prepareOperation({ spaceId, operationId: requestId, kind,
-    intent: { digest, targets: plans.map(({ item, target }) => ({ scanProjectId: item.projectId, projectId: target })) } });
+    intent: { digest, targets: plans.map(({ item, target, recommendedProfile }) => ({ scanProjectId: item.projectId, projectId: target,
+      ...(item.profileRevision ? { recommendedProfile } : {}) })) } });
   const projects = [];
-  for (const { item, project, target, projectId, commonDirectory, roots, id } of plans) {
+  for (const { item, project, target, projectId, commonDirectory, roots, id, recommendedProfile } of plans) {
     check();
     const workspaceProject = target === null
       ? workspace.command({ ...workspaceScope, action: 'createProject', operationId: id('create'), name: project.name }).entity
@@ -338,7 +406,6 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
     let botRef = item.botRef, botCreated = false;
     let botProfileApplied;
     if (item.createBot) {
-      const recommendedProfile = item.useRecommendedProfile ? recommendProjectBotProfile(project) : null;
       const created = await createProjectBot({ projectId, name: workspaceProject.name, guard: check,
         ...(recommendedProfile ? { recommendedProfile } : {}) });
       check();

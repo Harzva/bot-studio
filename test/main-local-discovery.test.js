@@ -74,31 +74,30 @@ test('managed Vault history discovery reads only the connected Codex source when
   });
   f.workspace.agentHistoryService = spaceId => {
     assert.equal(spaceId, 'personal');
-    return { read: async request => {
+    return { projectDirectories: async request => {
       requests.push(request);
       assert.equal(request.scopeRevision, scope.scopeRevision);
-      if (request.action === 'sources') return { sources: [connected.sourceId, 'unconnected'].map(id => ({ id, sourceType: 'codex', status: 'available', capabilities: { browse: true } })) };
-      assert.equal(request.sourceId, connected.sourceId);
-      if (request.action === 'projects') {
-        if (revokeOnProjects) revision++;
-        return { source: { id: connected.sourceId }, projects: [
-          { sourceId: connected.sourceId, roots: ['/owned/project', '/owned/project/worktree'] },
-          { sourceId: 'unconnected', roots: ['/private/other'] },
-        ] };
-      }
-      return { items: [{ sourceId: connected.sourceId, cwd: '/owned/cli' }, { sourceId: 'unconnected', cwd: '/private/other' }] };
+      assert.deepEqual(Array.from(request.sourceIds), [connected.sourceId]);
+      if (revokeOnProjects) revision++;
+      return { directories: [
+        { sourceId: connected.sourceId, canonicalPath: '/owned/project' },
+        { sourceId: connected.sourceId, canonicalPath: '/owned/project/worktree' },
+        { sourceId: connected.sourceId, canonicalPath: '/owned/cli' },
+        { sourceId: 'unconnected', canonicalPath: '/private/other' },
+      ] };
     } };
   };
   const host = await f.context.getLocalDiscoveryHost();
   assert.equal((await host.agentHistoryReader({ scope })).length, 0);
   assert.equal(requests.length, 0);
   const discovered = await host.agentHistoryReader({ scope, explicitHistory: true });
-  assert.deepEqual(Array.from(discovered, row => row.canonicalPath), ['/owned/project', '/owned/project/worktree', '/owned/cli']);
-  assert.deepEqual(requests.map(row => row.action), ['sources', 'projects', 'threads']);
+  assert.deepEqual(Array.from(discovered.directories, row => row.canonicalPath), ['/owned/project', '/owned/project/worktree', '/owned/cli']);
+  assert.equal(discovered.truncated, false);
+  assert.equal(requests.length, 1);
   revokeOnProjects = true;
   requests.length = 0;
-  assert.equal((await host.agentHistoryReader({ scope, explicitHistory: true })).length, 0);
-  assert.deepEqual(requests.map(row => row.action), ['sources', 'projects']);
+  assert.equal((await host.agentHistoryReader({ scope, explicitHistory: true })).directories.length, 0);
+  assert.equal(requests.length, 1);
 });
 test('model absence fails before DSH dispatch rather than selecting another provider or model',async()=>{
   const f=fixture({defaults:{apiKey:'OTHER_KEY',model:'other-model'}});const host=await f.context.getLocalDiscoveryHost();await assert.rejects(host.analyze({messages:[],signal:new AbortController().signal,scope:{spaceId:'personal',scopeRevision:1}}),error=>error.code==='DISCOVERY_MODEL_REQUIRED');assert.equal(f.observed.runs.length,0);

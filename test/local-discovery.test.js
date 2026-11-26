@@ -20,6 +20,23 @@ test('explicit source and content roots without manifests have entry-name eviden
   const result=await scanLocalDiscovery({roots:['swift','memory','tools'].map(p=>path.join(root,p))});
   assert.equal(result.projects.length,3);assert.ok(result.projects.every(p=>p.ownership==='unknown'&&p.evidenceRefs.length));assert.doesNotMatch(JSON.stringify(result),/PRIVATE_/);
 });
+test('an exact history working directory needs its live identity and does not inspect descendants', async t => {
+  const { root, write } = await fixture(t);
+  await write('working/unrelated/package.json', '{"name":"outside-history-scope"}');
+  const folder = path.join(root, 'working');
+  const stat = await fs.lstat(folder, { bigint: true });
+  const trusted = { path: folder, dev: String(stat.dev), ino: String(stat.ino),
+    birthtime: String(stat.birthtimeNs || stat.birthtimeMs), scanChildren: false };
+  const found = await scanLocalDiscovery({ roots: [folder], historyRoots: [trusted] });
+  assert.deepEqual(found.projects.map(project => [project.name, project.type]), [['working', 'history-candidate']]);
+  assert.equal(found.coverage.directoriesVisited, 1);
+  await assert.rejects(scanLocalDiscovery({ roots: [root], historyRoots: [trusted] }), /explicitly authorized root paths/);
+  await fs.rename(folder, path.join(root, 'original'));
+  await write('working/package.json', '{"name":"replacement"}');
+  const replaced = await scanLocalDiscovery({ roots: [folder], historyRoots: [trusted] });
+  assert.equal(replaced.projects.length, 0);
+  assert.ok(replaced.coverage.exceptions.some(error => error.code === 'HISTORY_ROOT_CHANGED'));
+});
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-discovery-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

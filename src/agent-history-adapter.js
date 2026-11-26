@@ -9,7 +9,8 @@ const { fileURLToPath } = require('node:url');
 const { CATALOG } = require('./agent-history-catalog');
 const { effectiveKimiCodeHome, locateKimiNativeSource } = require('./kimi-native-session');
 const { effectiveClaudeConfigDir, locateClaudeNativeSource } = require('./claude-native-session');
-const { createCodexHistoryAdapter, readOnlyFiles: { safeRead, ownedFile, stamp, openDb } } = require('./codex-history/index.cjs');
+const { createCodexHistoryAdapter, collectProjectDirectories, limitProjectDirectories,
+  readOnlyFiles: { safeRead, ownedFile, stamp, openDb } } = require('./codex-history/index.cjs');
 const { redactSecrets } = require('./secret-redactor');
 
 const hash = value => createHash('sha256').update(String(value)).digest('hex');
@@ -113,10 +114,16 @@ function json(home, file) {
   catch (e) { if (e.code) throw e; fail('AGENT_HISTORY_INVALID_JSON'); }
 }
 
+function budgetExpired(budget) {
+  if (budget.deadlineAt === undefined || Date.now() < budget.deadlineAt) return false;
+  budget.partial = true;
+  return true;
+}
+
 function entries(home, base, depth, accept, budget) {
   const found = [];
   function visit(dir, left) {
-    if (!fs.existsSync(dir)) return;
+    if (budgetExpired(budget) || !fs.existsSync(dir)) return;
     const st = fs.lstatSync(dir);
     if (st.isSymbolicLink() || !st.isDirectory() || (process.getuid && st.uid !== process.getuid())) {
       budget.partial = true;
@@ -126,7 +133,7 @@ function entries(home, base, depth, accept, budget) {
     const stream = fs.opendirSync(dir);
     try {
       let e;
-      while ((e = stream.readSync())) {
+      while (!budgetExpired(budget) && (e = stream.readSync())) {
         if (++budget.entries > MAX_ENTRIES || found.length >= MAX_THREADS) { budget.partial = true; break; }
         if (e.isSymbolicLink()) { budget.partial = true; continue; }
         const f = path.join(dir, e.name);
@@ -141,6 +148,7 @@ function entries(home, base, depth, accept, budget) {
 }
 
 function prefix(home, file, budget, maxRead = 64 * 1024) {
+  if (budgetExpired(budget)) return [];
   const st = checked(home, file);
   const size = Math.min(st.size, maxRead, MAX_BYTES - budget.bytes);
   if (size <= 0) { budget.partial = true; return []; }
@@ -159,6 +167,7 @@ function prefix(home, file, budget, maxRead = 64 * 1024) {
 }
 
 function scanHeader(home, file, budget, maxRead = HEADER_SCAN_MAX) {
+  if (budgetExpired(budget)) return [];
   const st = checked(home, file);
   const limit = Math.min(st.size, maxRead, MAX_BYTES - budget.bytes);
   if (limit <= 0) { budget.partial = true; return []; }
@@ -172,7 +181,7 @@ function scanHeader(home, file, budget, maxRead = HEADER_SCAN_MAX) {
     let hasCwd = false;
     let hasTitle = false;
     let hasUser = false;
-    while (offset < limit) {
+    while (offset < limit && !budgetExpired(budget)) {
       const toRead = Math.min(chunkSize, limit - offset);
       const b = Buffer.alloc(toRead);
       const n = fs.readSync(fd, b, 0, toRead, offset);
@@ -419,14 +428,14 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     try { return fn(h.db); } finally { h.close(); }
   }
 
-  function catalog(s) {
+  function catalog(s, deadlineAt) {
     if (!fs.existsSync(s.home)) fail('AGENT_HISTORY_SOURCE_MISSING');
     const owner = fs.lstatSync(s.home);
     if (!owner.isDirectory() || owner.isSymbolicLink() || (process.getuid && owner.uid !== process.getuid()) || fs.realpathSync(s.home) !== s.home) {
       fail('AGENT_HISTORY_UNSAFE_SOURCE');
     }
     if (!s.reader) fail('AGENT_HISTORY_UNSUPPORTED_FORMAT');
-    const budget = { entries: 0, bytes: 0, partial: false };
+    const budget = { entries: 0, bytes: 0, partial: false, deadlineAt };
     const rows = [];
     const warnings = [];
     const push = (native, data, file = null) => {
@@ -450,6 +459,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       }
       const files = entries(s.home, s.reader === 'pi' ? 'sessions' : 'projects', 1, f => f.endsWith('.jsonl'), budget);
       for (const file of files) {
+        if (budgetExpired(budget)) break;
         try {
           const records = scanHeader(s.home, file, budget);
           const session = records.find(r => r.type === 'session') || records.find(r => r.sessionId) || {};
@@ -481,6 +491,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     } else if (s.reader === 'kimi') {
       const files = entries(s.home, 'sessions', 2, f => path.basename(f) === 'state.json', budget);
       for (const file of files) {
+        if (budgetExpired(budget)) break;
         try {
           const stateStat = checked(s.home, file);
           budget.bytes += stateStat.size;
@@ -560,6 +571,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       }
       const files = entries(s.home, 'tmp', 2, f => /\/chats\/session-[^/]+\.jsonl?$/.test(f), budget);
       for (const file of files) {
+        if (budgetExpired(budget)) break;
         try {
           const st = checked(s.home, file);
           const slugDir = path.dirname(path.dirname(file));
@@ -653,6 +665,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
         budget
       );
       for (const file of files) {
+        if (budgetExpired(budget)) break;
         try {
           const summaryStat = checked(s.home, file);
           budget.bytes += summaryStat.size;
@@ -795,6 +808,26 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const c = catalog(sourceFor(id));
     const { threads, ...result } = c;
     return result;
+  }
+
+  function projectDirectories(sourceIds, deadlineAt = Infinity) {
+    const allowed = sourceIds === undefined ? null : new Set(sourceIds);
+    const { directories, truncated: codexTruncated } = codex.projectDirectories(sourceIds, deadlineAt);
+    let truncated = codexTruncated;
+    for (const source of sources.values()) {
+      if ((allowed && !allowed.has(source.id)) || !fs.existsSync(source.home)) continue;
+      if (Date.now() >= deadlineAt) { truncated = true; break; }
+      try {
+        const c = catalog(source, deadlineAt);
+        const local = limitProjectDirectories(collectProjectDirectories({ sourceId: source.id, runtime: source.runtime,
+          projects: c.projects, threads: c.threads }), c.truncated);
+        directories.push(...local.directories);
+        truncated ||= local.truncated;
+      } catch (error) {
+        if (error?.code !== 'AGENT_HISTORY_UNSUPPORTED_FORMAT') truncated = true;
+      }
+    }
+    return limitProjectDirectories(directories, truncated);
   }
 
   function listThreads(id, args = {}) {
@@ -1060,7 +1093,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     };
   }
 
-  return { discoverSources, listProjects, listThreads, readThread, inspectThread };
+  return { discoverSources, listProjects, listThreads, readThread, inspectThread, projectDirectories };
 }
 
 module.exports = { createAgentHistoryAdapter };

@@ -5,7 +5,8 @@ const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { sameDevInoIdentity } = require('./fs-identity');
+const { sameDevInoIdentity, sameDirectoryStat } = require('./fs-identity');
+const MAX_DISCOVERY_ROOTS = 128;
 const DEFAULT_LIMITS = Object.freeze({ maxDepth: 7, maxEntries: 20000, maxBytes: 4 * 1024 * 1024, maxFileBytes: 32768, maxProjects: 500 });
 const SKIP = /^(?:\.git|node_modules|bower_components|vendor|\.cache|caches?|cache|\.run|\.pytest_cache|pytest-of-.*|build|dist|out|target|coverage|\.next|\.nuxt|\.venv|venv|__pycache__|backups?|archives?|backup[-_].*|.*[-_]backup|archive[-_].*|\.trash|\.npm|\.yarn|\.pnpm-store|sessions?|conversations?|chats?|logs?)$/i;
 const SECRET = /(?:^\.env(?:\.|$)|credentials?|secrets?|tokens?|password|auth\.json|cookies?|keychain|id_rsa|id_ed25519|\.pem$|\.key$|\.p12$)/i;
@@ -25,7 +26,9 @@ function safeText(value, max = 160) {
 }
 
 async function scanLocalDiscovery(options = {}) {
-  if (!Array.isArray(options.roots) || !options.roots.length || options.roots.length > 64 || options.roots.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new TypeError('roots must contain 1–64 explicitly authorized absolute paths');
+  if (!Array.isArray(options.roots) || !options.roots.length || options.roots.length > MAX_DISCOVERY_ROOTS || options.roots.some(p => typeof p !== 'string' || !path.isAbsolute(p))) {
+    throw new TypeError(`roots must contain 1–${MAX_DISCOVERY_ROOTS} explicitly authorized absolute paths`);
+  }
   const limits = { ...DEFAULT_LIMITS };
   for (const [key, value] of Object.entries(options.limits || {})) {
     if (!(key in limits) || !Number.isSafeInteger(value) || value < 0 || value > DEFAULT_LIMITS[key] * 10) throw new TypeError(`Invalid discovery limit: ${key}`);
@@ -33,6 +36,12 @@ async function scanLocalDiscovery(options = {}) {
   }
   const coverage = { directoriesVisited: 0, entriesVisited: 0, filesRead: 0, bytesRead: 0, skipped: {}, exceptions: [], limitsReached: [], complete: true };
   const inventory = { schemaVersion: 'openbot.local-discovery/1', id: '', generatedAt: new Date().toISOString(), roots: [...new Set(options.roots.map(p => path.resolve(p)))], projects: [], evidence: [], skills: [], memorySources: [], agentSources: [], coverage, status: 'complete' };
+  const suppliedHistoryRoots = options.historyRoots || [];
+  if (!Array.isArray(suppliedHistoryRoots) || suppliedHistoryRoots.length > MAX_DISCOVERY_ROOTS || suppliedHistoryRoots.some(root =>
+    !inventory.roots.includes(root?.path) || !root.dev || !root.ino || !root.birthtime)) {
+    throw new TypeError('historyRoots require explicitly authorized root paths and directory identities');
+  }
+  const historyRoots = new Map(suppliedHistoryRoots.map(root => [root.path, root]));
   const seen = new Set(), projectMap = new Map(), skillSet = new Set(), sourceSet = new Set(), evidenceById = new Map();
   const useIndexedEvidence = (() => {
     try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('memoryTrieTopK', options && options.algorithmLab); }
@@ -55,10 +64,15 @@ async function scanLocalDiscovery(options = {}) {
   for (const root of inventory.roots) {
     if (aborted()) break;
     try {
-      const stat = await fs.lstat(root);
+      const stat = await fs.lstat(root, { bigint: true });
       if (stat.isSymbolicLink()) { skip('symlink'); exception(root, 'SYMLINK_ROOT'); continue; }
       if (!stat.isDirectory()) { exception(root, 'NOT_DIRECTORY'); continue; }
       const canonical = await fs.realpath(root);
+      const historyRoot = historyRoots.get(root);
+      if (historyRoot && (canonical !== root || !sameDirectoryStat(historyRoot, stat))) {
+        exception(root, 'HISTORY_ROOT_CHANGED');
+        continue;
+      }
       approved.push(canonical); rootAliases.push([root, canonical]);
     } catch (error) { exception(root, error.code || 'IO_ERROR'); }
   }
@@ -122,6 +136,11 @@ async function scanLocalDiscovery(options = {}) {
       if (stat.isSymbolicLink() || !stat.isDirectory()) { skip('symlinkOrNonDirectory'); return; }
       const real = await fs.realpath(dir);
       if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return; }
+      const historyRoot = historyRoots.get(dir);
+      if (historyRoot && (real !== dir || !sameDirectoryStat(historyRoot, stat))) {
+        exception(dir, 'HISTORY_ROOT_CHANGED');
+        return;
+      }
     } catch (error) { exception(dir, error.code || 'IO_ERROR'); return; }
     if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); return; }
     let entries = [];
@@ -295,6 +314,7 @@ async function scanLocalDiscovery(options = {}) {
       parentSoftware.agentMarkers = [...new Set([...parentSoftware.agentMarkers, ...markers])];
       parentSoftware.evidenceRefs = [...new Set([...parentSoftware.evidenceRefs, ...evidenceRefs])];
     }
+    if (historyRoots.get(dir)?.scanChildren === false) return;
     for (const entry of entries) {
       if (aborted()) return;
       if (!entry.isDirectory() || SECRET.test(entry.name)) continue;
@@ -313,6 +333,45 @@ async function scanLocalDiscovery(options = {}) {
     const ancestor = parentSoftware || inventory.projects.filter(project => project.type === 'software' && project.checkoutPaths.some(checkout => root !== checkout && within(root, checkout)))
       .sort((a, b) => Math.max(...b.checkoutPaths.map(p => p.length)) - Math.max(...a.checkoutPaths.map(p => p.length)))[0] || null;
     await visit(root, depth, ancestor);
+  }
+  // Explicit history roots are direct evidence of a working directory, even
+  // when the usual project markers are missing or the metadata budget ran out.
+  const projectsByCheckout = new Map();
+  for (const project of inventory.projects) {
+    for (const checkout of project.checkoutPaths) projectsByCheckout.set(checkout, project);
+    for (const component of project.components) projectsByCheckout.set(component.path, project);
+  }
+  for (const [dir, root] of historyRoots) {
+    if (aborted()) break;
+    if (!approved.includes(dir)) continue;
+    let stat;
+    try {
+      stat = await fs.lstat(dir, { bigint: true });
+      if (await fs.realpath(dir) !== dir || !sameDirectoryStat(root, stat)) {
+        exception(dir, 'HISTORY_ROOT_CHANGED');
+        continue;
+      }
+    } catch (error) {
+      exception(dir, error.code || 'IO_ERROR');
+      continue;
+    }
+    const existing = projectsByCheckout.get(dir);
+    if (!existing && inventory.projects.length >= limits.maxProjects) { limited('maxProjects'); continue; }
+    const marker = safeText(root.runtime, 40);
+    const evidenceRef = addEvidence('agent-history-workdir', dir, { confidence: 0.8,
+      ...(marker ? { marker } : {}),
+      ...(Number.isSafeInteger(root.sessionCount) && root.sessionCount > 0 ? { sessionCount: root.sessionCount } : {}) });
+    if (existing) {
+      existing.evidenceRefs.push(evidenceRef);
+      continue;
+    }
+    const checkoutIdentity = { path: dir, dev: String(stat.dev), ino: String(stat.ino),
+      birthtime: String(stat.birthtimeNs || stat.birthtimeMs) };
+    const project = { id: id('project', dir), name: safeText(path.basename(dir)) || 'Project', type: 'history-candidate',
+      canonicalPath: dir, checkoutPaths: [dir], checkoutIdentities: [checkoutIdentity], gitCommonDir: null,
+      manifests: [], agentMarkers: [], components: [], confidence: 0.8, evidenceRefs: [evidenceRef], ownership: 'unknown' };
+    inventory.projects.push(project);
+    if (typeof options.onBatch === 'function') await options.onBatch({ projects: [structuredClone(project)], evidence: [evidenceById.get(evidenceRef)] });
   }
   // Homes are separate explicit authorization, and only immediate whitelisted entry metadata is exposed.
   if (!Array.isArray(options.agentHomes || []) || (options.agentHomes || []).length > 32) throw new TypeError('agentHomes must be an array of at most 32 explicit sources');
@@ -369,4 +428,4 @@ async function scanLocalDiscovery(options = {}) {
   return inventory;
 }
 
-module.exports = { scanLocalDiscovery, DEFAULT_LIMITS, safeText };
+module.exports = { scanLocalDiscovery, DEFAULT_LIMITS, MAX_DISCOVERY_ROOTS, safeText };

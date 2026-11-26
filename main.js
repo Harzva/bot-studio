@@ -6181,32 +6181,28 @@ async function getLocalDiscoveryHost() {
         if (!grant || !home || connections.snapshot().revision !== access.revision) return false;
         return connections.currentGrant(sourceId, home.path, home.identity).id === grant.id;
       };
-      const out = [];
-      const seenRoots = new Set();
-      const addHistoryRoot = (canonicalPath, sourceId) => {
-        if (seenRoots.size >= 256 || typeof canonicalPath !== 'string' || !path.isAbsolute(canonicalPath) || seenRoots.has(canonicalPath)) return;
-        seenRoots.add(canonicalPath);
-        out.push({ canonicalPath, sourceId });
-      };
       const historySvc = workspace.agentHistoryService('personal');
       const sourceScope = { spaceId: 'personal', scopeRevision: readerScope.scopeRevision };
+      if (explicitHistory) {
+        const sourceIds = managed ? [...grants.keys()].filter(checkGrant) : undefined;
+        if (managed && sourceIds.length === 0) return [];
+        const result = await historySvc.projectDirectories({ ...sourceScope, ...(managed ? { sourceIds } : {}) });
+        const allowed = managed ? new Set(sourceIds.filter(checkGrant)) : null;
+        const directories = Array.isArray(result?.directories) ? result.directories : [];
+        return { directories: allowed ? directories.filter(row => allowed.has(row?.sourceId)) : directories,
+          truncated: result?.truncated === true };
+      }
+      const out = [];
       const sourcesRes = await historySvc.read({ ...sourceScope, action: 'sources' });
       const sources = Array.isArray(sourcesRes?.sources) ? sourcesRes.sources : [];
       for (const src of sources) {
-        if (signal?.aborted || (explicitHistory && seenRoots.size >= 256)) break;
-        if (!src || !['available', 'partial'].includes(src.status) || !src.capabilities?.browse || !checkGrant(src.id)) continue;
+        if (signal?.aborted) break;
+        if (!src || !['available', 'partial'].includes(src.status) || !src.capabilities?.browse) continue;
         try {
           const projRes = await historySvc.read({ ...sourceScope, action: 'projects', sourceId: src.id });
-          if (managed && (projRes?.source?.id !== src.id || !checkGrant(src.id))) continue;
           const projects = Array.isArray(projRes?.projects) ? projRes.projects : [];
           for (const proj of projects) {
-            if (signal?.aborted || (explicitHistory && seenRoots.size >= 256)) break;
-            if (explicitHistory) {
-              if (managed && proj.sourceId !== src.id) continue;
-              const roots = Array.isArray(proj.roots) && proj.roots.length ? proj.roots : [proj.cwd];
-              roots.slice(0, 32).forEach(root => addHistoryRoot(root, src.id));
-              continue;
-            }
+            if (signal?.aborted) break;
             const rootPath = Array.isArray(proj.roots) && proj.roots[0] ? proj.roots[0] : (proj.cwd || '');
             if (!rootPath || !path.isAbsolute(rootPath)) continue;
             let lastActiveAt = Date.parse(proj.lastActivityAt || proj.updatedAt || 0) || 0;
@@ -6227,17 +6223,9 @@ async function getLocalDiscoveryHost() {
               threadCount: Number(proj.threadCount) || 0
             });
           }
-          if (explicitHistory && src.sourceType === 'codex' && !signal?.aborted && seenRoots.size < 256) {
-            // CLI conversations can have a working directory without a registered project.
-            const unassigned = await historySvc.read({ ...sourceScope, action: 'threads', sourceId: src.id, limit: 64 });
-            if (!checkGrant(src.id)) continue;
-            for (const thread of unassigned?.items || []) {
-              if (thread.sourceId === src.id) addHistoryRoot(thread.cwd, src.id);
-            }
-          }
         } catch (_) {}
       }
-      return managed ? out.filter(row => checkGrant(row.sourceId)) : out;
+      return out;
     },
     onBackgroundUpdated: payload => {
       sendWorkbench('local-discovery:updated', payload);

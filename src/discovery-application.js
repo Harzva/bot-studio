@@ -7,6 +7,7 @@ const path = require('node:path');
 const { sha } = require('./unified-provenance');
 const { atomicWrite } = require('./unified-thread-store');
 const { validateRecommendations } = require('./discovery-profile');
+const { MAX_DISCOVERY_ROOTS } = require('./local-discovery');
 const { filesystemIdentity, sameFilesystemIdentity, sameDirectoryStat } = require('./fs-identity');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const clone = value => structuredClone(value);
@@ -81,7 +82,7 @@ class DiscoveryApplication {
   }
   async perform(input) {
     const { profileId, inventory, proposal, scope } = input;
-    if (typeof profileId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(profileId) || !scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || inventory?.status === 'aborted' || !Array.isArray(inventory?.projects) || inventory.projects.some(project => typeof project?.id !== 'string' || typeof project?.name !== 'string' || !project.name.trim()) || !Array.isArray(inventory?.roots) || inventory.roots.length > 64 || inventory.roots.some(root => !path.isAbsolute(root || '')) || Buffer.byteLength(JSON.stringify([inventory, proposal])) > 16 * 1024 * 1024) fail('DA_INVALID_INPUT', '应用需要完整个人扫描、计划与当前空间');
+    if (typeof profileId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(profileId) || !scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || inventory?.status === 'aborted' || !Array.isArray(inventory?.projects) || inventory.projects.some(project => typeof project?.id !== 'string' || typeof project?.name !== 'string' || !project.name.trim()) || !Array.isArray(inventory?.roots) || inventory.roots.length > MAX_DISCOVERY_ROOTS || inventory.roots.some(root => !path.isAbsolute(root || '')) || Buffer.byteLength(JSON.stringify([inventory, proposal])) > 16 * 1024 * 1024) fail('DA_INVALID_INPUT', '应用需要完整个人扫描、计划与当前空间');
     await this.guard(input);
     const validation = validateRecommendations(proposal, { inventory, existingBots: await this.getBots() });
     if (!validation.valid || !proposal.workspaces.length || proposal.workspaces.some(space => !space.botIds.length)) fail('DA_INVALID_PROPOSAL', validation.errors.join('; ') || '每个空间至少需要一个 BOT');

@@ -11,6 +11,7 @@ const { execFileSync } = require('node:child_process');
 const VERSION = 1;
 const MAX_THREADS = 100000;
 const MAX_PROJECT_SESSIONS = 32;
+const MAX_PROJECT_DIRECTORIES = 512;
 const MAX_SNAPSHOT_COPY_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_JSON = 8 * 1024 * 1024;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -21,6 +22,63 @@ const str = (value, max = 8192) => typeof value === 'string' ? value.slice(0, ma
 const ident = value => typeof value === 'string' && value.length > 0 && value.length <= 1024 && !/[\x00-\x1f]/.test(value);
 const iso = n => Number.isFinite(Number(n)) && n != null && Math.abs(Number(n)) < 8640000000000000 ? new Date(Number(n)).toISOString() : null;
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
+
+function remoteThreadIds(desktop) {
+  const remote = new Set();
+  const hosts = desktop?.['thread-project-membership-host-ids'];
+  const assignments = desktop?.['thread-project-assignments'];
+  if (object(hosts)) {
+    for (const [id, host] of Object.entries(hosts)) {
+      if (typeof host === 'string' && host && host !== 'local') remote.add(id);
+    }
+  }
+  if (object(assignments)) {
+    for (const [id, assignment] of Object.entries(assignments)) {
+      if (assignment?.projectKind === 'remote') remote.add(id);
+    }
+  }
+  return remote;
+}
+
+function collectProjectDirectories({ sourceId, runtime, projects, threads = [], groupedDirectories = [] }) {
+  const directories = new Map();
+  function getDirectory(value) {
+    if (typeof value !== 'string' || value.length > 8192 || /[\x00-\x1f\x7f]/.test(value) || !path.isAbsolute(value)) return null;
+    const canonicalPath = path.resolve(value);
+    let row = directories.get(canonicalPath);
+    if (!row) {
+      row = { sourceId, runtime, canonicalPath, registered: false, threadCount: 0, lastActiveAt: 0 };
+      directories.set(canonicalPath, row);
+    }
+    return row;
+  }
+  for (const project of projects) {
+    for (const folder of project.roots || []) {
+      const row = getDirectory(folder);
+      if (row) row.registered = true;
+    }
+  }
+  for (const thread of threads) {
+    if (thread.archived) continue;
+    const row = getDirectory(thread.cwd);
+    if (!row) continue;
+    row.threadCount++;
+    row.lastActiveAt = Math.max(row.lastActiveAt, Date.parse(thread.updatedAt) || 0);
+  }
+  for (const { cwd, threadCount, lastActiveAt } of groupedDirectories) {
+    const row = getDirectory(cwd);
+    if (!row) continue;
+    row.threadCount += threadCount;
+    row.lastActiveAt = Math.max(row.lastActiveAt, lastActiveAt || 0);
+  }
+  return [...directories.values()];
+}
+
+function limitProjectDirectories(directories, truncated = false) {
+  directories.sort((a, b) => b.lastActiveAt - a.lastActiveAt || Number(b.registered) - Number(a.registered) ||
+    b.threadCount - a.threadCount || a.canonicalPath.localeCompare(b.canonicalPath) || a.sourceId.localeCompare(b.sourceId));
+  return { directories: directories.slice(0, MAX_PROJECT_DIRECTORIES), truncated: truncated || directories.length > MAX_PROJECT_DIRECTORIES };
+}
 function ownedFile(file) {
   let st; try { st = fs.lstatSync(file); } catch { fail('CODEX_HISTORY_SOURCE_MISSING'); }
   if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1 || (process.getuid && st.uid !== process.getuid())) fail('CODEX_HISTORY_UNSAFE_SOURCE');
@@ -177,26 +235,18 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     rollout(source, row.rollout_path);
     return { thread: { id, nativeId, sourceId, cwd: str(row.cwd), model: str(row.model, 256) }, readOnly: true };
   }
-  function catalog(source) {
+  function catalog(source, directoriesOnly = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      try { return readCatalog(source); }
+      try { return readCatalog(source, directoriesOnly); }
       catch (e) { if (e.code !== 'CODEX_HISTORY_SOURCE_CHANGED' || attempt === 2) throw e; }
     }
   }
-  function readCatalog(source) {
+  function readCatalog(source, directoriesOnly) {
     verifyHome(source);
     const catalogFiles = ['state_5.sqlite', 'state_5.sqlite-wal', '.codex-global-state.json'];
     const catalogStamp = () => catalogFiles.map(name => { const file = path.join(source.home, name); return fs.existsSync(file) ? stamp(ownedFile(file)) : null; }).join('|');
     const beforeCatalog = catalogStamp();
-    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
-    let projects, rows, roots;
-    try {
-      projects = handle.db.prepare('SELECT id,name,position FROM projects ORDER BY position,id').all();
-      roots = handle.db.prepare('SELECT project_id,path FROM project_roots ORDER BY position').all();
-      rows = handle.db.prepare(`SELECT id,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived FROM threads ORDER BY updated_at DESC,id LIMIT ${MAX_THREADS + 1}`).all();
-    } finally { handle.close(); }
     const warnings = [];
-    const truncated = rows.length > MAX_THREADS; if (truncated) { rows.pop(); warnings.push('CODEX_HISTORY_THREAD_LIMIT'); }
     const stateFile = path.join(source.home, '.codex-global-state.json'); let desktop = {};
     if (fs.existsSync(stateFile)) {
       try {
@@ -205,6 +255,25 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
         for (const k of ['local-projects', 'thread-project-assignments', 'projectless-thread-ids', 'thread-project-membership-host-ids', 'app-server-project-id-by-legacy-project-id-by-host']) desktop[k] = raw[k];
       } catch (e) { warnings.push(e.code || 'CODEX_HISTORY_DESKTOP_STATE_UNAVAILABLE'); }
     }
+    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
+    let projects, rows, roots;
+    const rowLimit = directoriesOnly ? MAX_PROJECT_DIRECTORIES : MAX_THREADS;
+    try {
+      projects = handle.db.prepare(directoriesOnly ? 'SELECT id FROM projects ORDER BY position,id' : 'SELECT id,name,position FROM projects ORDER BY position,id').all();
+      roots = handle.db.prepare('SELECT project_id,path FROM project_roots ORDER BY position').all();
+      rows = directoriesOnly
+        ? handle.db.prepare(`SELECT cwd, COUNT(*) AS threadCount, MAX(updated_at) * 1000 AS lastActiveAt
+          FROM threads WHERE archived = 0 AND typeof(cwd) = 'text' AND length(cwd) BETWEEN 1 AND 8192
+            AND typeof(id) = 'text' AND length(id) BETWEEN 1 AND 1024
+            AND id NOT IN (SELECT value FROM json_each(?))
+          GROUP BY cwd COLLATE BINARY
+          ORDER BY lastActiveAt DESC, threadCount DESC, cwd COLLATE BINARY LIMIT ?`)
+          .all(JSON.stringify([...remoteThreadIds(desktop)]), rowLimit + 1)
+        : handle.db.prepare(`SELECT id,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived
+          FROM threads ORDER BY updated_at DESC,id LIMIT ?`).all(rowLimit + 1);
+    } finally { handle.close(); }
+    const truncated = rows.length > rowLimit;
+    if (truncated) { rows.pop(); if (!directoriesOnly) warnings.push('CODEX_HISTORY_THREAD_LIMIT'); }
     const pmap = new Map(projects.filter(p => ident(p.id)).map(p => [p.id, {
       id: projectId(source, p.id), nativeId: p.id, sourceId: source.id, sourceType: 'codex', name: str(p.name, 1024) || 'Untitled project', roots: [], threadCount: 0, archivedThreadCount: 0, membershipSource: 'native',
     }]));
@@ -218,6 +287,11 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       const native = ident(migration[legacyId]) && pmap.has(migration[legacyId]) ? migration[legacyId] : legacyId;
       aliases.set(legacyId, native);
       if (!pmap.has(native)) pmap.set(native, { id: projectId(source, native), nativeId: native, sourceId: source.id, sourceType: 'codex', name: str(p.name, 1024) || 'Untitled project', roots: Array.isArray(p.rootPaths) ? p.rootPaths.filter(x => typeof x === 'string').map(x => str(x)) : [], threadCount: 0, archivedThreadCount: 0, membershipSource: 'desktop-state' });
+    }
+    if (directoriesOnly) {
+      if (catalogStamp() !== beforeCatalog) fail('CODEX_HISTORY_SOURCE_CHANGED');
+      return { directories: collectProjectDirectories({ sourceId: source.id, runtime: 'codex', projects: pmap.values(), groupedDirectories: rows }),
+        truncated: truncated || warnings.length > 0 };
     }
     const assignments = object(desktop['thread-project-assignments']) ? desktop['thread-project-assignments'] : {};
     const membershipHosts = object(desktop['thread-project-membership-host-ids']) ? desktop['thread-project-membership-host-ids'] : {};
@@ -264,6 +338,23 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const items = matched.slice(start, start + size).map(cleanThread);
     return { items, total: matched.length, nextCursor: start + size < matched.length ? cursorWrite(scope, start + size) : null, warnings: c.warnings, truncated: c.truncated };
   }
+  function projectDirectories(sourceIds, deadlineAt = Infinity) {
+    const allowed = sourceIds === undefined ? null : new Set(sourceIds);
+    const directories = [];
+    let truncated = false;
+    for (const source of sources.values()) {
+      if (allowed && !allowed.has(source.id)) continue;
+      if (!fs.existsSync(source.home)) continue;
+      if (Date.now() >= deadlineAt) { truncated = true; break; }
+      try {
+        const catalogResult = catalog(source, true);
+        const result = limitProjectDirectories(catalogResult.directories, catalogResult.truncated);
+        directories.push(...result.directories);
+        truncated ||= result.truncated;
+      } catch (_) { truncated = true; }
+    }
+    return limitProjectDirectories(directories, truncated);
+  }
   function projectSessions(cwd) {
     let readable = 0;
     let partial = false;
@@ -275,19 +366,7 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
         const desktopStamp = () => fs.existsSync(stateFile) ? stamp(ownedFile(stateFile)) : null;
         const beforeDesktop = desktopStamp();
         const desktop = beforeDesktop ? jsonFile(stateFile) : null;
-        const hosts = desktop?.['thread-project-membership-host-ids'];
-        const assignments = desktop?.['thread-project-assignments'];
-        const remoteIds = new Set();
-        if (object(hosts)) {
-          for (const [id, host] of Object.entries(hosts)) {
-            if (typeof host === 'string' && host && host !== 'local') remoteIds.add(id);
-          }
-        }
-        if (object(assignments)) {
-          for (const [id, assignment] of Object.entries(assignments)) {
-            if (assignment?.projectKind === 'remote') remoteIds.add(id);
-          }
-        }
+        const remoteIds = remoteThreadIds(desktop);
         const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
         let rows;
         try {
@@ -443,6 +522,7 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     }
     return { parent: matches[0] || null };
   }
-  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread, projectSessions, resolveNativeThread });
+  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread, projectSessions, projectDirectories, resolveNativeThread });
 }
-module.exports = { createCodexHistoryAdapter, readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };
+module.exports = { createCodexHistoryAdapter, collectProjectDirectories, limitProjectDirectories,
+  readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };

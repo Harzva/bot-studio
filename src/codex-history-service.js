@@ -8,6 +8,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 const METHODS = Object.freeze({ sources: 'discoverSources', projects: 'listProjects', threads: 'listThreads', thread: 'readThread' });
 const INSPECT_THREAD = 'inspectThread';
 const PROJECT_SESSIONS = 'projectSessions';
+const PROJECT_DIRECTORIES = 'projectDirectories';
 const RESOLVE_NATIVE_THREAD = 'resolveNativeThread';
 
 function defaultHomes(env = process.env, home = os.homedir()) {
@@ -101,6 +102,17 @@ class CodexHistoryService {
       throw failure('CODEX_HISTORY_INVALID_REQUEST', '请选择确切的工程工作树');
     }
     return this.#read({ spaceId, scopeRevision, cwd, action: PROJECT_SESSIONS }, PROJECT_SESSIONS);
+  }
+  // Internal to explicit import discovery. Public history actions cannot call this method.
+  async projectDirectories(input) {
+    assertPersonalScope(input);
+    const { spaceId, scopeRevision, sourceIds } = input;
+    if (Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'sourceIds'].includes(key)) ||
+        (sourceIds !== undefined && (!Array.isArray(sourceIds) || sourceIds.length > 32 ||
+          sourceIds.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,47}-source-[a-f0-9]{32}$/.test(id))))) {
+      throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史工程来源无效');
+    }
+    return this.#read({ spaceId, scopeRevision, sourceIds, action: PROJECT_DIRECTORIES }, PROJECT_DIRECTORIES);
   }
   async resolveNativeThread(nativeThreadId) {
     if (typeof nativeThreadId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(nativeThreadId)) return null;

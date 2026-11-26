@@ -41,7 +41,8 @@ async function main() {
             { id: 'codex', label: 'Codex', available: false, status: 'missing' },
             { id: 'gemini', label: 'Gemini', available: false, status: 'missing' },
             { id: 'aider', label: 'Aider', available: false, status: 'unreadable' },
-          ], selectedAgentIds: [], status: f.stage, inventory: ['scanned', 'applied'].includes(f.stage) ? inventory : null,
+          ], selectedAgentIds: [], status: f.stage, inventory: ['scanned', 'applied', 'analyzing', 'ready'].includes(f.stage) ? inventory : null,
+          ...(f.stage === 'ready' ? { profileId: 'analysis-preview', proposal: { workspaces: [], bots: [] } } : {}),
           ...(f.stage === 'applied' ? { applyStarted: true, application: { status: 'complete' } } : {}), scope: input.scope });
         if (action === 'state') {
           if (f.stage === 'scanning') f.stage = 'scanned';
@@ -49,13 +50,17 @@ async function main() {
         }
         if (action === 'scan') { f.stage = 'scanning'; return state(); }
         if (action === 'discoverHistory') { f.stage = 'scanned'; return state(); }
+        if (action === 'analyze') { f.stage = 'ready'; return state(); }
         if (action === 'previewProjects') return {
           ok: true, scanId: f.stalePreview ? 'stale' : inventory.id, scope: input.scope,
             projects: [{ id: 'candidate-repo', name: '示例工程', type: 'software', agentMarkers: ['AGENTS.md'],
             roots, ...(f.showProfile ? { recommendedBotProfile } : {}),
             existingProjects: [{ ...existing, bots: f.multipleLinked ? [owner, participant] : [owner] }], status: 'existing' },
             ...(f.findHistory ? [{ id: 'new-repo', name: '从历史发现的工程', type: 'software', status: 'new',
-              roots: [{ name: '项目目录', path: '/fixture/new-repo', status: 'ready' }], recommendedBotProfile }] : [])],
+              roots: [{ name: '项目目录', path: '/fixture/new-repo', status: 'ready' }],
+              recommendedBotProfile: f.stage === 'ready' ? { ...recommendedBotProfile, name: '工程验证 BOT',
+                persona: '按工程依赖运行对应测试。', source: 'analysis', reason: '发现测试和依赖清单', evidence: ['package.json'],
+                skills: ['工程验证'], revision: 'analysis-revision-1' } : recommendedBotProfile }] : [])],
           bots: [owner, participant],
           relations: [{ parentPath: first, childPath: sibling }],
         };
@@ -204,6 +209,12 @@ async function main() {
     assert.match(await profile.innerText(), /推荐 Bot Profile.*软件工程助手/);
     assert.match(await profile.innerText(), /Auto 智能路由[\s\S]*审阅工作树/);
     assert.equal((await operations()).length, 4);
+    await page.getByRole('button', { name: '按工程生成 Bot Profile' }).click();
+    await page.getByText('工程分析推荐', { exact: false }).waitFor();
+    assert.equal(await newBotChoice.inputValue(), ':project-only', 'a new profile requires fresh consent');
+    assert.equal(await form.locator('[data-owld-import-root="/fixture/new-repo"]').isChecked(), true);
+    await newBotChoice.selectOption(':recommended-bot');
+    assert.match(await profile.innerText(), /工程验证 BOT[\s\S]*发现测试和依赖清单[\s\S]*package.json[\s\S]*工程验证/);
     if (process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE) {
       for (const [theme, width] of [['light', 1440], ['dark', 980]]) {
         await page.setViewportSize({ width, height: 820 });
@@ -215,14 +226,14 @@ async function main() {
     await submit.click();
     await page.getByText('已使用推荐 Bot Profile', { exact: true }).waitFor();
     const recommended = (await operations()).at(-1).input.selection.projects;
-    assert.deepEqual(recommended, [{ projectId: 'new-repo', rootPaths: ['/fixture/new-repo'], createBot: true, useRecommendedProfile: true }]);
+    assert.deepEqual(recommended, [{ projectId: 'new-repo', rootPaths: ['/fixture/new-repo'], createBot: true, useRecommendedProfile: true, profileRevision: 'analysis-revision-1' }]);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { Object.assign(window.fixture, { stage: 'idle', keepPriorProfile: true }); });
     await page.locator('#launch').click();
     await newBotChoice.selectOption(':recommended-bot');
     await submit.click();
     await page.getByText('已关联此工程之前创建的 BOT，沿用它目前的设置。', { exact: true }).waitFor();
-    assert.equal((await page.evaluate(() => window.fixture.calls.map(row => row.action))).includes('analyze'), false);
+    assert.equal((await page.evaluate(() => window.fixture.calls.filter(row => row.action === 'analyze').length)), 1);
     assert.deepEqual(errors, []);
     console.log('Project import renderer passed history discovery, ready count, recommended BOT preview and adoption, exact worktree selection, truthful receipts, retry, and navigation.');
   } finally {

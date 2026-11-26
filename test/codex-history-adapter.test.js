@@ -69,6 +69,39 @@ test('missing source is explicit, duplicate canonical homes collapse',t=>{
 test('source and thread identities prevent cross-home mixing',t=>{
  const a=fixture(t),b=fixture(t);assert.notEqual(a.sourceId,b.sourceId);assert.throws(()=>a.adapter.readThread(a.sourceId,b.threadId),{code:'CODEX_HISTORY_INVALID_ARGUMENT'});assert.throws(()=>a.adapter.listProjects(b.sourceId),{code:'CODEX_HISTORY_SOURCE_NOT_FOUND'});
 });
+test('host project directories group local assigned and unassigned CWDs before applying bounds', async t => {
+  const f = fixture(t);
+  const other = fixture(t);
+  const service = new CodexHistoryService({ homes: [{ path: f.home }, { path: other.home }], authorize: () => {} });
+  t.after(() => service.close());
+  const insert = f.state.prepare(`INSERT INTO threads
+    SELECT ?, rollout_path, ?, 'PRIVATE_TITLE', NULL, 1, ?, NULL, NULL, ?, source, history_mode, ?
+    FROM threads WHERE id = 't1'`);
+  f.state.exec('BEGIN');
+  for (let i = 0; i < 740; i++) insert.run('duplicate-' + i, null, 100 + i, '/busy/repo', 0);
+  f.state.exec('COMMIT');
+  insert.run('assigned', 'p1', 24, '/assigned/repo', 0);
+  insert.run('other-cwd', null, 20, '/older/local', 0);
+  insert.run('remote-host', null, 1000, '/remote/host', 0);
+  insert.run('remote-project', 'p1', 1000, '/remote/project', 0);
+  insert.run('archived', null, 1000, '/archived/local', 1);
+  const desktop = path.join(f.home, '.codex-global-state.json');
+  const metadata = JSON.parse(fs.readFileSync(desktop));
+  metadata['thread-project-membership-host-ids'] = { 'remote-host': 'remote' };
+  metadata['thread-project-assignments']['remote-project'] = { projectKind: 'remote', projectId: 'p1' };
+  fs.writeFileSync(desktop, JSON.stringify(metadata));
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const before = snapshot(f.home);
+  const result = await service.projectDirectories({ ...scope, sourceIds: [f.sourceId] });
+  assert.deepEqual(result.directories.map(row => row.canonicalPath), ['/busy/repo', '/assigned/repo', '/older/local', '/private/repo']);
+  assert.ok(result.directories.every(row => row.sourceId === f.sourceId && row.runtime === 'codex'));
+  assert.equal(result.directories[0].threadCount, 740);
+  assert.equal(result.directories[3].registered, true);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_TITLE|rollout|threadId|remote\/|archived\//);
+  assert.deepEqual(snapshot(f.home), before);
+  await assert.rejects(service.read({ ...scope, action: 'projectDirectories' }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
+  await assert.rejects(service.projectDirectories({ ...scope, spaceId: 'team' }), { code: 'CODEX_HISTORY_SCOPE_DENIED' });
+});
 test('project sessions read only exact local, nonarchived Codex metadata through the host worker', async t => {
   const first = fixture(t, { wal: true });
   const second = fixture(t);
