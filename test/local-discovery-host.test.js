@@ -54,6 +54,82 @@ test('native selected paths are canonicalized, scope checked, and root replaceme
   assert.throws(()=>f.host.state({...scope,spaceId:'business'}),e=>e.code==='DISCOVERY_SCOPE');await f.host.chooseRoots(scope,[f.root,f.root]);assert.equal(f.host.state(scope).roots.length,1);
   await fs.rename(f.root,path.join(f.base,'old-selected'));await fs.mkdir(f.root);f.host.scan(scope);await f.host.job;assert.equal(scans,0);assert.equal(f.host.state(scope).error.code,'DISCOVERY_ROOT_CHANGED');
 });
+test('explicit history discovery previews connected roots and drops them if the Vault grant changes', async t => {
+  let revision = 1;
+  let reads = 0;
+  let project;
+  const f = await fixture(t, {
+    agentAccess: () => ({ managed: true, revision, homes: [], connections: [] }),
+    agentHistoryReader: async ({ explicitHistory }) => {
+      assert.equal(explicitHistory, true);
+      reads++;
+      return [{ canonicalPath: project }];
+    },
+  });
+  await f.write('connected/package.json', '{"name":"history-project"}');
+  project = await fs.realpath(path.join(f.root, 'connected'));
+  const manual = path.join(f.base, 'manual');
+  await fs.mkdir(manual);
+  await f.host.chooseRoots(scope, [manual]);
+  const discovered = await f.host.discoverHistory(scope, null);
+  assert.equal(discovered.status, 'scanned');
+  assert.deepEqual(discovered.inventory.projects.map(row => row.canonicalPath), [project]);
+  assert.equal((await f.host.discoverHistory(scope, null)).inventory.id, discovered.inventory.id);
+  assert.equal(reads, 2);
+  assert.equal(f.calls.length, 0);
+
+  revision++;
+  const revoked = f.host.state(scope);
+  assert.equal(revoked.inventory, null);
+  assert.deepEqual(revoked.roots.map(row => row.path), [await fs.realpath(manual)]);
+});
+
+test('explicit history discovery can add a project after a successful manual scan', async t => {
+  let historicalRoot;
+  const f = await fixture(t, { agentHistoryReader: async () => [{ canonicalPath: historicalRoot }] });
+  await f.write('one/two/three/package.json', '{"name":"manual-project"}');
+  const history = path.join(f.base, 'history');
+  await fs.mkdir(history);
+  await fs.writeFile(path.join(history, 'package.json'), '{"name":"history-project"}');
+  historicalRoot = await fs.realpath(history);
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope);
+  await f.host.job;
+  assert.deepEqual(f.host.state(scope).inventory.projects.map(row => row.name), ['manual-project']);
+
+  const found = await f.host.discoverHistory(scope, null);
+  assert.deepEqual(found.inventory.projects.map(row => row.name).sort(), ['history-project', 'manual-project']);
+  assert.ok(found.roots.some(row => row.path === historicalRoot));
+  assert.ok(found.roots.some(row => row.path === f.root));
+});
+
+test('history discovery cancellation and empty results preserve the prior scan state', async t => {
+  const entered = deferred();
+  const release = deferred();
+  let project;
+  const f = await fixture(t, {
+    agentHistoryReader: async ({ signal }) => {
+      entered.resolve(signal);
+      await release.promise;
+      return [{ canonicalPath: project }];
+    },
+  });
+  await f.write('plain.txt', 'No project metadata');
+  project = await fs.realpath(f.root);
+  const before = f.host.state(scope);
+  const discovery = f.host.discoverHistory(scope, null);
+  const signal = await entered.promise;
+  await assert.rejects(f.host.discoverHistory(scope, null), error => error.code === 'DISCOVERY_BUSY');
+  await assert.rejects(f.host.chooseRoots(scope, [f.root]), error => error.code === 'DISCOVERY_BUSY');
+  f.host.cancel(scope);
+  assert.equal(signal.aborted, true);
+  release.resolve();
+  await assert.rejects(discovery, error => error.code === 'DISCOVERY_ABORTED');
+  assert.deepEqual(f.host.state(scope), before);
+
+  await assert.rejects(f.host.discoverHistory(scope, null), error => error.code === 'DISCOVERY_EMPTY');
+  assert.deepEqual(f.host.state(scope), before);
+});
 test('apply freezes caller proposal and retries keep profile id and proposal stable',async t=>{
   const applied=[];const wait=deferred();let attempts=0;const f=await fixture(t,{apply:async args=>{applied.push(args);attempts++;if(attempts===1){await wait.promise;throw Object.assign(new Error('interrupted'),{code:'TEST_INTERRUPTED'});}return {status:'complete',idempotencyKey:args.profileId};}});await f.write('app/package.json','{"name":"app"}');const generated=await ready(f);const edited=structuredClone(generated.proposal);const expected=structuredClone(edited);
   f.host.apply(scope,edited);edited.workspaces[0].name='caller mutation';wait.resolve();await f.host.job;assert.equal(f.host.state(scope).status,'failed');assert.deepEqual(applied[0].proposal,expected);

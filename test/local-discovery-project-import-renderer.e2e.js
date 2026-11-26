@@ -14,6 +14,7 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setContent('<button id="launch">扫描本机</button>');
+    await page.addStyleTag({ path: path.join(__dirname, '../renderer/openbot-dark-theme.css') });
     await page.addStyleTag({ path: path.join(__dirname, '../renderer/openbot-local-discovery.css') });
     await page.addScriptTag({ path: path.join(__dirname, '../renderer/openbot-local-discovery.js') });
     await page.evaluate(() => {
@@ -29,6 +30,7 @@ async function main() {
         { path: sibling, name: '第二工作树', status: 'ready', existingProjects: [] },
         { path: changed, name: '移动的目录', status: 'changed', existingProjects: [] },
       ];
+      const recommendedBotProfile = { name: '示例工程 BOT', executorId: 'auto', role: 'software', persona: '审阅工作树和现有会话，再按用户指示协助开发。' };
       window.fixture = { calls: [], scope: { spaceId: 'personal', scopeRevision: 2 },
         stage: 'idle', wrongBotOnce: true, stalePreview: false, multipleLinked: false, opened: [] };
       window.api = { async localDiscovery(action, input) {
@@ -46,10 +48,14 @@ async function main() {
           return state();
         }
         if (action === 'scan') { f.stage = 'scanning'; return state(); }
+        if (action === 'discoverHistory') { f.stage = 'scanned'; return state(); }
         if (action === 'previewProjects') return {
           ok: true, scanId: f.stalePreview ? 'stale' : inventory.id, scope: input.scope,
             projects: [{ id: 'candidate-repo', name: '示例工程', type: 'software', agentMarkers: ['AGENTS.md'],
-            roots, existingProjects: [{ ...existing, bots: f.multipleLinked ? [owner, participant] : [owner] }], status: 'existing' }],
+            roots, ...(f.showProfile ? { recommendedBotProfile } : {}),
+            existingProjects: [{ ...existing, bots: f.multipleLinked ? [owner, participant] : [owner] }], status: 'existing' },
+            ...(f.findHistory ? [{ id: 'new-repo', name: '从历史发现的工程', type: 'software', status: 'new',
+              roots: [{ name: '项目目录', path: '/fixture/new-repo', status: 'ready' }], recommendedBotProfile }] : [])],
           bots: [owner, participant],
           relations: [{ parentPath: first, childPath: sibling }],
         };
@@ -63,12 +69,14 @@ async function main() {
                 ? { botRef: { type: 'BotInstanceRef', id: 'new-bot-ref' }, botId: 'new-bot', botName: '示例工程 BOT', botCreated: true }
                 : bot ? { botRef: bot.ref, botId: 'existing-' + bot.ref.id, botName: bot.name, botCreated: false } : { botRef: null };
               return { id: row.existingProjectId === null ? 'new-project' : existing.id, name: '示例工程', scanProjectId: row.projectId,
-                roots: row.rootPaths.map(rootPath => ({ id: 'bound-worktree', path: rootPath })), ...link };
+                roots: row.rootPaths.map(rootPath => ({ id: 'bound-worktree', path: rootPath })), ...link,
+                ...(row.useRecommendedProfile ? { botProfileApplied: !f.keepPriorProfile } : {}) };
             }) };
         }
         throw new Error('Unexpected action: ' + action);
       } };
       document.querySelector('#launch').onclick = () => window.OpenBotLocalDiscovery.open({
+        discoverHistory: window.fixture.findHistory === true,
         scope: { ...window.fixture.scope }, getCurrentScope: () => window.fixture.scope,
         onProjectImported: id => window.fixture.opened.push(['open', id]),
         onBotImported: id => window.fixture.opened.push(['bot', id]),
@@ -183,9 +191,40 @@ async function main() {
     assert.equal((await operations()).length, 4);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#launch').evaluate(node => node === document.activeElement), true);
+    await page.evaluate(() => { Object.assign(window.fixture, { stage: 'idle', findHistory: true, showProfile: true }); });
+    await page.locator('#launch').click();
+    await page.locator('[data-owld-importable-count="1"]').waitFor();
+    assert.match(await page.locator('[data-owld-importable-count="1"]').innerText(), /发现 1 个可导入工程/);
+    assert.equal(await page.locator('[data-owld-action=import-projects]').count(), 1);
+    const newBotChoice = form.locator('[data-owld-import-bot="new-repo"]');
+    assert.equal(await newBotChoice.inputValue(), ':project-only', 'discovery does not opt the user into BOT creation');
+    await newBotChoice.selectOption(':recommended-bot');
+    const profile = form.locator('[data-owld-recommended-profile="new-repo"]');
+    assert.equal(await profile.evaluate(node => node.open), true);
+    assert.match(await profile.innerText(), /推荐 Bot Profile.*软件工程助手/);
+    assert.match(await profile.innerText(), /Auto 智能路由[\s\S]*审阅工作树/);
+    assert.equal((await operations()).length, 4);
+    if (process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE) {
+      for (const [theme, width] of [['light', 1440], ['dark', 980]]) {
+        await page.setViewportSize({ width, height: 820 });
+        await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+        await profile.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(process.env.OPENBOT_DISCOVERY_PROFILE_EVIDENCE, `import-${theme}-${width}.png`) });
+      }
+    }
+    await submit.click();
+    await page.getByText('已使用推荐 Bot Profile', { exact: true }).waitFor();
+    const recommended = (await operations()).at(-1).input.selection.projects;
+    assert.deepEqual(recommended, [{ projectId: 'new-repo', rootPaths: ['/fixture/new-repo'], createBot: true, useRecommendedProfile: true }]);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { Object.assign(window.fixture, { stage: 'idle', keepPriorProfile: true }); });
+    await page.locator('#launch').click();
+    await newBotChoice.selectOption(':recommended-bot');
+    await submit.click();
+    await page.getByText('已关联此工程之前创建的 BOT，沿用它目前的设置。', { exact: true }).waitFor();
     assert.equal((await page.evaluate(() => window.fixture.calls.map(row => row.action))).includes('analyze'), false);
     assert.deepEqual(errors, []);
-    console.log('Project import renderer passed exact worktree selection, BOT defaults, explicit BOT choice, truthful receipts, retry, historic state, and navigation.');
+    console.log('Project import renderer passed history discovery, ready count, recommended BOT preview and adoption, exact worktree selection, truthful receipts, retry, and navigation.');
   } finally {
     await browser.close();
   }

@@ -3,10 +3,11 @@
   'use strict';
 
   var activeDialog = null;
-  var retryableActions = ['scan', 'analyze', 'apply', 'export', 'import'];
+  var retryableActions = ['discoverHistory', 'scan', 'analyze', 'apply', 'export', 'import'];
   var busyStatuses = ['scanning', 'analyzing', 'applying'];
   var projectImportFormId = 'owld-project-import';
   var createProjectBot = ':create-bot';
+  var createRecommendedBot = ':recommended-bot';
   var importProjectOnly = ':project-only';
 
   function tr(zh, en) {
@@ -114,7 +115,7 @@
     DISCOVERY_SCAN_STALE: ['当前扫描结果已过期，请重新扫描后再试。', 'The scan snapshot is stale. Scan again and retry.'],
     DISCOVERY_INVALID_INPUT: ['提交的工程或路径参数无效，请核对后重试。', 'The submitted project or path input is invalid. Check and retry.'],
     DISCOVERY_INVALID_ACTION: ['不支持此本机发现操作，请刷新面板后重试。', 'This local discovery action is not supported. Refresh the panel and retry.'],
-    DISCOVERY_EMPTY: ['尚未发现可导入的工程，请先选择包含工程的目录。', 'No importable projects were found. Select a folder containing a project first.'],
+    DISCOVERY_EMPTY: ['还没有发现工程。可以连接 Agent 历史，或选择包含工程的目录。', 'No projects found. Connect an agent history source or choose a folder containing a project.'],
     DISCOVERY_TOO_LARGE: ['扫描范围超出单次上限，请缩小所选目录后重试。', 'The scan exceeded size limits. Narrow the selected folders and retry.'],
     DISCOVERY_AGENT_SELECTION: ['所选智能体来源配置无效，请重新勾选后重试。', 'The selected agent source configuration is invalid. Reselect and retry.'],
     DISCOVERY_STATE_DAMAGED: ['本机发现状态记录已损坏，请重新扫描目录。', 'The local discovery state file is damaged. Scan the folders again.'],
@@ -797,7 +798,7 @@
     var title = el('h2', '', tr('扫描本机', 'Scan this computer'));
     title.id = 'owld-title';
     titleGroup.appendChild(title);
-    titleGroup.appendChild(el('p', '', tr('选择目录，扫描后勾选要导入的工程和工作树。', 'Choose folders, then select the projects and worktrees to import.')));
+    titleGroup.appendChild(el('p', '', tr('从本机历史或所选目录发现工程，为工程选择 BOT。', 'Find projects in local history or selected folders, then choose a BOT.')));
     header.appendChild(titleGroup);
     this.closeButton = button(tr('关闭', 'Close'), 'owld-close', function () { self.requestClose(); });
     this.closeButton.dataset.owldAction = 'close';
@@ -822,7 +823,9 @@
     root.document.addEventListener('keydown', this._onKeyDown, true);
     this.render();
     this.dialog.focus();
-    this.loadState();
+    this.loadState().then(function (loaded) {
+      if (loaded && self.options.discoverHistory === true && !self.canReviewProjects() && self.canStartDiscovery()) self.discoverHistory();
+    });
   };
 
   DiscoveryDialog.prototype.isBusy = function () {
@@ -1018,6 +1021,10 @@
     return this.runAction('chooseRoots', {}, { newOperation: true });
   };
 
+  DiscoveryDialog.prototype.discoverHistory = function () {
+    return this.runAction('discoverHistory', {});
+  };
+
   DiscoveryDialog.prototype.importProfile = function () { return this.runAction('import', {}); };
 
   DiscoveryDialog.prototype.canReviewProjects = function () {
@@ -1062,11 +1069,7 @@
     for (var i = 0; i < preview.projects.length; i++) {
       var project = preview.projects[i];
       if (!project || !project.id) continue;
-      var hasExistingProject = Array.isArray(project.existingProjects) && project.existingProjects.length > 0;
-      if (hasExistingProject || project.status === 'existing') continue;
-      var readyRoots = (Array.isArray(project.roots) ? project.roots : []).filter(function (row) {
-        return row && row.path && row.status !== 'changed' && !(Array.isArray(row.existingProjects) && row.existingProjects.length > 0);
-      });
+      var readyRoots = readyNewRoots(project);
       if (!readyRoots.length) continue;
       var draft = choiceFor(this, project.id);
       if (draft.paths.size > 0) {
@@ -1103,6 +1106,11 @@
     }
   };
 
+  function readyNewRoots(project) {
+    if (project.status === 'existing' || project.existingProjects?.length) return [];
+    return (project.roots || []).filter(function (row) { return row?.path && row.status !== 'changed' && !row.existingProjects?.length; });
+  }
+
   DiscoveryDialog.prototype.loadProjectPreview = function (retry) {
     var self = this;
     if (this.closed || this.isBusy() || !this.canReviewProjects() || !currentWorkspaceMatches(this.options) ||
@@ -1133,7 +1141,7 @@
 
   function choiceFor(dialog, projectId) {
     if (!dialog.projectImportDraft.has(projectId)) {
-      dialog.projectImportDraft.set(projectId, { paths: new Set(), targetId: '', botChoice: '' });
+      dialog.projectImportDraft.set(projectId, { paths: new Set(), targetId: '', botChoice: '', profileOpen: false });
     }
     return dialog.projectImportDraft.get(projectId);
   }
@@ -1183,10 +1191,18 @@
     return existing.some(function (dest) { return destinationHasBotRef(dest, botRefId); });
   }
 
-  function projectImportBotChoice(destination, draft, bots, defaultBotRefId) {
+  function projectImportBotChoice(project, destination, draft, bots, defaultBotRefId) {
     var available = function (id) { return bots.some(function (bot) { return bot.ref.id === id; }); };
     if (draft.botChoice === createProjectBot || draft.botChoice === importProjectOnly) return draft.botChoice;
+    if (draft.botChoice === createRecommendedBot) return project.recommendedBotProfile ? createRecommendedBot : '';
     if (draft.botChoice) return available(draft.botChoice) ? draft.botChoice : '';
+    if (!destination && project.recommendedBotProfile) {
+      var recommendation = project.recommendedBot;
+      var recommendedId = recommendation?.botRef?.id;
+      if (recommendedId && available(recommendedId)) return recommendedId;
+      if (defaultBotRefId && available(defaultBotRefId)) return defaultBotRefId;
+      return importProjectOnly;
+    }
     if (defaultBotRefId && available(defaultBotRefId) && !destinationHasBotRef(destination, defaultBotRefId)) {
       return defaultBotRefId;
     }
@@ -1222,7 +1238,7 @@
       var entry = { projectId: project.id, rootPaths: selected.map(function (row) { return row.path; }) };
       if (targets.needsChoice) entry.existingProjectId = destination?.id || null;
       if (destination) destinations.set(project.id, destination.id);
-      var botChoice = projectImportBotChoice(destination, draft, this.projectPreview.bots || [], resolveDefaultBotRefId(this, this.projectPreview.bots || []));
+      var botChoice = projectImportBotChoice(project, destination, draft, this.projectPreview.bots || [], resolveDefaultBotRefId(this, this.projectPreview.bots || []));
       if (!botChoice) {
         this.clearActionError();
         this.clearStateError();
@@ -1233,7 +1249,8 @@
         })?.focus();
         return Promise.resolve(false);
       }
-      if (botChoice === createProjectBot) entry.createBot = true;
+      if (botChoice === createRecommendedBot) Object.assign(entry, { createBot: true, useRecommendedProfile: true });
+      else if (botChoice === createProjectBot) entry.createBot = true;
       else if (botChoice !== importProjectOnly) entry.botRef = { type: 'BotInstanceRef', id: botChoice };
       entries.push(entry);
     }
@@ -1272,7 +1289,8 @@
         if (!entry.createBot && !entry.botRef) return !project.botRef && !project.botId && !project.botCreated;
         return project.botRef?.type === 'BotInstanceRef' && !!project.botRef.id && !!project.botId &&
           typeof project.botName === 'string' && !!project.botName.trim() && typeof project.botCreated === 'boolean' &&
-          (!entry.botRef || project.botRef.id === entry.botRef.id && !project.botCreated);
+          (!entry.botRef || project.botRef.id === entry.botRef.id && !project.botCreated) &&
+          (!entry.useRecommendedProfile || typeof project.botProfileApplied === 'boolean');
       });
       if (result.scanId !== scanId || result.operationId !== requestId || !valid) {
         throw new Error(tr('导入回执与勾选的工程不一致。', 'The import receipt did not match the selected projects.'));
@@ -1440,6 +1458,11 @@
       rootSection.appendChild(rootList);
     }
     var rootActions = el('div', 'owld-root-actions');
+    var findHistory = button(this.localAction === 'discoverHistory' ? tr('正在查找历史工程…', 'Finding recent projects…')
+      : tr('查找历史工程', 'Find projects in history'), 'owld-secondary', function () { self.discoverHistory(); });
+    findHistory.dataset.owldAction = 'discover-history';
+    findHistory.disabled = busy || !this.canStartDiscovery();
+    rootActions.appendChild(findHistory);
     var choose = button(busy ? tr('正在处理…', 'Working…') : tr('选择目录…', 'Choose folders…'), 'owld-secondary', function () { self.chooseRoots(); });
     choose.dataset.owldAction = 'choose-roots';
     choose.dataset.owldFocusKey = 'settings-choose-roots';
@@ -1559,6 +1582,11 @@
       agents.appendChild(refreshAgents);
     }
 
+    if (this.localAction === 'discoverHistory') {
+      var historyProgress = el('p', 'owld-help', tr('正在从已连接的历史查找工程…', 'Finding projects in connected histories…'));
+      historyProgress.setAttribute('role', 'status');
+      this.content.appendChild(historyProgress);
+    }
     if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
     if (this.canReviewProjects()) this.renderProjectImport(this.content);
     if (!(this.canReviewProjects() && this.projectPreview) && (this.overviewError || (this.overviewReceipt && this.overviewReceipt.url))) {
@@ -1599,7 +1627,7 @@
     if (this.draftProposal) this.renderProposal(this.content);
 
     var statusText = this.statusMessage();
-    var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects', 'openOverviewWeb'].indexOf(this.localAction) >= 0);
+    var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['discoverHistory', 'scan', 'analyze', 'apply', 'importProjects', 'openOverviewWeb'].indexOf(this.localAction) >= 0);
     this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.overviewError || this.stateError)) || !busy && !this.projectImportReceipt && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     if (this.statusDetailsMount) {
@@ -1677,8 +1705,8 @@
     })) {
       var selectedProjectCount = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; }).length;
       var importProjectsLabel = selectedProjectCount > 0
-        ? tr('一键导入所选工程 (' + selectedProjectCount + ')', 'Import selected projects (' + selectedProjectCount + ')')
-        : tr('一键导入所选工程', 'Import selected projects');
+        ? tr('导入所选工程 (' + selectedProjectCount + ')', 'Import selected projects (' + selectedProjectCount + ')')
+        : tr('导入所选工程', 'Import selected projects');
       var importProjectsButton = button(importProjectsLabel, 'owld-primary owld-import-cta-footer');
       importProjectsButton.type = 'submit';
       importProjectsButton.setAttribute('form', projectImportFormId);
@@ -1851,6 +1879,32 @@
     return { field: field, select: select };
   }
 
+  function renderRecommendedBotProfile(project, choice, selected) {
+    var profile = project.recommendedBotProfile;
+    var roles = {
+      software: tr('软件工程助手', 'Software project assistant'),
+      content: tr('内容项目助手', 'Content project assistant'),
+      general: tr('工程助手', 'Project assistant')
+    };
+    var details = el('details', 'owld-recommended-profile');
+    details.dataset.owldRecommendedProfile = project.id;
+    details.open = choice.profileOpen;
+    var summary = el('summary', '', tr('推荐 Bot Profile · ', 'Recommended Bot Profile · ') + (roles[profile.role] || roles.general));
+    summary.dataset.owldFocusKey = 'profile-' + project.id;
+    summary.appendChild(el('span', 'owld-profile-executor', tr('Auto 路由', 'Auto routing')));
+    var settings = el('dl');
+    settings.append(el('dt', '', tr('名称', 'Name')), el('dd', '', profile.name),
+      el('dt', '', tr('执行器', 'Executor')), el('dd', '', tr('Auto 智能路由', 'Auto routing')),
+      el('dt', '', tr('职责', 'Instructions')), el('dd', '', profile.persona));
+    details.append(summary, settings);
+    if (selected) summary.appendChild(el('span', 'owld-profile-selected', tr('已选', 'Selected')));
+    details.addEventListener('toggle', function () {
+      choice.profileOpen = details.open;
+      if (details.open && details.contains(root.document.activeElement)) details.scrollIntoView({ block: 'nearest' });
+    });
+    return details;
+  }
+
   DiscoveryDialog.prototype.renderProjectImport = function (host) {
     var self = this;
     var section = el('section', 'owld-section owld-project-import');
@@ -1950,7 +2004,6 @@
     webBtn.dataset.owldAction = 'open-overview-web';
     webBtn.disabled = busy;
     toolsBar.appendChild(webBtn);
-    section.appendChild(toolsBar);
 
     if (this.overviewError) {
       section.appendChild(el('p', 'owld-coverage-note', this.overviewError));
@@ -1972,17 +2025,20 @@
     var selectedChoices = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; });
     var count = selectedChoices.reduce(function (sum, row) { return sum + row.paths.size; }, 0);
     var selectedProjectCount = selectedChoices.length;
-    section.classList.toggle('has-ready-selection', selectedProjectCount > 0);
+    var unimportedReady = sortedProjects.filter(function (project) { return readyNewRoots(project).length > 0; });
+    var newCount = unimportedReady.length;
+    heading.textContent = newCount === 0 ? tr('没有新的可导入工程', 'No new projects to import')
+      : tr('发现 ' + newCount + ' 个可导入工程', newCount === 1 ? '1 project available to import' : newCount + ' projects available to import');
+    heading.dataset.owldImportableCount = String(newCount);
     var countText = count
       ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedProjectCount + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedProjectCount + (selectedProjectCount === 1 ? ' project.' : ' projects.'))
       : tr('尚未选择工作树。', 'No worktrees selected yet.');
-    var ctaBanner = el('div', 'owld-import-cta-banner' + (selectedProjectCount > 0 ? ' is-ready' : ''));
+    var ctaBanner = el('div', 'owld-import-cta-banner');
     var ctaCopy = el('div', 'owld-import-cta-copy');
     var selectionCount = el('p', 'owld-selection-count', countText);
     selectionCount.setAttribute('role', 'status');
     selectionCount.setAttribute('aria-live', 'polite');
     ctaCopy.appendChild(selectionCount);
-    ctaCopy.appendChild(el('p', 'owld-help', tr('勾选工作树，再为对应工程新建或关联 BOT。新建的 BOT 会出现在左侧。', 'Select worktrees and create or link a BOT for each project. New BOTs appear in the sidebar.')));
     ctaBanner.appendChild(ctaCopy);
     var dialogRef = this;
     var defaultBotRefId = resolveDefaultBotRefId(dialogRef, preview.bots || []);
@@ -2007,24 +2063,14 @@
       selectUnboundBtn.dataset.owldImportSelectUnbound = 'true';
       ctaActions.appendChild(selectUnboundBtn);
     }
-    var unimportedReady = (preview.projects || []).filter(function (proj) {
-      var hasExisting = Array.isArray(proj.existingProjects) && proj.existingProjects.length > 0;
-      return !hasExisting && proj.status !== 'existing' && (proj.roots || []).some(function (r) {
-        return r && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0);
-      });
-    });
     if (unimportedReady.length && unimportedReady.some(function (proj) {
       var d = choiceFor(self, proj.id);
-      return (proj.roots || []).some(function (r) {
-        return r && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0) && !d.paths.has(r.path);
-      });
+      return readyNewRoots(proj).some(function (r) { return !d.paths.has(r.path); });
     })) {
       var selectNewBtn = button(tr('全选未导入工程', 'Select all new'), 'owld-link owld-import-quick-link', function () {
         unimportedReady.forEach(function (proj) {
           var d = choiceFor(self, proj.id);
-          (proj.roots || []).forEach(function (r) {
-            if (r && r.path && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0)) d.paths.add(r.path);
-          });
+          readyNewRoots(proj).forEach(function (r) { d.paths.add(r.path); });
         });
         self.clearProjectImportError();
         self.render();
@@ -2043,17 +2089,8 @@
       clearBtn.dataset.owldImportClearAll = 'true';
       ctaActions.appendChild(clearBtn);
     }
-    var inlineImportLabel = selectedProjectCount > 0
-      ? tr('一键导入所选工程 (' + selectedProjectCount + ')', 'Import selected projects (' + selectedProjectCount + ')')
-      : tr('一键导入所选工程', 'Import selected projects');
-    var inlineImportBtn = button(inlineImportLabel, 'owld-primary owld-import-cta-btn', function () {
-      self.importProjects();
-    });
-    inlineImportBtn.dataset.owldImportCta = 'true';
-    inlineImportBtn.disabled = busy || !selectedProjectCount;
-    ctaActions.appendChild(inlineImportBtn);
     ctaBanner.appendChild(ctaActions);
-    form.appendChild(ctaBanner);
+    form.append(ctaBanner, toolsBar);
     var relationNotes = new Map();
     (preview.relations || []).forEach(function (relation) {
       var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;
@@ -2096,7 +2133,7 @@
       }
       var excerpt = project.summary && (project.summary.readmeExcerpt || project.summary.packageDescription);
       if (excerpt) fieldset.appendChild(el('p', 'owld-help owld-project-digest', excerpt));
-      if (project.recommendedBot && project.recommendedBot.reason && project.recommendedBot.botName) {
+      if (project.recommendedBot && project.recommendedBot.reason && project.recommendedBot.botName && project.recommendedBot.matchKind !== 'current') {
         fieldset.appendChild(el('p', 'owld-help owld-recommend-hint',
           tr('推荐交接 BOT · ', 'Suggested BOT · ') + project.recommendedBot.botName + '（' + project.recommendedBot.reason + '）'));
       }
@@ -2167,13 +2204,24 @@
         }
         var destination = projectImportDestination(target, choice);
         if (destination !== undefined) {
+          var availableChoices = project.recommendedBotProfile ? [{ id: createRecommendedBot,
+            name: tr('用推荐配置新建 BOT', 'Create BOT with recommended profile') }].concat(botChoices) : botChoices;
           var botField = importSelect(tr('工程 BOT', 'Project BOT'), projectImportFormId + '-bot-' + projectIndex,
-            tr('请选择 BOT', 'Choose a BOT'), botChoices);
+            tr('请选择 BOT', 'Choose a BOT'), availableChoices);
           botField.select.dataset.owldImportBot = project.id;
           botField.select.required = true;
-          botField.select.value = projectImportBotChoice(destination, choice, bots, resolveDefaultBotRefId(this, bots));
-          botField.select.addEventListener('change', function () { choice.botChoice = botField.select.value; });
+          botField.select.value = projectImportBotChoice(project, destination, choice, bots, defaultBotRefId);
+          botField.select.addEventListener('change', function () {
+            choice.botChoice = botField.select.value;
+            if (choice.botChoice === createRecommendedBot) choice.profileOpen = true;
+            self.clearProjectImportError();
+            self.render();
+            if (choice.botChoice === createRecommendedBot) {
+              self.content.querySelector('[data-owld-recommended-profile="' + project.id + '"]')?.scrollIntoView({ block: 'nearest' });
+            }
+          });
           fieldset.appendChild(botField.field);
+          if (project.recommendedBotProfile) fieldset.appendChild(renderRecommendedBotProfile(project, choice, botField.select.value === createRecommendedBot));
         }
       }
       var row = el('li');
@@ -2201,6 +2249,9 @@
       row.appendChild(el('span', '', project.botRef
         ? (project.botCreated ? tr('已新建 BOT · ', 'BOT created · ') : tr('已关联 BOT · ', 'BOT linked · ')) + project.botName
         : tr('本次仅导入工程', 'Project imported only')));
+      if (typeof project.botProfileApplied === 'boolean') row.appendChild(el('span', '', project.botProfileApplied
+        ? tr('已使用推荐 Bot Profile', 'Recommended Bot Profile applied')
+        : tr('已关联此工程之前创建的 BOT，沿用它目前的设置。', 'Linked the BOT previously created for this project with its current settings.')));
       project.roots.forEach(function (item) {
         var pathNode = el('span', '', item.path);
         pathNode.title = item.path || '';

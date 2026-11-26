@@ -7164,19 +7164,22 @@ function fillBubble(node, text, bits){
 
 var HINT_MARK = '<div class="hint-mark">' + window.OpenBotBrand.svg('blue') + '</div>';
 
-function hintHTML(title, sub, chips, action){
+function hintHTML(title, sub, chips, action, showProjectImport){
   var tail = '';
   if (chips && chips.length){
     tail = '<div class="hint-chips">' + chips.map(function(c){
       return '<button class="chip" data-prompt="' + esc(c) + '">' + esc(c) + '</button>';
     }).join('') + '</div>';
   }
+  var actions = '';
   if (action === 'setup'){
     var configureTools = state.orgMinimal === true && botLive(activeBot());
-    tail += '<div class="hint-chips"><button class="hint-action" data-action="'+(configureTools?'tools':'setup')+'">'+(configureTools?tr("主 Bot 设置", "Main Bot settings"):tr("接入模型", "Connect model"))+'</button></div>';
+    actions += '<button class="hint-action" data-action="'+(configureTools?'tools':'setup')+'">'+(configureTools?tr("主 Bot 设置", "Main Bot settings"):tr("接入模型", "Connect model"))+'</button>';
   } else if (action === 'setup-api'){
-    tail += ("<div class=\"hint-chips\"><button class=\"hint-action\" data-action=\"api\">" + tr("配置 API 主脑", "Set up API Main Bot") + "</button></div>");
+    actions += '<button class="hint-action" data-action="api">' + tr("配置 API 主脑", "Set up API Main Bot") + '</button>';
   }
+  if (showProjectImport) actions += '<button class="hint-action" data-action="import-projects">' + tr("导入已有工程", "Import existing projects") + '</button>';
+  if (actions) tail += '<div class="hint-chips">' + actions + '</div>';
   var hintBot=activeBot();
   var hintCharacter=hintBot && window.OpenBotAvatars ? '<div class="hint-character">'+window.OpenBotAvatars.markup(hintBot.avatar,safeColor(hintBot.color),avatarOptsForBot(hintBot,{size:'companion'}))+'</div>' : HINT_MARK;
   return '<div class="chat-hint">' + hintCharacter
@@ -7199,6 +7202,7 @@ function bindHintChips(){
   Array.prototype.forEach.call(document.querySelectorAll('#messages .hint-action'), function(el){
     el.addEventListener('click', function(){
       if (el.dataset.action === 'agent') openAgents();
+      else if (el.dataset.action === 'import-projects') window.OpenBotUnifiedWorkspace?.openLocalDiscovery({ discoverHistory: true });
       else if (el.dataset.action === 'tools'){
         state.configOpen = true;
         renderAll();
@@ -7555,6 +7559,7 @@ function renderChat(){
   window.OpenBotChatLayout.beforeChatRender(b);
   if (!b.messages.length){
     var tg = tgStatus(b);
+    var showProjectImport = b.id === state.primaryBotId && unifiedWorkspaceScope().spaceId === 'personal';
     if (tg.chats){
       box.innerHTML = hintHTML(tr("桌面端这里还没有对话", "No conversations on this device yet"),
         tr("这个机器人的 ", "This Bot has ") + tg.chats + tr(" 个 Telegram 会话在 Telegram 里，人设与记忆与这边共用", " Telegram chats in Telegram. Persona and memory are shared here."), []);
@@ -7577,13 +7582,13 @@ function renderChat(){
           ? tr("当前可对话规划；开启主 bot 工具后，才能授权它派单给执行 Bot。", "Chat and plan now. Enable Main Bot tools to approve delegation to worker Bots.")
           : tr("当前可先配置主 bot。接入模型后可对话规划，开启主 bot 工具后才能授权派单给执行 Bot。", "Set up the Main Bot first. Connect a model to chat and plan, then enable its tools to approve delegation.");
       }
-      box.innerHTML = hintHTML(modeTitle, modeSub, [], modeAction);
+      box.innerHTML = hintHTML(modeTitle, modeSub, [], modeAction, showProjectImport);
       bindHintChips();
     } else {
       box.innerHTML = botLive(b)
         ? hintHTML(tr("还没有对话", "No conversations yet"), tr("发一句话开始使用这个机器人", "Send a message to start using this Bot"),
-          [tr("你是谁？", "Who are you?"), tr("帮我写一段开场白", "Help me write an introduction"), tr("这个 bot 的记忆里有什么", "What's in this Bot's memory?")])
-        : hintHTML(tr("开始使用 Bot Studio", "Get started with Bot Studio"), tr("先接入模型，或绑定本机智能体，即可开始对话。", "Connect a model or bind a local agent to start chatting."), [], 'setup');
+          [tr("你是谁？", "Who are you?"), tr("帮我写一段开场白", "Help me write an introduction"), tr("这个 bot 的记忆里有什么", "What's in this Bot's memory?")], null, showProjectImport)
+        : hintHTML(tr("开始使用 Bot Studio", "Get started with Bot Studio"), tr("接入模型或绑定本机智能体后即可开始对话。", "Connect a model or a local agent to start chatting."), [], 'setup', showProjectImport);
       bindHintChips();
     }
     appendToolUi(b);

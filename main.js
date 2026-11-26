@@ -6165,27 +6165,54 @@ async function getLocalDiscoveryHost() {
     getInsights: () => { try { return getLocalSessionInsights().read(); } catch (_) { return null; } },
     deliverHandoff: deliverProjectHandoff,
     agentAccess: connections.managed() ? () => connections.snapshot() : null,
-    agentHistoryReader: async ({ scope: readerScope, signal }) => {
-      if (signal?.aborted || !readerScope || readerScope.spaceId !== 'personal' || connections.managed()) return [];
+    agentHistoryReader: async ({ scope: readerScope, signal, explicitHistory = false }) => {
+      if (signal?.aborted || !readerScope || readerScope.spaceId !== 'personal') return [];
+      const managed = connections.managed();
+      if (managed && !explicitHistory) return [];
       if (typeof workspace.agentHistoryService !== 'function') return [];
+      const access = managed ? connections.snapshot() : null;
+      const grants = new Map((access?.connections || []).filter(row => row.available && access.homes.some(home => home.path === row.path))
+        .map(row => [row.sourceId, row]));
+      if (managed && !grants.size) return [];
+      const checkGrant = sourceId => {
+        if (!managed) return true;
+        const grant = grants.get(sourceId);
+        const home = access.homes.find(row => row.path === grant?.path);
+        if (!grant || !home || connections.snapshot().revision !== access.revision) return false;
+        return connections.currentGrant(sourceId, home.path, home.identity).id === grant.id;
+      };
       const out = [];
+      const seenRoots = new Set();
+      const addHistoryRoot = (canonicalPath, sourceId) => {
+        if (seenRoots.size >= 256 || typeof canonicalPath !== 'string' || !path.isAbsolute(canonicalPath) || seenRoots.has(canonicalPath)) return;
+        seenRoots.add(canonicalPath);
+        out.push({ canonicalPath, sourceId });
+      };
       const historySvc = workspace.agentHistoryService('personal');
-      const sourcesRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'sources' });
+      const sourceScope = { spaceId: 'personal', scopeRevision: readerScope.scopeRevision };
+      const sourcesRes = await historySvc.read({ ...sourceScope, action: 'sources' });
       const sources = Array.isArray(sourcesRes?.sources) ? sourcesRes.sources : [];
       for (const src of sources) {
-        if (signal?.aborted) break;
-        if (!src || !['available', 'partial'].includes(src.status) || !src.capabilities?.browse) continue;
+        if (signal?.aborted || (explicitHistory && seenRoots.size >= 256)) break;
+        if (!src || !['available', 'partial'].includes(src.status) || !src.capabilities?.browse || !checkGrant(src.id)) continue;
         try {
-          const projRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'projects', sourceId: src.id });
+          const projRes = await historySvc.read({ ...sourceScope, action: 'projects', sourceId: src.id });
+          if (managed && (projRes?.source?.id !== src.id || !checkGrant(src.id))) continue;
           const projects = Array.isArray(projRes?.projects) ? projRes.projects : [];
           for (const proj of projects) {
-            if (signal?.aborted) break;
+            if (signal?.aborted || (explicitHistory && seenRoots.size >= 256)) break;
+            if (explicitHistory) {
+              if (managed && proj.sourceId !== src.id) continue;
+              const roots = Array.isArray(proj.roots) && proj.roots.length ? proj.roots : [proj.cwd];
+              roots.slice(0, 32).forEach(root => addHistoryRoot(root, src.id));
+              continue;
+            }
             const rootPath = Array.isArray(proj.roots) && proj.roots[0] ? proj.roots[0] : (proj.cwd || '');
             if (!rootPath || !path.isAbsolute(rootPath)) continue;
             let lastActiveAt = Date.parse(proj.lastActivityAt || proj.updatedAt || 0) || 0;
             if (!lastActiveAt) {
               try {
-                const threadsRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'threads', sourceId: src.id, projectId: proj.id, limit: 1 });
+                const threadsRes = await historySvc.read({ ...sourceScope, action: 'threads', sourceId: src.id, projectId: proj.id, limit: 1 });
                 const latestThread = Array.isArray(threadsRes?.items) ? threadsRes.items[0] : null;
                 if (latestThread) lastActiveAt = Date.parse(latestThread.updatedAt || latestThread.createdAt || 0) || 0;
               } catch (_) {}
@@ -6200,9 +6227,17 @@ async function getLocalDiscoveryHost() {
               threadCount: Number(proj.threadCount) || 0
             });
           }
+          if (explicitHistory && src.sourceType === 'codex' && !signal?.aborted && seenRoots.size < 256) {
+            // CLI conversations can have a working directory without a registered project.
+            const unassigned = await historySvc.read({ ...sourceScope, action: 'threads', sourceId: src.id, limit: 64 });
+            if (!checkGrant(src.id)) continue;
+            for (const thread of unassigned?.items || []) {
+              if (thread.sourceId === src.id) addHistoryRoot(thread.cwd, src.id);
+            }
+          }
         } catch (_) {}
       }
-      return out;
+      return managed ? out.filter(row => checkGrant(row.sourceId)) : out;
     },
     onBackgroundUpdated: payload => {
       sendWorkbench('local-discovery:updated', payload);
@@ -6218,20 +6253,43 @@ async function getLocalDiscoveryHost() {
         signal:AbortSignal.any([signal,AbortSignal.timeout(180000)]),beforeModel:()=>authorize(scope)}));
       return result.text;
     },apply:input=>application.apply(input),
-    createProjectBot: async ({ projectId, name, guard }) => {
+    createProjectBot: async ({ projectId, name, guard, recommendedProfile }) => {
       guard();
       const requestId = 'project_bot_' + crypto.createHash('sha256').update(projectId).digest('hex');
-      const prior = currentState.bots.find(bot => bot.creationRequest?.id === requestId);
+      const findPrior = () => currentState.bots.find(bot => bot.creationRequest?.id === requestId);
+      const prior = findPrior();
       const label = name.trim().slice(0, 36).toWellFormed() || '工程';
-      const result = prior ? { ok: true, botId: prior.id, reused: true }
-        : await botCreation.create({ requestId, name: label + ' BOT', executorId: 'auto',
-          persona: '负责已关联的工程。先查看对应工作树、原会话和正在进行的工作，再按用户指示继续。' }, guard);
+      let result;
+      let profileConflict = false;
+      if (prior && !recommendedProfile) {
+        result = { ok: true, botId: prior.id, reused: true };
+      } else {
+        const request = recommendedProfile
+          ? { requestId, name: recommendedProfile.name, executorId: recommendedProfile.executorId, persona: recommendedProfile.persona }
+          : { requestId, name: label + ' BOT', executorId: 'auto',
+            persona: '负责已关联的工程。先查看对应工作树、原会话和正在进行的工作，再按用户指示继续。' };
+        try {
+          result = await botCreation.create(request, guard);
+        } catch (error) {
+          if (!recommendedProfile || error.code !== 'BOT_CREATION_REQUEST_CONFLICT') throw error;
+          const existing = findPrior();
+          if (!existing) throw error;
+          // Reuse the project BOT without overwriting a prior setup or creating a duplicate.
+          profileConflict = true;
+          result = { ok: true, botId: existing.id, reused: true };
+        }
+      }
       guard();
-      if (result?.ok !== true || botById(result.botId)?.creationRequest?.id !== requestId) {
+      const saved = result?.ok === true && botById(result.botId);
+      if (!saved || saved.creationRequest?.id !== requestId) {
         throw Object.assign(new Error('工程 BOT 未保存，请重试。'), { code: 'DPI_BOT_CREATE_FAILED' });
       }
       sendWorkbench('state:changed', currentState);
-      return { ok: true, botId: result.botId, reused: result.reused === true };
+      const botProfileApplied = recommendedProfile && !profileConflict && saved.name === recommendedProfile.name &&
+        saved.persona === recommendedProfile.persona && saved.model === 'auto' &&
+        saved.routingPolicy?.harnessMode === 'auto' && saved.routingPolicy.modelMode === 'auto';
+      return { ok: true, botId: result.botId, reused: result.reused === true,
+        ...(recommendedProfile ? { botProfileApplied } : {}) };
     } });
   return localDiscoveryHost;
 }
@@ -14333,6 +14391,11 @@ function registerIpc() {
         if (connecting) connections.connectCodex(candidate.path, candidate.identity);
         else connections.revoke(candidate.id);
         return host.state(scope);
+      }
+      if (action === 'discoverHistory') {
+        const workspace = await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return await host.discoverHistory(scope, workspace, assertExecutionOpen);
       }
       if (action === 'previewProjects' || action === 'importProjects') {
         const workspace = await getUnifiedWorkspaceService();

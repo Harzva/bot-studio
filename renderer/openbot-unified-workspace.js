@@ -5512,12 +5512,14 @@
       var customOnProjectImported = typeof discoveryOptions.onProjectImported === 'function' ? discoveryOptions.onProjectImported : null;
       var customOnProjectsImported = typeof discoveryOptions.onProjectsImported === 'function' ? discoveryOptions.onProjectsImported : null;
       var activeLegacy = typeof getLegacyState === 'function' ? (getLegacyState() || {}) : {};
-      var fallbackBotId = String(discoveryOptions.defaultBotId || discoveryOptions.botId || activeLegacy.activeBotId || activeLegacy.botId || '').trim();
+      var discoverHistory = discoveryOptions.discoverHistory === true;
+      var fallbackBotId = String(discoveryOptions.defaultBotId || discoveryOptions.botId || (!discoverHistory && (activeLegacy.activeBotId || activeLegacy.botId)) || '').trim();
       var dialog = module.open({
         scope: currentScope,
         projects: snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [],
         bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
         defaultBotId: fallbackBotId || undefined,
+        discoverHistory: discoverHistory,
         stayInPlace: stayInPlace,
         getCurrentScope: getCurrentScope,
         onAgentConnectionsChanged: function () {

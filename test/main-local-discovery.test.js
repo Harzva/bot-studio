@@ -55,6 +55,51 @@ test('discovery wiring constructs only a local text-only DSH Flash actor with th
   const run=f.observed.runs[0];assert.equal(run.bot.id,actor.id);assert.equal(run.scope.botId,actor.id);assert.equal(run.scope.orgSpaceId,null);assert.equal(run.scope.mode,'private');assert.match(run.scope.conversationId,/^meta-profile-/);assert.equal(run.messages,messages);controller.abort();assert.equal(run.signal.aborted,true);
   assert.deepEqual(Array.from(host.agentHomes),[]);assert.ok(f.observed.selections.includes('personal'));
 });
+
+test('managed Vault history discovery reads only the connected Codex source when explicitly requested', async () => {
+  const f = fixture();
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const connected = { id: 'grant', sourceId: 'connected', path: '/owned/codex', available: true };
+  const home = { path: connected.path, identity: '1:2' };
+  let revision = 1;
+  let revokeOnProjects = false;
+  const requests = [];
+  f.context.getVaultAgentConnections = () => ({
+    managed: () => true,
+    snapshot: () => ({ revision, homes: [home], connections: [connected] }),
+    currentGrant: (sourceId, homePath, identity) => {
+      assert.deepEqual([sourceId, homePath, identity], [connected.sourceId, home.path, home.identity]);
+      return connected;
+    },
+  });
+  f.workspace.agentHistoryService = spaceId => {
+    assert.equal(spaceId, 'personal');
+    return { read: async request => {
+      requests.push(request);
+      assert.equal(request.scopeRevision, scope.scopeRevision);
+      if (request.action === 'sources') return { sources: [connected.sourceId, 'unconnected'].map(id => ({ id, sourceType: 'codex', status: 'available', capabilities: { browse: true } })) };
+      assert.equal(request.sourceId, connected.sourceId);
+      if (request.action === 'projects') {
+        if (revokeOnProjects) revision++;
+        return { source: { id: connected.sourceId }, projects: [
+          { sourceId: connected.sourceId, roots: ['/owned/project', '/owned/project/worktree'] },
+          { sourceId: 'unconnected', roots: ['/private/other'] },
+        ] };
+      }
+      return { items: [{ sourceId: connected.sourceId, cwd: '/owned/cli' }, { sourceId: 'unconnected', cwd: '/private/other' }] };
+    } };
+  };
+  const host = await f.context.getLocalDiscoveryHost();
+  assert.equal((await host.agentHistoryReader({ scope })).length, 0);
+  assert.equal(requests.length, 0);
+  const discovered = await host.agentHistoryReader({ scope, explicitHistory: true });
+  assert.deepEqual(Array.from(discovered, row => row.canonicalPath), ['/owned/project', '/owned/project/worktree', '/owned/cli']);
+  assert.deepEqual(requests.map(row => row.action), ['sources', 'projects', 'threads']);
+  revokeOnProjects = true;
+  requests.length = 0;
+  assert.equal((await host.agentHistoryReader({ scope, explicitHistory: true })).length, 0);
+  assert.deepEqual(requests.map(row => row.action), ['sources', 'projects']);
+});
 test('model absence fails before DSH dispatch rather than selecting another provider or model',async()=>{
   const f=fixture({defaults:{apiKey:'OTHER_KEY',model:'other-model'}});const host=await f.context.getLocalDiscoveryHost();await assert.rejects(host.analyze({messages:[],signal:new AbortController().signal,scope:{spaceId:'personal',scopeRevision:1}}),error=>error.code==='DISCOVERY_MODEL_REQUIRED');assert.equal(f.observed.runs.length,0);
 });
@@ -94,8 +139,47 @@ test('personal import creates a saved roster BOT without model credentials and r
   assert.equal(f.observed.events[0].channel, 'state:changed');
   assert.ok(f.observed.events[0].payload.bots.some(bot => bot.id === 'new'));
 });
+test('recommended project profile is persisted and reused only with an honest settings receipt', async () => {
+  const f = fixture();
+  const { BotCreationService } = require('../src/bot-creation-service');
+  const creation = new BotCreationService({
+    getState: () => f.context.currentState,
+    commitState: next => { f.context.currentState = next; return { ok: true }; },
+    executorCatalog: { preflight: async ({ executorId, model }) => ({ id: executorId, model, agent: null, harness: 'dsh', transport: null }) },
+  });
+  f.context.botCreation.create = (input, guard) => creation.create(structuredClone(input), guard);
+  const host = await f.context.getLocalDiscoveryHost();
+  const profile = { name: 'Example BOT', executorId: 'auto', persona: 'Use the selected project worktree.', role: 'software' };
+  const input = { projectId: 'recommended', name: 'Example', guard: () => {}, recommendedProfile: profile };
+  const created = await host.createProjectBot(input);
+  const saved = f.context.botById(created.botId);
+  assert.equal(created.reused, false);
+  assert.equal(created.botProfileApplied, true);
+  assert.equal(saved.name, profile.name);
+  assert.equal(saved.persona, profile.persona);
+  assert.equal(saved.model, 'auto');
+  assert.equal(saved.toolsEnabled, false);
+  assert.equal(saved.supervisionEnabled, false);
+  const retry = await host.createProjectBot(input);
+  assert.equal(retry.botId, created.botId);
+  assert.equal(retry.botProfileApplied, true);
+  assert.equal(retry.reused, true);
+  saved.persona = 'Owner updated the settings.';
+  assert.equal((await host.createProjectBot(input)).botProfileApplied, false);
+  assert.equal(f.context.botById(created.botId).persona, saved.persona);
+
+  const legacyInput = { projectId: 'legacy', name: 'Example', guard: input.guard };
+  const legacy = await host.createProjectBot(legacyInput);
+  const original = structuredClone(f.context.botById(legacy.botId));
+  const retained = await host.createProjectBot({ ...legacyInput, recommendedProfile: profile });
+  assert.equal(retained.botId, legacy.botId);
+  assert.equal(retained.reused, true);
+  assert.equal(retained.botProfileApplied, false);
+  assert.deepEqual(f.context.botById(legacy.botId), original);
+  assert.equal(f.context.currentState.bots.length, 2);
+});
 test('profile import idle check is false while local discovery has a live job',()=>{
-  const context={cliBridgeHost:()=>({isBusy:()=>false}),executionClosing:false,desktopPluginHost:null,multiCodexHomeManager:null,marketFleetService:null,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,browserRecordingHost:null,gameSpaceService:null,gameMarket:null,localDiscoveryHost:{job:Promise.resolve()},projectWatchDesktop:null,projectCollaborationHost:null,magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
+  const context={cliBridgeHost:()=>({isBusy:()=>false}),executionClosing:false,desktopPluginHost:null,multiCodexHomeManager:null,marketFleetService:null,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,browserRecordingHost:null,optionalRuntimePackManager:null,gameSpaceService:null,gameMarket:null,localDiscoveryHost:{job:Promise.resolve()},projectWatchDesktop:null,projectCollaborationHost:null,magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,weixinClawbotManager:null,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
   vm.createContext(context);vm.runInContext(extract('function profileIdle(','function profileRevision()'),context);assert.equal(context.profileIdle(),false);context.localDiscoveryHost.job=null;assert.equal(context.profileIdle(),true);context.projectWatchDesktop={isBusy:()=>true};assert.equal(context.profileIdle(),false);context.projectWatchDesktop={isBusy:()=>false};assert.equal(context.profileIdle(),true);
 });
 test('project chat selects an available local API DSH Flash bot and rejects CLI, remote, hidden and other-model alternatives',async()=>{

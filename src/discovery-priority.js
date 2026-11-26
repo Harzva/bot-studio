@@ -1080,6 +1080,7 @@ function pickRecommendedBot(project, bots, rawBots = [], defaultBotId = '') {
           botRef: matched.ref,
           botId: matched.botId || matched.ref.id,
           botName: matched.name,
+          matchKind: 'binding',
           reason: '已绑定该工程'
         };
       }
@@ -1098,6 +1099,7 @@ function pickRecommendedBot(project, bots, rawBots = [], defaultBotId = '') {
           botRef: vis.ref,
           botId: vis.botId || raw.id,
           botName: vis.name,
+          matchKind: 'path',
           reason: '工作目录匹配'
         };
       }
@@ -1113,6 +1115,7 @@ function pickRecommendedBot(project, bots, rawBots = [], defaultBotId = '') {
           botRef: vis.ref,
           botId: vis.botId || vis.ref.id,
           botName: vis.name,
+          matchKind: 'name',
           reason: 'Bot 名称匹配'
         };
       }
@@ -1126,6 +1129,7 @@ function pickRecommendedBot(project, bots, rawBots = [], defaultBotId = '') {
         botRef: defBot.ref,
         botId: defBot.botId || defBot.ref.id,
         botName: defBot.name,
+        matchKind: 'current',
         reason: '当前选中 Bot'
       };
     }

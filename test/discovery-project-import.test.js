@@ -36,8 +36,9 @@ async function fixture(t) {
   const creation = new BotCreationService({ getState: () => snapshot,
     commitState: next => { Object.assign(snapshot, next); return { ok: true }; },
     executorCatalog: { preflight: async ({ executorId, model }) => ({ id: executorId, model, agent: null, harness: 'dsh', transport: 'api' }) } });
-  const createProjectBot = ({ projectId, name, guard }) => creation.create({ requestId: 'fixture_' + projectId,
-    name: name + ' BOT', executorId: 'auto' }, guard);
+  const createProjectBot = ({ projectId, name, guard, recommendedProfile }) => creation.create({ requestId: 'fixture_' + projectId,
+    name: recommendedProfile?.name || name + ' BOT', executorId: 'auto',
+    ...(recommendedProfile ? { persona: recommendedProfile.persona } : {}) }, guard);
   const config = { dir, getSnapshot: () => structuredClone(snapshot), getBot: ({ botId }) => snapshot.bots.find(bot => bot.id === botId),
     getLegacyMessages: () => [], describeExecution: () => assert.fail('Discovery requires no execution setup'),
     execute: () => assert.fail('Discovery must not execute an agent'), fileOptions: { watch: false } };
@@ -102,6 +103,7 @@ test('exact registered worktrees are reused and a sibling-only import requires e
   const preview = f.preview().projects.find(project => project.id === f.group.id);
   assert.deepEqual(preview.existingProjects, [{ id: created.id, name: created.name,
     bots: [{ ref: f.bot('owner'), name: 'Project owner', role: 'owner' }] }]);
+  assert.equal(preview.recommendedBot.matchKind, 'binding');
   assert.deepEqual(preview.roots.find(row => row.path === f.checkout).existingProjects, [{ id: created.id, name: created.name, rootId: root.id }]);
   await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.sibling] }]), denied('DPI_PROJECT_TARGET_REQUIRED'));
   await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], existingProjectId: null }]), denied('DPI_PROJECT_TARGET_CONFLICT'));
@@ -231,9 +233,45 @@ test('unavailable creation or mutually exclusive choices fail before registering
     denied('DPI_INVALID_SELECTION'));
   await assert.rejects(f.apply([{ ...project, createBot: 'true' }], 'not-boolean', { createProjectBot: neverCreate }),
     denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([{ ...project, createBot: false, useRecommendedProfile: true }], 'profile-without-create',
+    { createProjectBot: neverCreate }), denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([{ ...project, useRecommendedProfile: false }], 'profile-flag-is-not-enabled',
+    { createProjectBot: neverCreate }), denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([{ ...project, useRecommendedProfile: true, recommendedProfile: { persona: 'tampered' } }],
+    'untrusted-profile', { createProjectBot: neverCreate }), denied('DPI_INVALID_SELECTION'));
   assert.equal(f.list('Project').length, 0);
   assert.equal(f.list('RootBinding').length, 0);
   assert.equal(f.snapshot.bots.length, 2);
+});
+
+test('explicit adoption sends the displayed profile to creation and preserves the receipt on replay', async t => {
+  const f = await fixture(t);
+  const { recommendedBotProfile: profile } = f.preview().projects.find(project => project.id === f.group.id);
+  assert.equal(profile.name, f.group.name + ' BOT');
+  assert.equal(profile.role, 'software');
+  assert.equal(profile.executorId, 'auto');
+  assert.match(profile.persona, /工作树/);
+  const selection = [{ projectId: f.group.id, rootPaths: [f.checkout, f.sibling], createBot: true,
+    useRecommendedProfile: true }];
+  const [project] = (await f.apply(selection, 'adopt-profile', { createProjectBot: async input => {
+    assert.deepEqual(input.recommendedProfile, profile);
+    const result = await f.createProjectBot(input);
+    return { ...result, botProfileApplied: true };
+  } })).projects;
+  assert.equal(project.botProfileApplied, true);
+  assert.equal(project.botCreated, true);
+  const bot = f.snapshot.bots.find(row => row.id === project.botId);
+  assert.equal(bot.persona, profile.persona);
+  assert.equal(bot.routingPolicy.harnessMode, 'auto');
+  assert.equal(bot.routingPolicy.modelMode, 'auto');
+  assert.equal(f.relations('bot_links_project_root').length, 2);
+  assert.equal(f.list('Run').length, 0);
+  await f.restart();
+  assert.deepEqual((await f.apply(selection, 'adopt-profile')).projects, [project]);
+  await assert.rejects(f.apply([{ ...selection[0], useRecommendedProfile: undefined }], 'adopt-profile'),
+    denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout, f.sibling], createBot: true }],
+    'adopt-profile'), denied('DPI_OPERATION_CONFLICT'));
 });
 
 test('a revoked scope after BOT creation cannot acknowledge or bind until the same request resumes', async t => {

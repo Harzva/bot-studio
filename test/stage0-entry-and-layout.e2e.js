@@ -11,6 +11,7 @@ const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const canonicalApp = '/Users/mac/Applications/Bot Studio.app';
+const profileImportOnly = process.env.OPENBOT_TEST_PROJECT_PROFILE_IMPORT === '1';
 assert.notEqual(fs.realpathSync(root), '/Users/mac/Library/Application Support/openbot');
 
 const nonce = crypto.randomBytes(6).toString('hex');
@@ -22,8 +23,9 @@ const xdgConfig = path.join(runBase, 'xdg-config');
 const xdgCache = path.join(runBase, 'xdg-cache');
 const tmpDir = path.join(runBase, 'tmp');
 const shotsDir = path.join(runBase, 'screenshots');
-const discoveredRepo = path.join(runBase, 'projects', 'alpha-project');
-const offlineRepo = path.join(runBase, 'projects', 'beta-offline-project');
+const projectsDir = path.resolve(root, '..', 'test-projects', nonce);
+const discoveredRepo = path.join(projectsDir, 'alpha-project');
+const offlineRepo = path.join(projectsDir, 'beta-offline-project');
 const claudeHome = path.join(userHome, '.claude');
 const claudeProjectsDir = path.join(claudeHome, 'projects', 'alpha-project');
 
@@ -81,7 +83,7 @@ for (let i = 0; i < 49; i++) {
     toolsEnabled: false,
     containerEnabled: false,
     persona: 'Resident fixture bot',
-    messages: msgs,
+    messages: profileImportOnly && i === 0 ? [] : msgs,
     files: [],
     skills: [],
     channels: {},
@@ -187,6 +189,58 @@ Object.assign(env, {
 
     await page.locator('#btn-recent-projects').waitFor({ state: 'attached', timeout: 15000 });
     await page.locator('#bot-list .bot-item').first().waitFor({ state: 'attached', timeout: 15000 });
+
+    if (profileImportOnly) {
+      const entry = page.locator('#messages [data-action="import-projects"]');
+      await entry.waitFor({ timeout: 12000 });
+      await page.screenshot({ path: path.join(shotsDir, 'welcome.png') });
+      await entry.click();
+      const count = page.locator('[data-owld-importable-count]');
+      try { await count.waitFor({ timeout: 12000 }); }
+      catch (error) {
+        await page.screenshot({ path: path.join(shotsDir, 'discovery-error.png') });
+        const dialog = page.locator('.owld-dialog');
+        console.error('Discovery did not produce a review:', await dialog.count() ? await dialog.innerText() : 'dialog was not opened', pageErrors);
+        throw error;
+      }
+      assert.equal(await count.getAttribute('data-owld-importable-count'), '2');
+      const row = page.locator('[data-owld-import-project]').filter({ hasText: discoveredRepo });
+      const other = page.locator('[data-owld-import-project]').filter({ hasText: offlineRepo });
+      await other.locator('input[type=checkbox]').uncheck();
+      const profile = row.locator('[data-owld-recommended-profile]');
+      await row.locator('[data-owld-import-bot]').selectOption(':recommended-bot');
+      assert.equal(await profile.evaluate(node => node.open), true);
+      assert.match(await profile.innerText(), /Auto/);
+      const [name, , persona] = await profile.locator('dd').allTextContents();
+      await page.screenshot({ path: path.join(shotsDir, 'recommendation.png') });
+      await page.locator('[data-owld-action=import-projects]').click();
+      await page.getByText('已使用推荐 Bot Profile', { exact: true }).waitFor({ timeout: 15000 });
+      await page.screenshot({ path: path.join(shotsDir, 'result.png') });
+      const openBot = page.locator('[data-owld-import-open-bot]');
+      const botId = await openBot.getAttribute('data-owld-import-open-bot');
+      await openBot.click();
+      await until(() => page.evaluate(id => !!document.querySelector(`.bot-item[data-id="${id}"]`), botId), 'new BOT appears in the sidebar');
+      const linkedWorktree = async window => window.evaluate(({ id, folder }) =>
+        window.OpenBotUnifiedWorkspace?.getBotBoundProjects(id).projects.some(project =>
+          project.roots.some(root => root.canonicalPath === folder)), { id: botId, folder: discoveredRepo });
+      await until(() => linkedWorktree(page), 'new BOT is associated with the selected worktree');
+      assert.deepEqual(pageErrors, []);
+      await gracefulClose(app, runBase, { timeoutMs: 8000 });
+      closed = true;
+      const persisted = new Store(userData).load().bots.find(bot => bot.id === botId);
+      assert.equal(persisted?.name, name);
+      assert.equal(persisted?.persona, persona);
+      assert.equal(persisted?.toolsEnabled, false);
+      const reopened = await _electron.launch({ executablePath: require('electron'), args: [root, '--use-mock-keychain'], cwd: root, env, timeout: 30000 });
+      try {
+        const reopenedPage = await reopened.firstWindow({ timeout: 15000 });
+        await until(() => linkedWorktree(reopenedPage), 'BOT and selected worktree association survive an application restart');
+      } finally {
+        await gracefulClose(reopened, runBase, { timeoutMs: 8000 });
+      }
+      console.log('PASS native project Profile import:', JSON.stringify({ count: 2, botId, hidden: true, persisted: true, associationAfterRestart: true, shotsDir }));
+      return;
+    }
 
     // Confirm cold-start landed directly on active BOT chat without any forced Vault dialog
     assert.equal(await page.locator('#studio-vault-dialog[open]').count(), 0, 'Cold start must not force a Vault dialog');
