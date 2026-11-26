@@ -11627,8 +11627,43 @@
       syncCentralRootTreeProjection(page);
     }
 
+    function renderProjectTaskRecovery(page, detail) {
+      var recovery = root.OpenBotTaskRecovery;
+      if (!recovery || typeof bridge?.projectTaskRecovery !== 'function') return;
+      var candidates = page.ref.type === 'Run' ? [detail.entity] : detail.runs || [];
+      if (!candidates.some(recovery.isRecoveryRun)) return;
+      if (!page.taskRecovery) {
+        var host = el('div', 'ouw-project-task-recovery');
+        page.taskRecovery = {
+          host: host,
+          controller: recovery.append(host, {
+            bridge: bridge,
+            getScope: getCurrentScope,
+            ref: page.ref,
+            lazy: true,
+            isCurrent: function () { return !stopped && currentPageKey === page.key && !contentRoot.hidden; },
+            onOpenEntity: openEntity,
+            onOpenSettings: options.openTaskRecoverySettings,
+            onReviewGoal: function (card) {
+              navigateSessionTarget({ type: 'message', threadId: card.threadId, messageId: card.outputMessageId },
+                { type: 'Thread', id: card.threadId });
+            },
+            showUnavailable: true
+          }),
+          detail: null
+        };
+      }
+      var recoveryState = page.taskRecovery;
+      page.body.appendChild(recoveryState.host);
+      if (detail !== recoveryState.detail && recoveryState.controller) {
+        recoveryState.detail = detail;
+        queueMicrotask(recoveryState.controller.refresh);
+      }
+    }
+
     function renderRunBody(page, detail) {
       var run = detail.entity;
+      renderProjectTaskRecovery(page, detail);
       var evidence = run.modelEvidence && typeof run.modelEvidence === 'object' ? run.modelEvidence : {};
       var modelSection = sectionBlock(tr('模型与执行器证据', 'Model and executor evidence'));
       var modelRows = el('div', 'ouw-run-evidence');
@@ -12208,6 +12243,7 @@
 
     function renderTaskBody(page, detail) {
       var task = detail.entity;
+      renderProjectTaskRecovery(page, detail);
       renderTaskReceipt(page, task, detail);
       var threads = Array.isArray(detail.threads) ? detail.threads : [];
       var writableThreads = threads.filter(function (thread) { return thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread'; });
@@ -14023,6 +14059,7 @@
       }
       page.body = conversation;
       if (page.executionLocationNotice) conversation.appendChild(el('div', 'uw-session-location-note', page.executionLocationNotice));
+      if (projectId || task) renderProjectTaskRecovery(page, detail);
       if (thread && thread.origin === 'bot') {
         // M1 遗留补齐：详情页 BOT 自建标识。
         var detailOriginBadge = el('span', 'ouw-row-subtitle ouw-thread-origin-bot', tr('BOT 自建会话', 'BOT-started thread'));

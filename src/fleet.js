@@ -239,6 +239,7 @@ function importBundle(bundle, state, opts) {
     filePolicy: overwriteFiles ? 'overwrite-from-full' : 'preserve-local', filesPreserved: [], filesOverwritten: [] };
   const byId = new Map(base.bots.filter((b) => isObj(b) && b.id).map((b) => [b.id, b]));
   const names = new Set(base.bots.map((b) => b && b.name).filter(Boolean));
+  const newCodexIds = [];
   const now = Date.now();
   let workspaceChanged = false;
 
@@ -319,6 +320,7 @@ function importBundle(bundle, state, opts) {
     if (id !== incoming.id) report.renamed.push({ from: incoming.id, to: id, name: bot.name });
     else report.added.push(bot.name);
     base.bots.push(bot);
+    if (o.hideNewCodexBots === true && bot.agent?.id === 'codex') newCodexIds.push(id);
     byId.set(id, bot);
     names.add(bot.name);
   });
@@ -335,6 +337,12 @@ function importBundle(bundle, state, opts) {
   });
 
   report.totalBots = base.bots.length;
+  if (newCodexIds.length) {
+    const { normalizeHiddenBotIds } = require('./bot-scope');
+    base.hiddenBotIds = normalizeHiddenBotIds({ ...base, hiddenBotIds: [...(base.hiddenBotIds || []), ...newCodexIds] });
+    const hidden = new Set(base.hiddenBotIds);
+    report.importedHiddenBotIds = newCodexIds.filter(id => hidden.has(id));
+  }
   if (workspaceChanged) {
     const previousRevision = Number.isSafeInteger(base.agentWorkspaceRevision) && base.agentWorkspaceRevision >= 0
       ? base.agentWorkspaceRevision : 0;

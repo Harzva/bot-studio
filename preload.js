@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspaceStop: (input) => ipcRenderer.invoke('unified-workspace:stop', input),
   unifiedWorkspaceCommand: input => ipcRenderer.invoke('unified-workspace:command', input),
   unifiedWorkspaceDetail: input => ipcRenderer.invoke('unified-workspace:detail', input),
+  projectTaskRecovery: input => ipcRenderer.invoke('unified-workspace:project-task-recovery', input),
+  recoverProjectTask: input => ipcRenderer.invoke('unified-workspace:recover-project-task', input),
   unifiedWorkspaceImportedHistory: input => ipcRenderer.invoke('unified-workspace:imported-history', input),
   unifiedWorkspaceSearchImportedHistory: input => ipcRenderer.invoke('unified-workspace:search-imported-history', input),
   searchVaultHistories: input => ipcRenderer.invoke('vault-history:search', input),

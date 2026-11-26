@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { VaultHistoryLibrary, defaultVaultLocation, directoryId, readDocument } = require('./vault-history-library');
-const { planImport, validateProfile } = require('./meta-profile');
+const { planImport, validateProfile, codexExecutorBotIds } = require('./meta-profile');
 const { commitProfile } = require('./meta-profile-transaction');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { preflightUnifiedProfileWhenReady, prepareUnifiedProfile } = require('./unified-workspace-profile');
@@ -28,6 +28,12 @@ function validateVaultName(value) {
   return name;
 }
 
+function vaultImportPrimary(profile) {
+  const hidden = new Set([...(profile.preferences.hiddenBotIds || []), ...codexExecutorBotIds(profile.bots, null)]);
+  return profile.bots.find(bot => bot.id === profile.primaryBotId) ||
+    profile.bots.find(bot => !hidden.has(bot.id)) || profile.bots[0];
+}
+
 function portableProfile(bundle) {
   const check = validateProfile(bundle);
   if (!check.ok) throw failure(check.code, check.message);
@@ -35,6 +41,12 @@ function portableProfile(bundle) {
   // Match the isolation of existing Vault imports. The Meta Profile plan below
   // also clears provider keys, chat, files and previous execution state.
   const profile = structuredClone(bundle);
+  const primary = vaultImportPrimary(profile);
+  const primaryDefaulted = profile.primaryBotId === null;
+  profile.primaryBotId = primary.id;
+  const hidden = [...new Set([...(profile.preferences.hiddenBotIds || []), ...codexExecutorBotIds(profile.bots, primary.id)])]
+    .filter(id => id !== primary.id);
+  if (hidden.length || profile.preferences.hiddenBotIds) profile.preferences.hiddenBotIds = hidden;
   const { redactSecrets } = require('./agent-memory-migration');
   const clean = (value, limit) => redactSecrets(value).text.slice(0, limit);
   const cleanSkills = list => list.forEach(skill => {
@@ -63,13 +75,6 @@ function portableProfile(bundle) {
     cleanSkills(bot.skills);
   }
   cleanSkills(profile.shared.skills);
-  const primaryDefaulted = profile.primaryBotId === null;
-  if (primaryDefaulted) {
-    profile.primaryBotId = profile.bots[0].id;
-    if (profile.preferences.hiddenBotIds) {
-      profile.preferences.hiddenBotIds = profile.preferences.hiddenBotIds.filter(id => id !== profile.primaryBotId);
-    }
-  }
   return { profile, primaryDefaulted };
 }
 
@@ -172,7 +177,7 @@ class StudioVaults {
     if (!planned.ok) throw failure(planned.code, planned.message);
     planned.state.bots = tagProfileSource(planned.state.bots, profileSource);
     const created = await this.#createReadyVault(vaultName, planned, { initializeOrganization, profileSource, sharePackage });
-    return { ...created, primaryDefaulted };
+    return { ...created, primaryDefaulted, ...(planned.report.importedHiddenBotIds ? { hiddenBots: planned.report.importedHiddenBotIds.length } : {}) };
   }
 
   async createEmpty(name) {
@@ -228,4 +233,4 @@ class StudioVaults {
   }
 }
 
-module.exports = { StudioVaults, validateVaultName };
+module.exports = { StudioVaults, validateVaultName, vaultImportPrimary };

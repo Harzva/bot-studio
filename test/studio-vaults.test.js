@@ -101,6 +101,24 @@ test('creating a new Vault reuses Meta Profile porting and publishes a ready own
   assert(studio.list().items.some(item => item.vaultId === created.vaultId));
 });
 
+test('Vault import preserves the Codex execution Bot in Hidden Bots and keeps the functional Bot reachable', async t => {
+  const root = isolatedDirectory(t);
+  const active = addVault(root, 'research', '研究内容');
+  const studio = new StudioVaults({ dataDir: active.dataDir });
+  const bundle = profile();
+  bundle.primaryBotId = null;
+  bundle.bots.unshift({ ...bundle.bots[0], id: 'executor', name: 'Codex execution', agent: { id: 'codex', name: 'Codex', transport: 'cli' } });
+  const created = await studio.create('Portfolio', bundle);
+  assert.equal(created.bots, 2);
+  assert.equal(created.hiddenBots, 1);
+  const { dataDir } = new VaultHistoryLibrary({ dataDir: active.dataDir }).vaultLocation(created.vaultId);
+  const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'bots.json')));
+  assert.equal(saved.primaryBotId, 'notes');
+  assert.deepEqual(saved.hiddenBotIds, ['executor']);
+  assert.equal(saved.bots[0].id, 'executor');
+  assert.equal(saved.bots[0].agent, null);
+});
+
 test('creating an empty Vault publishes an isolated, restartable owner with zero Bots or inherited credentials', async t => {
   const root = isolatedDirectory(t);
   const active = addVault(root, 'research', '研究内容');

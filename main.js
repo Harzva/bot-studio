@@ -12076,7 +12076,10 @@ async function importProfileIntoNewVault(name, bundle, packageValue, { profileSo
     message: uiText('新资料库需要 Bot Studio Meta Profile JSON。旧版配置包和空间方案可导入当前资料库。',
       'A new Vault requires a Bot Studio Meta Profile JSON. Older packages and workspace plans can be imported into the current Vault.') };
   if (!bundle.bots.length) return { ok: false, message: uiText('这份 Profile 没有 Bot。', 'This profile contains no Bots.') };
-  const primary = bundle.bots.find(bot => bot.id === bundle.primaryBotId) || bundle.bots[0];
+  const primary = require('./src/studio-vaults').vaultImportPrimary(bundle);
+  const hidesCodex = metaProfile.codexExecutorBotIds(bundle.bots, primary.id).length;
+  const visibilityNotice = hidesCodex ? uiText(
+    '\nCodex 执行 Bot 建议一并导入，导入后可在「隐藏空间」找到。', '\nImporting the Codex executor Bots is recommended. Find them under Hidden Bots.') : '';
   const primaryNotice = uiText('\n主 Bot「', '\nMain Bot “') + primary.name +
     uiText('」拥有组织管理、屏幕和容器权限。', '” has organization management, screen, and container access.');
   const summary = packageValue ? [packageImportSummary(packageValue),
@@ -12086,7 +12089,7 @@ async function importProfileIntoNewVault(name, bundle, packageValue, { profileSo
   const answer = await dialog.showMessageBox(win, {
     type: 'question', title: uiText('新建工作资料库', 'Create a workspace Vault'),
     message: uiText('创建「', 'Create “') + name + uiText('」并打开？', '” and open it?'),
-    detail: summary + primaryNotice,
+    detail: summary + primaryNotice + visibilityNotice,
     buttons: [uiText('取消', 'Cancel'), uiText('创建并打开', 'Create and open')], defaultId: 0, cancelId: 0, noLink: true
   });
   if (answer.response !== 1) return { ok: false, canceled: true };
@@ -12104,7 +12107,7 @@ async function importProfileIntoNewVault(name, bundle, packageValue, { profileSo
   let activation = 'requested';
   try { assertExecutionOpen(); await getStudioVaults().open(created.vaultId); }
   catch (_) { activation = 'failed'; }
-  return { ok: true, vaultCreated: true, vaultId: created.vaultId, vaultName: created.vaultName, bots: created.bots, activation };
+  return { ok: true, vaultCreated: true, vaultId: created.vaultId, vaultName: created.vaultName, bots: created.bots, hiddenBots: created.hiddenBots || 0, activation };
 }
 
 let shareProfile;
@@ -12264,7 +12267,7 @@ async function importMetaProfile(req) {
   // The previous Fleet format remains available through this same entry.
   const legacy = typeof bundle?.schema === 'string' && bundle.schema.startsWith('openbot.fleet/');
   let preview;
-  try { preview = legacy ? fleetLib.importBundle(bundle, currentState, { strategy: 'merge' }) : profileImportPlan(bundle, true); }
+  try { preview = legacy ? fleetLib.importBundle(bundle, currentState, { strategy: 'merge', hideNewCodexBots: true }) : profileImportPlan(bundle, true); }
   catch (error) { return { ok: false, message: error.message }; }
   if (!preview.ok) return { ok: false, message: preview.message || '配置文件无效。' };
   const report = preview.report;
@@ -12274,7 +12277,10 @@ async function importMetaProfile(req) {
     uiText('屏幕权限 ', 'Screen access: ') + report.counts.screenEnabled + uiText(' 个，容器权限 ', '; container access: ') + report.counts.containerEnabled + uiText(' 个。\n', '.\n') +
     uiText('模型 Key、渠道凭据和本机智能体需重新配置；原机器绑定不会自动连接。\n', 'Reconnect model keys, channels, and local agents. Previous machine bindings do not connect automatically.\n') +
     uiText('人设和技能是自由文本，导入前请确认文件来源。', 'Personas and skills contain free-form instructions. Check the source before importing.');
-  const answer = await dialog.showMessageBox(win, { type: 'question', title: uiText('导入 Bot Studio 配置', 'Import Bot Studio Profile'), message: uiText('确认导入这份配置？', 'Import this profile?'), detail,
+  const visibility = report.importedHiddenBotIds?.length || (!legacy && metaProfile.codexExecutorBotIds(bundle.bots, primary?.id).length);
+  const visibilityNotice = visibility ? uiText(
+    '\n执行 Bot 建议一并导入，之后可在「隐藏空间」查看和恢复显示。', '\nImporting the executor Bots is recommended. You can view and show them in Hidden Bots.') : '';
+  const answer = await dialog.showMessageBox(win, { type: 'question', title: uiText('导入 Bot Studio 配置', 'Import Bot Studio Profile'), message: uiText('确认导入这份配置？', 'Import this profile?'), detail: detail + visibilityNotice,
     buttons: [uiText('取消', 'Cancel'), uiText('导入', 'Import')], defaultId: 0, cancelId: 0, noLink: true,
     ...(!legacy && primary ? { checkboxLabel: uiText('使用 ', 'Use ') + primary.name + uiText(' 作为主 Bot（拥有组织管理、屏幕及容器能力）', ' as Main Bot (organization, screen, and container access)'), checkboxChecked: true } : {}) });
   if (answer.response !== 1) return { ok: false, canceled: true };
@@ -15732,6 +15738,29 @@ function registerIpc() {
     return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
   }));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
+  handle('unified-workspace:project-task-recovery', (_event, input) => unifiedReply(input, service => {
+    const { ref } = input;
+    if (!['LegacyTask', 'ToolRun'].includes(ref?.type)) return service.projectTaskRecovery(input);
+    if (input.spaceId !== 'personal' || currentState.botMode === 'space' || !validBotId(input.botId) ||
+        typeof ref.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(ref.id)) {
+      throw Object.assign(new Error('请在原 Bot 的个人会话查看任务记录。'), { code: 'TASK_RECOVERY_SCOPE' });
+    }
+    const ownerBot = botById(input.botId);
+    if (!ownerBot) return { recovery: null };
+    const { legacyTaskRecovery, toolRunRecovery } = require('./src/project-task-recovery');
+    if (ref.type === 'LegacyTask') return legacyTaskRecovery({ task: board?.get(ref.id), ownerBot });
+    if (!toolHistory || toolHistory.warning) return { recovery: null };
+    const message = ownerBot.messages?.find(row => row.id === ref.id && row.role === 'bot' &&
+      ['executor-result', 'tool-run'].includes(row.kind));
+    if (!message?.runId) return { recovery: null };
+    const run = toolHistory.data.runs.find(row => row.id === message.runId && row.botId === ownerBot.id);
+    const events = toolHistory.data.events.filter(row => row.runId === message.runId && row.botId === ownerBot.id);
+    return toolRunRecovery({ message, run, events });
+  }));
+  handle('unified-workspace:recover-project-task', (_event, input) => unifiedReply(input, service => {
+    settingsCommitContext.assertCurrent();
+    return service.recoverProjectTask(input);
+  }));
   handle('unified-workspace:development-panorama', (_event, input) => unifiedReply(input, service => readDevelopmentPanorama(service, input)));
   handle('unified-workspace:development-session-metrics', (_event, input) => unifiedReply(input, service => service.developmentSessionMetrics(input)));
   handle('unified-workspace:imported-history', (_event, input) => unifiedReply(input, service => service.readImportedHistory(input)));

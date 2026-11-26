@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { planImport } = require('./meta-profile');
+const { normalizeHiddenBotIds } = require('./bot-scope');
 const { normalizeBotSettings } = require('./workspace-bot-instance');
 const { validBotId } = require('./persistence');
 const { clone, fail, hash, read, safe, write } = require('./workspace-plan-files');
@@ -210,6 +211,15 @@ function pendingCommit(batch, state, configData, reservedBotIds) {
   }
   const nextState = clone(state), nextConfig = clone(configData);
   nextState.bots.push(...clone(batch.bots));
+  if (batch.report.importedHiddenBotIds?.length) {
+    const added = new Set(batch.bots.map(bot => bot.id));
+    const hidden = batch.report.importedHiddenBotIds;
+    if (!Array.isArray(hidden) || hidden.some(id => !added.has(id))) {
+      fail(RECOVERY, '隐藏 Bot 的导入记录无法核验。');
+    }
+    nextState.hiddenBotIds = normalizeHiddenBotIds({ ...nextState,
+      hiddenBotIds: [...(nextState.hiddenBotIds || []), ...hidden] });
+  }
   nextState.shared = { ...nextState.shared, skills: [...localSkills, ...clone(batch.skills)] };
   if (!Array.isArray(nextState.shared.files)) nextState.shared.files = [];
   nextState.ownerSettingsRevision = (nextState.ownerSettingsRevision || 0) + 1;
@@ -240,7 +250,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
     if (!report) {
       assertNoPendingBatch();
       const planned = planImport(content.profile, getState(), getConfig(), {
-        useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds()
+        useImportedPrimary: false, applyPreferences: false, applyImportedVisibility: true, reservedBotIds: reservedBotIds()
       });
       if (!planned.ok) fail(planned.code, planned.message);
       report = { ...planned.report, counts: { ...planned.report.counts, workspaces: content.workspaces.length } };
@@ -276,7 +286,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
         assertNoPendingBatch();
         if (!guardPath(home, dir)) fs.mkdirSync(dir, { mode: 0o700 });
         const planned = planImport(token.content.profile, getState(), getConfig(),
-          { useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds() });
+          { useImportedPrimary: false, applyPreferences: false, applyImportedVisibility: true, reservedBotIds: reservedBotIds() });
         if (!planned.ok) fail(planned.code, planned.message);
         const report = { ...planned.report, counts: { ...planned.report.counts, workspaces: token.content.workspaces.length } };
         batch = { digest: token.digest, requestId: 'profile_import_' + randomUUID().replaceAll('-', ''),
@@ -291,7 +301,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
       if (next) {
         if (resuming) {
           const updated = planImport(token.content.profile, getState(), getConfig(),
-            { useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds() });
+            { useImportedPrimary: false, applyPreferences: false, applyImportedVisibility: true, reservedBotIds: reservedBotIds() });
           if (!updated.ok) fail(updated.code, updated.message);
         }
         const committed = await commit(next.state, next.configData);

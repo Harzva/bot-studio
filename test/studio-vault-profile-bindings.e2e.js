@@ -92,6 +92,10 @@ async function main() {
       function unifiedWorkspaceScope(){ return scope; }
       function sameSidebarWorkspaceScope(a,b){ return a.spaceId === b.spaceId && a.scopeRevision === b.scopeRevision; }
       function botById(id){ return state.bots.find(bot => bot.id === id); }
+      function isBotHidden(id){ return state.hiddenBotIds.includes(id); }
+      var openedBot, botView;
+      function setBotListView(view){ botView = view; }
+      function selectBot(id){ openedBot = id; return true; }
       function profileBusyState(busy){ profileBusy = busy; }
       function applySnapshot(value){ Object.assign(state, value); }
       function supportsProfileShare(){ return true; }
@@ -132,11 +136,15 @@ async function main() {
     assert.deepEqual(remapped.messages, []);
     assert.equal(remapped.agent, null);
     assert.equal(remapped.harness, 'dsh');
+    assert.deepEqual(state.hiddenBotIds, [remapped.id]);
+    assert.match(await page.locator('#studio-vault-share-result-text').textContent(), /1 Codex executor Bot in Hidden Bots/);
     if (snapshots) {
       await page.locator('#studio-vault-profile-projects:enabled').waitFor();
       await page.screenshot({ path: path.join(snapshots, 'role-import-light.png'), animations: 'disabled' });
     }
-    await page.locator('#studio-vault-share-done').click();
+    await page.locator('#studio-vault-share-open-bot').click();
+    assert.deepEqual(await page.evaluate(() => ({ openedBot, botView, hidden: state.hiddenBotIds })),
+      { openedBot: remapped.id, botView: 'hidden', hidden: [remapped.id] });
     await openFile();
     await result.waitFor();
     assert.equal(commits, 1);

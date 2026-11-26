@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="openbot-health-center.css">
 <link rel="stylesheet" href="openbot-shortcuts.css">
 <link rel="stylesheet" href="openbot-bot-workbench-pane.css">
+<link rel="stylesheet" href="openbot-task-recovery.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-reply-speech-view.css">
@@ -1069,7 +1070,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <button type="button" id="btn-rail-skin" class="ob-rail-action" data-rail-shortcut="skin-market" title="主题皮肤与桌宠" aria-label="主题皮肤与桌宠" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="主题皮肤与桌宠" data-i18n-title-en="Themes & desktop pets" data-i18n-aria-label-zh="主题皮肤与桌宠" data-i18n-aria-label-en="Themes & desktop pets"><svg class="ob-icon" data-ob-icon="skin-market" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0 0 18h1.3a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3h1.3A3.5 3.5 0 0 0 21 10.8C21 6.4 16.9 3 12 3Z"/><circle cx="7.8" cy="10.5" r=".9" fill="currentColor"/><circle cx="10.6" cy="7.5" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.8" r=".9" fill="currentColor"/></svg></button>
     </div>
     <button type="button" id="btn-rail-customize" class="ob-rail-action ob-rail-customize-btn" title="管理侧边栏快捷显示" aria-label="管理侧边栏快捷显示" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="管理侧边栏快捷显示" data-i18n-title-en="Customize left rail shortcuts" data-i18n-aria-label-zh="管理侧边栏快捷显示" data-i18n-aria-label-en="Customize left rail shortcuts"><svg class="ob-icon" data-ob-icon="rail-customize" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.6"/><path d="M8.5 4v16"/><path d="M14.75 9.5v5M12.25 12h5"/></svg></button>
-    <button type="button" id="btn-studio-vault" class="ob-rail-action" aria-controls="studio-vault-dialog" title="工作资料库" aria-label="工作资料库" aria-haspopup="dialog" data-i18n-title-zh="工作资料库" data-i18n-title-en="Vaults" data-i18n-aria-label-zh="工作资料库" data-i18n-aria-label-en="Vaults" hidden><svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="m11 13 2-2 2 2m-2-2v5"/></svg></button>
+    <button type="button" id="btn-studio-vault-rail" class="ob-rail-action" aria-controls="studio-vault-dialog" title="工作资料库" aria-label="工作资料库" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Alt+Shift+V" data-i18n-title-zh="工作资料库" data-i18n-title-en="Vaults" data-i18n-aria-label-zh="工作资料库" data-i18n-aria-label-en="Vaults" hidden><svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="m11 13 2-2 2 2m-2-2v5"/></svg></button>
     <button type="button" id="btn-settings" class="ob-rail-settings" title="设置" aria-label="设置" aria-haspopup="dialog" data-i18n-title-zh="设置" data-i18n-title-en="Settings" data-i18n-aria-label-zh="设置" data-i18n-aria-label-en="Settings"><svg class="ob-icon" data-ob-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m10 3-.6 2.4-2 .9L5.2 5 3 8.8l1.7 1.6v2.4L3 14.4l2.2 3.8 2.2-1.3 2 .9.6 2.4h4l.6-2.4 2-.9 2.2 1.3 2.2-3.8-1.7-1.6v-2.4L21 8.8 18.8 5l-2.2 1.3-2-.9L14 3h-4Z"/><circle cx="12" cy="11.6" r="3.1"/></svg></button>
     <div class="ob-sidebar-account-footer">
       <div id="ob-sidebar-account"></div>
@@ -1109,6 +1110,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   </section>
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
+    <button type="button" id="btn-studio-vault" aria-controls="studio-vault-dialog" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Alt+Shift+V" hidden>
+      <svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="m11 13 2-2 2 2m-2-2v5"/></svg>
+      <span id="studio-vault-button-name" data-i18n-zh="工作资料库" data-i18n-en="Vaults">工作资料库</span>
+      <svg class="studio-vault-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg>
+    </button>
     <div id="sidebar-bot-searchbar" hidden><input type="search" id="sidebar-bot-search" aria-label="搜索 Bot 或分组" placeholder="搜索 Bot 或分组" data-i18n-placeholder-zh="搜索 Bot 或分组" data-i18n-placeholder-en="Search Bots or groups" data-i18n-aria-label-zh="搜索 Bot 或分组" data-i18n-aria-label-en="Search Bots or groups"><button type="button" id="sidebar-search-close" aria-label="关闭搜索" data-i18n-aria-label-zh="关闭搜索" data-i18n-aria-label-en="Close search">×</button></div>
     <div data-openbot-unified-workspace-sidebar></div>
     <div id="bot-list" role="navigation" aria-label="机器人" data-i18n-aria-label-zh="机器人" data-i18n-aria-label-en="Bots"></div>
@@ -2467,9 +2473,13 @@ node integrations/channels/weixin.mjs login</code></pre>
 <dialog id="studio-vault-dialog" class="studio-vault-dialog" aria-labelledby="studio-vault-title">
   <header class="studio-vault-heading">
     <h2 id="studio-vault-title">工作资料库</h2>
-    <button type="button" id="studio-vault-dialog-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close" autofocus><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <button type="button" id="studio-vault-dialog-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </header>
   <section id="studio-vault-picker" aria-labelledby="studio-vault-title">
+    <form id="studio-vault-search-form" role="search">
+      <input id="studio-vault-search" type="text" inputmode="search" maxlength="96" autocomplete="off" spellcheck="false" aria-controls="studio-vault-list" aria-label="按名称搜索资料库" placeholder="搜索资料库" data-i18n-aria-label-zh="按名称搜索资料库" data-i18n-aria-label-en="Search vaults by name" data-i18n-placeholder-zh="搜索资料库" data-i18n-placeholder-en="Search vaults" autofocus>
+      <kbd id="studio-vault-shortcut" aria-hidden="true"></kbd>
+    </form>
     <p class="studio-vault-note" id="studio-vault-list-status" role="status"></p>
     <ul id="studio-vault-list" class="studio-vault-list"></ul>
     <div class="studio-vault-actions">
@@ -2819,6 +2829,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
 <script src="../src/chat-handoffs.js"></script>
+<script src="openbot-task-recovery.js"></script>
 <script src="openbot-chat-handoffs.js"></script>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
@@ -7544,6 +7555,31 @@ function openChatHandoffTask(taskId){
   orgTab = 'tasks'; orgTaskView = 'graph'; orgGraphSelectedTaskId = taskId; orgGraphSelection = null;
   openOrgDrawer();
 }
+function openTaskRecoverySettings(action, card){
+  if (action === 'open-model-settings') { openSettings('model'); return true; }
+  if (action === 'open-agent-settings') return openAgents();
+  if (action === 'open-agent-account' || action === 'choose-alternative') {
+    var bot = botById(card?.executorBotId || card?.workerBotId || '');
+    if (bot && activeBot()?.id === bot.id && openExecutorPickerForBot(bot)) return true;
+    return openAgents();
+  }
+  return false;
+}
+function taskRecoveryOptions(botId){
+  return { bridge: bridge, getScope: unifiedWorkspaceScope, botId:botId,
+    onOpenLegacyTask:openChatHandoffTask, onOpenSettings:openTaskRecoverySettings };
+}
+function attachMessageTaskRecovery(node, bot, message){
+  if (unifiedWorkspaceScope().spaceId !== 'personal' || !window.OpenBotTaskRecovery || !message) return;
+  var ref;
+  if (message.kind === 'task' && message.taskId &&
+      (message.taskStatus === 'failed' || message.taskStatus === 'interrupted' || message.completionStatus === 'unknown')) {
+    ref = { type:'LegacyTask', id:message.taskId };
+  } else if (['executor-result','tool-run'].includes(message.kind) && message.toolRemediations?.length && message.id) {
+    ref = { type:'ToolRun', id:message.id };
+  }
+  if (ref) window.OpenBotTaskRecovery.append(node, { ...taskRecoveryOptions(bot.id), ref:ref });
+}
 function refreshChatHandoffs(){
   syncProjectCollaboration();
   var bot = activeBot(), box = $('#messages');
@@ -7558,7 +7594,7 @@ function refreshChatHandoffs(){
     botId:bot && bot.id,bots:state.bots,tasks:taskCache || []});
   window.OpenBotChatHandoffs.mount(box,{groups:groups,bots:state.bots,botId:bot && bot.id,messages:bot && bot.messages || [],
     avatarMarkup:chatHandoffAvatar,onOpenTask:openChatHandoffTask,onOpenBot:openOrgTaskSession,
-    onOpenExchange:openChatExchange,onCopyId:function(taskId){
+    recovery:taskRecoveryOptions(bot && bot.id), onOpenExchange:openChatExchange,onCopyId:function(taskId){
       if (!navigator.clipboard || !navigator.clipboard.writeText) return toast(tr("无法复制任务 ID", "Couldn't copy task ID"));
       navigator.clipboard.writeText(taskId).then(function(){toast(tr("已复制任务 ID", "Task ID copied"));})
         .catch(function(){toast(tr("无法复制任务 ID", "Couldn't copy task ID"));});
@@ -7742,6 +7778,7 @@ function renderChat(){
     }
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
     fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant', message, previousA2uiViews);
+    attachMessageTaskRecovery(node,b,message);
     var deliveryCard=node.querySelector('[data-task-delivery]');
     if(deliveryCard){
       var deliveryKey=String(b.id||'')+':'+String(message.id||message.taskId||'');
@@ -7791,6 +7828,7 @@ function appendMsg(role, text){
     if (window.OpenBotChatMessageActions) d.insertAdjacentHTML('beforeend',window.OpenBotChatMessageActions.markup(last,bot.messages.length-1,bot.id));
   } else fillMessageBody(d, text, isAssistant);
   box.appendChild(d);
+  if (bot && last && isAssistant && last.text === text) attachMessageTaskRecovery(d,bot,last);
   window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
   return d;
@@ -13044,6 +13082,7 @@ async function loadProfileShareList(view){
   var status = '#profile-share-list-status';
   var retry = $('#profile-share-list-retry');
   retry.hidden = true;
+  state.items = null;
   list.replaceChildren();
   list.setAttribute('aria-busy', 'true');
   setProfileShareStatus(status, tr('正在读取链接…', 'Loading links…'));
@@ -13126,8 +13165,9 @@ function bindProfilePackageExport(){
   $('#set-fleet-export').setAttribute('aria-haspopup', 'dialog');
   vaultExport.hidden = false;
   vaultExport.addEventListener('click', function(){
+    var returnFocus = studioVaultDialogState?.opener || $('#btn-studio-vault');
     $('#studio-vault-dialog').close();
-    openProfilePackageExport({}, $('#btn-studio-vault'));
+    openProfilePackageExport({}, returnFocus);
   });
   dialog.querySelector('[method="dialog"] button').autofocus = true;
   dialog.querySelector('[method="dialog"]').addEventListener('submit', function(event){
@@ -13511,6 +13551,7 @@ async function loadTranscriptShares(view){
   var list = $('#transcript-share-list');
   view.listRetry = false;
   renderTranscriptShare(view);
+  state.items = null;
   list.replaceChildren();
   list.setAttribute('aria-busy', 'true');
   transcriptShareStatus(tr('正在读取链接…', 'Loading links…'));
@@ -13706,6 +13747,58 @@ function workspacePlanOptions(){
   };
 }
 var studioVaultDialogState = null;
+var studioVaultListRequest = null;
+
+function studioVaultShortcutLabel(){
+  return /mac/i.test(navigator.platform || '') ? '⌥⇧V' : 'Alt+Shift+V';
+}
+
+function syncStudioVaultTrigger(currentName){
+  var name = $('#studio-vault-button-name');
+  if (name && currentName) {
+    name.removeAttribute('data-i18n-zh');
+    name.removeAttribute('data-i18n-en');
+    name.textContent = currentName;
+  }
+  document.querySelectorAll('#btn-studio-vault,#btn-studio-vault-rail').forEach(function(button){
+    var zh = '切换资料库' + (currentName ? ' · ' + currentName : '');
+    var en = 'Switch Vault' + (currentName ? ' · ' + currentName : '');
+    for (var entry of [['zh', zh], ['en', en]]) {
+      button.setAttribute('data-i18n-aria-label-' + entry[0], entry[1]);
+      button.setAttribute('data-i18n-title-' + entry[0], entry[1] + ' (' + studioVaultShortcutLabel() + ')');
+    }
+    button.setAttribute('aria-label', tr(zh, en));
+    button.title = tr(zh, en) + ' (' + studioVaultShortcutLabel() + ')';
+  });
+}
+
+function readStudioVaults(){
+  if (!studioVaultListRequest) {
+    studioVaultListRequest = Promise.resolve().then(function(){ return bridge.listStudioVaults(); }).then(function(result){
+      if (!result?.ok || !Array.isArray(result.items)) {
+        throw new Error(result?.message || tr('无法读取资料库。', 'Could not load vaults.'));
+      }
+      syncStudioVaultTrigger(result.items.find(function(vault){ return vault.current; })?.vaultName);
+      return result;
+    }).finally(function(){ studioVaultListRequest = null; });
+  }
+  return studioVaultListRequest;
+}
+
+function filterStudioVaults(state){
+  if (state.loading || !state.items) return;
+  var field = $('#studio-vault-search');
+  var query = field.value.trim().normalize('NFKC').toLowerCase();
+  var matchCount = 0;
+  $('#studio-vault-list').querySelectorAll('li').forEach(function(item){
+    var matches = item.dataset.searchName.includes(query);
+    item.hidden = !matches;
+    if (matches) matchCount++;
+  });
+  $('#studio-vault-list-status').textContent = matchCount ? ''
+    : query ? tr('没有匹配的资料库。', 'No vaults match your search.')
+    : tr('暂无可打开的资料库。', 'No vaults are available.');
+}
 
 function supportsStudioVaults(){
   return typeof $('#studio-vault-dialog').showModal === 'function' &&
@@ -13724,6 +13817,7 @@ function updateStudioVaultForm(state){
   createEmpty.hidden = typeof bridge.createEmptyStudioVault !== 'function';
   createEmpty.disabled = state.pending || state.loading || !state.canCreate;
   $('#studio-vault-empty-name').disabled = state.pending;
+  $('#studio-vault-search').disabled = state.pending;
   fresh.disabled = !canCreate;
   if (fresh.disabled && fresh.checked) current.checked = true;
   var name = $('#studio-vault-name');
@@ -13768,7 +13862,7 @@ function showStudioVaultPage(state, page){
   setProfileShareStatus('#studio-vault-status', '');
   updateStudioVaultForm(state);
   if ($('#studio-vault-dialog').open) {
-    if (page === 'list') $('#studio-vault-import').focus();
+    if (page === 'list') $('#studio-vault-search').focus();
     if (page === 'empty') $('#studio-vault-empty-name').focus();
     if (page === 'import') (state.importSource === 'link' && !state.sharePreview
       ? $('#studio-vault-share-link') : $('#studio-vault-destinations [value="current"]')).focus();
@@ -13850,7 +13944,10 @@ function showStudioVaultProfileResult(state, response, message){
   open.hidden = !state.importedBotId;
   $('#studio-vault-profile-projects').hidden = state.importedProfileScope.spaceId !== 'personal' ||
     !state.importedBotIds.length || typeof bridge.unifiedWorkspaceDetail !== 'function';
-  $('#studio-vault-share-result-text').textContent = message;
+  var hiddenCount = Array.isArray(response.report?.importedHiddenBotIds) ? response.report.importedHiddenBotIds.length : 0;
+  var hiddenNotice = hiddenCount ? ' ' + tr('其中 ', 'Find ') + hiddenCount +
+    tr(' 个 Codex 执行 Bot 可在「隐藏空间」查看。', hiddenCount === 1 ? ' Codex executor Bot in Hidden Bots.' : ' Codex executor Bots in Hidden Bots.') : '';
+  $('#studio-vault-share-result-text').textContent = message + hiddenNotice;
   $('#studio-vault-share-link').value = '';
   showStudioVaultPage(state, 'result');
   (open.hidden ? $('#studio-vault-share-done') : open).focus();
@@ -13861,20 +13958,22 @@ async function reloadStudioVaults(state){
   var listStatus = $('#studio-vault-list-status');
   var retry = $('#studio-vault-retry');
   state.loading = true;
+  state.items = null;
   list.replaceChildren();
   list.setAttribute('aria-busy', 'true');
   retry.hidden = true;
   listStatus.textContent = tr('正在读取资料库…', 'Loading vaults…');
   updateStudioVaultForm(state);
   try {
-    var result = await bridge.listStudioVaults();
+    var result = await readStudioVaults();
     if (state !== studioVaultDialogState || !$('#studio-vault-dialog').open) return;
-    if (!result?.ok || !Array.isArray(result.items)) {
-      throw new Error(result?.message || tr('无法读取资料库。', 'Could not load vaults.'));
-    }
     state.canCreate = result.canCreate === true;
+    state.items = result.items;
     state.currentName = result.items.find(function(vault){ return vault.current; })?.vaultName;
-    result.items.forEach(function(vault){
+    var items = result.items.filter(function(vault){ return vault.current; }).concat(result.items.filter(function(vault){ return !vault.current; }));
+    var nameCounts = new Map();
+    items.forEach(function(vault){ nameCounts.set(vault.vaultName, (nameCounts.get(vault.vaultName) || 0) + 1); });
+    items.forEach(function(vault){
       var item = document.createElement('li');
       var row = document.createElement(vault.current ? 'div' : 'button');
       row.className = 'studio-vault-row';
@@ -13882,8 +13981,10 @@ async function reloadStudioVaults(state){
       if (vault.current) row.setAttribute('aria-current', 'true');
       else row.type = 'button';
       var name = document.createElement('span');
-      name.textContent = vault.vaultName;
-      name.title = vault.vaultName;
+      var disambiguator = nameCounts.get(vault.vaultName) > 1 ? ' · ' + vault.vaultId : '';
+      name.textContent = vault.vaultName + disambiguator;
+      name.title = name.textContent;
+      item.dataset.searchName = name.textContent.normalize('NFKC').toLowerCase();
       var action = document.createElement('span');
       action.className = 'studio-vault-row-action';
       action.textContent = vault.current ? tr('当前', 'Current') : tr('打开', 'Open');
@@ -13891,7 +13992,6 @@ async function reloadStudioVaults(state){
       item.appendChild(row);
       list.appendChild(item);
     });
-    listStatus.textContent = result.items.length ? '' : tr('暂无可打开的资料库。', 'No vaults are available.');
   } catch (error) {
     if (state !== studioVaultDialogState || !$('#studio-vault-dialog').open) return;
     state.canCreate = false;
@@ -13901,6 +14001,7 @@ async function reloadStudioVaults(state){
     if (state === studioVaultDialogState && $('#studio-vault-dialog').open) {
       state.loading = false;
       list.setAttribute('aria-busy', 'false');
+      filterStudioVaults(state);
       updateStudioVaultForm(state);
     }
   }
@@ -13909,7 +14010,8 @@ async function reloadStudioVaults(state){
 function openStudioVaultDialog(page, opener){
   var dialog = $('#studio-vault-dialog');
   if (dialog.open || profileBusy) return;
-  var state = { fromPicker: page === 'list', canCreate: false, pending: false, loading: true, currentName: '', importSource:'file', sharePreview:null };
+  var state = { fromPicker: page === 'list', canCreate: false, pending: false, loading: true, currentName: '', importSource:'file', sharePreview:null, opener: opener };
+  $('#studio-vault-search').value = '';
   studioVaultDialogState = state;
   $('#studio-vault-destinations [value="current"]').checked = true;
   $('#studio-vault-name').value = '';
@@ -13919,6 +14021,7 @@ function openStudioVaultDialog(page, opener){
   showStudioVaultPage(state, page);
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   dialog.showModal();
+  document.querySelectorAll('#btn-studio-vault,#btn-studio-vault-rail').forEach(function(button){ button.setAttribute('aria-expanded', 'true'); });
   if (page === 'import') $('#studio-vault-destinations [value="current"]').focus();
   reloadStudioVaults(state);
 }
@@ -13927,8 +14030,39 @@ function bindStudioVaultDialog(){
   if (!supportsStudioVaults()) return;
   var opener = $('#btn-studio-vault');
   var dialog = $('#studio-vault-dialog');
-  opener.hidden = false;
-  opener.addEventListener('click', function(){ openStudioVaultDialog('list', opener); });
+  var search = $('#studio-vault-search');
+  $('#studio-vault-shortcut').textContent = studioVaultShortcutLabel();
+  syncStudioVaultTrigger();
+  document.querySelectorAll('#btn-studio-vault,#btn-studio-vault-rail').forEach(function(button){
+    button.hidden = false;
+    button.addEventListener('click', function(){ openStudioVaultDialog('list', button); });
+  });
+  readStudioVaults().catch(function(){});
+  document.addEventListener('keydown', function(event){
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.code !== 'KeyV' ||
+        !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
+        profileBusy || $('dialog[open],#modal-mask:not(.hidden)')) return;
+    event.preventDefault();
+    openStudioVaultDialog('list', document.activeElement);
+  });
+  search.addEventListener('input', function(){ if (studioVaultDialogState) filterStudioVaults(studioVaultDialogState); });
+  $('#studio-vault-search-form').addEventListener('submit', function(event){
+    event.preventDefault();
+    var matches = $('#studio-vault-list').querySelectorAll('li:not([hidden]) > button:not(:disabled)');
+    if (matches.length === 1) matches[0].click();
+    else matches[0]?.focus();
+  });
+  dialog.addEventListener('keydown', function(event){
+    if (event.defaultPrevented || event.isComposing || studioVaultDialogState?.page !== 'list' ||
+        !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    var rows = Array.from($('#studio-vault-list').querySelectorAll('li:not([hidden]) > button:not(:disabled)'));
+    var index = rows.indexOf(event.target);
+    if (!rows.length || (event.target !== search && index < 0)) return;
+    event.preventDefault();
+    if (event.target === search) rows[event.key === 'ArrowDown' ? 0 : rows.length - 1].focus();
+    else if (event.key === 'ArrowUp' && index === 0 || event.key === 'ArrowDown' && index === rows.length - 1) search.focus();
+    else rows[index + (event.key === 'ArrowDown' ? 1 : -1)].focus();
+  });
   $('#studio-vault-dialog-close').addEventListener('click', function(){ dialog.close(); });
   $('#studio-vault-import').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'file'); });
   $('#studio-vault-create').addEventListener('click', function(){
@@ -13970,7 +14104,10 @@ function bindStudioVaultDialog(){
     }
   });
   $('#studio-vault-back').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'list'); });
-  $('#studio-vault-retry').addEventListener('click', function(){ reloadStudioVaults(studioVaultDialogState); });
+  $('#studio-vault-retry').addEventListener('click', function(){
+    setProfileShareStatus('#studio-vault-status', '');
+    reloadStudioVaults(studioVaultDialogState);
+  });
   $('#studio-vault-destinations').addEventListener('change', function(){
     updateStudioVaultForm(studioVaultDialogState);
   });
@@ -13992,7 +14129,7 @@ function bindStudioVaultDialog(){
     initUnifiedWorkspace();
     setStudioVaultBusy(state, true);
     try {
-      if (!await unifiedWorkspaceController?.openProfileAssociations(state.importedBotIds, { returnFocus: opener })) {
+      if (!await unifiedWorkspaceController?.openProfileAssociations(state.importedBotIds, { returnFocus: state.opener || opener })) {
         throw new Error(tr('无法打开关联预览。', 'Could not open the link preview.'));
       }
       dialog.close();
@@ -14013,7 +14150,8 @@ function bindStudioVaultDialog(){
     if ($('#set-mask') && !$('#set-mask').classList.contains('hidden')) closeSettings();
     if (state.botMode !== 'all') setBotMode('all', { restore:false });
     state.view = 'chat';
-    if (selectVisibleBot(id)) $('#chat-input')?.focus();
+    setBotListView(isBotHidden(id) ? 'hidden' : 'visible');
+    if (selectBot(id)) $('#chat-input')?.focus();
   });
   $('#studio-vault-import-form').addEventListener('submit', function(event){
     event.preventDefault();
@@ -14037,6 +14175,7 @@ function bindStudioVaultDialog(){
   });
   dialog.addEventListener('close', function(){
     if (dialog.open) return;
+    document.querySelectorAll('#btn-studio-vault,#btn-studio-vault-rail').forEach(function(button){ button.setAttribute('aria-expanded', 'false'); });
     studioVaultDialogState = null;
     $('#studio-vault-share-link').value = '';
   });
@@ -14044,9 +14183,8 @@ function bindStudioVaultDialog(){
     var target = event.target.closest('button[data-studio-vault-id]');
     var state = studioVaultDialogState;
     if (!target || !state || state.pending) return;
-    var status = $('#studio-vault-status');
     setStudioVaultBusy(state, true);
-    status.textContent = tr('正在请求打开资料库…', 'Requesting to open vault…');
+    setProfileShareStatus('#studio-vault-status', tr('正在请求打开资料库…', 'Requesting to open vault…'));
     try {
       var result = await bridge.openStudioVault({ vaultId: target.dataset.studioVaultId });
       if (!result?.ok || result.requested !== true) {
@@ -14055,7 +14193,9 @@ function bindStudioVaultDialog(){
       toast(tr('已请求打开资料库。', 'Vault window requested.'));
       dialog.close();
     } catch (error) {
-      status.textContent = error.message;
+      setProfileShareStatus('#studio-vault-status', error.message + ' ' +
+        tr('可重试、刷新列表，或留在当前资料库。', 'Try again, refresh the list, or stay in this Vault.'), true);
+      $('#studio-vault-retry').hidden = false;
     } finally {
       setStudioVaultBusy(state, false);
       if (dialog.open) target.focus();
@@ -14096,6 +14236,10 @@ async function runProfileImport(request, state, receiptId){
     }
     if (r.vaultCreated) {
       var imported = tr('已创建资料库「', 'Created vault “') + r.vaultName + tr('」。', '”.');
+      if (r.hiddenBots > 0) {
+        imported += ' ' + tr('其中 ', 'Find ') + r.hiddenBots + tr(' 个 Codex 执行 Bot 可在新资料库的「隐藏空间」查看。',
+          r.hiddenBots === 1 ? ' Codex executor Bot in the new Vault’s Hidden Bots.' : ' Codex executor Bots in the new Vault’s Hidden Bots.');
+      }
       if (r.activation === 'requested') {
         var opened = imported + tr('已请求打开窗口。', ' A request to open its window was sent.');
         profileStatus(opened);
@@ -14141,7 +14285,12 @@ async function runProfileImport(request, state, receiptId){
     }
     if (state && !receiptId) dialog.close();
     if (r.metaProfile) {
-      profileStatus(tr('已导入 ', 'Imported ') + r.report.counts.bots + tr(' 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。', ' Bots. Next: add keys in model settings, then reconnect local agents and channels.'));
+      var hiddenCount = r.report.importedHiddenBotIds?.length || 0;
+      var visibilityNote = hiddenCount ? tr('其中 ', ' Find ') + hiddenCount +
+        tr(' 个可在「隐藏空间」查看。', ' under Hidden Bots.') : '';
+      profileStatus(tr('已导入 ', 'Imported ') + r.report.counts.bots +
+        tr(' 个 Bot。', ' Bots.') + visibilityNote +
+        tr('可在模型设置中填写密钥，再连接所需的本机智能体和渠道。', ' Add keys in model settings, then reconnect local agents and channels.'));
       settingsBotId = activeBot()?.id || null;
       var configView = await bridge.getConfig();
       applyConfigView(configView);
@@ -16274,6 +16423,7 @@ function initUnifiedWorkspace(){
   if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
     bridge:bridge,getScope:unifiedWorkspaceScope,openWorkspaceApproval:openWorkspaceAttentionApproval,
+    openTaskRecoverySettings:openTaskRecoverySettings,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
     getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,hiddenBotIds:Array.isArray(state.hiddenBotIds)?state.hiddenBotIds:[],bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},

@@ -314,7 +314,22 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   oldPage = watch(await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'source Vault renderer'));
   oldPage.setDefaultTimeout(15000);
   oldRoster = (await loadRoster(oldPage)).bots.map(bot => bot.id);
-  await oldPage.locator('#btn-studio-vault').click();
+  const sourceSwitcher = oldPage.locator('#btn-studio-vault');
+  await until(async () => (await sourceSwitcher.textContent()).trim() === '源资料库', 'current Vault shown beside Bots');
+  await sourceSwitcher.focus();
+  await oldPage.keyboard.press('Alt+Shift+KeyV');
+  const vaultSearch = oldPage.locator('#studio-vault-search');
+  await vaultSearch.waitFor();
+  assert.equal(await vaultSearch.evaluate(field => field === document.activeElement), true);
+  await oldPage.locator('[data-studio-vault-id="source-vault"][aria-current="true"]').waitFor();
+  await vaultSearch.fill('no-matching-fixture-vault');
+  await oldPage.locator('#studio-vault-list-status').filter({ hasText: '没有匹配的资料库' }).waitFor();
+  await oldPage.keyboard.press('Escape');
+  await oldPage.locator('#studio-vault-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await sourceSwitcher.evaluate(button => button === document.activeElement), true);
+  pass('The current Vault is visible, the quick-switch shortcut focuses search, and Escape returns focus');
+
+  await sourceSwitcher.click();
   await oldPage.locator('#studio-vault-create').click();
   const nameInput = oldPage.locator('#studio-vault-empty-name');
   assert.equal(await nameInput.evaluate(field => field === document.activeElement), true);
@@ -413,15 +428,69 @@ if (path.dirname(path.dirname(process.env.OPENBOT_USERDATA || '')) === depot) {
   await browser.close();
   browser = null;
   await closeChild();
-  await oldPage.locator('#btn-studio-vault').click();
-  await oldPage.locator('button[data-studio-vault-id="' + vaultId + '"]').click();
+  const toolRunId = 'fixture-local-agent-401';
+  const messageId = 'msg_tool_' + toolRunId;
+  const toolError = 'AGENT_AUTH_401';
+  const savedRosterFile = path.join(data, 'bots.json');
+  const savedRoster = read(savedRosterFile);
+  savedRoster.bots.find(bot => bot.id === botId).messages.push({
+    id: messageId, runId: toolRunId, role: 'bot', kind: 'tool-run', ts: Date.now(),
+    text: '本机智能体鉴权失败，请查看任务恢复信息。',
+    toolRemediations: [{ agentId: 'codex', category: 'auth_401', code: toolError }]
+  });
+  write(savedRosterFile, savedRoster);
+  const toolHistoryFile = path.join(data, 'tool-history.json');
+  const toolHistory = fs.existsSync(toolHistoryFile) ? read(toolHistoryFile) : { version: 1, runs: [], events: [] };
+  toolHistory.runs.push({ id: toolRunId, botId, status: 'stopped', startedAt: Date.now(), endedAt: Date.now() });
+  toolHistory.events.push({ id: toolRunId + '-result', runId: toolRunId, botId, type: 'result',
+    name: 'local_agent_run', code: toolError, ok: false, at: Date.now() });
+  write(toolHistoryFile, toolHistory);
+  await oldPage.keyboard.press('Alt+Shift+KeyV');
+  await vaultSearch.waitFor();
+  await vaultSearch.fill('工程资料库');
+  const targetVault = oldPage.locator('button[data-studio-vault-id="' + vaultId + '"]');
+  await targetVault.waitFor();
+  assert.equal(await oldPage.locator('#studio-vault-list .studio-vault-row:visible').count(), 1);
+  await vaultSearch.press('ArrowDown');
+  assert.equal(await targetVault.evaluate(button => button === document.activeElement), true);
+  await targetVault.press('ArrowUp');
+  assert.equal(await vaultSearch.evaluate(field => field === document.activeElement), true);
+  await vaultSearch.press('Enter');
   const restarted = await attachChild(1);
+  await until(async () => (await restarted.locator('#btn-studio-vault').textContent()).trim() === title, 'target Vault identity shown');
+  assert.equal((await sourceSwitcher.textContent()).trim(), '源资料库');
+  await restarted.locator('#btn-studio-vault').click();
+  await restarted.locator('[data-studio-vault-id="' + vaultId + '"][aria-current="true"]').waitFor();
+  await restarted.screenshot({ path: path.join(evidence, '08-vault-switcher-light.png'), animations: 'disabled' });
+  await restarted.keyboard.press('Escape');
+  pass('Keyboard search opens the exact isolated Vault and keeps the source Vault’s visible identity');
   assert.equal(await verifyImported(restarted, botId), botId);
   await restarted.evaluate(() => window.grokbot.setAppearance('dark'));
   await restarted.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await restarted.setViewportSize({ width: 980, height: 760 });
   await verifyRightPane(restarted);
   await restarted.screenshot({ path: path.join(evidence, '07-studio-project-files-restarted-dark.png'), animations: 'disabled' });
+  await restarted.locator('#btn-studio-vault').click();
+  await restarted.locator('[data-studio-vault-id="' + vaultId + '"][aria-current="true"]').waitFor();
+  await restarted.screenshot({ path: path.join(evidence, '09-vault-switcher-narrow-dark.png'), animations: 'disabled' });
+  await restarted.keyboard.press('Escape');
+  const recovery = restarted.locator('#messages [data-ob-task-recovery]:visible');
+  await recovery.waitFor({ state: 'visible' });
+  assert.equal(await recovery.count(), 1);
+  const result = await restarted.evaluate(request => window.grokbot.projectTaskRecovery(request), {
+    ...scope, botId, ref: { type: 'ToolRun', id: messageId }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.recovery?.messageId, messageId);
+  assert.equal(result.recovery?.runId, toolRunId);
+  assert.equal(result.recovery?.status, 'needs-review');
+  assert.equal(await recovery.locator('[data-recovery-action="retry"]').count(), 0);
+  assert.match(await recovery.innerText(), /待核查/);
+  await recovery.locator('[data-recovery-action="inspect-run"]').click();
+  await recovery.getByText(toolRunId, { exact: true }).waitFor({ state: 'visible' });
+  await recovery.scrollIntoViewIfNeeded();
+  await restarted.screenshot({ path: path.join(evidence, '10-native-agent-recovery-card.png'), animations: 'disabled' });
+  pass('Native chat reads the persisted Agent failure through IPC and offers inspection without replaying an uncertain run');
   assert.equal(new VaultAgentConnections({ userData: data, depot }).snapshot().connections.length, 1);
   assert.equal(read(stateFile).overviewReport?.status, 'saved');
   assert.deepEqual((await loadRoster(oldPage)).bots.map(bot => bot.id), oldRoster);

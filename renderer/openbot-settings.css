@@ -589,7 +589,61 @@
   overflow:hidden;
   overscroll-behavior:contain;
 }
-.studio-vault-dialog [hidden], #btn-studio-vault[hidden] { display:none!important; }
+#btn-studio-vault {
+  box-sizing:border-box;
+  display:flex;
+  align-items:center;
+  align-self:stretch;
+  flex:0 0 auto;
+  gap:7px;
+  min-height:28px;
+  margin:0 9px 5px;
+  padding:4px 7px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:var(--text-2);
+  font:inherit;
+  font-size:12px;
+  font-weight:550;
+  text-align:start;
+  cursor:pointer;
+  -webkit-app-region:no-drag;
+}
+#btn-studio-vault :is(.ob-icon,.studio-vault-chevron) { flex:none; }
+#studio-vault-button-name { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#btn-studio-vault:is(:hover,[aria-expanded="true"]) { background:var(--bg-hover,#ececef); color:var(--text); }
+#btn-studio-vault:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:1px; }
+#sidebar[data-compact="true"] #btn-studio-vault { justify-content:center; }
+#sidebar[data-compact="true"] #btn-studio-vault :is(span,.studio-vault-chevron) { display:none; }
+body:not([data-chat-focus="true"]):not([data-jarvis-mode="true"]) #btn-studio-vault-rail,
+.studio-vault-dialog [hidden], #btn-studio-vault[hidden], #btn-studio-vault-rail[hidden] { display:none!important; }
+#studio-vault-search-form {
+  position:relative;
+  display:flex;
+  align-items:center;
+  margin:0 0 7px;
+}
+#studio-vault-search {
+  box-sizing:border-box;
+  width:100%;
+  min-height:34px;
+  padding:5px 76px 5px 9px;
+  border:1px solid var(--border-soft,#dddde1);
+  border-radius:6px;
+  background:var(--mac-inset,var(--bg,#fff));
+  color:var(--text);
+  font:inherit;
+  font-size:13px;
+}
+#studio-vault-shortcut {
+  position:absolute;
+  inset-inline-end:9px;
+  color:var(--text-2);
+  font:inherit;
+  font-size:11px;
+  pointer-events:none;
+}
 .studio-vault-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
 .studio-vault-heading h2 { margin:0; font-size:16px; line-height:1.35; font-weight:650; }
 .studio-vault-heading .studio-vault-close {

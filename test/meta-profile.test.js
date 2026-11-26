@@ -39,7 +39,7 @@ const frozen = value => {
 };
 
 test('optional hidden collection migrates mapped Bot IDs while preserving receiver preferences and old v1 imports', () => {
-  const source = state({ bots: [bot(), bot({ id: 'worker', name: 'Worker' })], hiddenBotIds: ['worker', 'brain', 'missing', 'worker'] });
+  const source = state({ bots: [bot(), bot({ id: 'worker', name: 'Worker', agent: null })], hiddenBotIds: ['worker', 'brain', 'missing', 'worker'] });
   const profile = exported(source);
   assert.deepEqual(profile.preferences.hiddenBotIds, ['worker']);
   assert.equal(validateProfile(profile).ok, true);
@@ -58,6 +58,22 @@ test('optional hidden collection migrates mapped Bot IDs while preserving receiv
   const legacy = planImport(oldV1, receiver, config());
   assert.equal(legacy.ok, true); assert.deepEqual(legacy.state.hiddenBotIds, ['worker']);
   assert.equal(Object.hasOwn(exported().preferences, 'hiddenBotIds'), false, 'no-hidden exports preserve the old v1 preference shape');
+});
+
+test('typed Codex executors import hidden while preserving the main Bot and existing visibility', () => {
+  const source = exported(state({ bots: [
+    bot({ agent: null }), bot({ id: 'codex-worker', name: 'Worker' }),
+    bot({ id: 'developer', name: 'Codex adapter developer', agent: null }),
+  ] }));
+  const current = state({ bots: [bot({ agent: null }), bot({ id: 'prior-executor', name: 'Existing executor' })] });
+  const result = planImport(source, current, config(), { useImportedPrimary: false, applyPreferences: false });
+  assert.equal(result.ok, true, result.message);
+  const id = result.report.botIdMap['codex-worker'];
+  assert.deepEqual(result.report.importedHiddenBotIds, [id]);
+  assert.deepEqual(result.state.hiddenBotIds, [id]);
+  assert.equal(result.state.bots.find(b => b.id === id).agent.id, 'codex');
+  assert.equal(result.state.primaryBotId, 'brain');
+  assert.equal(result.state.bots.length, 5);
 });
 
 test('hidden collection rejects malformed, unknown, duplicate and primary references before import', () => {
@@ -104,7 +120,7 @@ test('configuration round trip preserves actual Bot fields, explicit primary and
   assert.equal(result.state.activeId, result.state.primaryBotId);
   const added = result.state.bots[1], original = profile.bots[1];
   for (const key of ['name', 'title', 'section', 'avatar', 'color', 'persona', 'model', 'harness', 'temperature', 'agent', 'skills', 'toolsEnabled', 'containerEnabled']) assert.deepEqual(added[key], original[key], key);
-  for (const key of Object.keys(profile.preferences)) assert.deepEqual(result.state[key], source[key], key);
+  for (const [key, value] of Object.entries(profile.preferences)) assert.deepEqual(result.state[key], value, key);
   assert.deepEqual(result.state.shared.skills, source.shared.skills);
   assert.equal(result.configData.activeProfileId, result.report.providerIdMap.api_main);
   assert.equal(result.report.counts.screenEnabled, 2, 'primary role grants screen even with configured flag false');

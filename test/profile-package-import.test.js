@@ -128,6 +128,24 @@ test('two spaces share one imported Bot and keep workspace-specific settings and
   assert.equal(f.writes(), 1);
 });
 
+test('scoped import applies visibility only to newly imported Bots and duplicate preserves user reveal', async t => {
+  const f = await fixture(t), content = makePackage();
+  content.profile.primaryBotId = null;
+  content.profile.preferences.hiddenBotIds = ['writer'];
+  f.state.hiddenBotIds = ['writer'];
+  const importer = f.importer();
+  const first = await importer.apply({ previewToken: importer.preview(content).previewToken });
+  const newId = first.report.botIdMap.writer;
+  assert.notEqual(newId, 'writer');
+  assert.deepEqual(first.report.importedHiddenBotIds, [newId]);
+  assert.deepEqual(f.state.hiddenBotIds, ['writer', newId]);
+  f.state.hiddenBotIds = ['writer'];
+  const restarter = f.importer();
+  const repeated = await restarter.apply({ previewToken: restarter.preview(content).previewToken });
+  assert.equal(repeated.duplicate, true);
+  assert.deepEqual(f.state.hiddenBotIds, ['writer']);
+});
+
 test('same link reuses its local copy and distinct links or authorities create independent copies', async t => {
   const f = await fixture(t), content = makePackage();
   content.profile.primaryBotId = null;

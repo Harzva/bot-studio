@@ -276,6 +276,8 @@ function project({ selection: input, state, config, spaces, readWorkspace, readI
     ...preferences, bots, primaryBotId: whole && wantedBots.has(state.primaryBotId) ? state.primaryBotId : null,
     shared: { skills: whole ? cleanSkills(state.shared?.skills || [], meta.MAX_SHARED_SKILLS) : [] }
   }, { profiles, activeProfileId }, { appVersion, defaultProvider: { model: cleanText(defaultProvider.model, 160) } });
+  const hidden = [...new Set([...(profile.preferences.hiddenBotIds || []), ...meta.codexExecutorBotIds(selectedBots, profile.primaryBotId)])];
+  if (hidden.length) profile.preferences.hiddenBotIds = hidden;
   profile.exportedAt = now;
   return normalizeProfilePackage({ schema: SCHEMA, scope: selection.scope, profile, workspaces,
     requirements: [...requirements.values()].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) });
@@ -291,6 +293,9 @@ function previewPackage(packageValue) {
   if (packageValue.requirements.length) warnings.push([
     '模型、执行器和插件需在接收端连接或安装。', 'Connect or install the models, executors and plugins locally.']);
   else if (packageValue.profile.profiles.length) warnings.push(['模型需要在接收端重新连接。', 'Reconnect the models locally.']);
+  if (packageValue.profile.preferences.hiddenBotIds?.length) warnings.push([
+    '配置中的隐藏 Bot 会一并导入，可从「隐藏空间」查看和恢复显示。',
+    'Hidden Bots are included in the import. See Hidden Bots to view or show them.']);
   const inline = (value, limit) => {
     const text = cleanText(value, limit + 1).replace(/\s+/g, ' ').trim();
     return text.length > limit ? text.slice(0, limit) + '…' : text;

@@ -72,7 +72,7 @@ test('Vault preserves profile preferences while one Bot has only its referenced 
   const all = project({ ...value, selection: { scope: 'vault' } });
   assert.equal(all.profile.primaryBotId, 'main');
   assert.equal(all.profile.preferences.showProgress, false);
-  assert.deepEqual(all.profile.preferences.hiddenBotIds, ['other']);
+  assert.deepEqual(all.profile.preferences.hiddenBotIds, ['other', 'writer']);
   assert.deepEqual(all.profile.shared.skills.map(skill => skill.id), ['basic']);
   assert.equal(all.workspaces.length, 2);
   const single = project({ ...value, selection: { scope: 'custom', botIds: ['reviewer'] } });
@@ -81,6 +81,11 @@ test('Vault preserves profile preferences while one Bot has only its referenced 
   assert.deepEqual(single.workspaces, []);
   assert.equal(meta.validateProfile(single.profile).ok, true);
   assert.equal(isPackageDocument(single.profile), false);
+  const codexOnly = project({ ...value, selection: { scope: 'custom', botIds: ['writer'] } });
+  assert.deepEqual(codexOnly.profile.bots.map(bot => [bot.id, bot.agent]), [['writer', null]]);
+  assert.deepEqual(codexOnly.profile.preferences.hiddenBotIds, ['writer']);
+  assert.ok(previewPackage(codexOnly).warnings.some(warning => warning.includes('隐藏空间')));
+
 });
 
 test('omitted scope selectors are optional, while malformed selectors stop export', () => {

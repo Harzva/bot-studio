@@ -12,6 +12,7 @@ const { readProjectGoalEvidence, sameProjectGoalEvidence } = require('./project-
 const { CodexHistoryService } = require('./codex-history-service');
 const { readVaultHistoryProjection, searchVaultHistoryProjection } = require('./vault-history-projection');
 const { publicTask } = require('./tasks');
+const { readProjectTaskRecovery, recoverProjectTask, assertProjectTaskRetrySource } = require('./project-task-recovery');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, projectAgentSessionThreadId, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
 const { localDocumentRefs, parseLocalKnowledgeSource } = require('./knowledge-context');
@@ -71,6 +72,7 @@ const continuationAdmissions = new WeakSet();
 const BOT_SERVICE_CONTINUATION = Symbol('openbot.workspaceContinuation');
 const THREAD_INPUT_AUTHOR = Symbol('openbot.threadInputAuthor');
 const WORKTREE_RESERVATION = Symbol('openbot.worktreeReservation');
+const PROJECT_TASK_RETRY_SOURCE = Symbol('openbot.projectTaskRetrySource');
 const CANCEL_RECEIPT_SCHEMA = 'openbot.bot-service.cancel-receipt/1';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 function isReadOnlyApiBinding(binding) {
@@ -2147,6 +2149,9 @@ class UnifiedWorkspaceService {
       { ...fields(previous), messageDigest: digest, messageRevision: sourceRevision }, previous);
     return messages.map((message, index) => ({ ...message, id: mapped.anchors[index].messageId }));
   }
+  projectTaskRecovery(input) { return readProjectTaskRecovery(this, input); }
+  recoverProjectTask(input, options) { return recoverProjectTask(this, input, options); }
+
   async detail({ spaceId, scopeRevision, ref }) {
     this.selection(spaceId);
     const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
@@ -2576,7 +2581,7 @@ class UnifiedWorkspaceService {
     }
     return { ok: true, spaceId, scopeRevision, task: this.codexSubagents.cancel(input.taskId) };
   }
-  command(input, { desktopSender, senderBotRef, historySource, senderRunId, delegationContext, autoOpenbotMcp = false, worktreeReservation = null } = {}) {
+  command(input, { desktopSender, senderBotRef, historySource, senderRunId, delegationContext, autoOpenbotMcp = false, worktreeReservation = null, projectTaskRetrySource = null } = {}) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
     if (['creator', 'createdBy', 'actorRef', 'author'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '署名只能由宿主记录');
@@ -3095,6 +3100,7 @@ class UnifiedWorkspaceService {
         if (worktreeReservation) {
           input = { ...input, [WORKTREE_RESERVATION]: worktreeReservation };
         }
+        if (projectTaskRetrySource) input = { ...input, [PROJECT_TASK_RETRY_SOURCE]: projectTaskRetrySource };
         return this.botService ? this.admitBotServiceStart(input) : this.start(input);
       }
       case 'resolveUnknownRun': {
@@ -3699,6 +3705,8 @@ class UnifiedWorkspaceService {
       'botService', 'botServiceAdmission', 'admission', 'executionBudget', 'planHash', 'requestDigest', 'caller', 'authority'].some(key => Object.hasOwn(input, key)))
       fail('EXECUTOR_FIXED_BINDING', '单次请求不能覆盖会话的固定执行配置');
     const frozenThread = this.thread(spaceId, threadId);
+    const recoverySource = input[PROJECT_TASK_RETRY_SOURCE];
+    if (recoverySource) assertProjectTaskRetrySource(this, input, recoverySource);
     this._assertCommandControlEpoch(spaceId, frozenThread, input);
     this.handoffs.assertThreadExecutable(spaceId, frozenThread);
     const continuation = input[BOT_SERVICE_CONTINUATION];
@@ -3728,6 +3736,7 @@ class UnifiedWorkspaceService {
       userText, effectiveContextRefs, intent: { threadId, taskId: taskId || null,
         requestDigest: sha([userText, effectiveContextRefs, input.rootId || null]),
         runId: stableId('run', spaceId, operationId),
+        ...(recoverySource ? { recoverySource } : {}),
         ...(hasExpectedEpoch ? { expectedControlEpoch: input.expectedControlEpoch } : {}),
         ...(hasRawEpoch ? { controlEpoch: input.controlEpoch } : {}),
         ...(continuation ? { continuationSource: { parentRunId: continuation.parentRunId,
@@ -3853,6 +3862,7 @@ class UnifiedWorkspaceService {
       ownerRef: 'workspace:owner:' + sha(this.dir).slice(0, 32), operationId,
       startInput: { ...clone(input), operationId,
         ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
+        ...(input[PROJECT_TASK_RETRY_SOURCE] ? { [PROJECT_TASK_RETRY_SOURCE]: input[PROJECT_TASK_RETRY_SOURCE] } : {}),
         ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}),
         ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) },
       requestId: input.operationId + ':bot-service' };
@@ -4134,6 +4144,7 @@ class UnifiedWorkspaceService {
     const { admitUnifiedWorkspaceThread } = require('./bot-service-workspace-admission');
     return admitUnifiedWorkspaceThread({ service: this, config: this.botService, input: { ...clone(input),
       ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
+      ...(input[PROJECT_TASK_RETRY_SOURCE] ? { [PROJECT_TASK_RETRY_SOURCE]: input[PROJECT_TASK_RETRY_SOURCE] } : {}),
       ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}),
       ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) } });
   }
@@ -4834,6 +4845,7 @@ class UnifiedWorkspaceService {
       };
       let observation = 0;
       const observedApprovals = new Map();
+      runtime.executorBoundaryEntered = true;
       const result = await runWithDelegationContext(turnDelegationContext, () => this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
         sessionKey: runtime.identity.sessionKey, sessionIdentity: clone(runtime.dispatchIdentity), descriptor, messages: manifest.messages, signal: controller.signal,
         tools: buildExecutorTools(this, runtime),
@@ -4953,6 +4965,7 @@ class UnifiedWorkspaceService {
         }
         this.repository.recordOperationStep({ spaceId, operationId, stepId: 'failure', status: outcomeUnknown ? 'needs_review' : 'failed',
           receipt: { runId, code: error.code || 'UW_EXECUTION_FAILED',
+          ...(!runtime.executorBoundaryEntered && !runtime.sent && !outcomeUnknown ? { externalDispatch: false } : {}),
           ...(recovery ? { contextRecovery: recovery.reason, terminal: recovery.terminal === true } : {}) } });
       } catch (persistError) { runtime.persistenceError = persistError.code || 'UW_PERSISTENCE_FAILED'; }
     } finally {

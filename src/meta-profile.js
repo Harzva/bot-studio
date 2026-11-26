@@ -264,6 +264,10 @@ function exportProfile(state, configData, opts = {}) {
   return result;
 }
 
+function codexExecutorBotIds(bots, primaryId) {
+  return bots.filter(bot => bot.id !== primaryId && bot.agent?.id === 'codex').map(bot => bot.id);
+}
+
 function planImport(profile, currentState, currentConfigData, opts = {}) {
   try {
     checkProfile(profile);
@@ -272,7 +276,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
     const localProfiles = currentConfigData.profiles === undefined ? [] : currentConfigData.profiles;
     array(localProfiles, MAX_PROFILES, '本机 API 配置');
     if (currentState.bots.length + profile.bots.length > MAX_BOTS || localProfiles.length + profile.profiles.length > MAX_PROFILES) fail('迁移后超出 Bot 或 API 配置数量上限', 'META_PROFILE_LIMIT');
-    for (const key of ['useImportedPrimary', 'applyPreferences']) if (own(opts, key)) bool(opts[key], '导入选项');
+    for (const key of ['useImportedPrimary', 'applyPreferences', 'applyImportedVisibility']) if (own(opts, key)) bool(opts[key], '导入选项');
     const reserved = opts.reservedBotIds === undefined ? [] : opts.reservedBotIds;
     array(reserved, 100000, '保留 Bot ID'); reserved.forEach(value => id(value, 80, '保留 Bot'));
     currentState.bots.forEach(value => { object(value, null, '本机 Bot'); id(value.id, 80, '本机 Bot'); });
@@ -351,8 +355,13 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }
-    state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: receivingHiddenBotIds.concat(
-      opts.applyPreferences !== false ? (profile.preferences.hiddenBotIds || []).map(sourceId => botIdMap[sourceId]) : []) });
+    const requestedHidden = opts.applyPreferences !== false || opts.applyImportedVisibility === true
+      ? profile.preferences.hiddenBotIds || [] : [];
+    const codexDefaults = codexExecutorBotIds(profile.bots, null);
+    const importedHidden = [...new Set([...requestedHidden, ...codexDefaults].map(id => botIdMap[id]))]
+      .filter(id => id !== state.primaryBotId);
+    state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: [...receivingHiddenBotIds, ...importedHidden] });
+    if (importedHidden.length) report.importedHiddenBotIds = importedHidden;
     if (!currentState.bots.length && profile.activeProfileId) configData.activeProfileId = providerIdMap[profile.activeProfileId];
     for (const value of report.added) {
       const permissions = effectiveBotPermissions(state, value.id);
@@ -364,4 +373,4 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
   } catch (error) { return { ok: false, code: error.code || 'INVALID_META_PROFILE', message: error.message }; }
 }
 
-module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport };
+module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport, codexExecutorBotIds };

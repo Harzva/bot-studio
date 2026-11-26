@@ -3,6 +3,7 @@
 
   var states = new WeakMap();
   var delegates = new WeakMap();
+  var recoveryRows = new WeakMap();
   var mountSnapshots = new WeakMap();
   var expandedByContainer = new WeakMap();
   var nextId = 1;
@@ -327,6 +328,31 @@
     list.appendChild(row);
   }
 
+  function recoverableTask(item, direction) {
+    var event = item && item.executionEvent;
+    var phase = event && event.schema === 1 && event.type === 'task.snapshot' ? event.phase : item.status;
+    return ['failed', 'error', 'unknown', 'interrupted', 'unmet', 'result-pending'].includes(phase) || item.resultPending === true || (direction === 'feedback' && item.status === 'done');
+  }
+
+  function mountTaskRecovery(taskList, item, options) {
+    var recoveryHost = element('li', 'chat-handoff-task-recovery');
+    var controller = root.OpenBotTaskRecovery.append(recoveryHost, Object.assign({}, options.recovery, {
+      ref: { type: 'LegacyTask', id: text(item.taskId) },
+      botId: options.botId,
+      lazy: true,
+      showUnavailable: true
+    }));
+    if (!controller) return;
+    taskList.appendChild(recoveryHost);
+    return controller;
+  }
+
+  function showTaskRecovery(row) {
+    var controllers = recoveryRows.get(row);
+    if (!controllers) return;
+    controllers.forEach(function (controller) { void controller.refresh(); });
+  }
+
   function buildRow(group, options, botMap, expanded) {
     var row = element('div', 'chat-handoff-row');
     row.dataset.chatHandoff = String(group.id);
@@ -336,6 +362,9 @@
     var sourceBot = botMap.get(text(options.botId));
     var source = sourceBot ? exchangePeer(sourceBot, options) : null;
     var tasks = tasksFor(group);
+    var canReadRecovery = row.dataset.direction !== 'sent' && options.recovery && root.OpenBotTaskRecovery &&
+      typeof options.recovery.bridge?.projectTaskRecovery === 'function';
+    var hasRecovery = canReadRecovery && tasks.some(function (item) { return recoverableTask(item, row.dataset.direction); });
     var count = taskCount(group, tasks);
     var summary = element('div', 'chat-handoff-summary');
     if (source) summary.appendChild(avatarButton(source, options));
@@ -350,6 +379,7 @@
     var detailsId = 'chat-handoff-details-' + (nextId++);
     toggle.setAttribute('aria-controls', detailsId);
     toggle.appendChild(element('span', 'chat-handoff-task-count', count ? tr(count + ' 项任务', count + (count === 1 ? ' task' : ' tasks')) : tr('任务详情', 'Task details')));
+    if (hasRecovery) toggle.appendChild(element('span', 'chat-handoff-recovery-open', tr('· 查看恢复方案', '· View recovery options')));
     var chevron = element('span', 'chat-handoff-chevron', '⌄');
     chevron.setAttribute('aria-hidden', 'true');
     toggle.appendChild(chevron);
@@ -377,7 +407,18 @@
     if (tasks.length) {
       var taskList = element('ul', 'chat-handoff-task-list');
       taskList.setAttribute('aria-label', tr('BOT 与任务', 'Bots and tasks'));
-      tasks.forEach(function (item) { appendTaskDetail(taskList, item, options, peers, source, row.dataset.direction); });
+      var controllers = [];
+      tasks.forEach(function (item) {
+        appendTaskDetail(taskList, item, options, peers, source, row.dataset.direction);
+        if (hasRecovery && recoverableTask(item, row.dataset.direction)) {
+          var controller = mountTaskRecovery(taskList, item, options);
+          if (controller) controllers.push(controller);
+        }
+      });
+      if (controllers.length) {
+        recoveryRows.set(row, controllers);
+        if (expanded) queueMicrotask(function () { showTaskRecovery(row); });
+      }
       details.appendChild(taskList);
     } else {
       details.appendChild(element('p', 'chat-handoff-empty', tr('没有可显示的任务详情。', 'No task details are available.')));
@@ -450,6 +491,7 @@
     var direct = row.querySelector('[data-handoff-direct-exchange]');
     if (direct) direct.hidden = expanded;
     toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (expanded) showTaskRecovery(row);
   }
 
   function rememberExpanded(container, id, expanded) {
@@ -928,7 +970,9 @@
     var botValues = (Array.isArray(bots) ? bots : []).filter(function (bot) { return bot && bot.id != null; }).map(function (bot) {
       return [String(bot.id), text(bot.name), text(bot.avatar), text(bot.color), bot.deleted === true];
     }).sort(function (a, b) { return a[0].localeCompare(b[0]); });
-    var behavior = [typeof options.onOpenTask === 'function', typeof options.onOpenBot === 'function', typeof options.onCopyId === 'function', typeof options.onOpenExchange === 'function'];
+    var scope = options.recovery?.getScope?.();
+    var behavior = [typeof options.onOpenTask === 'function', typeof options.onOpenBot === 'function', typeof options.onCopyId === 'function',
+      typeof options.onOpenExchange === 'function', typeof options.recovery?.bridge?.projectTaskRecovery === 'function', scope?.spaceId, scope?.scopeRevision];
     return JSON.stringify([text(options.botId), tr('任务', 'Tasks'), groups.map(groupFingerprint), botValues, behavior]);
   }
 
