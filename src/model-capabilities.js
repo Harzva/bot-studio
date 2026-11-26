@@ -13,7 +13,7 @@ const SOURCE_RANK = Object.freeze({
 const WINDOW_FIELDS = [
   'context_window', 'contextWindow', 'context_length', 'contextLength',
   'max_context_length', 'maxContextLength', 'max_input_tokens', 'maxInputTokens',
-  'limits.context_window', 'limits.contextWindow',
+  'limits.context_window', 'limits.contextWindow', 'contextWindowTokens',
 ];
 const OUTPUT_FIELDS = [
   'max_output_tokens', 'maxOutputTokens', 'max_completion_tokens',

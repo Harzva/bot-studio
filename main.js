@@ -332,8 +332,11 @@ async function resolveBotCodexHomePathForSkills(bot, opts = {}) {
       (typeof isNodeBot === 'function' && bot.id && isNodeBot(bot.id))) {
     return '';
   }
-  const boundHomeId = bot.executorBinding?.codexHomeId ||
-    (typeof executorService !== 'undefined' && executorService?.binding?.(bot.id)?.codexHomeId) || '';
+  // Project threads have a verified executor snapshot and use a thread-local
+  // identity. Only saved Bots present in the roster own ExecutorService bindings.
+  const boundHomeId = opts.threadBinding ? (opts.threadBinding.codexHomeId || '')
+    : bot.executorBinding?.codexHomeId ||
+      (typeof executorService !== 'undefined' && executorService?.binding?.(bot.id)?.codexHomeId) || '';
   if (boundHomeId && typeof multiCodexHomes === 'function') {
     try {
       const mgr = multiCodexHomes();
@@ -529,6 +532,7 @@ async function resolveMainTurnSkills({
   cwd = '',
   projectRoots = [],
   codexHomePath = '',
+  threadBinding = null,
   botHasExecutionTools = undefined,
   task = null
 } = {}) {
@@ -542,7 +546,7 @@ async function resolveMainTurnSkills({
     ? validateExplicitSkillsInput(explicitSkills)
     : (req?.explicitSkills !== undefined ? validateExplicitSkillsInput(req.explicitSkills) : []);
   const resolvedProjectRoots = await resolveBotProjectRootsForSkills(bot, { spaceId: normalizedSpace, cwd, projectRoots });
-  const resolvedCodexHome = codexHomePath || await resolveBotCodexHomePathForSkills(bot, { spaceId: normalizedSpace });
+  const resolvedCodexHome = codexHomePath || await resolveBotCodexHomePathForSkills(bot, { spaceId: normalizedSpace, threadBinding });
   const hasTools = inferMainBotHasExecutionTools(bot, { botHasExecutionTools });
   const plan = botSkillRegistry.resolveTurnSkills({
     bot,
@@ -6630,6 +6634,7 @@ async function getUnifiedWorkspaceService() {
               explicitSkills: options.explicitSkills,
               spaceId: options.spaceId || 'personal',
               cwd: options.cwd,
+              threadBinding: options.thread.executionBinding,
               botHasExecutionTools: descriptor.transport !== 'api'
             })
           : null;

@@ -24,6 +24,7 @@ test('catalog aliases are normalized to positive safe integers and keep a stable
   assert.equal(camel.maxOutputTokens, 8192);
   assert.equal(snake.capability.source, 'provider-catalog');
   assert.equal(snake.capability.digest, entry('snake', { contextWindow: 131072, maxOutputTokens: 8192, observedAt }).capability.digest);
+  assert.deepEqual(normalizeCatalogEntry(snake, { observedAt }), snake);
 });
 
 test('observation time is audit metadata and does not look like capability drift', () => {

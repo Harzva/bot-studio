@@ -142,6 +142,23 @@
     { id: 'btn-hide-active-bot', zh: '隐藏当前 Bot', en: 'Hide Bot', group: 'lower' }
   ]);
 
+  var SIDEBAR_HELP = Object.freeze({
+    'btn-rail-jarvis': ['集中查看主 Bot 和需要你处理的事项。', 'See the Main Bot and items that need your attention.'],
+    'btn-search-bots': ['按名称、职责或分组查找 Bot。', 'Find Bots by name, role, or group.'],
+    'btn-sidebar-filter': ['选择哪些分组和群聊显示在侧栏。', 'Choose which groups and group chats appear in the sidebar.'],
+    'btn-sidebar-suggest': ['预览分组建议，确认后再应用。', 'Preview suggested groups before applying them.'],
+    'btn-sidebar-create': ['新建 Bot、群聊、工作空间或分组。', 'Create a Bot, group chat, workspace, or group.'],
+    'btn-pin-active-bot': ['调整当前 Bot 在侧栏的置顶状态。', 'Change whether the current Bot is pinned in the sidebar.'],
+    'btn-hide-active-bot': ['调整当前 Bot 的侧栏显示，可在隐藏空间找回。', 'Change sidebar visibility. Hidden Bots can be shown again.'],
+    'btn-jarvis-attention': ['查看待审批、待回复和待验收的事项。', 'Check pending approvals, replies, and reviews.'],
+    'btn-rail-customize': ['选择快捷入口并调整它们的顺序。', 'Choose shortcuts and arrange their order.'],
+    'btn-studio-vault': ['查看、创建或切换工作资料库。', 'View, create, or switch workspace Vaults.'],
+    'btn-studio-vault-rail': ['查看、创建或切换工作资料库。', 'View, create, or switch workspace Vaults.'],
+    'btn-hidden-bots': ['查看隐藏的 Bot，并随时恢复侧栏显示。', 'View hidden Bots and show them in the sidebar again.'],
+    'btn-settings': ['管理外观、模型接入和应用连接。', 'Manage appearance, model connections, and apps.'],
+    'ob-sidebar-account-trigger': ['打开账号和应用操作菜单。', 'Open account and app actions.']
+  });
+
   var CATALOG_BY_KEY = Object.create(null);
   var SECTION_TO_KEY = Object.create(null);
   SHORTCUT_CATALOG.forEach(function (item) {
@@ -158,6 +175,173 @@
     return root && root.OpenBotI18n && typeof root.OpenBotI18n.t === 'function'
       ? root.OpenBotI18n.t(zh, en)
       : zh;
+  }
+
+  function installSidebarTooltip() {
+    var tip = document.getElementById('sidebar-entry-tooltip');
+    if (!tip) return;
+    var name = tip.querySelector('strong');
+    var copy = tip.querySelector('span');
+    var hintPopover = tip.popover === 'hint' && typeof tip.showPopover === 'function';
+    if (!hintPopover) tip.removeAttribute('popover');
+    var selector = '#app-rail #sidebar-bot-tools > button, #app-rail .ob-rail-action, ' +
+      '#app-rail #btn-settings, #ob-sidebar-account-trigger, #btn-studio-vault, #btn-hidden-bots';
+    var active, hovered, focused, savedTitle, showTimer, leaveTimer;
+    var observer = new root.MutationObserver(update);
+
+    function triggerAt(target) {
+      var button = target?.closest?.(selector);
+      if (!button || button.closest('[inert], [hidden]') || !button.getClientRects().length) return null;
+      return button;
+    }
+
+    function setDescription(button, add) {
+      var ids = (button.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (id) {
+        return id && id !== tip.id;
+      });
+      if (add) ids.push(tip.id);
+      if (ids.length) button.setAttribute('aria-describedby', ids.join(' '));
+      else button.removeAttribute('aria-describedby');
+    }
+
+    function closeTooltip() {
+      root.clearTimeout(showTimer);
+      root.clearTimeout(leaveTimer);
+      showTimer = null;
+      leaveTimer = null;
+      if (!active) return;
+      observer.disconnect();
+      setDescription(active, false);
+      if (active.getAttribute('title') === '') {
+        if (savedTitle !== null) active.setAttribute('title', savedTitle);
+        else active.removeAttribute('title');
+      }
+      active = null;
+      if (hintPopover && tip.matches(':popover-open')) tip.hidePopover();
+      tip.hidden = true;
+    }
+
+    function dismiss() {
+      hovered = focused = null;
+      closeTooltip();
+    }
+
+    function position() {
+      if (!active || tip.hidden) return;
+      if (triggerAt(active) !== active) { dismiss(); return; }
+      var rect = active.getBoundingClientRect();
+      var slot = active.closest('#rail-custom-shortcuts');
+      var viewport = slot && slot.getBoundingClientRect();
+      if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) { dismiss(); return; }
+      var edge = 8;
+      var maxLeft = Math.max(edge, root.innerWidth - tip.offsetWidth - edge);
+      var left = rect.right + edge <= maxLeft ? rect.right + edge : rect.left - tip.offsetWidth - edge;
+      var top = rect.top + (rect.height - tip.offsetHeight) / 2;
+      tip.style.left = Math.round(Math.max(edge, Math.min(maxLeft, left))) + 'px';
+      tip.style.top = Math.round(Math.max(edge, Math.min(root.innerHeight - tip.offsetHeight - edge, top))) + 'px';
+    }
+
+    function update() {
+      if (!active) return;
+      if (triggerAt(active) !== active) { dismiss(); return; }
+      var title = active.getAttribute('title');
+      if (title !== '') {
+        savedTitle = title;
+        active.setAttribute('title', '');
+        observer.takeRecords();
+      }
+      var shortcut = CATALOG_BY_KEY[active.dataset.railShortcut];
+      var help = shortcut ? [shortcut.descZh, shortcut.descEn] : SIDEBAR_HELP[active.id];
+      if (active.id === 'btn-hide-active-bot' && active.disabled) help = null;
+      if (active.id === 'btn-hidden-bots' && active.getAttribute('aria-pressed') === 'true') help = null;
+      var label = active.getAttribute('aria-label') || active.textContent.trim();
+      name.textContent = savedTitle || label;
+      copy.textContent = help ? tr(help[0], help[1]) : '';
+      copy.hidden = !help;
+      // A visual name alone is already conveyed by the button's accessible name.
+      if (!tip.hidden) setDescription(active, Boolean(help));
+      position();
+    }
+
+    function activate(button, delay) {
+      root.clearTimeout(leaveTimer);
+      if (button === active && (!tip.hidden || delay && showTimer)) return;
+      if (button !== active) {
+        closeTooltip();
+        active = button;
+        savedTitle = null;
+        observer.observe(button, { attributes: true, attributeFilter: ['title', 'aria-label', 'aria-pressed', 'disabled', 'hidden', 'class'] });
+        update();
+      }
+      root.clearTimeout(showTimer);
+      function show() {
+        showTimer = null;
+        if (active !== button || triggerAt(button) !== button || !name.textContent) return;
+        tip.hidden = false;
+        if (hintPopover && !tip.matches(':popover-open')) tip.showPopover();
+        update();
+      }
+      if (delay) showTimer = root.setTimeout(show, delay);
+      else show();
+    }
+
+    function leave() {
+      root.clearTimeout(leaveTimer);
+      root.clearTimeout(showTimer);
+      showTimer = null;
+      leaveTimer = root.setTimeout(function () {
+        if (hovered || focused) activate(hovered || focused, 0);
+        else closeTooltip();
+      }, 180);
+    }
+
+    document.addEventListener('pointerover', function (event) {
+      if (event.pointerType === 'touch') return;
+      var button = triggerAt(event.target);
+      if (!button || button === triggerAt(event.relatedTarget)) return;
+      hovered = button;
+      activate(button, 260);
+    });
+    document.addEventListener('pointerout', function (event) {
+      var button = triggerAt(event.target);
+      if (!button || hovered !== button || button.contains(event.relatedTarget)) return;
+      hovered = null;
+      leave();
+    });
+    tip.addEventListener('pointerenter', function () { root.clearTimeout(leaveTimer); });
+    tip.addEventListener('pointerleave', leave);
+    document.addEventListener('focusin', function (event) {
+      var button = triggerAt(event.target);
+      if (!button || !button.matches(':focus-visible')) return;
+      focused = button;
+      activate(button, 0);
+    });
+    document.addEventListener('focusout', function (event) {
+      if (focused !== event.target) return;
+      focused = null;
+      if (!hovered) closeTooltip();
+      else if (active !== hovered) activate(hovered, 0);
+    });
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('click', dismiss, true);
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      if (!tip.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dismiss();
+    }, true);
+    document.addEventListener('scroll', position, true);
+    root.addEventListener('resize', position);
+    root.addEventListener('blur', dismiss);
+    tip.addEventListener('beforetoggle', function (event) {
+      if (event.newState !== 'closed' || !active) return;
+      // The browser can dismiss a hint when a different popover opens.
+      root.queueMicrotask(function () {
+        if (!tip.matches(':popover-open')) dismiss();
+      });
+    });
   }
 
   function normalizeConfig(raw) {
@@ -801,6 +985,7 @@
 
     if (initialized || typeof document === 'undefined') return;
     initialized = true;
+    installSidebarTooltip();
     root.addEventListener('storage', function (event) {
       if (event.storageArea === observedStorage && (event.key === STORAGE_KEY || event.key === null)) {
         applyConfig(store.read(state));

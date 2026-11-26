@@ -1,4 +1,27 @@
 /* Leftmost #app-rail customizable shortcuts & customizer dialog */
+#sidebar-entry-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft, #d8d9de);
+  border-radius: 7px;
+  background: var(--bg, #fff);
+  color: var(--text, #1d1f23);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 14%);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#sidebar-entry-tooltip[hidden] { display: none; }
+#sidebar-entry-tooltip strong { display: block; font-weight: 600; }
+#sidebar-entry-tooltip span { display: block; margin-top: 2px; color: var(--text-2, #51515a); }
+#sidebar-entry-tooltip span[hidden] { display: none; }
+
 #app-rail #sidebar-bot-tools > #btn-rail-jarvis {
   display: grid;
   visibility: visible;
