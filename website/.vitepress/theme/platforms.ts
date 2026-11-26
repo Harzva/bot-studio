@@ -14,14 +14,14 @@ export const platformCards: readonly PlatformCard[] = [
   {
     id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览',
     description: '在自己的 Mac 上管理 Bot，连接模型与本机智能体。',
-    detail: '试点安装包 v0.14.0 · Apple Silicon · 需要仓库权限',
+    detail: '1.0.33 · Apple Silicon · DMG 406.1 MB · 需要仓库权限',
     action: { label: '查看 Mac 安装说明', href: '/guide/platforms.html#macos' },
   },
   {
-    id: 'windows', name: 'Windows', status: 'development', statusLabel: '开发中',
+    id: 'windows', name: 'Windows', status: 'preview', statusLabel: '未签名预览',
     description: '把 Bot 工作空间带到 Windows，复用熟悉的操作方式。',
-    detail: '已完成 win32-x64 打包工程与原生标题栏，尚无公开安装包',
-    action: { label: '查看 Windows 进展', href: '/guide/platforms.html#windows' },
+    detail: '1.0.33 · Windows 11 x64 实测 · EXE 297.1 MB',
+    action: { label: '查看 Windows 预览下载', href: '/guide/platforms.html#windows' },
   },
   {
     id: 'android', name: 'Android', status: 'development', statusLabel: '开发中',

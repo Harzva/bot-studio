@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-11-17T03:23:09Z",
+  "generatedAt": "2026-11-26T04:39:24.992Z",
   "platforms": [
     {
       "id": "macos",
       "name": "macOS",
       "status": "preview",
       "statusLabel": "试点预览",
-      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v0.14.0",
+      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.33",
       "requiresRepositoryAccess": true,
       "packages": [
         {
-          "name": "OpenBot-0.14.0-arm64.dmg",
-          "version": "0.14.0",
+          "name": "Bot.Studio-1.0.33-arm64.dmg",
+          "version": "1.0.33",
           "arch": "darwin-arm64",
           "channel": "restricted-github-release",
-          "bytes": 750846773,
-          "sha256": "5d85f3db726facbc5ad8771dedeca72ce354ae1cbb224df31abfcf18b45ddd4d",
-          "url": "https://github.com/Harzva/bot-studio/releases/tag/v0.14.0"
+          "bytes": 406123309,
+          "sha256": "5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d",
+          "url": "https://github.com/Harzva/bot-studio/releases/download/v1.0.33/Bot.Studio-1.0.33-arm64.dmg"
         },
         {
           "name": "openbot-macos-ui-upgrade-1.0.28-r11.patch",
@@ -32,9 +32,20 @@
     {
       "id": "windows",
       "name": "Windows",
-      "status": "development",
-      "statusLabel": "开发中",
+      "status": "preview",
+      "statusLabel": "未签名预览",
       "packages": [
+        {
+          "name": "Bot-Studio-1.0.33-win-x64-preview-setup.exe",
+          "version": "1.0.33",
+          "arch": "win32-x64",
+          "signing": "unsigned",
+          "testedOn": "Windows 11 x64",
+          "channel": "web-download",
+          "bytes": 297090317,
+          "sha256": "9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0",
+          "url": "https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.33-win-x64-preview-setup.exe"
+        },
         {
           "name": "openbot-win32-x64-packaging-kit-1.0.28.tar.gz",
           "version": "1.0.28",

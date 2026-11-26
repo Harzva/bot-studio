@@ -12,11 +12,11 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-截至 2026 年 11 月 17 日，私有仓库的 GitHub Releases 最新带 Mac 安装包的是 OpenBot **v0.14.0 公司试点预发布**，附件包括 Apple 芯片版 DMG 和 `SHA256SUMS`。更名后的 **Bot Studio 1.0.33** 已在开发方本地 Mac 安装验收，同版本的安装包尚未上传到 Releases。取得仓库权限后，按所选发布页的附件和校验值下载。 [试点版发布（需授权）](https://github.com/Harzva/bot-studio/releases/tag/v0.14.0) · [平台与下载](/guide/platforms) · [验证状态](/guide/status)
+苹果芯片 Mac 可下载 2026 年 11 月 24 日发布的 **Bot Studio 1.0.33 试点 DMG**。GitHub 发布页需要仓库权限，并提供 `SHA256SUMS`。Windows 11 x64 用户可以查看未签名预览安装包。 [Bot Studio 1.0.33 试点发布（需仓库权限）](https://github.com/Harzva/bot-studio/releases/tag/v1.0.33) · [查看 Windows 预览下载](/guide/platforms#windows) · [验证状态](/guide/status)
 
 ## 2. 启动应用
 
-先用发布页的 SHA-256 校验值核对 DMG，再打开 DMG，把其中的应用拖入“应用程序”。旧版试点安装包里的应用名称是 `OpenBot.app`。已有用户先退出应用并备份整个数据目录。签名、公证和安装说明以所下载版本的发布说明为准。
+先用发布页的 SHA-256 校验值核对 DMG，再打开 DMG，把其中的应用拖入“应用程序”。已有用户先退出应用并备份整个数据目录。签名、公证和安装说明以所下载版本的发布说明为准。
 
 源码：先取得仓库，再在仓库根目录执行以下命令，使用独立开发数据目录：
 

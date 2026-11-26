@@ -39,7 +39,7 @@ assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chrome/Chromium
 // Updating this contract requires checking public release evidence again.
 const publicCheckpoint = [
   { id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览' },
-  { id: 'windows', name: 'Windows', status: 'development', statusLabel: '开发中' },
+  { id: 'windows', name: 'Windows', status: 'preview', statusLabel: '未签名预览' },
   { id: 'android', name: 'Android', status: 'development', statusLabel: '开发中' },
   { id: 'harmonyos', name: 'HarmonyOS', status: 'development', statusLabel: '开发中' },
   { id: 'ios', name: 'iOS', status: 'development', statusLabel: '开发中' },
@@ -51,13 +51,17 @@ const surfaces = [
 ]
 const hooks = { wrapper: '.platform-cards', card: '[data-platform-card]', action: '.platform-cards__action' }
 const metadataPath = fileURLToPath(new URL('../.vitepress/theme/platforms.ts', import.meta.url))
+const releaseManifest = JSON.parse(readFileSync(new URL('../public/downloads/releases.json', import.meta.url), 'utf8'))
+const publishedChecksums = readFileSync(new URL('../public/downloads/SHA256SUMS.txt', import.meta.url), 'utf8')
+const windowsReleaseUrl = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.33-win-x64-preview-setup.exe'
+const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.33'
 const report = {
   base, navigationTimeout, browser: executablePath, startedAt: new Date().toISOString(),
   metadataSha256: createHash('sha256').update(readFileSync(metadataPath)).digest('hex'),
   publicCheckpoint, cases: [], checks: [], screenshots: [], surfaces: [], links: [], navigation: [], keyboard: [], layouts: [], staticStates: [],
   errors: [], console: [], failedResponses: [], failedRequests: [], forbiddenRequests: [], sockets: [], currentSystem: [],
   scope: 'Actual built homepage, platform guide and overview. Six light/dark browser layouts per surface at 390/768/1440px; these are not physical-device tests. The current-system hint is checked against emulated browser platforms, not physical hardware. Existing preview, idle-demo, companion and motion suites remain separate gates.',
-  releasePolicy: 'The site links to Mac pilot instructions. The GitHub attachment requires repository access and is not downloaded by this suite.',
+  releasePolicy: 'This suite verifies the Wave installer link and restricted GitHub Mac pilot link without making external binary requests.',
   screenshotPolicy: 'PNG evidence requires independent visual review; geometry checks do not certify every painted pixel.',
 }
 let browser, page, context
@@ -271,13 +275,34 @@ async function staticState(label) {
 try {
   browser = await chromium.launch({ executablePath, headless: true, args: ['--no-proxy-server'] })
 
-  await runCase('Platform metadata discloses the restricted Mac pilot and development artifacts', async () => {
+  await runCase('Platform metadata matches the Mac pilot and Windows preview packages', async () => {
     assert.deepEqual(platformCards.map(({ id, name, status, statusLabel }) => ({ id, name, status, statusLabel })), publicCheckpoint)
     const mac = platformCards.find(platform => platform.id === 'macos')
     assert.equal(mac.action.href, '/guide/platforms.html#macos')
     assert(!mac.action.external)
-    assert(/v0\.14\.0/.test(mac.detail) && /Apple Silicon/.test(mac.detail) && /需要仓库权限/.test(mac.detail), 'Mac must identify the restricted pilot version and architecture')
-    for (const platform of platformCards.filter(platform => platform.id !== 'macos')) {
+    assert.equal(mac.detail, '1.0.33 · Apple Silicon · DMG 406.1 MB · 需要仓库权限')
+    const windows = platformCards.find(platform => platform.id === 'windows')
+    assert.equal(windows.detail, '1.0.33 · Windows 11 x64 实测 · EXE 297.1 MB')
+    assert.equal(windows.action.href, '/guide/platforms.html#windows')
+    assert.equal(windows.action.label, '查看 Windows 预览下载')
+    const macRelease = releaseManifest.platforms.find(platform => platform.id === 'macos')
+    assert.equal(macRelease.releaseUrl, macReleaseUrl)
+    assert.equal(macRelease.requiresRepositoryAccess, true)
+    const [dmg] = macRelease.packages
+    const [exe] = releaseManifest.platforms.find(platform => platform.id === 'windows').packages
+    assert.equal(dmg.name, 'Bot.Studio-1.0.33-arm64.dmg')
+    assert.equal(dmg.bytes, 406123309)
+    assert.equal(dmg.sha256, '5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d')
+    assert.equal(exe.name, new URL(windowsReleaseUrl).pathname.split('/').at(-1))
+    assert.equal(exe.bytes, 297090317)
+    assert.equal(exe.signing, 'unsigned')
+    assert.equal(exe.testedOn, 'Windows 11 x64')
+    assert.equal(exe.url, windowsReleaseUrl)
+    assert.equal(exe.sha256, '9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0')
+    for (const { name, sha256 } of [dmg, exe]) {
+      assert(publishedChecksums.split('\n').includes(sha256 + '  ' + name))
+    }
+    for (const platform of platformCards.filter(platform => platform.status === 'development')) {
       assert.equal(platform.action.href, '/guide/platforms.html#' + platform.id)
       assert(!platform.action.external)
       assert(!/下载|download|安装|获取应用|试用/.test(platform.action.label), platform.id + ': a future client must offer progress, not an unavailable download')
@@ -293,7 +318,12 @@ try {
     }
     await visit('/guide/platforms')
     const text = await page.locator('.VPDoc').innerText()
-    for (const phrase of ['v0.14.0', 'arm64', '需要仓库权限', '尚无公开 Windows 安装包', '开发预览 APK', '模拟器工程包', 'SHA256SUMS', 'Intel（x86_64）', '尚无稳定渠道', 'GitHub Releases']) assert(text.includes(phrase), 'The real platform guide must disclose: ' + phrase)
+    for (const phrase of ['1.0.33', 'arm64', '需要仓库权限', 'Windows 11 x64 未签名预览', '297.1 MB', '406.1 MB', '开发预览 APK', '模拟器工程包', 'SHA256SUMS', 'Intel（x86_64）', '尚无稳定渠道', 'GitHub Releases']) assert(text.includes(phrase), 'The real platform guide must disclose: ' + phrase)
+    const installer = page.getByRole('link', { name: '下载 Windows 1.0.33 x64 预览（EXE）', exact: true })
+    assert.equal(await installer.getAttribute('href'), windowsReleaseUrl)
+    assert(await installer.isVisible(), 'The public installer link must be visible')
+    const pilot = page.getByRole('link', { name: 'Bot Studio 1.0.33 试点发布（需仓库权限）', exact: true })
+    assert.deepEqual(await pilot.evaluateAll(links => links.map(link => link.href)), [macReleaseUrl, macReleaseUrl])
     for (const platform of publicCheckpoint) assert.equal(await page.locator('h2[id=' + JSON.stringify(platform.id) + ']').count(), 1, 'Progress actions need a real, unique section for ' + platform.name)
   })
 
