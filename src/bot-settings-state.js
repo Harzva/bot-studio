@@ -69,7 +69,7 @@ function protectRendererBotSettings(incoming, current) {
   return { state: { ...incoming, bots }, stale };
 }
 
-const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle', 'sidebarNavigationMode', 'workspacePerspectiveExperiment', 'botRoleLabels']);
+const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'developerMode', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle', 'sidebarNavigationMode', 'workspacePerspectiveExperiment', 'botRoleLabels']);
 function protectRendererPreferences(incoming, current) {
   const expected = current.settingsPreferencesRevision || 0, received = incoming.settingsPreferencesRevision || 0;
   if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(received) || received < 0) fail('SETTINGS_INVALID', '显示偏好版本无效。');

@@ -12,7 +12,7 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "test:external-agui": "node --test test/agui-connections.test.js test/agui-conversation.test.js test/agui-executor.test.js test/agui-host.test.js test/main-agui-wiring.test.js",
+    "test:external-agui": "node --test test/agui-connections.test.js test/agui-conversation.test.js test/agui-executor.test.js test/agui-host.test.js test/main-agui-wiring.test.js test/developer-mode-activity-cards.test.js",
     "build:browser-ocr": "node scripts/build-browser-ocr.js",
     "build:app-audio-bridge": "node scripts/build-app-audio-bridge.js",
     "build:app-rpa-helper": "node scripts/build-app-rpa-helper.js",
