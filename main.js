@@ -207,6 +207,7 @@ const { createOptionalRuntimePackManager } = require('./src/optional-runtime-pac
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
+const { FeedbackProposalService } = require('./src/feedback-proposal-service');
 const { createDsh2AgentWorkbench } = require('./src/dsh2agent-workbench');
 const { createSharedDshWorkbench } = require('./src/dsh2agent-shared');
 const { DSH_WORKBENCH_TOOL_NAMES } = require('./src/dsh-workbench-tools');
@@ -1282,6 +1283,21 @@ function resolveOpenBotMcpLaunch() {
   };
 }
 
+let feedbackProposalService;
+function feedbackProposalsHost() {
+  if (!feedbackProposalService) {
+    feedbackProposalService = new FeedbackProposalService({
+      home: app.getPath('userData'),
+      getWatchDesktop: () => (typeof getProjectWatchDesktop === 'function' ? getProjectWatchDesktop() : null),
+      getWorkspace: () => getUnifiedWorkspaceService(),
+      getState: () => currentState,
+      escalate: event => humanEscalation().handleAttentionEvent(event),
+      onChanged: payload => { try { sendWorkbench('feedback-proposals:changed', payload); } catch (_) {} },
+    });
+  }
+  return feedbackProposalService;
+}
+
 function cliBridgeHost() {
   if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
     getState: () => currentState, config,
@@ -1295,6 +1311,7 @@ function cliBridgeHost() {
     publicationAdmin: (action, input) => botServices()[action](input),
     benchmarkAction,
     workbench: ownerDshWorkbenchBridge(),
+    feedbackProposals: feedbackProposalsHost(),
     knowledge: async input => {
       const scope = await loadActiveKnowledgeScope({
         spaceId: currentState.botMode === 'space' ? currentState.activeSpaceId : 'personal', botId: currentState.activeId,
@@ -14250,6 +14267,62 @@ function registerIpc() {
       }
     });
   }
+  const formatProposalError = (error, fallbackCode, fallbackMsg) => {
+    const code = /^[A-Z0-9_]+$/.test(error?.code || '') ? error.code : fallbackCode;
+    const rawSolutions = Array.isArray(error?.remediationOptions) ? error.remediationOptions : [];
+    const solutions = rawSolutions.length >= 2 ? rawSolutions : [
+      ...rawSolutions,
+      { id: 'refresh_proposals', title: '刷新提案列表后重试', detail: '核对最新修订号及关联工作树状态后再尝试。' },
+      { id: 'switch_executor', title: '更换可用执行 Bot 或人工处理', detail: '可改派其他已登录 Codex / DSH Bot，或在项目目录手工确认处理。' },
+    ];
+    return {
+      ok: false,
+      code,
+      message: String(error?.message || fallbackMsg || code),
+      solutions,
+      ...(error?.proposal ? { proposal: error.proposal } : {}),
+    };
+  };
+  handle('feedback-proposals:list', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      return await feedbackProposalsHost().list(input && typeof input === 'object' ? input : {});
+    } catch (error) {
+      return formatProposalError(error, 'PROPOSALS_LIST_FAILED', '读取外部待采纳提案失败。');
+    }
+  });
+  handle('feedback-proposals:get', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      return await feedbackProposalsHost().get(input?.id);
+    } catch (error) {
+      return formatProposalError(error, 'PROPOSAL_GET_FAILED', '读取外部提案详情失败。');
+    }
+  });
+  handle('feedback-proposals:dispatch-l1', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      return await feedbackProposalsHost().dispatchL1(input && typeof input === 'object' ? input : {});
+    } catch (error) {
+      return formatProposalError(error, 'PROPOSAL_DISPATCH_FAILED', '派发外部提案到 L1 隔离工作树失败。');
+    }
+  });
+  handle('feedback-proposals:accept', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      return await feedbackProposalsHost().accept(input && typeof input === 'object' ? input : {});
+    } catch (error) {
+      return formatProposalError(error, 'PROPOSAL_ACCEPT_FAILED', '人工采纳外部提案失败。');
+    }
+  });
+  handle('feedback-proposals:reject', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      return await feedbackProposalsHost().reject(input && typeof input === 'object' ? input : {});
+    } catch (error) {
+      return formatProposalError(error, 'PROPOSAL_REJECT_FAILED', '驳回外部提案失败。');
+    }
+  });
   handle('app:info', () => ({
     version: app.getVersion(),
     appVersion: app.getVersion(),
@@ -21016,7 +21089,7 @@ app.on('before-quit', (event) => {
       const receipt = botHealthScheduler.stop();
       if (receipt.ok === false) throw Object.assign(new Error('健康检测关闭状态尚未持久保存'), { code: 'HEALTH_PROBE_CLOSE_UNCONFIRMED' });
     })();
-    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), weixinClawbotManager && weixinClawbotManager.close(), humanEscalationService && humanEscalationService.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), (() => { try { sharedDelegationRegistry?.revokeAll?.(); } catch (_) {} })(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), weixinClawbotManager && weixinClawbotManager.close(), humanEscalationService && humanEscalationService.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), feedbackProposalService && feedbackProposalService.close(), (() => { try { sharedDelegationRegistry?.revokeAll?.(); } catch (_) {} })(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       closeCodexWarmRuntime(), closeLocalDeliveryWorkflows(),
       guestRoomDesktop?.close(), platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),

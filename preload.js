@@ -635,6 +635,12 @@ contextBridge.exposeInMainWorld('grokbot', {
   supervisorScenarioPreset: (input) => ipcRenderer.invoke('supervisor-scenario:preset', input),
   appTrayGet: () => ipcRenderer.invoke('app-tray:get'),
   appTraySet: (input) => ipcRenderer.invoke('app-tray:set', input),
+  feedbackProposalsList: (input) => ipcRenderer.invoke('feedback-proposals:list', input || {}),
+  feedbackProposalsGet: (input) => ipcRenderer.invoke('feedback-proposals:get', input),
+  feedbackProposalsDispatchL1: (input) => ipcRenderer.invoke('feedback-proposals:dispatch-l1', input),
+  feedbackProposalsAccept: (input) => ipcRenderer.invoke('feedback-proposals:accept', input),
+  feedbackProposalsReject: (input) => ipcRenderer.invoke('feedback-proposals:reject', input),
+  onFeedbackProposalsChanged: (cb) => subscribe('feedback-proposals:changed', cb),
   onAppTrayChanged: (cb) => subscribe('app-tray:changed', cb),
   onSessionHealthChanged: (cb) => subscribe('session-health:changed', cb),
   onWorktreeL1Changed: (cb) => subscribe('worktree-l1:changed', cb)

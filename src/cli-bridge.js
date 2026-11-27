@@ -193,6 +193,7 @@ class CliBridge {
     this.publicationAdmin = options.publicationAdmin;
     this.benchmarkAction = options.benchmarkAction || null;
     this.workbench = options.workbench || null;
+    this.feedbackProposals = options.feedbackProposals || null;
     this.knowledge = options.knowledge;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
@@ -903,6 +904,9 @@ class CliBridge {
     if (url.pathname.startsWith('/v1/workbench/')) {
       return this.routeWorkbench(req, res, principal, url, route);
     }
+    if (url.pathname === '/v1/proposals' || url.pathname.startsWith('/v1/proposals/')) {
+      return this.routeProposals(req, res, principal, url, route);
+    }
     if (url.pathname.startsWith('/v1/knowledge/')) {
       if (principal.kind !== 'owner') {
         return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: '仅本机有权调用方可以查询知识库。' });
@@ -987,6 +991,58 @@ class CliBridge {
       return this.respond(res, 200, result);
     }
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');
+  }
+
+  async routeProposals(req, res, principal, url, route) {
+    if (principal.kind !== 'owner') {
+      return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: '外部提案收件箱仅允许本机 owner 访问。' });
+    }
+    if (!this.feedbackProposals) {
+      return this.respond(res, 404, { ok: false, code: 'PROPOSALS_UNAVAILABLE', message: '宿主未启用外部提案收件箱。' });
+    }
+    this.ready();
+    try {
+      if (route === 'GET /v1/proposals') {
+        const status = url.searchParams.get('status') || undefined;
+        const appId = url.searchParams.get('appId') || undefined;
+        const limitRaw = url.searchParams.get('limit');
+        const limit = limitRaw !== null ? Number(limitRaw) : undefined;
+        return this.respond(res, 200, await this.feedbackProposals.list({ status, appId, limit }));
+      }
+      if (route === 'POST /v1/proposals') {
+        const body = await this.readBody(req);
+        this.beforeMutation();
+        const result = await this.feedbackProposals.intake(body);
+        return this.respond(res, result.duplicate ? 200 : 201, result);
+      }
+      const noteMatch = /^POST \/v1\/proposals\/([^/]+)\/note$/.exec(route);
+      if (noteMatch) {
+        const body = await this.readBody(req);
+        this.beforeMutation();
+        return this.respond(res, 200, await this.feedbackProposals.appendNote({
+          id: decodeURIComponent(noteMatch[1]),
+          note: body?.note,
+          author: body?.author,
+        }));
+      }
+      const getMatch = /^GET \/v1\/proposals\/([^/]+)$/.exec(route);
+      if (getMatch) {
+        return this.respond(res, 200, await this.feedbackProposals.get(decodeURIComponent(getMatch[1])));
+      }
+      fail('INVALID_ROUTE', '无效外部提案路由。');
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? error.code : 'PROPOSAL_ERROR';
+      const status = code === 'PROPOSAL_NOT_FOUND' ? 404
+        : (code === 'PROPOSAL_INVALID' || code === 'INVALID_ARGUMENT' || code === 'PROPOSAL_PROJECT_REQUIRED') ? 400
+        : (code === 'PROPOSAL_CONFLICT' || code === 'PROPOSAL_STALE' || code === 'PROPOSAL_CLOSED' || code === 'PROPOSAL_BUSY') ? 409
+        : 409;
+      return this.respond(res, status, {
+        ok: false,
+        code,
+        message: String(error?.message || code),
+        ...(Array.isArray(error?.remediationOptions) ? { remediationOptions: error.remediationOptions } : {}),
+      });
+    }
   }
 
   async routeWorkbench(req, res, principal, url, route) {

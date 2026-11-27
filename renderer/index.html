@@ -2905,13 +2905,13 @@ node integrations/channels/weixin.mjs login</code></pre>
   try {
     var head = document.head || document.getElementsByTagName('head')[0];
     if (head) {
-      ['openbot-skin-market.css', 'openbot-session-health.css'].forEach(function(href){
+      ['openbot-skin-market.css', 'openbot-session-health.css', 'openbot-feedback-proposals.css'].forEach(function(href){
         var link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = href;
         head.appendChild(link);
       });
-      ['openbot-skin-market.js', 'openbot-session-health.js', 'openbot-system-permissions.js', 'openbot-mcp-activity.js'].forEach(function(src){
+      ['openbot-skin-market.js', 'openbot-session-health.js', 'openbot-system-permissions.js', 'openbot-mcp-activity.js', 'openbot-feedback-proposals.js'].forEach(function(src){
         var s = document.createElement('script');
         s.src = src;
         s.async = false;
