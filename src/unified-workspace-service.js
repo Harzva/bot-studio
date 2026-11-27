@@ -2372,9 +2372,15 @@ class UnifiedWorkspaceService {
       extra.profileHistoryChoices = [...profileHistoryChoices.values()];
       // Only explicit, live ownership grants this navigation association. Project
       // membership and matching display names do not grant access to files.
-      const rootIds = [...new Set(relations.filter(relation => !relation.endedAt &&
+      const directRootIds = relations.filter(relation => !relation.endedAt &&
         relation.predicate === 'bot_owns_root' && relation.subjectRef.id === ref.id &&
-        relation.objectRef.type === 'RootBinding').map(relation => relation.objectRef.id))];
+        relation.objectRef.type === 'RootBinding').map(relation => relation.objectRef.id);
+      // Profile-linked project roots are authorized through the explicit
+      // bot_links_project_root relation. Include them in the Bot projection so
+      // the Bot view and its right-hand Files panel see the same folders as the
+      // Project view without granting any new root access.
+      const profileLinkedRootIds = [...profileRootLinks.values()].map(link => link.rootId);
+      const rootIds = [...new Set([...directRootIds, ...profileLinkedRootIds])];
       extra.roots = rootIds.flatMap(id => { try { return [this.root(spaceId, id)]; } catch (_) { return []; } });
       const allowedRoots = new Set(extra.roots.map(root => root.id));
       const registered = this.repository.listEntities({ spaceId, type: 'FileRef' })
