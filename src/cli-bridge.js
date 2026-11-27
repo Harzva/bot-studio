@@ -195,6 +195,7 @@ class CliBridge {
     this.workbench = options.workbench || null;
     this.knowledge = options.knowledge;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
+    this.delegatedReadHost = options.delegatedReadHost || null;
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
     this.tokenFile = path.join(this.home, 'token');
     this.endpointFile = path.join(this.home, 'endpoint.json');
@@ -984,6 +985,26 @@ class CliBridge {
       if (!plain(body) || Object.keys(body).some(key => !['action', 'solverBotId', 'capability', 'difficulty', 'seed', 'roundId', 'artifact'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
       if (typeof this.benchmarkAction !== 'function') fail('INVALID_ARGUMENT', '宿主未接入 BenchmarkBot。');
       const result = await this.benchmarkAction(body);
+      return this.respond(res, 200, result);
+    }
+    if (route === 'POST /v1/delegated-read') {
+      if (principal.kind !== 'owner') fail('SCOPE_DENIED', '跨设备委派仅允许本机拥有者操作。');
+      if (!this.delegatedReadHost || typeof this.delegatedReadHost.acceptOwnerRequest !== 'function') {
+        fail('DELEGATION_PILOT_DISABLED', '宿主未启用跨设备只读委派通道。');
+      }
+      const body = await this.readBody(req);
+      if (!plain(body)) fail('INVALID_ARGUMENT', '请求体必须是对象。');
+      const result = await this.delegatedReadHost.acceptOwnerRequest(body, principal);
+      return this.respond(res, 200, result);
+    }
+    const delegatedByReq = /^GET \/v1\/delegated-read\/by-request\/([^/]+)$/.exec(route);
+    if (delegatedByReq) {
+      if (principal.kind !== 'owner') fail('SCOPE_DENIED', '跨设备委派查询仅允许本机拥有者操作。');
+      if (!REQUEST_ID.test(delegatedByReq[1])) fail('INVALID_ARGUMENT', '请求 ID 必须是 UUID v4。');
+      if (!this.delegatedReadHost || typeof this.delegatedReadHost.queryByRequestId !== 'function') {
+        fail('DELEGATION_PILOT_DISABLED', '宿主未启用跨设备只读委派通道。');
+      }
+      const result = await this.delegatedReadHost.queryByRequestId(delegatedByReq[1], principal);
       return this.respond(res, 200, result);
     }
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');

@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { atomicWrite } = require('./unified-thread-store');
 const { HumanTeamSSOClient } = require('./human-team-sso-client');
 const { principalFromSession } = require('./human-team-principal');
 const ACTIONS = new Set(['collaborationTask','collaboration','assignTask','acceptTask','submitTask','approveTask','cancelTask','handoffTask','state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI','registerDevice','claimAI','authorizeAI','renewAI','ackAIStopped','completeAI','addEmployee']);
@@ -16,11 +17,11 @@ function origin(value) {
   return url.origin;
 }
 class HumanTeamClient {
-  #dir;#file;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#invalidation=null;#queue=Promise.resolve();#controllers=new Set();#closed=false;#sso;#ssoEpoch=0;
+  #dir;#file;#directoryFile;#encrypt;#decrypt;#persistSession;#fetch;#settings;#token=null;#generation=0;#invalidation=null;#queue=Promise.resolve();#controllers=new Set();#closed=false;#sso;#ssoEpoch=0;
   constructor({dir,encrypt,decrypt,persistSession=true,retrySecureStorage=false,fetch=globalThis.fetch}) {
     if(!path.isAbsolute(dir||'')||(persistSession&&(typeof encrypt!=='function'||typeof decrypt!=='function'))||typeof persistSession!=='boolean'||typeof retrySecureStorage!=='boolean'||typeof fetch!=='function')throw failure('HT_CLIENT_INVALID_OPTIONS');
     this.#persistSession=persistSession;
-    this.#dir=dir;this.#file=path.join(dir,'settings.json');this.#encrypt=encrypt;this.#decrypt=decrypt;this.#fetch=fetch;
+    this.#dir=dir;this.#file=path.join(dir,'settings.json');this.#directoryFile=path.join(dir,'network-directory.json');this.#encrypt=encrypt;this.#decrypt=decrypt;this.#fetch=fetch;
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
     const folder=fs.lstatSync(dir);if(!folder.isDirectory()||folder.isSymbolicLink()||(typeof process.getuid==='function'&&folder.uid!==process.getuid())||(folder.mode&0o077))throw failure('HT_CLIENT_UNSAFE_STORE');
     this.#settings={schema:'openbot.human-team-client/1',identityURL:null,nodeURL:null};
@@ -56,7 +57,7 @@ class HumanTeamClient {
   }
   #serial(fn){const result=this.#queue.then(()=>{this.#assertOpen();return fn();});this.#queue=result.catch(()=>{});return result;}
   #invalidate(snapshot){if(!this.#closed&&snapshot.generation===this.#generation&&snapshot.token===this.#token&&this.#token){
-    const {credential,...settings}=this.#settings;this.#persist(settings,null);
+    const {credential,...settings}=this.#settings;this.#persist(settings,null);this.#clearNetworkDirectory();
     // Preserve only the exact passive invalidation's provenance. An in-flight
     // employee rotation may still prove its newly minted session afterwards.
     this.#invalidation={snapshot,generation:this.#generation};
@@ -109,7 +110,7 @@ class HumanTeamClient {
     return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:true,user:this.#publicUser(principal)};
     }catch(error){await this.#discardSession(s.identityURL,token);throw error;}
   }
-  configure({identityURL,nodeURL}) {const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;if(this.#token)throw failure('HT_CLIENT_SIGN_OUT_REQUIRED');const settings={schema:'openbot.human-team-client/1',identityURL:origin(identityURL),nodeURL:origin(nodeURL)};this.#persist(settings,null);return {ok:true,configured:true,identityURL:settings.identityURL,nodeURL:settings.nodeURL,signedIn:false};});}
+  configure({identityURL,nodeURL}) {const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;if(this.#token)throw failure('HT_CLIENT_SIGN_OUT_REQUIRED');const settings={schema:'openbot.human-team-client/1',identityURL:origin(identityURL),nodeURL:origin(nodeURL)};this.#persist(settings,null);this.#clearNetworkDirectory();return {ok:true,configured:true,identityURL:settings.identityURL,nodeURL:settings.nodeURL,signedIn:false};});}
   sendCode({email}) {const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(typeof email!=='string'||email.length>254)throw failure('HT_CLIENT_INVALID_INPUT');await this.#http(s.identityURL+'/api/auth/email-otp/send-verification-otp',{body:{email,type:'sign-in'}});return {ok:true};});}
   signIn({email,otp,name}) {const cancelled=this.cancelSSO();return this.#serial(async()=>{
     await cancelled;const s=this.#snapshot();if(typeof email!=='string'||email.length>254||typeof otp!=='string'||otp.length>12||(name!==undefined&&(typeof name!=='string'||name.length>120)))throw failure('HT_CLIENT_INVALID_INPUT');
@@ -154,13 +155,53 @@ class HumanTeamClient {
   async network(action,input={},options={}){
     if(!['register','list','revoke','offline','request','poll','complete','result'].includes(action))throw failure('HT_CLIENT_INVALID_ACTION');
     const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');
-    try{const {data}=await this.#http(s.nodeURL+'/api/openbot-network/'+action,{body:input,token:s.token,signal:options.signal});if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}
+    try{const {data}=await this.#http(s.nodeURL+'/api/openbot-network/'+action,{body:input,token:s.token,signal:options.signal});if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');
+      if(action==='list')this.#saveNetworkDirectory(data,s.nodeURL);
+      if(action==='revoke'&&typeof input?.deviceId==='string')this.#purgeRevokedFromDirectory(input.deviceId);
+      return data;}
     catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}
+  }
+  #clearNetworkDirectory(){
+    try{fs.unlinkSync(this.#directoryFile);}catch{/* ignore missing cache */}
+  }
+  #purgeRevokedFromDirectory(deviceId){
+    try{
+      const fd=fs.openSync(this.#directoryFile,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+      let value;
+      try{value=JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}
+      if(value&&Array.isArray(value.devices)){
+        const next={...value,devices:value.devices.filter(d=>d?.id!==deviceId)};
+        atomicWrite(this.#directoryFile,next);
+      }
+    }catch{/* ignore missing cache */}
+  }
+  #saveNetworkDirectory(data,nodeURL){
+    if(!data||typeof data!=='object'||!Array.isArray(data.devices))return;
+    const devices=data.devices.map(device=>{
+      if(!device||typeof device.id!=='string'||!device.id)return null;
+      const safe={id:device.id};
+      for(const key of ['name','platform'])if(typeof device[key]==='string')safe[key]=device[key];
+      for(const key of ['executor','online','revoked'])if(typeof device[key]==='boolean')safe[key]=device[key];
+      for(const key of ['createdAt','lastSeen','observedAt','lastObservedAt'])if(Number.isSafeInteger(device[key])&&device[key]>0)safe[key]=device[key];
+      return safe;
+    }).filter(Boolean);
+    const value={schema:1,nodeURL,observedAt:Date.now(),localDeviceId:typeof data.localDeviceId==='string'?data.localDeviceId:null,devices};
+    try{atomicWrite(this.#directoryFile,value);}catch{/* A cache is advisory. The network operation already succeeded. */}
+  }
+  // Local cache only. This method deliberately never calls the identity service,
+  // Hub list/expire, or any device probe.
+  networkDirectory({nodeURL}={}){
+    this.#assertOpen();let value;
+    try{const fd=fs.openSync(this.#directoryFile,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||(typeof process.getuid==='function'&&st.uid!==process.getuid())||(st.mode&0o077)||st.size>4*1024*1024)throw failure('HT_CLIENT_UNSAFE_STORE');value=JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}}
+    catch(error){if(error.code==='ENOENT')return {available:false,readOnly:true,devices:[],observedAt:null};throw error.code?.startsWith('HT_CLIENT_')?error:failure('HT_CLIENT_UNSAFE_STORE');}
+    if(value?.schema!==1||typeof value.nodeURL!=='string'||!Array.isArray(value.devices))throw failure('HT_CLIENT_UNSAFE_STORE');
+    if(nodeURL!==undefined&&nodeURL!==value.nodeURL)return {available:false,readOnly:true,devices:[],observedAt:null};
+    return {available:true,readOnly:true,source:'local-cache',observedAt:Number.isSafeInteger(value.observedAt)?value.observedAt:null,localDeviceId:value.localDeviceId||null,devices:value.devices.map(device=>({...device,dispatchable:false,canDelegate:false})),hosts:[]};
   }
   // Trusted main-process integration only. Never register this method as renderer IPC.
   authorization(){const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');return 'Bearer '+s.token;}
   async request(action,input={},options={}){if(!ACTIONS.has(action)&&action!=='teamResources')throw failure('HT_CLIENT_INVALID_ACTION');const s=this.#snapshot();if(!s.token)throw failure('HT_CLIENT_AUTH_REQUIRED');try{const data=(await this.#http(s.nodeURL+'/api/human-team/'+action,{body:input,token:s.token,signal:options.signal})).data;if(s.generation!==this.#generation)throw failure('HT_CLIENT_SESSION_CHANGED');return data;}catch(cause){if(cause.status===401)this.#invalidate(s);throw cause;}}
-  signOut(){const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
+  signOut(){const cancelled=this.cancelSSO();return this.#serial(async()=>{await cancelled;const s=this.#snapshot();if(s.token)await this.#http(s.identityURL+'/api/auth/sign-out',{body:{},token:s.token});const {credential,...settings}=this.#settings;this.#persist(settings,null);this.#clearNetworkDirectory();return {ok:true,configured:true,identityURL:s.identityURL,nodeURL:s.nodeURL,signedIn:false};});}
   close(){this.#ssoEpoch++;this.#sso.close();this.#closed=true;for(const controller of this.#controllers)controller.abort();this.#controllers.clear();this.#token=null;this.#invalidation=null;}
 }
 module.exports={HumanTeamClient};

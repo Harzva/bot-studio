@@ -183,6 +183,26 @@ class NodeExecution {
       runAgentTask: createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
         runAgentTools: o.runAgentTask || agentDriver.runAgentTools }).runAgentTools });
     this.llm = o.llm || llm;
+    this.delegatedReadPilot = o.delegatedReadPilot === true;
+    this.delegatedReadHandler = o.delegatedReadHandler || o.delegatedReadHost || null;
+    this.delegatedReadAccept = body => {
+      if (!this.delegatedReadPilot) {
+        throw Object.assign(new Error('DELEGATION_VERSION_UNSUPPORTED'), { code: 'DELEGATION_VERSION_UNSUPPORTED', status: 400 });
+      }
+      if (!this.delegatedReadHandler || typeof this.delegatedReadHandler.accept !== 'function') {
+        throw Object.assign(new Error('DELEGATION_HOST_UNAVAILABLE'), { code: 'DELEGATION_HOST_UNAVAILABLE', status: 503 });
+      }
+      return this.delegatedReadHandler.accept(body);
+    };
+    this.delegatedReadQuery = (key, opts) => {
+      if (!this.delegatedReadPilot) {
+        throw Object.assign(new Error('DELEGATION_VERSION_UNSUPPORTED'), { code: 'DELEGATION_VERSION_UNSUPPORTED', status: 400 });
+      }
+      if (!this.delegatedReadHandler || typeof this.delegatedReadHandler.query !== 'function') {
+        throw Object.assign(new Error('DELEGATION_HOST_UNAVAILABLE'), { code: 'DELEGATION_HOST_UNAVAILABLE', status: 503 });
+      }
+      return this.delegatedReadHandler.query(key, opts);
+    };
     this.groupChats = new (require('./group-chat-turns').GroupChatTurns)(this);
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
