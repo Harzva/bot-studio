@@ -4298,6 +4298,10 @@ function sendBotMessage(botId,value,composerLease,attachment){
   if (!text || !bot) return false;
   if (previous && (previous.stopping || previous.stopUnconfirmed || correctionDrafts[botId])) { toast(tr("正在保存或停止，请稍候", "Saving or stopping; please wait")); return false; }
   if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast(tr("请先停止当前回复", "Stop the current reply first")); return false; }
+  if (!previous && !botLive(bot)) {
+    showNoEngineNotice(bot);
+    return false;
+  }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
   var userMessage = {id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()};
