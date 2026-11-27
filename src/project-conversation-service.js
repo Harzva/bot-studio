@@ -545,7 +545,6 @@ class ProjectConversationService {
     const root = this.localProjectRoot(input, source.cwd);
     if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原会话的同一目录，才能继续原生工作');
     const vaultAgentConnectionId = !kimi && !claude && this.workspace.agentConnections?.authorizationId(source.sourceId, source.home, source.homeIdentity);
-    if (vaultAgentConnectionId && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', '此 Vault 连接支持继续原 Codex 会话');
     // Repeated explicit selections must not create competing local lanes for
     // one shared native session. Reconnection starts a new authorization.
     const operationId = vaultAgentConnectionId

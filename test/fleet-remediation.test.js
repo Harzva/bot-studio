@@ -1155,7 +1155,7 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
   assert.ok(assocMount.querySelector('[data-bot-project-action="empty-web-overview"]'));
 });
 
-test('external session continuation defaults to Summary Takeover, supports 1-click cwd import, and renders Digest Card', async () => {
+test('Codex history continuation defaults to native resume, supports 1-click cwd import, and renders Digest Card', async () => {
   const workspaceJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
   const doc = makeWorkspaceTestDocument();
   const host = doc.createElement('div');
@@ -1278,7 +1278,7 @@ test('external session continuation defaults to Summary Takeover, supports 1-cli
   );
   const modeSel = host.querySelector(`[data-ouw-codex-continuation-mode="${page.key}"]`);
   assert.ok(modeSel);
-  assert.equal(modeSel.value, 'execute');
+  assert.equal(modeSel.value, 'resume');
   const importCard = host.querySelector('[data-ouw-codex-import-card="true"]');
   assert.ok(importCard);
   const importBtn = host.querySelector('[data-ouw-action="import-session-project"]');
@@ -1291,6 +1291,7 @@ test('external session continuation defaults to Summary Takeover, supports 1-cli
   assert.equal(importCalls[0].cwd, '/Volumes/SanDisk/Builds/demo-alpha');
   assert.equal(importCalls[0].botId, 'worker-1');
   assert.equal(page.codex.continuation.projectId, 'proj_imported_1');
+  assert.equal(page.codex.continuation.mode, 'resume');
   assert.equal(refreshedCount, 1);
   assert.ok(dispatchedEvents.some((e) => e.type === 'openbot:projects-updated'));
 

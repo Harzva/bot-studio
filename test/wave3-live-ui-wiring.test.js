@@ -21,6 +21,9 @@ test('main.js, preload.js, and renderer/index.html wire live AG-UI activity stri
   assert.match(mainSrc, /buildUserInputFormCard\(/);
   assert.match(mainSrc, /buildApprovalCard\(/);
   assert.match(mainSrc, /pendingUserInputs\.clear\(\)/);
+  assert.match(mainSrc, /'TEXT_MESSAGE_CONTENT'/);
+  assert.match(mainSrc, /target\.send\('llm:delta', \{ streamId, botId, text: aguiEvent\.delta/);
+  assert.match(mainSrc, /!controller\?\.aguiTextStreaming/);
   assert.match(preloadSrc, /respondA2uiUserInput:\s*\(req\)\s*=>\s*ipcRenderer\.invoke\('a2ui:respond-user-input',\s*req\)/);
   assert.match(preloadSrc, /onAguiEvent:\s*\(cb\)\s*=>\s*subscribe\('llm:agui-event',\s*cb\)/);
   assert.match(htmlSrc, /function showAguiActivity\(/);

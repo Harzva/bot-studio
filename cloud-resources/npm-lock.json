@@ -1,12 +1,12 @@
 {
   "name": "openbot",
-  "version": "1.0.34",
+  "version": "1.0.35",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "openbot",
-      "version": "1.0.34",
+      "version": "1.0.35",
       "license": "MIT",
       "dependencies": {
         "@ag-ui/client": "1.0.3",

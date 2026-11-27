@@ -147,7 +147,7 @@ function resolveCodexWorkspaceContext(options = {}) {
     fail('CODEX_CWD_INVALID', '工作目录不存在或不可访问');
   }
   if (!cwdStat.isDirectory()) fail('CODEX_CWD_INVALID', '工作目录无效');
-  if (continuation?.vaultAgentConnectionId && (continuation.mode !== 'resume' || continuation.cwd !== canonicalCwd ||
+  if (continuation?.vaultAgentConnectionId && (!['resume', 'fork'].includes(continuation.mode) || continuation.cwd !== canonicalCwd ||
       previousLink && previousLink.nativeSessionId !== continuation.nativeThreadId)) fail('CODEX_SOURCE_CHANGED', '原 Codex 会话或工作树已变化');
   const finalHomeEnv = explicit || continuation?.vaultAgentConnectionId
     ? codexHomeEnvironment(runEnv, home)

@@ -10620,11 +10620,11 @@
       }
 
       if (!state.modeInitialized || availableModes.indexOf(state.mode) < 0) {
-        state.mode = sourceCwd ? 'execute' : 'excerpt';
+        state.mode = nativeCodex && nativeModes.includes('resume') ? 'resume' : (sourceCwd ? 'execute' : 'excerpt');
         state.modeInitialized = true;
       }
       if (sourceCwd && state.projectId && !state.modeManuallyChosen && !projectHasExactCwdRoot(state.projectId, sourceCwd)) {
-        state.mode = 'excerpt';
+        state.mode = nativeCodex && nativeModes.includes('resume') ? 'resume' : 'excerpt';
       }
 
       if (!sameScope(state.executionScope, currentScope)) {
@@ -10647,11 +10647,11 @@
       modeSelect.dataset.ouwCodexContinuationMode = page.key;
       modeSelect.dataset.ouwHistoryFocus = 'method';
       [
-        ...(sourceCwd ? [{ id: 'execute', label: tr('摘要接管并继续（原目录 + 任选智能体，默认）', 'Summary takeover & continue (original folder + any agent, default)') }] : []),
+        ...(sourceCwd ? [{ id: 'execute', label: tr('摘要接管并继续（原目录 + 任选智能体）', 'Summary takeover & continue (original folder + any agent)') }] : []),
         { id: 'excerpt', label: sourceCwd ? tr('轻量对话摘要接管（DSH 对话）', 'Lightweight summary takeover (DSH chat)') : tr('摘要接管（DSH 历史节选，默认）', 'Summary takeover (DSH excerpt, default)') },
         ...(nativeCodex ? [
           { id: 'fork', label: tr('高级：Codex 原生分支（保留原记录）', 'Advanced: Codex native fork (keeps the original record)') },
-          { id: 'resume', label: tr('高级：继续原 Codex 会话（发送后写入原会话）', 'Advanced: Continue original Codex session (writes to it after sending)') }
+          { id: 'resume', label: tr('Codex 原生继续（默认，发送后写入原会话）', 'Codex native resume (default, writes to the original session after sending)') }
         ] : nativeModes.includes('resume') ? [
           {
             id: 'resume',
@@ -10722,7 +10722,7 @@
             state.error = '';
             state.importBusy = false;
             state.importNotice = tr('已导入并选中工程：', 'Imported and selected project: ') + safeName(result.project);
-            if (!state.modeManuallyChosen) state.mode = 'execute';
+            if (!state.modeManuallyChosen) state.mode = nativeCodex && nativeModes.includes('resume') ? 'resume' : 'execute';
             return refresh().then(function () {
               dispatchProjectsUpdated({ reason: 'session-project-imported', projectId: importedId, botId: String(result.attachedBotId || state.botId || '') });
               if (!stopped && currentPageKey === page.key && pageCache.get(page.key) === page) {
@@ -10754,7 +10754,7 @@
             state.importError = '';
             state.importNotice = tr('已从本机扫描导入并选中工程。', 'Imported from local scan and selected.');
             if (!state.modeManuallyChosen && sourceCwd && projectHasExactCwdRoot(state.projectId, sourceCwd)) {
-              state.mode = 'execute';
+              state.mode = nativeCodex && nativeModes.includes('resume') ? 'resume' : 'execute';
             }
             if (currentPageKey === page.key && pageCache.get(page.key) === page) {
               page.codex.openSections.continuation = true;
@@ -10821,7 +10821,7 @@
                 state.projectId = createdId;
                 state.projectManuallyCleared = false;
                 state.importNotice = tr('已创建并选中工程：', 'Created and selected project: ') + nextName;
-                if (!state.modeManuallyChosen) state.mode = 'excerpt';
+                if (!state.modeManuallyChosen) state.mode = nativeCodex && nativeModes.includes('resume') && sourceCwd && projectHasExactCwdRoot(state.projectId, sourceCwd) ? 'resume' : 'excerpt';
               }
               refresh().then(function () {
                 if (!stopped && currentPageKey === page.key && pageCache.get(page.key) === page) {
@@ -10964,7 +10964,7 @@
           !!bridge && typeof bridge.unifiedWorkspaceImportSessionProject === 'function';
       }
       function updateContinuationControls() {
-        var mode = modeSelect.value || (sourceCwd ? 'execute' : 'excerpt');
+        var mode = modeSelect.value || (nativeCodex && nativeModes.includes('resume') ? 'resume' : (sourceCwd ? 'execute' : 'excerpt'));
         state.mode = mode;
         var executionMode = mode === 'execute';
         executionFields.hidden = !executionMode;
@@ -11032,7 +11032,9 @@
         state.operationId = '';
         state.error = '';
         if (sourceCwd && state.projectId && !state.modeManuallyChosen) {
-          var nextMode = projectHasExactCwdRoot(state.projectId, sourceCwd) ? 'execute' : 'excerpt';
+          var nextMode = projectHasExactCwdRoot(state.projectId, sourceCwd)
+            ? (nativeCodex && nativeModes.includes('resume') ? 'resume' : 'execute')
+            : 'excerpt';
           if (availableModes.indexOf(nextMode) >= 0) {
             state.mode = nextMode;
             modeSelect.value = nextMode;
@@ -11086,7 +11088,7 @@
     function continueCodexHistory(page, source, thread, projectId, selectedMode, executionChoice, participatingBotId) {
       var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '', mode: 'excerpt' });
       var currentScope = getCurrentScope();
-      var mode = String(selectedMode || state.mode || 'excerpt');
+      var mode = String(selectedMode || state.mode || (isCodexContinuationSource(source) && nativeHistoryModes(source, thread).includes('resume') ? 'resume' : 'excerpt'));
       var nativeMode = mode === 'fork' || mode === 'resume';
       var executionMode = mode === 'execute';
       var sourceCwd = thread && typeof thread.cwd === 'string' ? thread.cwd : '';

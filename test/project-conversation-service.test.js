@@ -14,6 +14,7 @@ async function fixture(t, options = {}) {
   const config = { dir, getSnapshot: () => structuredClone(snapshot), getBot: () => ({ id: 'discussion' }), getLegacyMessages: () => [],
     ...(options.bindThreadExecution ? { bindThreadExecution: options.bindThreadExecution,
       resolveThreadExecution: ({ thread }) => ({ id: 'thread_exec_' + thread.id, name: 'Chosen', model: 'test' }) } : {}),
+    ...(options.agentConnections ? { agentConnections: options.agentConnections } : {}),
     describeExecution: options.describeExecution || (() => { executions++; throw new Error('No dispatch in selection'); }),
     execute: options.execute || (() => { executions++; throw new Error('No dispatch'); }),
     prewarm: options.prewarm, fileOptions: { watch: false } };
@@ -223,6 +224,28 @@ test('long original Codex history titles cannot prevent native continuation', as
   assert.equal((await f.conversations.continueNative({ ...f.input, mode: 'resume', title })).threadId, result.threadId);
   const fallback = await f.conversations.continueNative({ ...f.input, operationId: 'missing-display-title', mode: 'resume', title: '\r\0\n' });
   assert.equal(fallback.entity.title, 'Codex 接续');
+  assert.equal(f.executions, 0);
+});
+
+test('Vault-authorized Codex history supports native fork binding', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Codex' }),
+    agentConnections: {
+      managed: () => false,
+      snapshot: () => ({ managed: false, revision: 0, homes: [], connections: [] }),
+      authorizationId: () => 'vault-grant',
+      assertContinuation: () => {},
+    } });
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'vault-native-root' }, f.dir).entity;
+  const stat = fs.statSync(f.dir);
+  f.service.codexHistory = {
+    close: async () => {},
+    executionSource: async () => ({ sourceId: f.input.sourceId, sourceThreadId: f.input.sourceThreadId,
+      nativeThreadId: 'vault-source-thread', home: f.dir, homeIdentity: String(stat.dev) + ':' + String(stat.ino), cwd: root.canonicalPath }),
+  };
+  const result = await f.conversations.continueNative({ ...f.input, mode: 'fork' });
+  assert.equal(result.mode, 'native-fork-pending');
+  assert.equal(result.entity.nativeContinuation.mode, 'fork');
+  assert.equal(result.entity.nativeContinuation.vaultAgentConnectionId, 'vault-grant');
   assert.equal(f.executions, 0);
 });
 

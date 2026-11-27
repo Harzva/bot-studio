@@ -5212,6 +5212,7 @@ async function closeBotActivityForArchive() {
 }
 
 const AGUI_PUSH_TYPES = new Set([
+  'TEXT_MESSAGE_CONTENT',
   'ACTIVITY_SNAPSHOT',
   'ACTIVITY_DELTA',
   'SUBAGENT_STARTED',
@@ -5315,6 +5316,10 @@ function emitDesktopAguiEvent({ streamId, botId, engine = 'dsh', cwd = '', sende
     projected = projector.project(safeRaw).filter(ev => AGUI_PUSH_TYPES.has(ev.type));
   }
   for (const aguiEvent of projected) {
+    if (aguiEvent.type === 'TEXT_MESSAGE_CONTENT' && typeof aguiEvent.delta === 'string' && aguiEvent.delta) {
+      if (activeCtrl) activeCtrl.aguiTextStreaming = true;
+      try { target.send('llm:delta', { streamId, botId, text: aguiEvent.delta, messageId: aguiEvent.messageId }); } catch (_) {}
+    }
     if (aguiEvent.type === 'ACTIVITY_SNAPSHOT' && aguiEvent.activityType === 'file_diff' && aguiEvent.content) {
       try { builtinDiffReviewApp.recordSnapshot(botId, aguiEvent.content); } catch (_) {}
     }
@@ -8505,7 +8510,7 @@ function emitDesktopTerminal(event, controller, channel, payload) {
   if (event.sender.isDestroyed()) return;
   // Native deltas may split a deleted value, or a deletion may commit halfway
   // through generation. Only the complete, freshly checked final is exposed.
-  if (channel === 'llm:done' && (controller?.desktopTextStreaming || (typeof app !== 'undefined' && typeof app?.isPackaged === 'boolean' && payload?.text))) event.sender.send('llm:delta', {
+  if (channel === 'llm:done' && !controller?.aguiTextStreaming && (controller?.desktopTextStreaming || (typeof app !== 'undefined' && typeof app?.isPackaged === 'boolean' && payload?.text))) event.sender.send('llm:delta', {
     streamId: payload.streamId, text: payload.text, outputGuard: payload.outputGuard });
   event.sender.send(channel, payload);
 }

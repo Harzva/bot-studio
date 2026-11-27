@@ -1,3 +1,9 @@
+## 1.0.35 — Codex 原生 Resume 与 Bot Studio 实时信息流（2026-11-27）
+
+- Codex 历史接续默认进入原生 `resume`，建立绑定后首条消息直接写入原 Codex Session。
+- 保留摘要接管与显式原生 `fork`，Vault 授权的 Codex fork 继续受同一工作目录和 Home 身份校验保护。
+- Codex App Server 文本增量、工具调用、文件 diff、审批活动和终态通过 Bot Studio 的 AG-UI / 工作台信息流显示。
+
 ## 1.0.34 — Goal 回归验收与可复用工作流（2026-11-26）
 
 - Goal 状态读取失败时显示刷新入口。刷新成功后恢复原任务及停止控件，避免重复派发。

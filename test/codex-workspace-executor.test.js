@@ -28,6 +28,24 @@ async function phone(t, botId = 'owned-bot') {
 const bridgeOptions = b => ({ mcpServers: b.mcpServers, androidPhoneSessionIdentity: b.sessionIdentity });
 const link = r => ({ nativeSessionId: r.sessionId, nativeEnvironmentIdentity: r.environmentIdentity });
 
+test('Vault-authorized Codex continuation supports a native fork in the exact Home and worktree', t => {
+  const options = fixture(t);
+  const stat = fs.statSync(options.codexHome.path);
+  const context = resolveCodexWorkspaceContext({
+    ...options,
+    continuation: {
+      home: options.codexHome.path,
+      homeIdentity: `${stat.dev}:${stat.ino}`,
+      cwd: options.cwd,
+      nativeThreadId: 'source-thread',
+      mode: 'fork',
+      vaultAgentConnectionId: 'vault-grant',
+    },
+  });
+  assert.equal(context.mode, 'fork');
+  assert.equal(context.threadId, 'source-thread');
+});
+
 test('rotated live phone lease resumes same Codex thread with stable owned scope', async t => {
   const options = fixture(t), firstBridge = await phone(t);
   const first = await runCodexWorkspaceTurn({ ...options, ...bridgeOptions(firstBridge) });
