@@ -175,6 +175,7 @@ function newTask(input) {
     timeoutMs: i.timeoutMs || LIMITS.timeoutMs,
     ...dispatchProvenance(i, true)
   };
+  if (i.healthAdmission !== undefined) task.healthAdmission = healthAdmissionView(i.healthAdmission);
   if (i.instanceId !== undefined && i.instanceId !== task.id) {
     throw Object.assign(new Error('任务执行实例归属无效'), { code: 'INVALID_TASK_INSTANCE' });
   }
@@ -334,6 +335,16 @@ function newTask(input) {
   return task;
 }
 
+function healthAdmissionView(value, includeIdentity = true) {
+  if (!value || !['allowed', 'constrained', 'allowed_recheck'].includes(value.decision) ||
+      !['healthy', 'degraded', 'unverified'].includes(value.status)) return undefined;
+  return { decision: value.decision, status: value.status,
+    score: Number.isInteger(value.score) && value.score >= 0 && value.score <= 100 ? value.score : null,
+    checkedAt: Number.isSafeInteger(value.checkedAt) && value.checkedAt > 0 ? value.checkedAt : null,
+    ...(includeIdentity && /^[a-f0-9]{64}$/.test(value.agentIdentity || '') ? { agentIdentity: value.agentIdentity } : {}),
+  };
+}
+
 /** 渲染层只该看到这些字段（prompt 可能含记忆，不回传界面） */
 function publicTask(t) {
   if (!t) return null;
@@ -363,6 +374,7 @@ function publicTask(t) {
     ...(t.acceptedCommand && t.conversationId ? { conversationId: t.conversationId, summaryEligible: !t.summary,
       ...(t.summary ? { summary: { requestId: t.summary.summaryRequestId, partial: t.summary.partial } } : {}) } : {}),
     resultError: typeof t.resultError === 'string' ? t.resultError.slice(0, 800) : '',
+    ...(healthAdmissionView(t.healthAdmission, false) ? { healthAdmission: healthAdmissionView(t.healthAdmission, false) } : {}),
     preview: clip(t.output, 400),
     ...dispatchProvenance(t, false)
   };

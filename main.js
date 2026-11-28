@@ -166,6 +166,7 @@ const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
+const { AgentHealthRegistry, agentIdentity, healthDecision, measureCodexHome } = require('./src/agent-health-admission');
 const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('./src/bot-health-center');
 const { officeAvailability, withMagpieAvailabilityCache } = require('./src/office-availability');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
@@ -3345,6 +3346,7 @@ let botActivityLedger = null, botActivityHost = null;
 const taskActivityEntries = new Map();
 let actionLedger = null;
 let runtimeHealth = null;
+let agentHealthRegistry = null;
 let botHealthCenter = null;
 let botHealthHistory = null;
 let botHealthScheduler = null;
@@ -7581,7 +7583,11 @@ async function runManualBotHealthCheck(botId, input = {}) {
   if (suppliedBatch && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(suppliedBatch)) return { ok: false, message: '无效的健康检测批次。' };
   const batchId = suppliedBatch || 'manual:' + crypto.randomUUID();
   const admission = botHealthScheduler.manualAdmission({ batchId });
-  try { return await trackExecution(managedBotHealthProbe(botId, { force, ...admission })); }
+  try {
+    const bot = (currentState.bots || []).find(value => value.id === botId);
+    if (bot && typeof probeLocalAgentResources === 'function') await trackExecution(probeLocalAgentResources(bot, true));
+    return await trackExecution(managedBotHealthProbe(botId, { force, ...admission }));
+  }
   finally { if (!suppliedBatch) botHealthCenter?.endBatch(batchId); }
 }
 
@@ -7930,7 +7936,9 @@ async function buildBotHealthRows() {
     organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
   }).map(row => {
     const bot = currentState.bots.find(value => value.id === row.id);
-    return { ...row, ...(bot ? botHealthOwnerContext(bot) : {}) };
+    const target = bot && typeof nativeAgentHealthTarget === 'function' && nativeAgentHealthTarget(bot);
+    const agentHealth = target && agentHealthRegistry ? { identityKey: target.key, ...agentHealthRegistry.inspect(target.key) } : null;
+    return { ...row, ...(bot ? botHealthOwnerContext(bot) : {}), ...(agentHealth ? { agentHealth } : {}) };
   });
 }
 
@@ -12453,6 +12461,61 @@ async function stopDesktopChat(streamId) {
   return stopDesktopStream(id);
 }
 
+function nativeAgentHealthTarget(bot, suppliedBinding) {
+  if (!bot || bot.executionLocation === 'node' || bot.nodeHostId) return null;
+  try {
+    const binding = suppliedBinding || executorService.binding(bot.id);
+    if (!binding.executorId.startsWith('agent:')) return null;
+    let root = '', identity = binding.codexHomeIdentity || binding.codexHomeId || 'agent-default';
+    if (binding.executorId === 'agent:codex' && !binding.codexHomeId) {
+      const env = sanitizedHostCodexEnv(desktopEnvironment());
+      root = fs.realpathSync(env.CODEX_HOME || path.join(require('node:os').homedir(), '.codex'));
+      const stat = fs.statSync(root);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.() || root === fs.realpathSync(require('node:os').homedir())) return null;
+      identity = stat.dev + ':' + stat.ino;
+    }
+    const key = agentIdentity({ executorId: binding.executorId, hostId: executionHost.describe().id, homeIdentity: identity });
+    return key ? { key, binding, root } : null;
+  } catch (_) { return null; }
+}
+
+async function probeLocalAgentResources(bot, force) {
+  const target = nativeAgentHealthTarget(bot);
+  if (!target || target.binding.executorId !== 'agent:codex' || !agentHealthRegistry) return;
+  await agentHealthRegistry.probe(target.key, async () => {
+    const { binding } = target;
+    let measurement, root = target.root;
+    if (binding.codexHomeId) {
+      try {
+        const home = await multiCodexHomes().bridge.resolveHome(binding.codexHomeId);
+        if (home.identity !== binding.codexHomeIdentity) measurement = { status: 'unhealthy', score: 0, bottleneck: 'home_changed' };
+        else root = home.path;
+      } catch (error) {
+        if (error.code !== 'CODEXHOME_UNAVAILABLE') throw error;
+        measurement = { status: 'unhealthy', score: 0, bottleneck: 'home_unavailable' };
+      }
+    }
+    const result = measurement || await measureCodexHome(root);
+    if (nativeAgentHealthTarget(botById(bot.id))?.key !== target.key) return null;
+    return result;
+  }, { force });
+}
+
+function admissionForNativeAgent(bot, binding) {
+  const target = nativeAgentHealthTarget(bot, binding);
+  const health = agentHealthRegistry?.inspect(target?.key) || { status: 'unverified', score: null, checkedAt: null };
+  let active = false;
+  if (target && health.status === 'degraded') {
+    const peers = new Set(currentState.bots.filter(peer => peer.id === bot.id || nativeAgentHealthTarget(peer)?.key === target.key).map(peer => peer.id));
+    active = board.tasks.some(task => ['queued', 'running'].includes(task.status) && !task.remoteExecution &&
+      (task.healthAdmission?.agentIdentity ? task.healthAdmission.agentIdentity === target.key
+        : peers.has(task.botId) && 'agent:' + task.agentId === binding.executorId));
+    if (!active) active = [...peers].some(id => executorService.inspect(id).busy);
+  }
+  return { agentIdentity: target?.key, status: health.status, score: health.score,
+    checkedAt: health.checkedAt, decision: healthDecision(health, active ? 1 : 0) };
+}
+
 // Both owner benchmark control and the workbench use this exact dispatch path.
 // trustedTaskId is supplied only by the host, never read from renderer input.
 function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
@@ -12526,8 +12589,9 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
 
   if (!apiTarget && r.transport != null && !['cli', 'acp', ...(agentId === 'codex' ? ['appserver'] : [])].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
   const transport = r.transport || (bot.agent?.id === agentId ? bot.agent?.transport : '') || spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+  let binding;
   try {
-    const binding = executorService.binding(bot.id);
+    binding = executorService.binding(bot.id);
     const requestedExecutor = apiTarget ? fields.apiExecution.harness : 'agent:' + spec.id;
     const requestedTransport = apiTarget ? null : transport;
     // Every explicitly supplied execution identity must agree with the Bot,
@@ -12557,6 +12621,11 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
   if (trustedNative && (!trustedTaskId?.startsWith('ownernative_') || apiTarget || r.agentId || r.transport ||
       trustedNative.bindingIdentity !== bindingIdentity(bot)))
     throw Object.assign(new Error('owner 原生派单归属无效'), { code: 'CLI_NATIVE_TASK_INVALID' });
+  const healthAdmission = apiTarget ? undefined : admissionForNativeAgent(bot, binding);
+  if (healthAdmission?.decision === 'blocked') return { ok: false, code: 'AGENT_HEALTH_BLOCKED',
+    message: '该 Agent 当前无法执行新任务。请在健康中心复测，或选择绑定其他可用 Agent 的 BOT。' };
+  if (healthAdmission?.decision === 'busy') return { ok: false, code: 'AGENT_HEALTH_CONSTRAINED',
+    message: '该 Agent 已在处理任务，降级期间共享此 Agent 的 BOT 一次可接一项任务。可等待当前任务结束，或选择其他可用 BOT。' };
   const cwd = trustedNative ? trustedNative.workspace.cwd : preparation?.preview ? store.workDir(bot.id) : store.ensureWork(bot.id);
 
   const task = tasksLib.newTask({
@@ -12572,6 +12641,7 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
     cwd,
     attach: files.map((f) => f.name),
     hostId: executionHost.describe().id,
+    ...(healthAdmission ? { healthAdmission } : {}),
     timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs
   });
   task.runId = task.id;
@@ -12602,6 +12672,9 @@ async function submitOwnerTask(request, trustedTaskId, trustedNative, workflowTr
     return dispatchOwnerTask(r, trustedTaskId, trustedNative);
   }
   const existing = trustedTaskId ? board.get(trustedTaskId) : board.tasks.find(task => task.botId === bot.id && task.requestId === r.requestId && r.requestId);
+  if (!existing && typeof probeLocalAgentResources === 'function') {
+    await probeLocalAgentResources(bot, false);
+  }
   if (existing && !existing.acceptedCommand) {
     if (workflowTrial || repair) return { ok:false, code:'TASK_REQUEST_CONFLICT' };
     return dispatchOwnerTask(r, trustedTaskId, trustedNative);
@@ -20088,6 +20161,7 @@ app.whenReady().then(async () => {
   }).catch(() => { desktopSteeringWarning = '桌面对话记录无法安全读取，已停止新桌面对话；请保留数据目录并检查存储。'; });
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
+  agentHealthRegistry = new AgentHealthRegistry(app.getPath('userData'), { writable: () => !profileWriteBlocked && !executionClosing });
   botHealthCenter = new BotHealthCenter(app.getPath('userData'));
   botHealthHistory = new (require('./src/bot-health-history').openBotHealthHistory)(app.getPath('userData'));
   try {

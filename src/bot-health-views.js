@@ -338,6 +338,18 @@ function agentProjection(input) {
     const binding = layerView('binding');
     const harness = layerView('harness');
     const model = layerView('model');
+    const resource = asObject(sourceRow.agentHealth);
+    const resourceStatus = text(resource.status) || 'unverified';
+    const resourceDispatchHint = resourceStatus === 'unhealthy' ? 'blocked'
+      : resourceStatus === 'degraded' ? 'constrained' : resourceStatus === 'healthy' ? 'ok' : 'recheck';
+    const agentHealth = {
+      status: resourceStatus,
+      score: Number.isFinite(resource.score) ? resource.score : null,
+      bottleneck: text(resource.bottleneck),
+      checkedAt: Number.isFinite(resource.checkedAt) ? resource.checkedAt : null,
+      dispatchHint: resourceDispatchHint,
+      identityKey: text(resource.identityKey),
+    };
     const stale = sourceRow.stale === true || (Number.isFinite(sourceRow.expiresAt) && sourceRow.expiresAt <= now);
     const owner = asObject(sourceRow.execution);
     const blockingReasons = [];
@@ -364,6 +376,7 @@ function agentProjection(input) {
         harness,
         model,
       },
+      agentHealth,
       dispatchHint,
       dispatchAuthority: 'owner_only',
       blockingReasons,
