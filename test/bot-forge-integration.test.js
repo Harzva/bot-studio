@@ -157,7 +157,7 @@ test('CliBridge & MCP openbot_bots expose evolved capabilitySummary and skills w
   assert.deepEqual(tools.map(x => x.name).sort(),
     ['openbot_bots', 'openbot_cancel', 'openbot_dispatch', 'openbot_knowledge_read', 'openbot_knowledge_search', 'openbot_task']);
 
-  const listed = await mcp.callTool({ name: 'openbot_bots', arguments: {} });
+  const listed = await mcp.callTool({ name: 'openbot_bots', arguments: { all: true } });
   const parsed = JSON.parse(listed.content[0].text);
   assert.equal(parsed.bots.length, 1);
   const bot = parsed.bots[0];
