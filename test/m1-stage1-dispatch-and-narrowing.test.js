@@ -1423,10 +1423,7 @@ test('Stage 2 #58 UI: renderBotAgentDispatchStrip shows 1 BOT -> 3 Agents (Codex
   const strip = container.querySelectorAll('[data-ouw-agent-dispatch-strip]')[0];
   assert.ok(strip);
   const summaryText = strip.querySelectorAll('.ouw-agent-dispatch-summary-text')[0];
-  assert.match(summaryText.textContent, /3 agent\(s\) collaborating/);
-  assert.match(summaryText.textContent, /Running 1/);
-  assert.match(summaryText.textContent, /Awaiting review 1/);
-  assert.match(summaryText.textContent, /Returned 1/);
+  assert.equal(summaryText.textContent, 'Project executions');
 
   const summaryLogos = strip.querySelectorAll('.ouw-agent-dispatch-summary-logo').map(img => img.src);
   assert.deepEqual(summaryLogos, [
@@ -1455,13 +1452,14 @@ test('Stage 2 #58 UI: renderBotAgentDispatchStrip shows 1 BOT -> 3 Agents (Codex
   // Collapse toggle flips list.hidden and aria-expanded
   const toggleBtn = strip.querySelectorAll('[data-ouw-agent-dispatch-toggle]')[0];
   const listEl = strip.querySelectorAll('[data-ouw-agent-dispatch-list]')[0];
-  assert.equal(toggleBtn.attributes['aria-expanded'], 'true');
-  assert.equal(listEl.hidden, false);
-  toggleBtn.onClick();
   assert.equal(toggleBtn.attributes['aria-expanded'], 'false');
   assert.equal(listEl.hidden, true);
   toggleBtn.onClick();
+  assert.equal(toggleBtn.attributes['aria-expanded'], 'true');
   assert.equal(listEl.hidden, false);
+  toggleBtn.onClick();
+  assert.equal(listEl.hidden, true);
+  toggleBtn.onClick();
 
   // Clicking row opens Thread; clicking Run button calls stopPropagation & opens Run
   rows[1].listeners.click[0]();

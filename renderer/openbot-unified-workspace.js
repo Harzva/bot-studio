@@ -9945,6 +9945,7 @@
       syncComposerForPage(page);
       restorePageScroll(page);
       if (opts && opts.resume && page.rendered && !page.needsRender && !page.loading && !page.error) {
+        if (page.delegationHeader) page.delegationHeader.refresh();
         if (contextPage() === page) renderContext();
       } else {
         renderPage(page);
@@ -9958,6 +9959,7 @@
     }
 
     function pageTitle(page) {
+      if (page?.delegatedTask) return page.delegatedTask.title;
       var entity = page && page.detail && page.detail.entity;
       if (page && page.relationships) return tr('工程关系', 'Project relationships');
       if (page && page.codex) {
@@ -10091,6 +10093,7 @@
     }
 
     function loadDetail(page, opts) {
+      if (page.delegatedTask) return loadDelegatedTask(page);
       if (page.relationships) return Promise.resolve();
       if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
         page.error = tr('工作空间详情服务尚不可用。', 'Workspace details are not available yet.');
@@ -10210,6 +10213,96 @@
       });
     }
 
+    function delegationRequest(page) {
+      var currentScope = getCurrentScope();
+      if (!currentScope) return null;
+      if (page.delegatedTask) return Object.assign({}, currentScope, page.delegatedTask.query);
+      if (page.codex?.kind === 'thread') {
+        if (!String(page.codex.source.id).startsWith('codex-source-')) return null;
+        return Object.assign({}, currentScope, { threadId: String(page.codex.item.id), sourceId: String(page.codex.source.id) });
+      }
+      if (page.ref.type === 'Thread') return Object.assign({}, currentScope, { threadId: page.ref.id });
+      if (page.ref.type === 'WorkTask') return Object.assign({}, currentScope, { taskId: page.ref.id });
+      return null;
+    }
+
+    function openDelegationNode(page, node) {
+      if (page.key !== currentPageKey || !node || !node.id) return;
+      var sourcePage = page.codex?.kind === 'thread' ? page : page.delegatedTask?.sourcePage;
+      if (node.kind === 'subagent') {
+        if (!node.threadId) return;
+        var query = { taskId: node.id, threadId: node.threadId };
+        if (node.sourceId) query.sourceId = node.sourceId;
+        var target = getPage({ type: 'SubagentTask', id: node.id });
+        target.delegatedTask = { query: query, title: node.title || nodeNameForReceipt(node), sourcePage: sourcePage };
+        openEntity(target.ref);
+      } else if (node.sourceId && sourcePage && String(sourcePage.codex?.item.id) === String(node.threadId)) {
+        openCodexPage(sourcePage);
+      } else if (node.threadId) {
+        openEntity({ type: 'Thread', id: node.threadId });
+      } else if (node.kind === 'task') {
+        openEntity({ type: 'WorkTask', id: node.id });
+      }
+    }
+
+    function nodeNameForReceipt(node) { return node.botName || node.botId || node.id; }
+
+    function mountDelegationHeader(page) {
+      if (page.key !== currentPageKey || !root.OpenBotTaskDelegation || typeof bridge?.unifiedWorkspaceDelegation !== 'function') return;
+      var query = delegationRequest(page);
+      if (!query) return;
+      if (!page.delegationHeader) {
+        page.delegationHeader = root.OpenBotTaskDelegation.createView({
+          tr: tr, read: function (request) { return bridge.unifiedWorkspaceDelegation(request); },
+          valid: validResponse,
+          open: function (node) { openDelegationNode(page, node); },
+          locate: function (node) {
+            if (page.key !== currentPageKey) return;
+            var target = node.target || (node.approvalId && node.runId ? { ref: { type: 'Run', id: node.runId }, approvalId: node.approvalId } : null);
+            if (target) navigateSessionTarget(target, node.threadId && { type: 'Thread', id: node.threadId });
+            else openDelegationNode(page, node);
+          }
+        });
+      }
+      page.delegationHeader.attach(page.body, query, String(page.epoch) + '|' + String(snapshot?.revision || ''));
+    }
+
+    async function loadDelegatedTask(page) {
+      var expected = delegationRequest(page), ticket = ++page.epoch;
+      page.loading = !page.receiptDetail;
+      page.error = '';
+      renderPage(page);
+      try {
+        var response = await bridge.readSessionSubagents(expected);
+        if (page.epoch !== ticket || !sameScope(expected, getCurrentScope())) return;
+        if (!validResponse(response, expected) || response.task?.id !== expected.taskId) {
+          throw commandError(response, tr('无法读取这项委派的回执。', 'The task receipt is unavailable.'));
+        }
+        page.receiptDetail = response.task;
+      } catch (error) {
+        if (page.epoch !== ticket || !sameScope(expected, getCurrentScope())) return;
+        page.receiptDetail = null;
+        page.error = messageForError(error, tr('无法读取这项委派的回执。', 'The task receipt is unavailable.'));
+      }
+      if (page.epoch !== ticket || !sameScope(expected, getCurrentScope())) return;
+      page.loading = false;
+      renderPage(page);
+    }
+
+    function renderDelegatedTask(page) {
+      var receipt = page.receiptDetail;
+      if (!receipt) return;
+      var detail = el('section', 'uw-delegation-receipt');
+      detail.dataset.ouwDelegationReceipt = receipt.id;
+      detail.appendChild(el('h3', '', receipt.title || page.delegatedTask.title));
+      var meta = [nodeNameForReceipt(receipt), subagentStatusLabel(receipt.status).text];
+      detail.appendChild(el('p', 'ouw-source-note', meta.join(' · ')));
+      if (receipt.instruction) detail.appendChild(el('p', '', receipt.instruction));
+      var output = receipt.result?.text || receipt.error || receipt.errorCode || '';
+      if (output) detail.appendChild(el('pre', 'ouw-subagent-output', String(output)));
+      page.body.appendChild(detail);
+    }
+
     function renderPage(page) {
       if (!page || !page.body) return;
       page.relationships?.resize?.disconnect();
@@ -10227,10 +10320,12 @@
       page.body.replaceChildren();
       if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
       if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') refreshLiveFilePage(page); else loadDetail(page); })); return; }
-      if (page.relationships) renderProjectRelationships(page);
+      if (page.delegatedTask) renderDelegatedTask(page);
+      else if (page.relationships) renderProjectRelationships(page);
       else if (page.codex) renderCodexHistoryPage(page);
       else if (page.ref.type === 'FileRef') renderFilePage(page);
       else renderEntityPage(page);
+      mountDelegationHeader(page);
       restoreThreadFocus(page);
       restoreReceiptFocus(page);
       if (currentPageKey === page.key && (page.ref.type === 'Thread' || page.ref.type === 'Run')) {
@@ -13275,7 +13370,7 @@
       strip.dataset.ouwAgentDispatchStrip = pid;
       strip.setAttribute('aria-label', tr('BOT 与多智能体派单协作状态', 'BOT and multi-agent dispatch status'));
 
-      var isCollapsed = dispatchCollapsedByProject.get(pid) === true;
+      var isCollapsed = dispatchCollapsedByProject.get(pid) !== false;
       var isExpandedList = dispatchExpandedByProject.get(pid) === true;
 
       var summaryRow = el('div', 'ouw-agent-dispatch-summary');
@@ -13304,26 +13399,7 @@
       headerPair.appendChild(summaryLogos);
       summaryLeft.appendChild(headerPair);
 
-      var counts = { running: 0, review: 0, returned: 0, waiting: 0, queued: 0, failed: 0 };
-      lanes.forEach(function (l) {
-        if (l.statusKey === 'running') counts.running++;
-        else if (l.statusKey === 'awaiting_review') counts.review++;
-        else if (l.statusKey === 'returned' || l.statusKey === 'done') counts.returned++;
-        else if (l.statusKey === 'waiting_approval' || l.statusKey === 'needs_input' || l.statusKey === 'unverified') counts.waiting++;
-        else if (l.statusKey === 'queued') counts.queued++;
-        else if (l.statusKey === 'failed') counts.failed++;
-      });
-      var parts = [];
-      if (counts.running) parts.push(tr('进行中 ', 'Running ') + counts.running);
-      if (counts.waiting) parts.push(tr('待处理 ', 'Waiting ') + counts.waiting);
-      if (counts.review) parts.push(tr('待验收 ', 'Awaiting review ') + counts.review);
-      if (counts.queued) parts.push(tr('排队 ', 'Queued ') + counts.queued);
-      if (counts.returned) parts.push(tr('已回传 ', 'Returned ') + counts.returned);
-      if (counts.failed) parts.push(tr('异常 ', 'Issues ') + counts.failed);
-      var leadCopy = (counts.running || counts.waiting || counts.review || counts.queued)
-        ? tr(seenSummaryAgents.size + ' 个智能体协作中', seenSummaryAgents.size + ' agent(s) collaborating')
-        : tr('已派发给 ' + seenSummaryAgents.size + ' 个智能体', 'Dispatched to ' + seenSummaryAgents.size + ' agent(s)');
-      var summaryText = el('span', 'ouw-agent-dispatch-summary-text', [leadCopy].concat(parts).join(' · '));
+      var summaryText = el('span', 'ouw-agent-dispatch-summary-text', tr('工程执行记录', 'Project executions'));
       summaryLeft.appendChild(summaryText);
       summaryRow.appendChild(summaryLeft);
 
@@ -13421,7 +13497,7 @@
         });
         if (lanes.length > 5) {
           var expandRowsBtn = button(
-            isExpandedList ? tr('收起多余泳道', 'Show fewer') : tr('展开全部 (' + lanes.length + ')', 'Show all (' + lanes.length + ')'),
+            isExpandedList ? tr('收起多余泳道', 'Show fewer') : tr('展开全部', 'Show all'),
             'ouw-native-sessions-expand',
             function () {
               isExpandedList = !isExpandedList;
@@ -17107,11 +17183,24 @@
       });
     }
 
+    var delegationUpdateTimer;
+    function refreshCurrentDelegationSoon() {
+      if (delegationUpdateTimer || !currentPage()?.delegationHeader) return;
+      delegationUpdateTimer = setTimeout(function () {
+        delegationUpdateTimer = null;
+        var visiblePage = currentPage();
+        if (!stopped && visiblePage && contentRoot && !contentRoot.hidden) visiblePage.delegationHeader?.refresh();
+      }, 120);
+    }
+
     function handleWorkspaceEvent(event) {
       if (!event || !scope || String(event.spaceId) !== scope.spaceId) return;
+      if (event.source !== 'files' && event.source !== 'transcript') refreshCurrentDelegationSoon();
       if (event.source === 'subagent') {
         sessionSubagentsCache.forEach(function (entry) { if (entry) entry.dirty = true; });
         if (event.taskId) sessionSubagentDetailCache.delete(String(event.taskId));
+        var page = currentPage();
+        if (page?.delegatedTask && page.ref.id === event.taskId) loadDelegatedTask(page);
         if (view === 'projects' && rightPaneVisibleState && rightPaneActiveTabState === 'session-bots') {
           syncRightPane(true, 'session-bots');
         }
@@ -17564,8 +17653,15 @@
           var stInfo = subagentStatusLabel(task.status);
           var pill = el('span', 'ouw-subagent-status is-' + stInfo.tone, stInfo.text);
           head.appendChild(pill);
-          if (Number.isInteger(task.delegationDepth)) {
-            head.appendChild(el('span', 'ouw-subagent-depth', 'D' + String(task.delegationDepth)));
+          if (bridge.unifiedWorkspaceDelegation && /^clitask_[0-9a-f]{64}$/.test(taskId)) {
+            var openReceipt = button(tr('打开任务', 'Open task'), 'ouw-inline-action', function () {
+              var page = currentPage();
+              if (page && sameRightPaneContext(expectedCtx)) {
+                openDelegationNode(page, Object.assign({}, task, { kind: 'subagent', threadId: threadId, sourceId: sourceId }));
+              }
+            });
+            openReceipt.dataset.ouwOpenSubagent = taskId;
+            head.appendChild(openReceipt);
           }
           card.appendChild(head);
           if (task.title) card.appendChild(el('div', 'ouw-subagent-title', String(task.title)));
