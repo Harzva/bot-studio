@@ -78,11 +78,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
+// Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 17af4a8243462ca7618958d9affae41c8d288597.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-unified-evolution-rebrand-20261129",
-  "uiSourceCommit": "dc1221d07896cd4494309b6bc247d0a3e3dec634",
-  "kernelSourceCommit": "dc1221d07896cd4494309b6bc247d0a3e3dec634",
-  "installedSourceSha256": "36fe09f2de5da71c16b32b4517138f4924caf247a559f97b02e7b99bcd3d8f22"
+  "id": "bot-studio-1.0.35-unified-evolution-rebrand-botas-20261129",
+  "uiSourceCommit": "17af4a8243462ca7618958d9affae41c8d288597",
+  "kernelSourceCommit": "17af4a8243462ca7618958d9affae41c8d288597",
+  "installedSourceSha256": "2d80b6f59f7ef855929a261fb9ecf888488da6459dc4da2542a538f6799239d4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
