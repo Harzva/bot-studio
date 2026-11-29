@@ -80,9 +80,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.35-borderless-buttons-20261129",
-  "uiSourceCommit": "10f619bf7dc6e9c5509eda72a2f42a9d88757d3d",
-  "kernelSourceCommit": "10f619bf7dc6e9c5509eda72a2f42a9d88757d3d",
-  "installedSourceSha256": "dbcafdff71be15029b1621c8f630dbfc51e9f59c62dbbf648b36ce2c2efed778"
+  "uiSourceCommit": "49560ed5fda9b12f2fad3021db0519c0b386cec3",
+  "kernelSourceCommit": "49560ed5fda9b12f2fad3021db0519c0b386cec3",
+  "installedSourceSha256": "09f89c05d0278fa3c7ba2e3773d1ef96def5776a19a2fd1b4683c7b49e00c5d0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -191,6 +191,7 @@ const FILES = Object.freeze([
   "renderer/openbot-icons.js",
   "renderer/openbot-inspector.js",
   "renderer/openbot-macos.css",
+  "renderer/openbot-buttons.css",
   "renderer/openbot-markdown.js",
   "renderer/openbot-office.css",
   "renderer/openbot-presence.js",
