@@ -155,7 +155,13 @@ class UnifiedWorkspaceService {
     this.codexSubagents = codexSubagents;
     this.agentConnections = agentConnections;
     this.historyRetirements = new Set();
-    this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
+    this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map();
+    // Thread detail reads are frequent during navigation. Keep the fully
+    // validated projection for the transcript revision that produced it so a
+    // second read in the same turn does not re-expand the same messages and
+    // delegated result references from disk.
+    this.messageProjectionCache = new Map();
+    this.closed = false; this.closing = false;
     this.seenSpaces = new Set(startupSpaceIds);
     this.blockedNativeLinks = new Set();
     this.cancelReceiptUnknown = new Set();
@@ -2123,7 +2129,15 @@ class UnifiedWorkspaceService {
     return { entity: result.results[0].entity, duplicate: false };
   }
   messages(spaceId, thread) {
-    if (thread.messageSourceRef.sourceType === 'unified-thread') return this.transcripts.read({ spaceId, threadId: thread.id }).messages.map(message => {
+    if (thread.messageSourceRef.sourceType === 'unified-thread') {
+      const transcript = this.transcripts.read({ spaceId, threadId: thread.id });
+      const repositoryRevision = this.repository.getRevision({ spaceId });
+      const authorizationRevision = sha(this.selection(spaceId).bots.map(bot => [bot.id, bot.revokedAt || null, bot.archivedAt || null, bot.deletedAt || null]));
+      const cacheKey = `${spaceId}:${thread.id}`;
+      const cached = this.messageProjectionCache.get(cacheKey);
+      if (cached && cached.revision === transcript.revision && cached.repositoryRevision === repositoryRevision &&
+          cached.authorizationRevision === authorizationRevision) return clone(cached.messages);
+      const projected = transcript.messages.map(message => {
       if (message.role === 'bot' && message.runId && this.read(spaceId, 'Run', message.runId).outputStatus === 'corrupt') return { ...message, text: '输出正文与已确认执行回执不一致，请从归档核查恢复。', outputStatus: 'corrupt', sourceAvailable: false };
       if (message.botMessageSource) {
         const origin = message.botMessageSource;
@@ -2146,7 +2160,11 @@ class UnifiedWorkspaceService {
         if (this.read(spaceId, 'Run', message.resultRef.runId).outputStatus === 'corrupt') fail('UW_OUTPUT_CORRUPT', '结果正文与已确认回执不一致');
         return { ...message, text: message.text + '\n\n' + source.text, resultAvailable: true };
       } catch (_) { return { ...message, text: '委派结果来源已不可访问', resultAvailable: false }; }
-    });
+      });
+      this.messageProjectionCache.set(cacheKey, { revision: transcript.revision, repositoryRevision, authorizationRevision, messages: projected });
+      if (this.messageProjectionCache.size > 128) this.messageProjectionCache.delete(this.messageProjectionCache.keys().next().value);
+      return clone(projected);
+    }
     const messages = this.getLegacyMessages({ spaceId, thread }) || [];
     // Sidecar anchor revision follows verified content, not wall clock or index.
     const previous = this.read(spaceId, 'Thread', thread.id);
@@ -2354,9 +2372,15 @@ class UnifiedWorkspaceService {
       extra.profileHistoryChoices = [...profileHistoryChoices.values()];
       // Only explicit, live ownership grants this navigation association. Project
       // membership and matching display names do not grant access to files.
-      const rootIds = [...new Set(relations.filter(relation => !relation.endedAt &&
+      const directRootIds = relations.filter(relation => !relation.endedAt &&
         relation.predicate === 'bot_owns_root' && relation.subjectRef.id === ref.id &&
-        relation.objectRef.type === 'RootBinding').map(relation => relation.objectRef.id))];
+        relation.objectRef.type === 'RootBinding').map(relation => relation.objectRef.id);
+      // Profile-linked project roots are authorized through the explicit
+      // bot_links_project_root relation. Include them in the Bot projection so
+      // the Bot view and its right-hand Files panel see the same folders as the
+      // Project view without granting any new root access.
+      const profileLinkedRootIds = [...profileRootLinks.values()].map(link => link.rootId);
+      const rootIds = [...new Set([...directRootIds, ...profileLinkedRootIds])];
       extra.roots = rootIds.flatMap(id => { try { return [this.root(spaceId, id)]; } catch (_) { return []; } });
       const allowedRoots = new Set(extra.roots.map(root => root.id));
       const registered = this.repository.listEntities({ spaceId, type: 'FileRef' })
@@ -5002,7 +5026,7 @@ class UnifiedWorkspaceService {
       if (this.codexHistory) await this.codexHistory.close();
       if (this.agentHistory) await this.agentHistory.close();
       await Promise.allSettled(this.historyRetirements);
-      await this.files.close(); this.repository.close(); this.closed = true;
+      await this.files.close(); this.messageProjectionCache.clear(); this.repository.close(); this.closed = true;
       this._unregisterWorktreeConflictChecker?.();
     } finally { clearTimeout(timer); }
   }
