@@ -1051,3 +1051,15 @@ button.studio-vault-row:disabled { cursor:default; opacity:.65; }
 .bot-as-line .btn, .bot-as-detail > .bot-as-content > .btn { font-size: 12px; }
 .bot-as-feedback:empty { display: none; }
 @media(max-width: 540px) { .bot-as-item > summary { gap: 7px; } .bot-as-label small { font-size: 11.5px; } }
+
+.bot-as-for { display: grid; grid-template-columns: max-content minmax(100px, 240px); gap: 7px 12px; align-items: center; margin: 2px 0 10px; }
+.bot-as-for > label { color: var(--text-2); }
+.bot-as-for > select { width: 100%; min-height: 30px; padding: 3px 8px; border: 1px solid var(--settings-line,var(--border-soft)); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.bot-as-scenario-detail { grid-column: 1 / -1; min-width: 0; }
+.bot-as-availability { display: block; color: var(--text); font-weight: 550; margin: 2px 0 3px; }
+.bot-as-config summary { width: fit-content; cursor: pointer; color: var(--text); }
+.bot-as-config pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--bg-hover); padding: 8px; border-radius: 5px; }
+.bot-as-config .bot-as-feedback { margin-inline-start: 8px; }
+
+.bot-as-interaction { margin-top: 6px; }
+.bot-as-interaction p { margin-top: 4px; }
