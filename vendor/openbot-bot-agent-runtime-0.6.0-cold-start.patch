@@ -1,0 +1,24 @@
+--- a/src/runner.js
++++ b/src/runner.js
+@@ -483,9 +483,11 @@
+     await atomicProfileWrite(join(profile.profileDir, 'cordis.patch.yml'), patch);
+     const dshBin = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib/bin.js');
+     const childEnvironment = { PATH: `${dirname(nodeExecutable || process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: profile.homeDir, TMPDIR: temporary, LANG: 'en_US.UTF-8', DSH_HOME: profile.dshHome, DSH_TELEMETRY_DISABLED: '1', OPENBOT_DSH_BRIDGE_URL: url, OPENBOT_DSH_BRIDGE_TOKEN: token };
++    // Bound cold startup by the existing run deadline on busy hosts.
++    const initializeTimeoutMs = Math.min(timeoutMs, 110000);
+     const harnessOptions = {
+       dshBin, profile: profile.profileName, dshHome: profile.dshHome, processCwd: envDir, cwd: profile.workDir,
+-      provider: 'openbot', model: 'host', initializeTimeoutMs: 30000, requestTimeoutMs: timeoutMs, shutdownTimeoutMs: 3000,
++      provider: 'openbot', model: 'host', initializeTimeoutMs, requestTimeoutMs: timeoutMs, shutdownTimeoutMs: 3000,
+       env: childEnvironment,
+     };
+     // The pinned SDK's public factory seam accepts a HarnessClient. Its
+@@ -494,7 +496,7 @@
+     const clientFactory = nodeExecutable ? () => new HarnessClient(harnessOptions, {
+       command: nodeExecutable, args: [dshBin, '--profile', profile.profileName], cwd: envDir,
+       environment: () => childEnvironment, description: `dsh profile ${JSON.stringify(profile.profileName)}`,
+-      initializeTimeoutMs: 30000, requestTimeoutMs: timeoutMs, shutdownTimeoutMs: 3000,
++      initializeTimeoutMs, requestTimeoutMs: timeoutMs, shutdownTimeoutMs: 3000,
+     }) : undefined;
+     aborted(controller.signal);
+     harness = new DeepSeekHarness(harnessOptions, clientFactory);

@@ -23,7 +23,7 @@
         "@earendil-works/pi-agent-core": "1.3.0",
         "@earendil-works/pi-ai": "1.3.0",
         "@larksuiteoapi/node-sdk": "1.76.0",
-        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-91823207da76.tgz",
+        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-af8b78b8784f.tgz",
         "@openbot/bot-service": "file:vendor/openbot-bot-service-0.3.1-91392ac2d02e.tgz",
         "@openbot/project-collaboration": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
         "@rsi-bot/core": "file:vendor/rsi-bot-core-0.2.0-62538f4e0172.tgz",
@@ -8592,8 +8592,8 @@
     },
     "node_modules/@openbot/bot-agent-runtime": {
       "version": "0.6.0",
-      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-91823207da76.tgz",
-      "integrity": "sha512-8VODlZzE3mn7ABwGH6DZairHtQmWBFu/DKO6DB2BMGnmZrsbF4J5dcdlxK9W7n/XZeNS/PlGezNX5EMOWwozUQ==",
+      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-af8b78b8784f.tgz",
+      "integrity": "sha512-DZJvAYuoNRfZ/xMgPxXhh5JuhRdzjsXmZ7PPOpzpV09Fe5rqKQJUwGNnumHHHcmdpy75UyBJy5zw6C1Hw0lStw==",
       "dependencies": {
         "@deepseek-ai/dsh": "0.2.2-rc.5",
         "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
