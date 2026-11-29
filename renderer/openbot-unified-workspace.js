@@ -8455,12 +8455,13 @@
           });
         });
         if (!group.roots.length) {
-          var bind = button(tr('绑定到工程…', 'Bind a project folder…'), 'ouw-quiet-action ouw-project-folder-bind', function () {
+          var bind = button(tr('绑定工程目录…', 'Bind a project folder…'), 'ouw-quiet-action ouw-project-folder-bind', function () {
             if (!bind.isConnected || !sameScope(current, getCurrentScope())) return;
             var botRef = group.botId ? { type: 'BotInstanceRef', id: group.botId } : null;
             var liveGroup = projectFolderGroups(botRef, projectId)[0];
             if (liveGroup && !liveGroup.roots.length) bindRootForProject(projectId, bind);
           });
+          bind.title = tr('为「' + safeName(group.project) + '」选择本机目录', 'Choose a local folder for ' + safeName(group.project));
           bind.dataset.botRelatedRef = 'bind-project-folder:' + projectKey;
           section.appendChild(bind);
         }

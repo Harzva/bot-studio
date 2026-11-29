@@ -721,7 +721,7 @@ function renderDiscoveryOverviewHtml({
     align-items: flex-start;
   }
   .kpi-label { font-size: 11.5px; line-height: 1.4; color: var(--text-2); text-wrap: balance; }
-  .kpi-value { font-size: clamp(18px, 1.45vw, 20px); line-height: 1.25; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; text-wrap: balance; }
+  .kpi-value { font-size: clamp(18px, 1.45vw, 20px); line-height: 1.25; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; text-wrap: balance; word-break: keep-all; line-break: strict; overflow-wrap: normal; }
   .kpi-sub { font-size: 11px; line-height: 1.4; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
   .toolbar {
     background: var(--surface);

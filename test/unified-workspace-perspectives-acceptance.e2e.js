@@ -795,7 +795,9 @@ try {
   await folderGroup(right, fixture.projectId).waitFor({state:'visible'});
   assert.equal(await folderGroup(right, fixture.secondProjectId).count(),0);
   const unbound = folderGroup(right, fixture.projectWithoutFolderId);
-  await unbound.getByRole('button', {name:'绑定到工程…'}).waitFor({state:'visible'});
+  const bindFolder = unbound.getByRole('button', {name:'绑定工程目录…'});
+  await bindFolder.waitFor({state:'visible'});
+  assert.match(await bindFolder.getAttribute('title'), /选择本机目录/);
   assert.equal((await workspaceState()).roots.length, 2, 'rendering a project awaiting a folder creates no grant');
   await page.locator('#bot-pane-tab-sessions').click();
   await right.locator('.ouw-association-link[data-bot-related-thread]').first().waitFor({state:'visible'});
