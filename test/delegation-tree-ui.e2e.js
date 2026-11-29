@@ -66,7 +66,12 @@ async function run() {
       page=app.windows().find(p=>p.url().endsWith('/renderer/index.html'));
       if(!page) await new Promise(resolve=>setTimeout(resolve,200));
     }
-    assert(page);
+    if (!page) {
+      report.windows = await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(w => ({
+        id: w.id, url: w.webContents.getURL(), crashed: w.webContents.isCrashed()
+      })));
+      throw new Error('The task window did not open: ' + JSON.stringify(report.windows));
+    }
     page.setDefaultTimeout(90000);
     const win=await app.browserWindow(page);
     await win.evaluate(w=>w.setSize(1390,900));

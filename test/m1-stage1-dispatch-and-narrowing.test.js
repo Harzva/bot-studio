@@ -34,6 +34,13 @@ function makeTempDir(t, prefix = 'openbot-m1-test-') {
   return dir;
 }
 
+function sessionTimestampSource(rendererSource) {
+  const start = rendererSource.indexOf('    function botTimestamp(');
+  const end = rendererSource.indexOf('    function botDateLabel(', start);
+  assert.ok(start >= 0 && end > start);
+  return rendererSource.slice(start, end);
+}
+
 function make49Bots() {
   const bots = [];
   for (let i = 0; i < 49; i++) {
@@ -817,6 +824,7 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
         const walk = n => {
           for (const c of (n.children || [])) {
             if (sel === '[data-ouw-project-native-session]' && c.dataset?.ouwProjectNativeSession) out.push(c);
+            else if (sel === '[data-ouw-project-session-thread]' && c.dataset?.ouwProjectSessionThread) out.push(c);
             else if (sel === '[data-ouw-native-sessions-expand]' && c.dataset?.ouwNativeSessionsExpand) out.push(c);
             else if (sel === '[data-ouw-native-sessions-mode]' && c.dataset?.ouwNativeSessionsMode) out.push(c);
             else if (sel === '[data-ouw-native-hidden-hint]' && c.dataset?.ouwNativeHiddenHint) out.push(c);
@@ -861,20 +869,21 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
     Array, Date, Map, String, Promise
   };
   vm.createContext(uwCtx);
-  vm.runInContext(uwSource.slice(fnStart, fnEnd), uwCtx);
+  vm.runInContext(sessionTimestampSource(uwSource) + uwSource.slice(fnStart, fnEnd), uwCtx);
   uwCtx.renderInProjectAgentSessions(container, proj.id, null);
   assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 0);
-  resolveSessions({ ok: true, studioThreads: [], nativeSessions: allRes.nativeSessions });
+  resolveSessions({ ok: true, studioThreads: [{threadId:'studio-active', adapterId:'dsh', status:'running', title:'Project chat'}], nativeSessions: allRes.nativeSessions });
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
-  // Default compact mode caps external sessions at 3 and renders an inline expand button when > 3 exist
-  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 3, 'compact mode limits external native sessions to 3');
+  // The unified project preview has five shared slots and keeps the active Studio chat in view.
+  assert.equal(container.querySelectorAll('[data-ouw-project-session-thread]')[0].dataset.ouwProjectSessionThread, 'studio-active');
+  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 4);
   const expandBtn = container.querySelectorAll('[data-ouw-native-sessions-expand]')[0];
-  assert.ok(expandBtn, 'compact mode must show inline expand button when >3 external sessions exist');
+  assert.ok(expandBtn, 'the preview can expand to all project sessions');
   expandBtn.onClick();
   assert.equal(storageMap.get('openbot:project-native-sessions-mode'), 'all');
   const renderedAll = container.querySelectorAll('[data-ouw-project-native-session]');
-  assert.equal(renderedAll.length, allRes.nativeSessions.length, 'all mode shows up to 12 external sessions');
+  assert.equal(renderedAll.length, allRes.nativeSessions.length, 'all mode shows every discovered external session');
 
   // Verify Claude Code is native resume (mode=resume -> agent:claude) while Gemini stays history/execute
   const claudeBtn = renderedAll.find(n => n.dataset.ouwProjectSessionAgent === 'claude');
@@ -1413,7 +1422,7 @@ test('Stage 2 #58 UI: renderBotAgentDispatchStrip shows 1 BOT -> 3 Agents (Codex
     Array, Date, Map, Set, String, Object, Promise
   };
   vm.createContext(ctx);
-  vm.runInContext(uwSource.slice(stripStart, sessionsEnd), ctx);
+  vm.runInContext(sessionTimestampSource(uwSource) + uwSource.slice(stripStart, sessionsEnd), ctx);
 
   // 1) Plain default chat-only project renders no strip
   const emptyContainer = makeNode('div');

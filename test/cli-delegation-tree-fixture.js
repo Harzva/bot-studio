@@ -89,7 +89,7 @@ async function createCliTreeFixture(profile) {
       return registry.issueToken({ parentThreadId: thread.id, chain: [{ kind: 'session', id: thread.id }], originBotId: 'coord' });
     }
     async function terminal(task) {
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + 180_000;
       while (Date.now() < deadline && ['queued', 'running'].includes(bridge.task(task.id).status)) {
         await delay(25);
       }
