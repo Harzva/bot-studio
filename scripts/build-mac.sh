@@ -25,8 +25,9 @@ fi
 
 node scripts/sync-cloud-resources.js
 
-# 1. Regenerate from the shared vector so cached ICNS and runtime PNG cannot drift.
-bash scripts/make-icons.sh
+# The versioned desktop PNGs and their generating vectors are pinned by the UI
+# baseline. Rebuild the macOS icon set from those verified bytes.
+bash scripts/make-icons.sh --use-approved-rasters
 node scripts/check-ui-baseline.js
 node scripts/sync-market-resources.js --check
 
