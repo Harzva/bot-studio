@@ -1146,6 +1146,7 @@
   var hub = {
     dialog: null,
     opener: null,
+    refreshId: 0,
     status: null,
     agentSummary: null,
     botSummary: null,
@@ -1154,6 +1155,7 @@
 
   function close(){
     if (!hub.dialog) return;
+    ++hub.refreshId;
     if (hub.dialog.open) hub.dialog.close();
     hub.dialog.hidden = true;
     var opener = hub.opener;
@@ -1169,18 +1171,14 @@
     else hub.dialog.setAttribute('open', '');
     if (hub.status) hub.status.textContent = tr('选择一种发现方式。Agent 扫描会立即返回，工程发现会在后台继续。', 'Choose a discovery path. Agent scanning returns quickly, while project discovery continues in the background.');
     quickScanAgents();
-    loadBotCount();
-    discoverBotSources();
+    refreshBotDirectory(false);
     var first = hub.dialog.querySelector('[data-discovery-action]');
     if (first) root.setTimeout(function(){ first.focus(); }, 0);
   }
 
   function runAction(action){
     if (action === 'bot') {
-      loadBotCount();
-      discoverBotSources();
-      if (hub.status) hub.status.textContent = tr('正在刷新 BOT 来源和当前列表…', 'Refreshing BOT sources and the current roster…');
-      return;
+      return refreshBotDirectory(true);
     }
     close();
     if (action === 'agent') {
@@ -1221,18 +1219,31 @@
     });
   }
 
-  function loadBotCount(){
+  async function refreshBotDirectory(announce){
+    var requestId = ++hub.refreshId;
+    if (announce) hub.status.textContent = tr('正在刷新 BOT 来源和当前列表…', 'Refreshing BOT sources and the current roster…');
+    var results = await Promise.all([loadBotCount(requestId), discoverBotSources(requestId)]);
+    if (requestId !== hub.refreshId || !hub.status) return;
+    if (results[1]) hub.status.textContent = results[1];
+    else if (results[0]) hub.status.textContent = results[0];
+    else if (announce) hub.status.textContent = tr('BOT 来源和当前列表已更新。','BOT sources and the current roster are up to date.');
+  }
+
+  function loadBotCount(requestId){
     if (!hub.botSummary) return;
     var bridge = root.grokbot;
     if (!bridge || typeof bridge.loadState !== 'function') {
       setCardSummary(hub.botSummary, tr('当前 BOT 列表将在主界面查看', 'Open the main view to see the current BOT roster'), 'muted');
-      return;
+      return tr('当前 BOT 列表未能刷新。','The current BOT roster could not be refreshed.');
     }
-    bridge.loadState().then(function(state){
+    return bridge.loadState().then(function(state){
+      if (requestId !== hub.refreshId) return;
       var bots = state && Array.isArray(state.bots) ? state.bots : [];
       setCardSummary(hub.botSummary, countLabel(bots.length, ' 个现有 BOT', 'existing BOT'), bots.length ? 'ok' : 'muted');
     }).catch(function(){
+      if (requestId !== hub.refreshId) return;
       setCardSummary(hub.botSummary, tr('BOT 列表读取失败，可继续新建', 'BOT roster unavailable. You can still create a new one.'), 'error');
+      return tr('当前 BOT 列表读取失败，可再次刷新。','The current BOT roster could not be loaded. Try refreshing.');
     });
   }
 
@@ -1313,19 +1324,21 @@
     sources.forEach(function(source){ hub.botSources.appendChild(sourceRow(source || {})); });
   }
 
-  function discoverBotSources(){
+  function discoverBotSources(requestId){
     if (!hub.botSources) return;
     if (!root.grokbot || typeof root.grokbot.discoverBotSources !== 'function') {
       renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
-      return;
+      return tr('外部 BOT 来源暂不可用。','External BOT sources are unavailable.');
     }
     hub.botSources.replaceChildren(el('p', 'discovery-bot-source-empty', tr('正在读取 Muse、GrokBot、Bot Studio 和 OpenManusBot…', 'Reading Muse, GrokBot, Bot Studio and OpenManusBot…')));
-    bridgeCall('discoverBotSources').then(function(result){
+    return bridgeCall('discoverBotSources').then(function(result){
+      if (requestId !== hub.refreshId) return;
       if (!result || result.ok === false) throw new Error(result && (result.message || result.code) || tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.'));
       renderBotSources(result && Array.isArray(result.sources) ? result.sources : []);
     }).catch(function(error){
+      if (requestId !== hub.refreshId) return;
       renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
-      if (hub.status) hub.status.textContent = error && error.message ? error.message : tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.');
+      return error && error.message ? error.message : tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.');
     });
   }
 
@@ -1372,8 +1385,7 @@
       var note = row.querySelector('.discovery-bot-preview');
       if (note) note.dataset.tone = 'ok';
       if (hub.status) hub.status.textContent = tr('外部 BOT 已导入，主界面会刷新当前列表。', 'External BOT imported. The main view will refresh its roster.');
-      loadBotCount();
-      discoverBotSources();
+      refreshBotDirectory(false);
     }).catch(function(error){
       button.disabled = false;
       button.textContent = tr('确认导入', 'Confirm import');

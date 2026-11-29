@@ -1042,7 +1042,18 @@
       : JSON.stringify({ mcpServers: { openbot: { command: command } } }, null, 2);
   }
 
-  function scenarioAction(item, detail) {
+  function focusScenario(modeId,scenarioId) {
+    var mode=root.BotAsScenarios.find(function(entry){return entry.id===modeId;});
+    var select=byId('bot-as-for-'+modeId);
+    if(!mode || !select)return;
+    byId('bot-as-'+modeId).open=true;
+    if(scenarioId && mode.scenarios.some(function(item){return item.id===scenarioId;})){
+      select.value=scenarioId;
+      renderScenario(mode,select,select.nextElementSibling);
+    }
+    revealSetting(scenarioId?select:byId('bot-as-'+modeId+'-row'));
+  }
+  function scenarioAction(mode,item,detail) {
     var action = item.action;
     if (!action) return;
     if (['codex', 'gemini', 'bridge'].includes(action)) {
@@ -1070,13 +1081,42 @@
     };
     detail.appendChild(listAction(labels[action], function () {
       if (action === 'feishu' || action === 'weixin') {
-        byId('set-tab-channels').click();
+        root.OpenBotDialogs.openLinkedSection('channels',tr('返回接入场景','Back to connection scenario'),function(){
+          root.OpenBotDialogs.settings('apps',false,true);
+          focusScenario(mode.id,item.id);
+        });
         revealSetting(byId(action === 'feishu' ? 'feishu-interconnect-section' : 'weixin-clawbot-panel'));
         return;
       }
       var article = Array.from(publicationsHost.children).find(function (node) {
         return snapshot?.publications?.some(function (p) { return p.id === node.dataset.publicationId && p.botId === root.activeBot?.()?.id; });
       });
+      if(!article && (action==='grants' || action==='tools')){
+        if(!loaded || !snapshot || snapshot.error){
+          showMessage(tr('发布状态尚未确认，请先刷新服务状态。','Refresh service status to check this Bot’s publication.'),'info');
+          revealSetting(byId('bot-service-refresh'));
+          return;
+        }
+        var bot=root.activeBot?.();
+        var hint=tr('请先发布当前 Bot，再配置','Publish the current Bot before configuring ')+
+          (action==='grants'?tr('调用凭据。','caller access.'):tr('工具权限。','tool permissions.'));
+        if(bot){
+          var available=findBot(bot.id);
+          if(available && !available.available)hint+=' '+reasonText(available.reason);
+          if(available?.available && !botSelect.disabled){
+            botSelect.value=available.id;
+            renderBots();syncActions();
+          }
+        }
+        var guidance=detail.querySelector('.bot-as-action-guidance');
+        if(!guidance){
+          guidance=element('p','bot-as-action-guidance');
+          guidance.setAttribute('role','status');detail.appendChild(guidance);
+        }
+        guidance.textContent=hint;showMessage(hint,'info');
+        revealSetting(!botSelect.disabled?botSelect:serviceSection);
+        return;
+      }
       var target = action === 'chat' ? openAIChatEnabledInput : null;
       if (article && action === 'grants') target = article.querySelector('.bot-service-grant-form [name="name"]');
       if (article && action === 'tools') target = article.querySelector(item.id === 'read' ? '[name="directRead"]' : '[name="directSearch"]');
@@ -1090,7 +1130,7 @@
     if (!item) return;
     detail.appendChild(element('span', 'bot-as-availability', tr(item.status, item.english.status)));
     detail.appendChild(element('p', '', tr(item.instruction, item.english.instruction)));
-    scenarioAction(item, detail);
+    scenarioAction(mode, item, detail);
     var interaction = element('details', 'bot-as-config bot-as-interaction');
     interaction.appendChild(element('summary', '', tr('宿主中的交互', 'Interaction in the host')));
     interaction.appendChild(element('p', '', tr(mode.interaction, mode.interactionEn)));
@@ -1145,9 +1185,19 @@
     var active = bots.find(function (bot) { return bot.id === activeId; });
     state.textContent = active ? (active.textAvailable ? tr('当前 Bot 可派单','Current Bot available') : tr('当前 Bot 不可派文字任务','Text tasks unavailable')) : tr('按需查看','On demand');
     var query = filter.value.trim().toLocaleLowerCase();
-    bots.filter(function (bot) { return bot.name.toLocaleLowerCase().includes(query); }).forEach(function (bot) {
-      listLine(content, bot.name, bot.textAvailable ? tr('可派文字任务','Text tasks')
-        : bot.workspaceAvailable ? tr('仅限工程','Workspace only') : tr('暂不可派单','Unavailable'));
+    bots.filter(function (bot) {
+      return bot.name.toLocaleLowerCase().includes(query) || bot.id.toLocaleLowerCase().includes(query);
+    }).forEach(function (bot) {
+      var row=element('details','bot-as-config');
+      var summary=element('summary','bot-as-line');
+      summary.append(element('strong','',bot.name),element('span','',bot.textAvailable ? tr('可派文字任务','Text tasks')
+        : bot.workspaceAvailable ? tr('仅限工程','Workspace only') : tr('暂不可派单','Unavailable')));
+      var idText=element('pre'),status=element('span','bot-as-feedback');
+      status.setAttribute('role','status');
+      var copy=listAction(tr('复制 Bot ID','Copy Bot ID'),function(){copyText(bot.id,tr('已复制','Copied'),status);});
+      idText.appendChild(element('code','',bot.id));
+      row.append(summary,idText,copy,status);
+      content.appendChild(row);
     });
     if (!content.children.length) content.appendChild(element('p', '', query ? tr('没有匹配的 Bot。','No matching Bots.') : directoryExpanded ? tr('当前目录中还没有 Bot。','No Bots in this directory.') : tr('当前没有选中可查看的 Bot。','No Bot selected in this directory.')));
   }
@@ -1757,19 +1807,27 @@
     var modeRefresh = byId('bot-as-refresh'), modeFilter = byId('bot-as-filter');
     if (modeRefresh) modeRefresh.addEventListener('click', refreshStatus);
     if (modeFilter) modeFilter.addEventListener('input', renderDirectory);
-    byId('bot-as-more')?.addEventListener('click', function () {
-      directoryExpanded = !directoryExpanded;
-      modeFilter.value = '';
+    var moreButton=byId('bot-as-more'),subagent=byId('bot-as-subagent');
+    function expandDirectory(expand,focus){
+      directoryExpanded=expand;
+      modeFilter.value='';
+      modeFilter.hidden=!expand;
+      moreButton.textContent=expand?tr('收起','Show less'):tr('更多','More');
+      moreButton.setAttribute('aria-expanded',String(expand));
       byId('bot-as-subagent-content').replaceChildren();
+      if(focus)(expand?modeFilter:moreButton).focus();
       refreshDirectory();
+    }
+    moreButton?.addEventListener('click',function(){expandDirectory(!directoryExpanded,true);});
+    subagent?.addEventListener('toggle',function(){
+      if(!subagent.open && directoryExpanded)expandDirectory(false,false);
     });
-    byId('bot-as-subagent')?.addEventListener('toggle', function (event) {
-      if (!event.currentTarget.open && directoryExpanded) {
-        directoryExpanded = false;
-        modeFilter.value = '';
-        byId('bot-as-subagent-content').replaceChildren();
-        refreshDirectory();
-      }
+    subagent?.addEventListener('keydown',function(event){
+      if(event.key!=='Escape' || event.defaultPrevented || event.isComposing || event.keyCode===229 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !directoryExpanded)return;
+      event.preventDefault();event.stopPropagation();
+      if(modeFilter.value){modeFilter.value='';renderDirectory();modeFilter.focus();}
+      else expandDirectory(false,true);
     });
     byId('bot-service-configure').addEventListener('click', function () {
       if (!portInput.checkValidity() || !Number.isInteger(Number(portInput.value))) {
@@ -1885,7 +1943,7 @@
   function start() {
     Promise.resolve(root.OpenBotI18n && root.OpenBotI18n.ready).then(init);
   }
-  root.OpenBotBotService = Object.freeze({ focusPublication });
+  root.OpenBotBotService = Object.freeze({ focusPublication, focusScenario });
   if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 })(window);

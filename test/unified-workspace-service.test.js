@@ -3226,18 +3226,26 @@ test('delegated Bot task navigation counts immediate and indirect tasks and supp
   const execute = f.service.execute;
   f.service.execute = async input => {
     input.onDispatch();
-    input.onApproval({ phase: 'pending', approvalId: 'approval-leaf' });
+    input.onApproval({ phase: 'pending', approvalId: 'approval-leaf', title: 'Review draft' });
+    input.onApproval({ phase: 'pending', approvalId: 'approval-leaf', title: 'Review draft' });
+    input.onApproval({ phase: 'pending', approvalId: 'approval-export', title: 'Export draft' });
     requested.resolve();
     await resume.promise;
     input.onApproval({ phase: 'resolved', approvalId: 'approval-leaf', decision: 'allowed' });
+    input.onApproval({ phase: 'resolved', approvalId: 'approval-export', decision: 'denied' });
     return { text: 'Approved', transport: 'cli', sessionId: null, sessionMode: 'oneshot' };
   };
   const started = f.command('sendThread', 'approval-run', { threadId: leaf.thread.id, text: 'Confirm' });
   try {
     await requested.promise;
     const awaiting = await read(root);
-    assert.deepEqual(awaiting.pending.map(p => p.id), [leaf.entity.id]);
-    assert.deepEqual(awaiting.pending[0].target, { type: 'Run', id: started.runId, approvalId: 'approval-leaf' });
+    assert.equal(awaiting.pending.length, 2);
+    assert.deepEqual(Object.fromEntries(awaiting.pending.map(p => [p.approvalId, p.approvalTitle])),
+      { 'approval-leaf': 'Review draft', 'approval-export': 'Export draft' });
+    for (const approval of awaiting.pending) {
+      assert.equal(approval.id, leaf.entity.id);
+      assert.deepEqual(approval.target, { type: 'Run', id: started.runId, approvalId: approval.approvalId });
+    }
     assert.equal((await read(sibling.entity)).pending.length, 0);
   } finally {
     resume.resolve();

@@ -15,7 +15,9 @@ function refused(message, cause) {
 }
 
 function command(file, args) {
-  return execFileSync(file, args, { encoding: 'utf8', timeout: 1500,
+  // A cold macOS launch can take several seconds to start sysctl or ps.
+  // The command must still supply the actual boot or process identity.
+  return execFileSync(file, args, { encoding: 'utf8', timeout: 8000,
     env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 

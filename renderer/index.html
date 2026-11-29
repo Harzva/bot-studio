@@ -876,6 +876,12 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .tool-approval-details summary{cursor:pointer;color:var(--text-2)}
 .tool-approval-details pre{margin-top:5px;max-height:120px;overflow:auto;background:#08080a;border:1px solid var(--border-soft);border-radius:7px;padding:7px;white-space:pre-wrap;word-break:break-word;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2)}
 .tool-approval-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+#messages:has(.tool-approval-card.pending) > .chat-hint{display:none}
+.tool-approval-mode{margin-top:10px;padding-top:6px;border-top:1px solid var(--border-soft)}
+.tool-approval-mode summary{width:fit-content;max-width:100%;padding:4px 0;cursor:pointer;color:var(--text-2);font-size:12px}
+.tool-approval-mode summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tool-approval-mode p{margin:4px 0 6px;font-size:12px;line-height:1.5;color:var(--text-2)}
+.tool-approval-actions [data-approval-deny]{background:var(--bg-hover);color:var(--text)}
 .tool-approval-actions .btn{font-size:11.5px;padding:6px 9px;border-radius:8px}
 .tool-approval-result{font-size:11px;color:var(--text-3);margin-top:7px}
 .tool-approval-demo{margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft);min-width:0}
@@ -1393,6 +1399,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="settings-page-head">
       <h2 id="set-page-title" tabindex="-1" data-i18n-zh="常规" data-i18n-en="General">常规</h2>
       <div class="settings-page-options">
+        <button type="button" id="set-navigation-back" class="btn" hidden></button>
         <div class="settings-detail-mode">
           <span class="settings-detail-compact" data-i18n-zh="简洁模式" data-i18n-en="Compact mode">简洁模式</span>
           <button type="button" class="settings-detail-button" id="set-display-detail" role="switch" aria-checked="false" aria-labelledby="set-display-detail-label" title="当前：简洁模式（隐藏次要说明，保持界面清爽）；点击切换为详尽模式（显示完整说明与高级项）" data-i18n-title-zh="当前：简洁模式（隐藏次要说明，保持界面清爽）；点击切换为详尽模式（显示完整说明与高级项）" data-i18n-title-en="Current: Compact mode (hides secondary descriptions); click to switch to Detailed mode (shows full descriptions &amp; advanced options)"></button>
@@ -7273,7 +7280,7 @@ function hintHTML(title, sub, chips, action, showProjectImport){
   if (showProjectImport) actions += '<button class="hint-action" data-action="import-projects">' + tr("导入已有工程", "Import existing projects") + '</button>';
   if (actions) tail += '<div class="hint-chips">' + actions + '</div>';
   var hintBot=activeBot();
-  var hintCharacter=hintBot && window.OpenBotAvatars ? '<div class="hint-character">'+window.OpenBotAvatars.markup(hintBot.avatar,safeColor(hintBot.color),avatarOptsForBot(hintBot,{size:'companion'}))+'</div>' : HINT_MARK;
+  var hintCharacter=hintBot && window.OpenBotAvatars ? '<div class="hint-character">'+window.OpenBotAvatars.markup(hintBot.avatar,safeColor(hintBot.color),avatarOptsForBot(hintBot,{size:'companion',identity:sidebarIdentityById.get(hintBot.id)}))+'</div>' : HINT_MARK;
   return '<div class="chat-hint">' + hintCharacter
     + '<div class="hint-title">' + esc(title) + '</div>'
     + '<div class="hint-sub">' + esc(sub) + '</div>'
@@ -7314,7 +7321,7 @@ function bindHintChips(){
 
 function refreshAppearance(){
   var b=activeBot(),hint=document.querySelector('#messages .hint-character');
-  if(b && hint && window.OpenBotAvatars)hint.innerHTML=window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:'companion',pose:presenceFor(b.id).status}));
+  if(b && hint && window.OpenBotAvatars)hint.innerHTML=window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:'companion',pose:presenceFor(b.id).status,identity:sidebarIdentityById.get(b.id)}));
   refreshCompanion();
 }
 
@@ -7969,6 +7976,8 @@ function aguiActivityVisible(entry){
   return state.showToolDetails === true || state.showProgress === true;
 }
 
+var expandedApprovalPolicies = new WeakSet();
+
 function appendToolUi(b, target){
   if (!b) return;
   var box = target || $('#messages');
@@ -8019,6 +8028,18 @@ function appendToolUi(b, target){
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
       + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary tool-approval-approve" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn tool-approval-reject\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger tool-approval-stop\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
     if (!stateText && !isAppDemoApproval && bridge && typeof bridge.botPermissionPolicyAction === 'function'){
+      var modeDetails=document.createElement('details');
+      modeDetails.className='tool-approval-mode';
+      modeDetails.open=expandedApprovalPolicies.has(req);
+      modeDetails.addEventListener('toggle',function(){
+        if (modeDetails.open) expandedApprovalPolicies.add(req);
+        else expandedApprovalPolicies.delete(req);
+      });
+      var modeSummary=document.createElement('summary');
+      modeSummary.textContent=tr('更改此 Bot 的后续授权方式','Change future approvals for this Bot');
+      var modeScope=document.createElement('p');
+      modeScope.textContent=tr('将「'+owner.name+'」设为 Auto，并允许本次请求。','Set '+owner.name+' to Auto and allow this request.');
+      modeDetails.append(modeSummary,modeScope);
       var quickAutoBtn=document.createElement('button');
       quickAutoBtn.type='button';
       quickAutoBtn.className='btn';
@@ -8027,13 +8048,23 @@ function appendToolUi(b, target){
       quickAutoBtn.textContent=tr('切为 Auto 智能授权并允许','Switch to Auto & allow');
       quickAutoBtn.addEventListener('click',async function(){
         quickAutoBtn.disabled=true;
+        var modeUpdated=false;
         try{
-          await bridge.botPermissionPolicyAction({action:'set-bot-mode',botId:owner.id,mode:'auto'});
-          await bridge.respondToolApproval(req.id,true);
+          var policy=await bridge.botPermissionPolicyAction({action:'set-bot-mode',botId:owner.id,mode:'auto'});
+          if (policy?.ok!==true) throw new Error(policy?.message || tr('授权方式未能更新，可重试或选择允许一次。','Could not update the policy. Retry or choose Allow once.'));
+          modeUpdated=true;
+          botPermissionPolicySnapshot=policy;
+          var response=await bridge.respondToolApproval(req.id,true);
+          if (response?.ok!==true) throw new Error(response?.message || tr('请重新查看本次请求的状态。','Check the current request status.'));
           toast(tr('已将该 Bot 设为 Auto 智能授权并批准本次请求','Switched Bot to Auto Smart Approval and approved'));
-        }catch(_){quickAutoBtn.disabled=false;}
+        }catch(error){
+          quickAutoBtn.disabled=false;
+          var message=error?.message || tr('请重试。','Please retry.');
+          toast(modeUpdated ? tr('此 Bot 的授权方式已改为 Auto。本次请求：','The Bot is now in Auto mode. This request: ')+message : message);
+        }
       });
-      card.querySelector('.tool-approval-actions')?.appendChild(quickAutoBtn);
+      modeDetails.appendChild(quickAutoBtn);
+      card.appendChild(modeDetails);
     }
     if (!stateText && req.harvisReviewAvailable === true && bridge && typeof bridge.reviewToolWithHarvis === 'function'){
       var reviewButton=document.createElement('button');

@@ -55,7 +55,7 @@ async function run() {
   assert(config.upsertProfile({id:'delegation-e2e',name:'本地验收', baseUrl:'http://127.0.0.1:'+provider.address().port+'/v1',
     apiKey:'owned-local-test',model:'local-fixture'}).ok);
   assert(config.selectProfile('delegation-e2e').ok);
-  const executable = bundle ? path.join(bundle, 'Contents/MacOS/Bot Studio') : require('electron');
+  const executable = bundle ? path.join(bundle, 'Contents/MacOS/Bot Studio') : (process.env.OPENBOT_DELEGATION_TEST_ELECTRON || require('electron'));
   const app = await _electron.launch({cwd: repo, executablePath: executable,
     args: [...(bundle ? [] : [repo]), '--use-mock-keychain', '--user-data-dir=' + owned.profile],
     env: {...owned.env, OPENBOT_NO_FOREGROUND: '1', OPENBOT_DISABLE_BG_DISCOVERY: '1', OPENBOT_CODEX_HISTORY_SOURCES: '[]'},

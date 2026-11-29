@@ -9,7 +9,36 @@
     section.hidden = true;
     section.setAttribute('aria-label', tr('当前任务的委派', 'Delegation for this task'));
     var query, key, revision, requestId = 0, treeRequest = 0, snapshot, signature, treeOpen = false;
-    var summary, panel, treeToggle, pendingList;
+    var summary, panel, treeToggle, pendingList, treeSignature, focusBeforeDetach;
+    section.tabIndex = -1;
+    function focusKey(container) {
+      var active = document.activeElement;
+      if (!active || !container?.contains(active)) return '';
+      var attr = active.getAttributeNames().find(function (name) { return name.startsWith('data-ouw-delegation-'); });
+      return attr && '[' + attr + '="' + CSS.escape(active.getAttribute(attr)) + '"]';
+    }
+    function restoreFocus(container, selector) {
+      if (selector && document.activeElement === document.body) {
+        (container.querySelector(selector) || treeToggle)?.focus({preventScroll:true});
+      }
+    }
+    section.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      var more = event.target.closest('.uw-delegation-more[open]');
+      if (more) {
+        more.open = false;
+        more.querySelector('summary').focus();
+      } else if (pendingList && !pendingList.hidden && (pendingList.contains(event.target) || event.target.hasAttribute('data-ouw-delegation-pending'))) {
+        var notice = summary.querySelector('[data-ouw-delegation-pending]');
+        notice.click();
+        notice.focus();
+      } else if (treeOpen) {
+        treeToggle.click();
+        treeToggle.focus();
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
 
     function element(tag, className, label) {
       var item = document.createElement(tag);
@@ -33,10 +62,14 @@
     }
 
     function paintTree(nodes) {
-      panel.replaceChildren();
+      var nextSignature = JSON.stringify(nodes);
+      if (nextSignature === treeSignature) return;
+      var focus = focusKey(panel);
       var byId = new Map(nodes.map(function (node) { return [node.id, node]; }));
       var currentRoot = snapshot.root || snapshot.current;
-      if (!byId.has(currentRoot.id)) return;
+      if (!byId.has(currentRoot.id)) throw new Error('Missing delegation root');
+      panel.replaceChildren();
+      treeSignature = nextSignature;
       var children = new Map();
       nodes.forEach(function (node) {
         if (!children.has(node.parentId)) children.set(node.parentId, []);
@@ -64,22 +97,28 @@
           for (var i = next.length - 1; i >= 0; i--) stack.push({ node: next[i], list: childList });
         }
       }
+      restoreFocus(panel,focus);
     }
     function loadTree() {
       var ticket = ++treeRequest;
       var expected = query;
-      panel.textContent = tr('正在读取委派树…', 'Loading delegation tree…');
+      if (!treeSignature) panel.textContent = tr('正在读取委派树…', 'Loading delegation tree…');
       return options.read(Object.assign({}, expected, { tree: true })).then(function (result) {
         if (ticket !== treeRequest || !treeOpen || expected !== query) return;
         if (!options.valid(result, expected)) throw new Error('Delegation tree unavailable');
         paintTree(Array.isArray(result.tree) ? result.tree : []);
       }).catch(function () {
         if (ticket !== treeRequest || expected !== query || !treeOpen) return;
+        treeSignature = null;
         panel.textContent = tr('暂时无法读取委派树。', 'The delegation tree is unavailable.');
         panel.appendChild(control(tr('重试', 'Retry'), 'data-ouw-delegation-retry', '', loadTree));
       });
     }
     function render(result) {
+      var focus = focusKey(section);
+      var moreWasOpen = !!section.querySelector('.uw-delegation-more[open]');
+      var pendingWasOpen = !!pendingList && !pendingList.hidden;
+      pendingList = null;
       snapshot = result;
       var current = result.current;
       if (!current || !(result.parent || result.directCount || result.pending?.length)) {
@@ -118,6 +157,7 @@
         direct.slice(0, 2).forEach(function (child) { targets.appendChild(taskLink(child, 'data-ouw-delegation-child', childLabel(child, false))); });
         if (direct.length > 2) {
           var more = element('details', 'uw-delegation-more');
+          more.open = moreWasOpen;
           var toggle = element('summary', '', tr('更多', 'More'));
           toggle.dataset.ouwDelegationChildrenToggle = '';
           more.appendChild(toggle);
@@ -138,11 +178,12 @@
           });
         summary.appendChild(notice);
         if (pending.length > 1) {
-          notice.setAttribute('aria-expanded', 'false');
+          notice.setAttribute('aria-expanded', String(pendingWasOpen));
           pendingList = element('div', 'uw-delegation-pending-list');
-          pendingList.hidden = true;
-          pending.forEach(function (node) {
-            pendingList.appendChild(control([node.title, node.botName].filter(Boolean).join(' · '), 'data-ouw-delegation-locate', node.id, function () { options.locate(node); }));
+          pendingList.hidden = !pendingWasOpen;
+          pending.forEach(function (node, index) {
+            var label = [node.approvalTitle || tr('确认请求 ' + (index + 1), 'Request ' + (index + 1)), node.title, node.botName].filter(Boolean).join(' · ');
+            pendingList.appendChild(control(label, 'data-ouw-delegation-locate', JSON.stringify([node.id, node.runId, node.approvalId]), function () { options.locate(node); }));
           });
           section.appendChild(pendingList);
         }
@@ -155,15 +196,18 @@
           loadTree();
         } else {
           ++treeRequest;
+          treeSignature = null;
           panel.remove();
           panel.replaceChildren();
         }
       });
       treeToggle.setAttribute('aria-expanded', String(treeOpen));
       summary.appendChild(treeToggle);
-      panel = element('div', 'uw-delegation-tree');
+      if (!panel) panel = element('div', 'uw-delegation-tree');
       panel.dataset.ouwDelegationTree = '';
       if (treeOpen) { section.appendChild(panel); loadTree(); }
+      restoreFocus(section,focus);
+      options.ready?.(section,current.id);
     }
     function refresh() {
       if (!query) return;
@@ -182,13 +226,23 @@
       });
     }
     return {
+      rememberFocus: function () {
+        var focused = focusKey(section);
+        if (focused) focusBeforeDetach = focused;
+      },
       attach: function (host, next, nextRevision) {
         var nextKey = JSON.stringify(next);
         if (nextKey !== key) {
           query = next; key = nextKey; signature = null; treeOpen = false; revision = null; ++treeRequest;
+          panel = null; pendingList = null; treeSignature = null; focusBeforeDetach = null;
           section.hidden = true; section.replaceChildren(); delete section.dataset.ouwDelegationSummary;
         }
-        host.prepend(section);
+        if (host.firstElementChild !== section) host.prepend(section);
+        if (!section.hidden) {
+          restoreFocus(section,focusBeforeDetach);
+          focusBeforeDetach=null;
+          options.ready?.(section,section.dataset.ouwDelegationSummary);
+        }
         if (revision !== nextRevision) { revision = nextRevision; refresh(); }
       },
       refresh: refresh

@@ -69,7 +69,20 @@
     settings(settingsSection);
     document.getElementById('set-search').focus();
   }
-  function settings(section,focus){
+  var returnLinks=[];
+  function syncReturnLink(){
+    var button=document.getElementById('set-navigation-back'),link=returnLinks[returnLinks.length-1];
+    if(!button)return;
+    button.hidden=!link;
+    button.textContent=link?link.label:'';
+  }
+  function openLinkedSection(section,label,restore){
+    returnLinks.push({label:label,restore:restore});
+    settings(section,false,true);
+  }
+  function settings(section,focus,keepReturnLink){
+    if(!keepReturnLink)returnLinks=[];
+    syncReturnLink();
     var key=Object.prototype.hasOwnProperty.call(settingsTitles,section)?section:'general';
     var history=document.getElementById('set-imported-history');
     if(key!=='data' && history)history.open=false;
@@ -105,6 +118,8 @@
   }
   function searchSettings(){
     var input=document.getElementById('set-search'),query=input.value.trim().toLocaleLowerCase();
+    returnLinks=[];
+    syncReturnLink();
     syncSearchClear();
     if(!query){settings(settingsSection);return;}
     var history=document.getElementById('set-imported-history');
@@ -129,17 +144,34 @@
         if(grpEl&&grpEl.dataset.appsGroup&&settingsTitles[grpEl.dataset.appsGroup])section=grpEl.dataset.appsGroup;
         else if(row.closest('#apps-hardware'))section='channels';
       }
+      if(row.id==='bot-as-settings' && root.BotAsScenarios && root.OpenBotBotService){
+        var terms=query.split(/\s+/);
+        function matches(value){var text=value.toLocaleLowerCase();return terms.every(function(term){return text.includes(term);});}
+        if(!matches('Bot as Anything')){
+          var previousCount=list.children.length;
+          root.BotAsScenarios.forEach(function(mode){
+            var heading=document.getElementById('bot-as-'+mode.id+'-row')?.querySelector('strong');
+            var modeText=['Bot as',mode.label,mode.zh,mode.en,heading?.dataset.i18nZh,heading?.dataset.i18nEn].join(' ');
+            function addScenario(item){
+              var name=item?tr(item.name,item.english.name):mode.label;
+              appendResult(name,item?mode.label+' · Bot as Anything':'Bot as Anything',section,function(){
+                root.OpenBotBotService.focusScenario(mode.id,item&&item.id);
+              });
+            }
+            if(matches(modeText))addScenario(null);
+            else mode.scenarios.forEach(function(item){
+              if(matches([modeText,item.id,item.name,item.english.name,item.description,item.english.description].join(' ')))addScenario(item);
+            });
+          });
+          if(list.children.length>previousCount)return;
+        }
+      }
       var title=row.querySelector('.setting-copy > label,.setting-label,.preference-switch-title,.apps-name,.apps-card-name,.cfg-title,h3');
       var displayName=title?title.textContent.trim():(row.getAttribute('aria-label')||row.dataset.setting);
       var bilingualTitles=Array.from(row.querySelectorAll('[data-i18n-zh],[data-i18n-en]')).map(function(node){return (node.dataset.i18nZh||'')+' '+(node.dataset.i18nEn||'');}).join(' ');
       var text=[row.dataset.setting,row.dataset.settingKeywords||'',row.textContent,displayName,bilingualTitles,settingsTitles[section],sectionKeywords[section]].join(' ').toLocaleLowerCase();
       if(!query.split(/\s+/).every(function(term){return text.indexOf(term)>=0;}))return;
-      var button=document.createElement('button');button.type='button';button.className='settings-search-result';
-      var label=document.createElement('span');label.className='settings-search-result-label';label.textContent=displayName;
-      var category=document.createElement('span');category.className='settings-result-category';category.textContent=settingsTitles[section];
-      button.append(label,category);
-      button.addEventListener('click',function(){
-        settings(section);
+      appendResult(displayName,settingsTitles[section],section,function(){
         for(var group=row.parentElement;group&&group!==panel;group=group.parentElement){
           if(group.tagName==='DETAILS')group.open=true;
         }
@@ -152,8 +184,23 @@
         row.scrollIntoView({block:'center'});
         target.focus({preventScroll:true});
       });
-      list.appendChild(button);
     });
+    function appendResult(name,categoryName,section,open){
+      var button=document.createElement('button');button.type='button';button.className='settings-search-result';
+      var label=document.createElement('span');label.className='settings-search-result-label';label.textContent=name;
+      var category=document.createElement('span');category.className='settings-result-category';category.textContent=categoryName;
+      button.append(label,category);
+      button.addEventListener('click',function(){
+        var queryBefore=input.value;
+        openLinkedSection(section,tr('返回搜索结果','Back to results'),function(){
+          input.value=queryBefore;searchSettings();
+          var result=Array.from(list.children).find(function(item){return item.textContent===button.textContent;});
+          (result||input).focus();
+        });
+        open();
+      });
+      list.appendChild(button);
+    }
     var count=list.children.length;list.hidden=!count;
     document.getElementById('set-search-status').textContent=count?tr('找到 ',"Found ")+count+tr(' 项设置',count===1?' setting':' settings'):tr('没有找到相关设置，试试“聊天”“模型”或“宠物”。',"No settings found. Try “chat”, “model”, or “pet”.");
     document.querySelector('.settings-panels').scrollTop=0;
@@ -187,6 +234,12 @@
     search.addEventListener('input',searchSettings);
     var composing=false,mask=document.getElementById('set-mask');
     initSettingsDetail(mask);
+    var back=document.getElementById('set-navigation-back');
+    if(back)back.addEventListener('click',function(){
+      var link=returnLinks.pop();
+      syncReturnLink();
+      if(link)link.restore();
+    });
     search.addEventListener('compositionstart',function(){composing=true;});
     search.addEventListener('compositionend',function(){composing=false;});
     search.addEventListener('blur',function(){composing=false;});
@@ -281,5 +334,5 @@
       }
     });
   }
-  root.OpenBotDialogs={init:init,settings:settings,getSection:function(){return settingsSection;},taskOptions:taskOptions,syncAppsCategory:syncAppsCategory};
+  root.OpenBotDialogs={init:init,settings:settings,openLinkedSection:openLinkedSection,getSection:function(){return settingsSection;},taskOptions:taskOptions,syncAppsCategory:syncAppsCategory};
 })(window);

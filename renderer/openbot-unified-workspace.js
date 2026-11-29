@@ -10553,19 +10553,24 @@
     function openDelegationNode(page, node) {
       if (page.key !== currentPageKey || !node || !node.id) return;
       var sourcePage = page.codex?.kind === 'thread' ? page : page.delegatedTask?.sourcePage;
+      function openTaskPage(ref) {
+        getPage(ref).focusDelegationId = node.id;
+        openEntity(ref);
+      }
       if (node.kind === 'subagent') {
         if (!node.threadId) return;
         var query = { taskId: node.id, threadId: node.threadId };
         if (node.sourceId) query.sourceId = node.sourceId;
         var target = getPage({ type: 'SubagentTask', id: node.id });
         target.delegatedTask = { query: query, title: node.title || nodeNameForReceipt(node), sourcePage: sourcePage };
-        openEntity(target.ref);
+        openTaskPage(target.ref);
       } else if (node.sourceId && sourcePage && String(sourcePage.codex?.item.id) === String(node.threadId)) {
+        sourcePage.focusDelegationId = node.id;
         openCodexPage(sourcePage);
       } else if (node.threadId) {
-        openEntity({ type: 'Thread', id: node.threadId });
+        openTaskPage({ type: 'Thread', id: node.threadId });
       } else if (node.kind === 'task') {
-        openEntity({ type: 'WorkTask', id: node.id });
+        openTaskPage({ type: 'WorkTask', id: node.id });
       }
     }
 
@@ -10597,6 +10602,12 @@
         page.delegationHeader = root.OpenBotTaskDelegation.createView({
           tr: tr, read: function (request) { return bridge.unifiedWorkspaceDelegation(request); },
           valid: validResponse,
+          ready: function (section,id) {
+            if (page.key === currentPageKey && page.focusDelegationId === id && section.isConnected) {
+              delete page.focusDelegationId;
+              if (document.activeElement === document.body || section.contains(document.activeElement)) section.focus({preventScroll:true});
+            }
+          },
           open: function (node) { openDelegationNode(page, node); },
           locate: function (node) { locateDelegationApproval(page, node); }
         });
@@ -10647,6 +10658,7 @@
       if (page.ref.type === 'Thread' && !page.threadScrollAwaitingDetail && !page.threadSubviewScrollTransition && !page.loading && !page.error) rememberThreadSubviewScroll(page);
       rememberThreadFocus(page);
       rememberReceiptFocus(page);
+      page.delegationHeader?.rememberFocus();
       var focused = document.activeElement;
       var historyFocus = page.codex && page.codex.kind === 'thread' && page.body.contains(focused)
         ? focused.dataset.ouwHistoryFocus : '';

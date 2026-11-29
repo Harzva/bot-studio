@@ -51,6 +51,19 @@ module.exports = async function verifyDeepApproval({page, win, owned, bridge, sc
     assert(await focusedCard.locator('[data-approval-allow]').isEnabled());
     assert(await focusedCard.locator('[data-approval-deny]').isEnabled());
     assert.equal((await projection()).pending[0].approvalId,approvalId);
+    assert.equal(await page.locator('#messages > .chat-hint:visible').count(), 0);
+    const futureMode = focusedCard.locator('details.tool-approval-mode');
+    const modeToggle = futureMode.locator('summary');
+    const upgrade = futureMode.locator('[data-approval-upgrade-auto]');
+    assert.equal(await upgrade.isVisible(), false);
+    await modeToggle.click();
+    assert.equal(await upgrade.isVisible(), true);
+    assert.match(await futureMode.locator('p').innerText(), /审计 Bot|Auto/);
+    await modeToggle.click();
+    assert.equal(await upgrade.isVisible(), false);
+    assert.equal((await projection()).pending[0].approvalId, approvalId);
+    await focusedCard.focus();
+    check('an open approval replaces chat onboarding and keeps future policy separate from single-use controls');
     await snap('deep-approval');
     check('one click from the root focuses the exact grandchild approval card across Bots, leaving its decision pending');
   } finally { repository.close(); }

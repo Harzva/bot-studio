@@ -47,11 +47,12 @@ function projectTaskDelegation(rows, currentId, { tree = false, approvals = [] }
   const direct = children.get(currentId) || [];
   const pendingByTask = new Map();
   for (const approval of approvals) {
-    if (nodes.has(approval.taskId) && !pendingByTask.has(approval.taskId)) pendingByTask.set(approval.taskId, approval);
+    if (!pendingByTask.has(approval.taskId)) pendingByTask.set(approval.taskId, []);
+    pendingByTask.get(approval.taskId).push(approval);
   }
   return { current: view(currentId), parent: view(parents.get(currentId)), root: view(root),
     directChildren: direct.map(view), directCount: direct.length, descendantCount: Math.max(0, subtree.length - 1),
-    pending: subtree.filter(id => pendingByTask.has(id)).map(id => ({ ...view(id), ...pendingByTask.get(id) })),
+    pending: subtree.flatMap(id => (pendingByTask.get(id) || []).map(approval => ({ ...view(id), ...approval }))),
     ...(tree ? { tree: walk(root).map(view) } : {}) };
 }
 
@@ -153,6 +154,7 @@ function pendingApprovals(service, spaceId, threads) {
     const key = JSON.stringify([run.id,id]);
     if (event.evidence.phase === 'resolved') pending.delete(key);
     else if (event.evidence.phase === 'pending') pending.set(key, { taskId: run.taskRef?.id || threads.get(run.threadId).primaryTaskId || run.threadId,
+      approvalTitle: String(event.evidence.title || '').slice(0, 200),
       runId: run.id, approvalId: id, target: { type: 'Run', id: run.id, approvalId: id } });
   }
   return [...pending.values()];
