@@ -80,9 +80,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.35-borderless-buttons-20261129",
-  "uiSourceCommit": "49560ed5fda9b12f2fad3021db0519c0b386cec3",
-  "kernelSourceCommit": "49560ed5fda9b12f2fad3021db0519c0b386cec3",
-  "installedSourceSha256": "09f89c05d0278fa3c7ba2e3773d1ef96def5776a19a2fd1b4683c7b49e00c5d0"
+  "uiSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
+  "kernelSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
+  "installedSourceSha256": "e7d4c876b6c6490386e4c4c620f2a1c22f90a7706f0b47cdbc1965bd1ac89347"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
