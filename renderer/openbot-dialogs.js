@@ -218,6 +218,14 @@
       if(root.localStorage.getItem(key)==='detailed')mask.dataset.settingsDetail='detailed';
     } catch (_) { /* Use the compact default when storage is unavailable. */ }
     button.setAttribute('aria-checked',String(mask.dataset.settingsDetail==='detailed'));
+    for (var label of button.labels) {
+      label.addEventListener('click', function(event){
+        if (event.currentTarget.dataset.settingsMode === mask.dataset.settingsDetail) {
+          event.preventDefault();
+          button.focus();
+        }
+      });
+    }
     button.addEventListener('click',function(){
       var next=mask.dataset.settingsDetail==='detailed'?'compact':'detailed';
       mask.dataset.settingsDetail=next;

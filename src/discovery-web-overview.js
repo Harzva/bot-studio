@@ -705,18 +705,24 @@ function renderDiscoveryOverviewHtml({
   .container > *, .view-panel > *, .toolbar > *, .bot-directory > details, .bot-roster-section { min-width: 0; max-width: 100%; }
   .kpi-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    align-items: stretch;
     gap: 10px;
   }
   .kpi {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 11px 14px;
+    padding: 12px 14px;
+    min-width: 0;
+    min-height: 96px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
   }
-  .kpi-label { font-size: 11.5px; color: var(--text-2); }
-  .kpi-value { font-size: 20px; font-weight: 650; margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .kpi-sub { font-size: 11px; color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
+  .kpi-label { font-size: 11.5px; line-height: 1.4; color: var(--text-2); text-wrap: balance; }
+  .kpi-value { font-size: clamp(18px, 1.45vw, 20px); line-height: 1.25; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; text-wrap: balance; }
+  .kpi-sub { font-size: 11px; line-height: 1.4; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
   .toolbar {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -913,6 +919,19 @@ function renderDiscoveryOverviewHtml({
   .bot-assign select { max-width: 100%; }
   .proj-name, .chip, .root-opt, .receipt-item { overflow-wrap: anywhere; min-width: 0; }
   .discovery-note, .import-plan { margin: 0; font-size: 12.5px; color: var(--text-2); }
+  #discovery-note:not(:empty) {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-inline-start: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
   .import-plan { flex: 1 1 250px; }
   .card-detail { border-top: 1px solid var(--border); padding-top: 8px; min-width: 0; max-width: 100%; }
   .card-detail summary { cursor: pointer; font-size: 13px; padding: 2px 0; }
@@ -1130,7 +1149,10 @@ function renderDiscoveryOverviewHtml({
     .container { padding-inline: 12px; }
     input[type="search"], input[type="text"] { min-width: 0; width: 100%; }
     .project-card { padding: 12px; min-width: 0; }
-    .metrics-grid { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+    .kpi-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+    .kpi { min-height: 88px; padding: 10px 11px; }
+    .kpi-value { font-size: 18px; }
+    .metrics-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
     .graph-layout { gap: 8px; }
     .graph-lane { padding: 4px; }
     .graph-lane + .graph-lane::before { width: 7px; inset-inline-start: -8px; }

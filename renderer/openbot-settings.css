@@ -1080,3 +1080,116 @@ button.studio-vault-row:disabled { cursor:default; opacity:.65; }
 
 .bot-as-interaction { margin-top: 6px; }
 .bot-as-interaction p { margin-top: 4px; }
+
+/* Round-two settings polish: make mode and action affordances consistent in both themes. */
+#set-mask .settings-detail-mode {
+  gap:4px;
+  padding:3px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:9px;
+  background:var(--settings-control,var(--mac-control));
+}
+#set-mask .settings-detail-mode > :is(span,label) {
+  cursor:pointer;
+  padding:5px 8px;
+  border-radius:6px;
+  color:var(--settings-muted,var(--text-2));
+  line-height:1.25;
+  transition:background-color 120ms ease,color 120ms ease;
+}
+#set-mask[data-settings-detail="compact"] .settings-detail-compact,
+#set-mask[data-settings-detail="detailed"] .settings-detail-detailed {
+  background:var(--bg-panel,var(--settings-surface));
+  color:var(--text);
+  box-shadow:0 1px 2px rgb(0 0 0 / 10%);
+}
+#set-mask .settings-detail-button {
+  flex:0 0 32px;
+  inline-size:32px;
+  block-size:24px;
+}
+#set-mask .settings-detail-button::before {
+  inset:3px 0;
+  border:0;
+  border-radius:999px;
+  background:var(--bg-hover,var(--settings-selected));
+}
+#set-mask .settings-detail-button::after { inset-block-start:6px; }
+#set-mask .settings-detail-button[aria-checked="true"]::after { inset-inline-start:17px; }
+
+#set-mask .settings-page-head-actions :is(button,a),
+#bot-as-settings .bot-as-heading .btn,
+#set-panel-apps .bot-as-detail .btn,
+#set-panel-apps .apps-section > .btn,
+#set-panel-apps .agui-connections-heading > .btn {
+  box-sizing:border-box;
+  min-height:30px;
+  padding:5px 10px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:7px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text-2);
+  box-shadow:none;
+  font-size:12px;
+  line-height:1.3;
+  text-decoration:none;
+  transition:background-color 120ms ease,color 120ms ease,border-color 120ms ease;
+}
+#set-mask .settings-page-head-actions :is(button,a):hover,
+#bot-as-settings .bot-as-heading .btn:hover,
+#set-panel-apps .bot-as-detail .btn:hover,
+#set-panel-apps .apps-section > .btn:hover,
+#set-panel-apps .agui-connections-heading > .btn:hover {
+  border-color:var(--settings-line,var(--border-soft));
+  background:var(--bg-hover);
+  color:var(--text);
+}
+#set-mask .settings-page-head-actions :is(button,a):focus-visible,
+#bot-as-settings .bot-as-heading .btn:focus-visible,
+#set-panel-apps .bot-as-detail .btn:focus-visible,
+#set-panel-apps .apps-section > .btn:focus-visible,
+#set-panel-apps .agui-connections-heading > .btn:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #bot-as-settings .bot-as-for {
+  grid-template-columns:max-content minmax(140px,260px);
+  gap:6px 8px;
+  max-width:100%;
+}
+#set-mask #bot-as-settings .bot-as-for > select {
+  box-sizing:border-box;
+  min-width:0;
+  border-color:var(--settings-line,var(--border-soft));
+  background:var(--settings-control,var(--mac-control));
+}
+#set-mask #set-panel-apps .apps-pathways a,
+#set-mask #set-panel-apps .apps-pathways button {
+  min-height:30px;
+  padding:5px 9px;
+  border-radius:7px;
+  background:var(--bg-panel,var(--settings-surface));
+  color:var(--text-2);
+  line-height:1.35;
+}
+#set-mask #set-panel-apps .apps-pathways a:hover,
+#set-mask #set-panel-apps .apps-pathways button:hover {
+  background:var(--bg-hover);
+  color:var(--text);
+}
+#set-mask #set-panel-apps .apps-pathways a:focus-visible,
+#set-mask #set-panel-apps .apps-pathways button:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:1px;
+}
+#set-mask .bot-as-item > summary { grid-template-columns:minmax(0,1fr) minmax(0,auto) 8px; }
+#set-mask .bot-as-state { max-width:160px; white-space:normal; overflow-wrap:anywhere; }
+@media(max-width:760px) {
+  #set-mask .bot-as-item > summary { gap:8px; }
+  #set-mask .bot-as-state { max-width:112px; font-size:11.5px; }
+}
+@media(max-width:540px) {
+  #set-mask #bot-as-settings .bot-as-for { grid-template-columns:minmax(0,1fr); gap:4px; }
+  #set-mask .settings-page-options { justify-content:flex-start; }
+  #set-mask .settings-page-head-actions { display:flex; flex-wrap:wrap; gap:6px; }
+}
