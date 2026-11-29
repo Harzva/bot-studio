@@ -810,9 +810,14 @@ test('R16 double-lock expiry rejects inline before reload, purges expired grant 
   assert.equal(f.manager.storageError, false);
   f.manager.file = origFile;
 
-  // Create already-expired grant (expiresAt in past) while gateway has active binding to verify inline rejection + async tombstone cleanup
-  const exp = await f.manager.grant({ publicationId: pubId, name: 'Expired Caller', readOnly: false, requestsPerMinute: 60, expiresAt: Date.now() + 100 });
-  await delay(130);
+  // Load a live binding first, then advance only the expiry clock. A slow
+  // disk can otherwise consume the entire lifetime before reload sees it.
+  const now = Date.now();
+  const expiresAt = now + 86_400_000;
+  const exp = await f.manager.grant({ publicationId: pubId, name: 'Expired Caller', readOnly: false, requestsPerMinute: 60, expiresAt });
+  assert.equal(f.manager.grantAuthorizations().some(a => a.grantId === exp.grantId), true);
+  const wallClock = Date.now;
+  t.mock.method(Date, 'now', () => wallClock() + expiresAt - now);
   assert.equal(f.manager.grantAuthorizations().some(a => a.grantId === exp.grantId), false);
   await f.manager.writeServiceConfig();
   const svcAfterWrite = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
