@@ -255,7 +255,11 @@ test('global preferences have strict fields and use their own revision without a
   assert.deepEqual(await owner.settingsRead({ target: 'preferences' }), { target: 'preferences', revision: 0, profile: { showProgress: true, chatHistorySide: 'left' } });
   await owner.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { showProgress: false, chatHistorySide: 'right' } });
   assert.equal(f.prefs.showProgress, false); assert.equal(f.prefs.revision, 1);
-  await assert.rejects(owner.settingsUpdate({ target: 'preferences', expectedRevision: 1, patch: { primaryBotId: 'shared' } }), { code: 'SETTINGS_INVALID' });
+  await owner.settingsUpdate({ target: 'preferences', expectedRevision: 1, patch: { developerMode: true } });
+  assert.equal((await owner.settingsRead({ target: 'preferences' })).profile.developerMode, true);
+  assert.equal(f.prefs.revision, 2);
+  await assert.rejects(owner.settingsUpdate({ target: 'preferences', expectedRevision: 2, patch: { developerMode: 'yes' } }), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(owner.settingsUpdate({ target: 'preferences', expectedRevision: 2, patch: { primaryBotId: 'shared' } }), { code: 'SETTINGS_INVALID' });
   assert.equal(f.state.primaryBotId, 'owner');
 });
 

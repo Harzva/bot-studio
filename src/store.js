@@ -130,6 +130,7 @@ class Store {
         showProgress: state.showProgress !== false,
         showBotInteractions: state.showBotInteractions !== false,
         showToolDetails: state.showToolDetails === true,
+        developerMode: state.developerMode === true,
         chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
         companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',
         configOpen: state.configOpen !== false,

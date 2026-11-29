@@ -52,7 +52,8 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
     assertOpen(); const state = getState();
     return { revision: preferenceRevision(state), profile: {
       showProgress: state.showProgress !== false, showBotInteractions: state.showBotInteractions !== false,
-      showToolDetails: state.showToolDetails === true, chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
+      showToolDetails: state.showToolDetails === true, developerMode: state.developerMode === true,
+      chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
       companionMode: ['quiet', 'natural', 'lively'].includes(state.companionMode) ? state.companionMode : 'natural',
       boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
       botRoleLabels: normalizeRoleLabels(state.botRoleLabels),

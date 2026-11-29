@@ -51,7 +51,7 @@ test('host commits class and preference revisions and imports skills without pri
   assert.equal(read.revision, 0); assert.equal(read.profile.skills[0].desc, 'Cite sources.');
   assert(!JSON.stringify(read).includes('CLASS_PRIVATE'));
   assert.deepEqual((await deps.settingsRead({ target: 'preferences' })).profile, { showProgress: true,
-    showBotInteractions: true, showToolDetails: false, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid',
+    showBotInteractions: true, showToolDetails: false, developerMode: false, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid',
     sidebarViews: ['bots', 'projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused', botRoleLabels: {} });
   const a = copy(f.service.instance({ spaceId: f.A.id, botId: 'worker' }));
   await deps.settingsUpdate({ target: 'class', botId: 'worker', expectedRevision: 0, patch: { name: 'New class' } });

@@ -1584,6 +1584,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label" data-i18n-zh="显示执行进度" data-i18n-en="Show execution progress">显示执行进度</span><span class="preference-switch-note" id="set-progress-note" data-i18n-zh="在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。" data-i18n-en="Show brief execution status in chat. Errors, approvals and final replies remain visible when this is off.">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
       <label class="setting-row preference-switch" data-setting="显示头像旁的派发关系" data-setting-control="set-show-bot-interactions" data-setting-keywords="机器人 Bot 头像 派发 被派发 协作 角标 简洁"><span class="preference-switch-main"><span class="preference-switch-title" id="set-interactions-label" data-i18n-zh="显示头像旁的派发关系" data-i18n-en="Show delegation badges on avatars">显示头像旁的派发关系</span><span class="preference-switch-note" id="set-interactions-note" data-i18n-zh="右下角显示任务派给谁，右上角显示谁派来了任务。关闭可保持头像简洁，不影响执行。" data-i18n-en="The lower right shows who received a task; the upper right shows who assigned it. Turning this off only hides the badges.">右下角显示任务派给谁，右上角显示谁派来了任务。关闭可保持头像简洁，不影响执行。</span></span><input type="checkbox" role="switch" id="set-show-bot-interactions" aria-labelledby="set-interactions-label" aria-describedby="set-interactions-note"></label>
       <label class="setting-row preference-switch" data-setting="显示工具调用细节" data-setting-control="set-show-tool-details" data-setting-keywords="聊天 tools 调用 详情"><span class="preference-switch-main"><span class="preference-switch-title" id="set-tools-label" data-i18n-zh="显示工具调用细节" data-i18n-en="Show tool details">显示工具调用细节</span><span class="preference-switch-note" id="set-tools-note" data-i18n-zh="显示调用摘要、结果和审批参数。审批目的与风险始终可见。" data-i18n-en="Show call summaries, results and approval parameters. Approval purpose and risk are always visible.">显示调用摘要、结果和审批参数。审批目的与风险始终可见。</span></span><input type="checkbox" role="switch" id="set-show-tool-details" aria-labelledby="set-tools-label" aria-describedby="set-tools-note"></label>
+      <label class="setting-row preference-switch" data-setting="开发者模式" data-setting-control="set-developer-mode" data-setting-keywords="聊天 开发者 调试 原始事件 developer debug raw"><span class="preference-switch-main"><span class="preference-switch-title" id="set-developer-label" data-i18n-zh="开发者模式" data-i18n-en="Developer mode">开发者模式</span><span class="preference-switch-note" id="set-developer-note" data-i18n-zh="显示执行器的原始事件卡片，用于排查问题。" data-i18n-en="Show raw executor event cards for troubleshooting.">显示执行器的原始事件卡片，用于排查问题。</span></span><input type="checkbox" role="switch" id="set-developer-mode" aria-labelledby="set-developer-label" aria-describedby="set-developer-note"></label>
       <div class="setting-row" data-setting="聊天导航位置" data-setting-control="s-history-side" data-setting-keywords="聊天 记录 侧边 刻度 导航 位置 左侧 右侧 history navigation position"><div class="setting-copy"><label for="s-history-side" data-i18n-zh="聊天导航位置" data-i18n-en="Chat navigation position">聊天导航位置</label><p id="s-history-side-note" data-i18n-zh="选择聊天记录刻度与问题目录显示在哪一侧。" data-i18n-en="Choose which side displays the history markers and question list.">选择聊天记录刻度与问题目录显示在哪一侧。</p></div><select class="t" id="s-history-side" aria-describedby="s-history-side-note"><option value="left" data-i18n-zh="左侧" data-i18n-en="Left">左侧</option><option value="right" data-i18n-zh="右侧" data-i18n-en="Right">右侧</option></select></div>
     </div></section>
     <section class="settings-section" aria-labelledby="set-companion-heading"><h4 aria-level="3" id="set-companion-heading" data-i18n-zh="陪伴" data-i18n-en="Companion">陪伴</h4><div class="settings-group">
@@ -2978,7 +2979,7 @@ function normalizeSidebarViews(value){
 function normalizeSidebarSwitchStyle(value){return value==='dropdown'?'dropdown':'tabs';}
 function normalizeSidebarNavigationMode(value){return value==='views'?'views':'focused';}
 function normalizeWorkspacePerspectiveExperiment(value){return value===true;}
-var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, sidebarViews:SIDEBAR_VIEW_ORDER.slice(), sidebarSwitchStyle:'tabs', sidebarNavigationMode:'focused', workspacePerspectiveExperiment:false, botRoleLabels:{}, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, sidebarViews:SIDEBAR_VIEW_ORDER.slice(), sidebarSwitchStyle:'tabs', sidebarNavigationMode:'focused', workspacePerspectiveExperiment:false, botRoleLabels:{}, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, developerMode:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:null, bots:[], spaces:[], organization:{primaryBotId:null,botIds:[],spaces:[]} };
 // A persisted space Bot cannot be validated until the explicit organization
 // snapshot arrives. Keep that candidate out of the global chat while the
@@ -4635,6 +4636,7 @@ function applySnapshot(d){
     : null;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
+  if (typeof d.developerMode === 'boolean') state.developerMode = d.developerMode;
   if (typeof d.showBotInteractions === 'boolean') state.showBotInteractions = d.showBotInteractions;
   if (d.chatHistorySide === 'left' || d.chatHistorySide === 'right') state.chatHistorySide = d.chatHistorySide;
   state.companionMode = window.OpenBotCompanion.normalizeMode(d.companionMode);
@@ -4675,7 +4677,7 @@ function ensureData(){
 function snapshot(){
   syncModeFields();
   state.hiddenBotIds = normalizeHiddenBotIds(state.hiddenBotIds);
-  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, sidebarViews:normalizeSidebarViews(state.sidebarViews), sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle), sidebarNavigationMode:normalizeSidebarNavigationMode(state.sidebarNavigationMode), workspacePerspectiveExperiment:normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment), botRoleLabels:window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(state.botRoleLabels) : {}, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, sidebarViews:normalizeSidebarViews(state.sidebarViews), sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle), sidebarNavigationMode:normalizeSidebarNavigationMode(state.sidebarNavigationMode), workspacePerspectiveExperiment:normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment), botRoleLabels:window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(state.botRoleLabels) : {}, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, developerMode:state.developerMode, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function sidebarPreferenceRecord(source){
@@ -7882,6 +7884,14 @@ function ensurePendingUi(cur){
   renderPendingStatus(cur);
 }
 
+function aguiActivityVisible(entry){
+  if (!entry) return false;
+  var type = String(entry.activityType || 'generic');
+  if (type === 'user_input' || type === 'file_diff') return true;
+  if (type === 'generic') return state.developerMode === true;
+  return state.showToolDetails === true || state.showProgress === true;
+}
+
 function appendToolUi(b, target){
   if (!b) return;
   var box = target || $('#messages');
@@ -8017,11 +8027,7 @@ function appendToolUi(b, target){
   });
   var activityHostApi = window.OpenBotA2uiChat && typeof window.OpenBotA2uiChat.mountActivityStrip === 'function' ? window.OpenBotA2uiChat : null;
   if (activityHostApi) {
-    var activityEntries = (aguiActivitiesByBot[b.id] || []).filter(function(entry){
-      if (!entry) return false;
-      if (entry.activityType === 'user_input' || entry.activityType === 'file_diff') return true;
-      return state.showToolDetails === true || state.showProgress === true || entry.activityType === 'generic';
-    });
+    var activityEntries = (aguiActivitiesByBot[b.id] || []).filter(aguiActivityVisible);
     activityEntries.forEach(function(entry){
       var host = document.createElement('div');
       host.className = 'ob-activity-host';
@@ -14364,8 +14370,10 @@ function syncDisplayPreferences(){
   }
   var progress = $('#set-show-progress');
   var details = $('#set-show-tool-details');
+  var devMode = $('#set-developer-mode');
   if (progress) progress.checked = state.showProgress !== false;
   if (details) details.checked = state.showToolDetails === true;
+  if (devMode) devMode.checked = state.developerMode === true;
   var interactions = $('#set-show-bot-interactions');
   if (interactions) interactions.checked = state.showBotInteractions !== false;
   var navigationMode=normalizeSidebarNavigationMode(state.sidebarNavigationMode);
@@ -20386,7 +20394,7 @@ function init(){
     avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:size,pose:pose}));},
     appearance:openBotAppearance, nameMarkup:botNameMarkup, rename:startBotRename,
     notice:function(id){return boardNotices[id] || '';},
-    toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],aguiActivitiesByBot[id],state.showToolDetails,state.showProgress]);},
+    toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],aguiActivitiesByBot[id],state.showToolDetails,state.showProgress,state.developerMode]);},
     tools:appendToolUi,send:sendBotMessage,stop:function(id){stopStreamingFor(id,false);},
     draft:function(id,value){state.boardDrafts[id]=value;save();},
     canvas:function(value){state.boardCanvas=window.OpenBotCanvasLayout.normalize(value,state.bots.map(function(b){return b.id;}));save();},
@@ -21878,6 +21886,7 @@ function init(){
   $('#set-show-bot-interactions').addEventListener('change', function(e){ setDisplayPreference('showBotInteractions', e.target.checked); });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
+  $('#set-developer-mode').addEventListener('change', function(e){ setDisplayPreference('developerMode', e.target.checked); });
   ['focused','views'].forEach(function(mode){$('#set-sidebar-navigation-'+mode).addEventListener('change',function(e){if(!e.target.checked)return;var nextViews=mode==='views'&&normalizeSidebarViews(state.sidebarViews).length<2?SIDEBAR_VIEW_ORDER.slice():state.sidebarViews;commitSidebarPreferences({sidebarViews:nextViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:mode});});});
   $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam){leaveSidebarChat();window.OpenBotHumanTeam.open({opener:$('#ob-sidebar-account-trigger')});}});
   $('#set-sidebar-view-bots').addEventListener('change', function(e){ setSidebarViewEnabled('bots',e.target.checked); });

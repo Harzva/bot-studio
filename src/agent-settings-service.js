@@ -16,6 +16,7 @@ const LIMITS = Object.freeze({ bytes: 512 * 1024, depth: 12, properties: 100, it
 const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
 const TARGETS = Object.freeze(['class', 'instance', 'workspace', 'preferences']);
 const PREFS = Object.freeze({ showProgress: 'boolean', showBotInteractions: 'boolean', showToolDetails: 'boolean',
+  developerMode: 'boolean',
   chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'], boardLayout: ['stack', 'grid'],
   sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', sidebarNavigationMode: 'sidebar', botRoleLabels: 'roleLabels' });
 
