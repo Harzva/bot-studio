@@ -79,10 +79,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-bot-as-guide-20261129",
-  "uiSourceCommit": "a3b541c220e56704fe04aef7d5d6c81ae555aef1",
-  "kernelSourceCommit": "a3b541c220e56704fe04aef7d5d6c81ae555aef1",
-  "installedSourceSha256": "207861c39adec4a3550547569c58a865e49b93238f1adc651e1e774373219620"
+  "id": "bot-studio-1.0.35-bot-as-settings-20261129",
+  "uiSourceCommit": "ed8e85045d83e9fadef71a8724a577eaef45969a",
+  "kernelSourceCommit": "ed8e85045d83e9fadef71a8724a577eaef45969a",
+  "installedSourceSha256": "dc52a2b726539ce611013b203afec955d10f60350fbcfd8e384bb563c9195200"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -157,7 +157,6 @@ const FILES = Object.freeze([
   "renderer/desktop-pet.html",
   "renderer/desktop-pet.js",
   "renderer/file-viewer.css",
-  "renderer/bot-as-anything.html",
   "renderer/file-viewer.html",
   "renderer/file-viewer.js",
   "renderer/openbot-avatars.css",
