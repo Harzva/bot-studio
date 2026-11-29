@@ -158,6 +158,8 @@
     var onToast = typeof options.onToast === 'function' ? options.onToast : function () {};
     var onOpenSettings = typeof options.onOpenSettings === 'function' ? options.onOpenSettings : function () {};
     var onOpenCreateBot = typeof options.onOpenCreateBot === 'function' ? options.onOpenCreateBot : function () {};
+    var onDelegateError = typeof options.onDelegateError === 'function' ? options.onDelegateError : null;
+    var onCopyError = typeof options.onCopyError === 'function' ? options.onCopyError : null;
 
     var state = {
       contextKey: '',
@@ -870,6 +872,22 @@
         list.appendChild(li);
       });
       box.appendChild(list);
+      if (onDelegateError || onCopyError) {
+        var errorActions = el(doc, 'div', 'ob-sh-actions');
+        if (onDelegateError) {
+          var delegate = el(doc, 'button', 'ob-sh-btn primary', tr('交给本地 Agent…', 'Delegate to local agent…'));
+          delegate.type = 'button';
+          delegate.addEventListener('click', function () { onDelegateError(err); });
+          errorActions.appendChild(delegate);
+        }
+        if (onCopyError) {
+          var copy = el(doc, 'button', 'ob-sh-btn', tr('复制错误信息', 'Copy error details'));
+          copy.type = 'button';
+          copy.addEventListener('click', function () { onCopyError(err); });
+          errorActions.appendChild(copy);
+        }
+        box.appendChild(errorActions);
+      }
       return box;
     }
 

@@ -11953,7 +11953,8 @@ function setTaskExecutorReady(ready = taskExecutorReady){
   button.textContent = submitTaskBusy ? tr("等待派单回执…", "Waiting for delegation…") : tr("派出去", "Delegate");
 }
 
-function openTaskModal(){
+function openTaskModal(prefill){
+  prefill = prefill && typeof prefill === 'object' ? prefill : {};
   if (!bridge || !bridge.dispatchTask){
     setMoreMenu(false, false);
     toast(tr("派单需要桌面版：浏览器里没有本机执行层", "Delegation requires the desktop app and a local executor"));
@@ -11973,11 +11974,14 @@ function openTaskModal(){
   var modalEpoch = ++taskModalEpoch;
   taskModalBotId = b.id;
   var savedDraft = taskDraftsByBot[b.id] || { title: '', instruction: '', attach: [], agentId: '' };
+  var initialTitle = prefill.title !== undefined ? String(prefill.title || '') : (savedDraft.title || '');
+  var initialInstruction = prefill.instruction !== undefined ? String(prefill.instruction || '') : (savedDraft.instruction || '');
+  var preferredAgentId = String(prefill.preferredAgentId || '').trim();
   rememberFocus();
   if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
   $('#task-mask').classList.remove('hidden');
-  $('#task-title').value = savedDraft.title || '';
-  $('#task-instruction').value = savedDraft.instruction || '';
+  $('#task-title').value = initialTitle;
+  $('#task-instruction').value = initialInstruction;
   $('#task-acceptance').hidden=!bridge.botActiveAcceptance||b.executionLocation==='node';
   $('#task-acceptance').open=Boolean(savedDraft.acceptanceMode||savedDraft.acceptanceContains);
   $('#task-acceptance-mode').value=savedDraft.acceptanceMode||'';
@@ -12029,7 +12033,7 @@ function openTaskModal(){
   sel.disabled = false;
 
   var isApiBot = !botHasAgent(b) && !/^agui:/.test((b.executorBinding && b.executorBinding.executorId) || b.harness || '');
-  var defaultId = savedDraft.agentId || (botHasAgent(b) ? b.agent.id : (isApiBot ? 'bound:api' : ''));
+  var defaultId = preferredAgentId || savedDraft.agentId || (botHasAgent(b) ? b.agent.id : (isApiBot ? 'bound:api' : ''));
   function isCurrentTaskDialog(){
     return modalEpoch === taskModalEpoch && taskModalBotId === b.id;
   }
@@ -16297,6 +16301,40 @@ function openWorkspaceAttentionApproval(approvalId, runId){
   card.focus({ preventScroll: true });
   return true;
 }
+function sessionHealthErrorLines(error){
+  var err = error && typeof error === 'object' ? error : { message: String(error || '') };
+  var bot = activeBot();
+  var lines = [
+    'Bot Studio 错误交接',
+    'Bot：' + String(bot && (bot.name || bot.id) || '当前 Bot'),
+    '错误码：' + String(err.code || 'UNKNOWN'),
+    '错误：' + String(err.message || '请求失败')
+  ];
+  if (err.leaseId) lines.push('现场标识：' + String(err.leaseId));
+  if (err.requestId) lines.push('请求 ID：' + String(err.requestId));
+  if (err.runId) lines.push('运行 ID：' + String(err.runId));
+  var solutions = Array.isArray(err.solutions) ? err.solutions : [];
+  if (solutions.length) {
+    lines.push('建议处理：');
+    solutions.forEach(function(solution, index){
+      if (!solution) return;
+      var title = String(solution.title || '').trim();
+      var detail = String(solution.detail || '').trim();
+      if (title || detail) lines.push((index + 1) + '. ' + [title, detail].filter(Boolean).join('：'));
+    });
+  }
+  return lines;
+}
+function formatSessionHealthErrorForCopy(error){
+  return sessionHealthErrorLines(error).join('\n');
+}
+function formatSessionHealthErrorForTask(error){
+  return [
+    '请处理 Bot Studio 当前工作区错误。先读取当前会话、工作区和执行器状态，再决定修复方案。完成后给出实际验证证据，不要把未知结果标记为完成。',
+    '',
+    sessionHealthErrorLines(error).join('\n')
+  ].join('\n');
+}
 function initSessionHealthUi(){
   if (!bridge || !window.OpenBotSessionHealth) return null;
   var existing = window.OpenBotSessionHealth.getController();
@@ -16333,7 +16371,20 @@ function initSessionHealthUi(){
       },
       onToast: function(msg){ toast(msg); },
       onOpenSettings: function(sec){ openSettings(sec || 'model'); },
-      onOpenCreateBot: function(){ openModal(); }
+      onOpenCreateBot: function(){ openModal(); },
+      onDelegateError: function(error){
+        openTaskModal({
+          title: '处理 Bot Studio 工作区错误',
+          instruction: formatSessionHealthErrorForTask(error),
+          preferredAgentId: 'codex'
+        });
+      },
+      onCopyError: function(error){
+        writeClipboardTextWithToast(
+          formatSessionHealthErrorForCopy(error),
+          tr('已复制错误信息，可直接交给本地 Agent', 'Error details copied for a local agent')
+        );
+      }
     });
   }
   syncSessionHealthBindings(existing);
@@ -18170,12 +18221,35 @@ function initSmartRouteControls(){
   initShareToBotControls();
 }
 
+function legacyCopyText(text){
+  var previousFocus = document.activeElement;
+  var field = document.createElement('textarea');
+  field.value = String(text == null ? '' : text);
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset:0;opacity:0;pointer-events:none';
+  document.body.appendChild(field);
+  field.select();
+  var copied = false;
+  try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+  field.remove();
+  if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus({ preventScroll: true });
+  return copied;
+}
+
 function writeClipboardTextWithToast(text, okMsg){
+  var value = String(text == null ? '' : text);
   if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function'){
+    if (legacyCopyText(value)){
+      toast(okMsg || tr("已复制", "Copied"));
+      return Promise.resolve(true);
+    }
     toast(tr("无法访问剪贴板", "Clipboard access is unavailable"));
     return Promise.resolve(false);
   }
-  return navigator.clipboard.writeText(String(text == null ? '' : text)).then(function(){
+  return navigator.clipboard.writeText(value).catch(function(error){
+    if (legacyCopyText(value)) return true;
+    throw error;
+  }).then(function(){
     toast(okMsg || tr("已复制", "Copied"));
     return true;
   }).catch(function(error){

@@ -151,7 +151,7 @@ body.dark .ob-sh-root {
   min-height: 28px;
   padding: 4px 10px;
   border-radius: 7px;
-  border: 1px solid var(--ob-sh-border);
+  border: 0;
   background: var(--mac-control, var(--ob-sh-surface));
   color: var(--text, #1f2328);
   font: inherit;
@@ -165,7 +165,6 @@ body.dark .ob-sh-root {
 
 .ob-sh-btn:hover:not(:disabled) {
   background: var(--bg-hover, rgba(127, 127, 127, 0.1));
-  border-color: var(--ob-sh-border-strong);
 }
 
 .ob-sh-btn:focus-visible {
@@ -180,7 +179,6 @@ body.dark .ob-sh-root {
 
 .ob-sh-btn.primary {
   background: var(--mac-action, var(--accent, #5b8cff));
-  border-color: var(--mac-action, var(--accent, #5b8cff));
   color: #fff;
 }
 
@@ -191,7 +189,6 @@ body.dark .ob-sh-root {
 
 .ob-sh-btn.danger {
   color: var(--danger, #e5534b);
-  border-color: var(--ob-sh-danger-border);
 }
 
 .ob-sh-btn.danger:hover:not(:disabled) {
@@ -199,7 +196,6 @@ body.dark .ob-sh-root {
 }
 
 .ob-sh-btn.link {
-  border-color: transparent;
   background: transparent;
   color: var(--accent, #5b8cff);
   padding: 4px 6px;
