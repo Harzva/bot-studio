@@ -155,6 +155,7 @@ function closeNavigation() {
           <h2 id="delegation-title">拆给伙伴分头做，结果汇总回来。</h2>
           <p>主脑守住目标并派发小任务，各伙伴独立完成后把结果带回主线；以下角色示意可配置的分工。</p>
         </div>
+        <a class="landing-button landing-button-secondary" :href="withBase('/bot-as-anything/index.html')">了解 Bot 的四种调用方式</a>
         <BotMotionShowcase />
       </section>
 

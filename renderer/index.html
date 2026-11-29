@@ -1636,6 +1636,34 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <p class="apps-intro" data-apps-group="apps" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect external AG-UI agents and multi-accounts, and integrate productivity &amp; developer apps.">双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。</p>
       <p class="apps-intro" data-apps-group="plugins" hidden data-i18n-zh="扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。" data-i18n-en="Extend desktop and agent capabilities: manage desktop plugins, DSH Plugin Market, terminal and Office components, theme &amp; pet workshop, and algorithm &amp; classifier suites.">扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。</p>
       <p class="apps-intro" data-apps-group="channels" hidden data-i18n-zh="连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。" data-i18n-en="Connect phones, physical hardware, NAS hosts, and messaging channels to assign tasks and receive results anywhere.">连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。</p>
+      <section id="bot-as-settings" data-apps-group="apps" aria-labelledby="bot-as-title" data-setting="Bot as Anything" data-setting-control="bot-as-subagent-row" data-setting-keywords="Bot as Anything 子智能体 派单 Subagent API 发布 MCP 地址 工具授权 Tool permissions">
+        <header class="bot-as-heading"><h3 id="bot-as-title">Bot as Anything</h3><button type="button" id="bot-as-refresh" class="btn" data-i18n-zh="刷新状态" data-i18n-en="Refresh status">刷新状态</button></header>
+        <details class="bot-as-item" id="bot-as-subagent" name="bot-as-mode">
+          <summary id="bot-as-subagent-row"><span class="bot-as-label"><strong data-i18n-zh="子智能体委派" data-i18n-en="Subagent delegation">子智能体委派</strong><small data-i18n-zh="查看可接收本机委派的 Bot。" data-i18n-en="See which Bots accept tasks from local agents.">查看可接收本机委派的 Bot。</small></span><span class="bot-as-state" id="bot-as-subagent-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <div class="bot-as-detail">
+            <input id="bot-as-filter" type="search" placeholder="搜索 Bot" aria-label="搜索 Bot" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Find a Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Find a Bot">
+            <div class="bot-as-content" id="bot-as-subagent-content"></div>
+          </div>
+        </details>
+        <details class="bot-as-item" id="bot-as-api" name="bot-as-mode">
+          <summary id="bot-as-api-row"><span class="bot-as-label"><strong data-i18n-zh="API 发布" data-i18n-en="API publishing">API 发布</strong><small data-i18n-zh="向业务应用提供指定 Bot 的服务。" data-i18n-en="Expose a selected Bot to an application.">向业务应用提供指定 Bot 的服务。</small></span><span class="bot-as-state" id="bot-as-api-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <div class="bot-as-detail">
+            <div class="bot-as-content" id="bot-as-api-content"></div>
+          </div>
+        </details>
+        <details class="bot-as-item" id="bot-as-mcp" name="bot-as-mode">
+          <summary id="bot-as-mcp-row"><span class="bot-as-label"><strong data-i18n-zh="MCP 接入" data-i18n-en="MCP connections">MCP 接入</strong><small data-i18n-zh="将单个 Bot 的发布地址接入 MCP 客户端。" data-i18n-en="Connect a published Bot to an MCP client.">将单个 Bot 的发布地址接入 MCP 客户端。</small></span><span class="bot-as-state" id="bot-as-mcp-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <div class="bot-as-detail">
+            <div class="bot-as-content" id="bot-as-mcp-content"></div>
+          </div>
+        </details>
+        <details class="bot-as-item" id="bot-as-tool" name="bot-as-mode">
+          <summary id="bot-as-tool-row"><span class="bot-as-label"><strong data-i18n-zh="工具授权" data-i18n-en="Tool permissions">工具授权</strong><small data-i18n-zh="按 Bot 管理允许直接调用的工具。" data-i18n-en="Manage which tools callers can invoke directly.">按 Bot 管理允许直接调用的工具。</small></span><span class="bot-as-state" id="bot-as-tool-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <div class="bot-as-detail">
+            <div class="bot-as-content" id="bot-as-tool-content"></div>
+          </div>
+        </details>
+      </section>
       <section class="apps-section" data-apps-group="apps" aria-labelledby="platform-account-settings-title">
         <header><h3 id="platform-account-settings-title">Bot Studio <span data-i18n-zh="账号" data-i18n-en="account">账号</span></h3></header>
         <p data-i18n-zh="用 GitHub 登录，同步设置、聊天和任务。" data-i18n-en="Sign in with GitHub to sync settings, chats and tasks.">用 GitHub 登录，同步设置、聊天和任务。</p>

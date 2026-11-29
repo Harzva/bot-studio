@@ -121,6 +121,7 @@
   function takeSnapshot(value) {
     if (!statusShape(value)) failFromResult(value || { code: 'BOT_SERVICE_STATUS_INVALID', message: '服务状态格式无效。' });
     snapshot = value;
+    renderCallingModes(value);
     loaded = true;
     render();
   }
@@ -415,6 +416,10 @@
     if (key === 'tool:web_read') return tr('网页读取', 'Web read');
     return value;
   }
+  function directToolScopes(publication) {
+    var tools = publication?.webPolicy?.directTools;
+    return Array.isArray(tools) ? tools : [];
+  }
   function callerPermissions(grant) {
     var scopes = Array.isArray(grant.scopes) ? grant.scopes : [];
     return scopes.length ? scopes.map(translatedScope).join(' · ') : '—';
@@ -708,9 +713,7 @@
     setDisabledState(grant, unavailable);
     form.appendChild(grant);
 
-    var policyDirect = publication && publication.webPolicy && Array.isArray(publication.webPolicy.directTools)
-      ? publication.webPolicy.directTools
-      : [];
+    var policyDirect = directToolScopes(publication);
     if (policyDirect.length > 0) {
       var directRow = element('div', 'bot-service-direct-tools');
       directRow.appendChild(element('span', 'bot-service-direct-tools-label', tr('或颁发仅网页工具令牌（替代只读/任务调用）：', 'Or grant direct web tools only (instead of Bot access):')));
@@ -1016,9 +1019,125 @@
     else refreshStatus();
   }
 
+  // This list projects the local owner directory and the same publication snapshot
+  // used by the editor below. Opening a disclosure never starts a service.
+  var dispatchDirectory = null, directoryRevision = 0;
+
+  function listAction(label, action) {
+    var button = element('button', 'btn', label);
+    button.type = 'button';
+    button.addEventListener('click', action);
+    return button;
+  }
+  function revealSetting(target) {
+    if (!target) return;
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }
+  function listLine(container, title, detail) {
+    var line = element('div', 'bot-as-line');
+    line.appendChild(element('strong', '', title));
+    if (detail) line.appendChild(element('span', '', detail));
+    container.appendChild(line);
+    return line;
+  }
+  function renderDirectory() {
+    var state = byId('bot-as-subagent-state'), content = byId('bot-as-subagent-content');
+    if (!state || !content) return;
+    content.replaceChildren();
+    var filter = byId('bot-as-filter');
+    filter.hidden = !dispatchDirectory || !dispatchDirectory.running;
+    if (!dispatchDirectory || !dispatchDirectory.running) {
+      state.textContent = dispatchDirectory ? tr('派单桥未运行','Bridge offline') : tr('状态未确认','Status unknown');
+      content.appendChild(element('p', '', tr('检查桌面派单桥后可刷新目录。','Check the desktop dispatch bridge, then refresh the directory.')));
+      return;
+    }
+    var bots = dispatchDirectory.bots;
+    var count = bots.filter(function (bot) { return bot.textAvailable; }).length;
+    state.textContent = tr('{count} 个可派单','{count} dispatchable',{count:count});
+    var query = filter.value.trim().toLocaleLowerCase();
+    bots.filter(function (bot) { return bot.name.toLocaleLowerCase().includes(query); }).forEach(function (bot) {
+      listLine(content, bot.name, bot.textAvailable ? tr('可派文字任务','Text tasks')
+        : bot.workspaceAvailable ? tr('仅限工程','Workspace only') : tr('暂不可派单','Unavailable'));
+    });
+    if (!content.children.length) content.appendChild(element('p', '', query ? tr('没有匹配的 Bot。','No matching Bots.') : tr('当前目录中还没有 Bot。','No Bots in this directory.')));
+  }
+  async function refreshDirectory() {
+    var revision = ++directoryRevision;
+    var next = null;
+    try {
+      var result = await readBridgeMethod('botDispatchDirectory')();
+      if (result && typeof result.running === 'boolean' && Array.isArray(result.bots)) next = result;
+    } catch (_) { /* An unavailable directory is distinct from an empty one. */ }
+    if (revision !== directoryRevision) return;
+    dispatchDirectory = next;
+    renderDirectory();
+  }
+  function renderCallingModes(data) {
+    if (!byId('bot-as-settings')) return;
+    var publications = Array.isArray(data?.publications) ? data.publications : [];
+    var endpoints = publications.filter(function (p) { return p.mcpUrl; });
+    var eligible = publications.filter(function (p) { return p.shareMode !== 'constrained'; });
+    var toolCount = eligible.filter(function (p) { return directToolScopes(p).length > 0; }).length;
+    ['api','mcp','tool'].forEach(function (mode) {
+      var state = byId('bot-as-' + mode + '-state');
+      var body = byId('bot-as-' + mode + '-content');
+      body.replaceChildren();
+      if (!data || data.error) {
+        state.textContent = tr('状态未确认','Status unknown');
+        body.appendChild(element('p','',tr('刷新服务状态后再查看配置。','Refresh service status to view settings.')));
+        return;
+      }
+      if (mode === 'api') {
+        state.textContent = (data.running ? tr('运行中','Running') : tr('已停止','Stopped')) + ' · ' + tr('{count} 个发布','{count} published',{count:publications.length});
+        body.appendChild(element('p','',tr('API 与 MCP 共用发布服务。可在服务设置中管理监听端口、发布和调用者凭据。','API and MCP share the publication service. Manage its port, publications and caller credentials in service settings.')));
+        body.appendChild(listAction(tr('管理发布服务','Manage service'), function () { revealSetting(serviceSection); }));
+        return;
+      }
+      if (mode === 'mcp') {
+        state.textContent = endpoints.length ? tr('{count} 个地址','{count} endpoints',{count:endpoints.length}) : tr('暂无地址','No endpoints');
+        if (endpoints.length) {
+          var feedback = element('p','bot-as-feedback'); feedback.setAttribute('role','status');
+          endpoints.forEach(function (p) {
+            var line = listLine(body, p.name, p.available ? '' : tr('Bot 暂不可用','Bot unavailable'));
+            line.appendChild(element('code','',p.mcpUrl));
+            line.appendChild(listAction(tr('复制地址','Copy address'), function () { copyText(p.mcpUrl, tr('地址已复制。','Address copied.'), feedback); }));
+          });
+          body.appendChild(feedback);
+          return;
+        }
+      } else {
+        state.textContent = toolCount ? tr('{count} 个发布已配置','{count} configured',{count:toolCount}) : tr('未开放直调','No direct tools');
+        if (eligible.length) {
+          eligible.forEach(function (p) {
+            var tools = directToolScopes(p).map(function (tool) { return translatedScope('tool:' + tool); });
+            var line = listLine(body, p.name, tools.length ? tools.join(' · ') : tr('未开放直调','No direct tools'));
+            line.appendChild(listAction(tr('编辑权限','Edit permissions'), function () {
+              var article = Array.from(publicationsHost.children).find(function (node) { return node.dataset.publicationId === p.id; });
+              revealSetting(article && article.querySelector('[name="directSearch"]') || serviceSection);
+            }));
+          });
+          body.appendChild(element('p','',tr('直调还需要给具体调用者授权。','Direct calls also require a grant for the caller.')));
+          return;
+        }
+      }
+      var hasPublications = publications.length > 0;
+      var startNeeded = mode === 'mcp' && hasPublications;
+      var help = startNeeded ? tr('发布服务启动后，此处显示每个 Bot 的 MCP 地址。','Start the publication service to see MCP endpoints.')
+        : mode === 'tool' ? tr('先发布支持网页工具的 Bot，再为调用者授权。','Publish a Bot that supports web tools, then grant access to callers.')
+        : tr('先发布一个 Bot 并启动服务，即可取得 MCP 地址。','Publish a Bot and start the service to get an MCP endpoint.');
+      body.appendChild(element('p','',help));
+      body.appendChild(listAction(startNeeded ? tr('查看服务设置','Service settings') : tr('查看发布设置','Publication settings'), function () {
+        revealSetting(startNeeded || !botSelect || botSelect.disabled ? serviceSection : botSelect);
+      }));
+    });
+  }
+
   async function refreshStatus() {
     if (pending) return;
     pending = true;
+    refreshDirectory();
     clearTokenReceipt();
     showMessage(tr('正在读取服务状态…', 'Reading service status…'), 'pending');
     syncActions(); syncPort();
@@ -1032,6 +1151,7 @@
         undeliveredGrant = '';
       } else showMessage('', 'idle');
     } catch (error) {
+      renderCallingModes(null);
       showMessage(formatError(error), 'error');
     } finally {
       pending = false;
@@ -1536,6 +1656,9 @@
     tokenStatus = byId('bot-service-token-status');
 
     byId('bot-service-refresh').addEventListener('click', refreshStatus);
+    var modeRefresh = byId('bot-as-refresh'), modeFilter = byId('bot-as-filter');
+    if (modeRefresh) modeRefresh.addEventListener('click', refreshStatus);
+    if (modeFilter) modeFilter.addEventListener('input', renderDirectory);
     byId('bot-service-configure').addEventListener('click', function () {
       if (!portInput.checkValidity() || !Number.isInteger(Number(portInput.value))) {
         showMessage(tr('端口必须是 1024–65535 的整数。', 'Port must be an integer from 1024 to 65535.'), 'error');
