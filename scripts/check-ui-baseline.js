@@ -79,10 +79,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-borderless-buttons-20261129",
-  "uiSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
-  "kernelSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
-  "installedSourceSha256": "e7d4c876b6c6490386e4c4c620f2a1c22f90a7706f0b47cdbc1965bd1ac89347"
+  "id": "bot-studio-1.0.35-unified-evolution-rebrand-20261129",
+  "uiSourceCommit": "dc1221d07896cd4494309b6bc247d0a3e3dec634",
+  "kernelSourceCommit": "dc1221d07896cd4494309b6bc247d0a3e3dec634",
+  "installedSourceSha256": "36fe09f2de5da71c16b32b4517138f4924caf247a559f97b02e7b99bcd3d8f22"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -631,7 +631,8 @@ const FILES = Object.freeze([
   "renderer/openbot-app-rpa.js",
   "renderer/openbot-session-health.css",
   "renderer/openbot-session-health.js",
-  "renderer/openbot-mcp-activity.js"
+  "renderer/openbot-mcp-activity.js",
+  "renderer/openbot-grokbot-sync.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
