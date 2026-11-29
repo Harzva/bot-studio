@@ -5817,6 +5817,8 @@ function renderDiscoveryOverviewHtml({
           if (!row) return;
 
           var type = botTypeLabel(row);
+          var sourceLabel = botSourceLabel(row.discovery || row.bot) ||
+            (row.kind === 'dedicated' ? '工程发现生成' : row.kind === 'existing' ? '当前资料库' : '');
           var linkedCaps = collectLinkedCapAgents(row);
 
           // 1. BOT Header + 4 KPI Tiles
@@ -5826,12 +5828,13 @@ function renderDiscoveryOverviewHtml({
           titleWrap.appendChild(createBotGraphic(row.bot, 'stage'));
           titleWrap.appendChild(createEl('h2', '', (row.bot && row.bot.name) || '未命名 BOT'));
           titleWrap.appendChild(createEl('span', 'pill ' + (row.kind === 'starter' ? 'high' : row.kind === 'dedicated' ? 'medium' : 'accent'), type));
+          if (sourceLabel) titleWrap.appendChild(createEl('span', 'pill', sourceLabel));
           headRow.appendChild(titleWrap);
 
           if (row.recommended.size > 0 && !staticSnapshot) {
             var candidates = Array.from(row.recommended.values()).filter(function (project) {
               var draft = draftMap.get(project.scanId);
-              return draft && draft.rootPaths.size;
+              return draft && draft.rootPaths.size && (!row.discovery || project.choice);
             });
             if (candidates.length > 1) {
               var selectAll = createEl('button', 'btn', '选择全部 ' + candidates.length + ' 个可导入推荐工程');
@@ -5911,6 +5914,9 @@ function renderDiscoveryOverviewHtml({
                   if (stats.childElementCount > 0) cell.appendChild(stats);
                 }
                 if (project.reason) cell.appendChild(createEl('p', 'agent-cap-cell-desc', project.reason));
+                (project.paths || []).forEach(function (rootPath) {
+                  cell.appendChild(createEl('span', 'path-mono', rootPath));
+                });
                 matrix.appendChild(cell);
               });
               projCard.appendChild(matrix);

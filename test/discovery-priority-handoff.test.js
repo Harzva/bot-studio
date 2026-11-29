@@ -1130,6 +1130,8 @@ test('openbot-unified-workspace empty bound projects card exposes Bind existing 
     openLocalDiscovery: () => {},
     openProjectRelationships: () => {},
     openEntity: () => {},
+    botProjectWork: () => new Map(),
+    projectProgressText: () => '暂无运行',
     projectFolderGroups: () => [],
     appendProjectFolderGroups() {},
     bridge: { unifiedWorkspaceDevelopmentPanorama() {} }
