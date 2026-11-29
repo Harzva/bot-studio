@@ -69,6 +69,7 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/desktop-pet.html",
   "renderer/desktop-pet.js",
   "renderer/file-viewer.css",
+  "renderer/bot-as-anything.html",
   "renderer/file-viewer.html",
   "renderer/file-viewer.js",
   "renderer/openbot-avatars.css",
@@ -576,11 +577,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.35-borderless-buttons-20261129");
-  assert.equal(result.uiSourceCommit, "1044a5f072d8401f113b9614e6ec8f86325b4e6c");
+  assert.equal(result.id, "bot-studio-1.0.35-bot-as-guide-20261129");
+  assert.equal(result.uiSourceCommit, "a3b541c220e56704fe04aef7d5d6c81ae555aef1");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "e7d4c876b6c6490386e4c4c620f2a1c22f90a7706f0b47cdbc1965bd1ac89347");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 544); assert.equal(result.externalResourceTags, 198);
+  assert.equal(result.installedSourceSha256, "207861c39adec4a3550547569c58a865e49b93238f1adc651e1e774373219620");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 545); assert.equal(result.externalResourceTags, 198);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));

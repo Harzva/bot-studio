@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.35-borderless-buttons-20261129",
-  "uiSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
-  "kernelSourceCommit": "1044a5f072d8401f113b9614e6ec8f86325b4e6c",
-  "installedSourceSha256": "e7d4c876b6c6490386e4c4c620f2a1c22f90a7706f0b47cdbc1965bd1ac89347",
+  "id": "bot-studio-1.0.35-bot-as-guide-20261129",
+  "uiSourceCommit": "a3b541c220e56704fe04aef7d5d6c81ae555aef1",
+  "kernelSourceCommit": "a3b541c220e56704fe04aef7d5d6c81ae555aef1",
+  "installedSourceSha256": "207861c39adec4a3550547569c58a865e49b93238f1adc651e1e774373219620",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -72,6 +72,7 @@
     "renderer/desktop-pet.html": "3e102daab4d686a4ca84290514e8499b1fdb8820da4c4cd8fbe9ac0a80218a3d",
     "renderer/desktop-pet.js": "d8e1da23635a8dcaedb68bb5863b45cb58781ac97fe408cbea031a4e764f0f01",
     "renderer/file-viewer.css": "5dceb44c5e225258e018066d0e714e80a26a7f3805ce3fed8ee49cf236735c59",
+    "renderer/bot-as-anything.html": "d855aee860cb3cbf436cc857b7b16ab73635d81651c480699adc91c4f8be3523",
     "renderer/file-viewer.html": "ecc5459f3ed6565f269cb5ed9105f59c7fc4f765c1d506daceb736c07ba04fed",
     "renderer/file-viewer.js": "3b1b2fd8aec424a24d3692847af4d0957f33be460234fd2b5c880a2aee5c6796",
     "renderer/openbot-avatars.css": "dbf792d5d9c805d9a3816d1fcd7da1e4cb60a96f61e2e30584d81c8268421a0c",
