@@ -157,7 +157,7 @@
 .ouw-project-evidence-empty,.ouw-project-evidence-error { min-width:0; color:var(--text-3,#858991); font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
 .ouw-project-evidence-error { color:var(--danger,#c6453d); }
 .ouw-project-member-avatar { display:flex; flex:0 0 auto; align-items:center; justify-content:center; width:21px; height:21px; padding:0; overflow:hidden; border:1px solid var(--border-soft,var(--border,#e3e5e8)); border-radius:50%; background:var(--bg-panel,#fff); cursor:pointer; }
-.ouw-project-member-avatar:hover,.ouw-project-run-chip:hover { border-color:var(--accent,#0b66d6); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent); }
+.ouw-project-member-avatar:hover,.ouw-project-run-chip:hover { background:var(--bg-hover,#f4f5f7); color:var(--accent,#0b66d6); }
 .ouw-project-member-avatar .ob-avatar { width:19px!important; height:19px!important; }
 .ouw-project-member-avatar-large { width:32px; height:32px; }
 .ouw-project-member-avatar-large .ob-avatar { width:30px!important; height:30px!important; }
@@ -4002,10 +4002,8 @@ body[data-workspace-perspective-experiment='true'] #bot-right-pane[data-active-t
   background:var(--bg-hover,#f4f5f7);
 }
 .ouw-relations-node[aria-pressed='true'] {
-  border-color:var(--accent,#0b66d6);
-  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#0b66d6) 18%,transparent);
   color:var(--text,#25272b);
-  background:var(--bg-panel,#fff);
+  background:var(--accent-soft,#e7effb);
 }
 .ouw-relations-node:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:2px; }
 .ouw-relations-node > .ouw-relations-meta { display:block; color:var(--text-3,#696d76); font-size:11px; font-weight:400; }
@@ -4247,10 +4245,9 @@ body[data-workspace-perspective-experiment='true'] #bot-right-pane[data-active-t
   color:var(--text,#25272b);
 }
 .ouw-native-mode-btn.is-active {
-  background:var(--bg-panel,#fff);
+  background:var(--bg-active,#e0e6ee);
   color:var(--text,#25272b);
   font-weight:600;
-  box-shadow:0 0 0 1px var(--border-soft,var(--border,#d5d8de));
 }
 .ouw-native-sessions-expand {
   align-self:flex-start;
