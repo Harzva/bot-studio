@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.35-desktop-click-polish-20261130",
-  "uiSourceCommit": "53fe79071996bad18c21cf05ee4347832331a674",
-  "kernelSourceCommit": "53fe79071996bad18c21cf05ee4347832331a674",
-  "installedSourceSha256": "9b65ecb3c20163c6b9733fcba8f2d8b3d9879afa1f64d3ff5546a974c0db506a",
+  "uiSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
+  "kernelSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
+  "installedSourceSha256": "b8a9f1a1b8e1281202f3bf91e63e6508046ff71aa4a2ece79f5732ca0061090a",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",

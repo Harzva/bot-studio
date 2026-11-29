@@ -81,9 +81,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.35-desktop-click-polish-20261130",
-  "uiSourceCommit": "53fe79071996bad18c21cf05ee4347832331a674",
-  "kernelSourceCommit": "53fe79071996bad18c21cf05ee4347832331a674",
-  "installedSourceSha256": "9b65ecb3c20163c6b9733fcba8f2d8b3d9879afa1f64d3ff5546a974c0db506a"
+  "uiSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
+  "kernelSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
+  "installedSourceSha256": "b8a9f1a1b8e1281202f3bf91e63e6508046ff71aa4a2ece79f5732ca0061090a"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
