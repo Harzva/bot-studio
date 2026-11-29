@@ -122,6 +122,23 @@
 .settings-model-actions .btn{min-height:32px;border-radius:7px;font-size:12px;padding:6px 12px}
 .settings-model-actions .ob-icon{display:none}
 .settings-auto-note{font-size:12px;color:var(--settings-muted);margin:0}
+#set-mask .grokbot-sync-intro{margin:0 0 14px;color:var(--settings-muted,var(--text-3));font-size:12.5px;line-height:1.6}
+#set-mask .grokbot-sync-card{overflow:visible}
+#set-mask .grokbot-sync-source{display:block;max-width:48%;padding:6px 10px;border:1px solid var(--settings-line);border-radius:8px;background:var(--settings-control);color:var(--text-2);font-size:12px;line-height:1.4;overflow-wrap:anywhere;text-align:right}
+#set-mask .grokbot-sync-actions-row{align-items:center}
+#set-mask .grokbot-sync-actions-row .btn{flex:0 0 auto}
+#set-mask .grokbot-sync-pending{margin:0;padding:16px 0 4px;border-top:1px solid var(--settings-line)}
+#set-mask .grokbot-sync-pending-heading{display:flex;align-items:baseline;gap:8px;color:var(--text);font-size:13px}
+#set-mask .grokbot-sync-pending-heading span{color:var(--settings-muted);font-size:12px}
+#set-mask .grokbot-sync-pending-note{margin:4px 0 12px;color:var(--settings-muted);font-size:12px;line-height:1.5}
+#set-mask .grokbot-sync-change-list{display:grid;gap:8px;margin:0 0 12px}
+#set-mask .grokbot-sync-change{padding:9px 10px;border:1px solid var(--settings-line);border-radius:7px;background:var(--settings-control);font-size:12px;line-height:1.45}
+#set-mask .grokbot-sync-change-head{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--text);font-weight:500}
+#set-mask .grokbot-sync-change-kind{flex:0 0 auto;color:var(--settings-muted);font-size:11px;font-weight:400}
+#set-mask .grokbot-sync-change-path{margin-top:3px;color:var(--text-2);overflow-wrap:anywhere}
+#set-mask .grokbot-sync-change-values{margin-top:5px;color:var(--settings-muted);white-space:pre-wrap;overflow-wrap:anywhere}
+#set-mask .grokbot-sync-change[data-kind="missing"]{border-style:dashed}
+#set-mask .grokbot-sync-card [disabled]{cursor:default}
 #set-close{position:absolute;top:18px;right:20px;display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:7px;border:0;border-radius:7px;background:transparent;color:var(--settings-muted);z-index:2;-webkit-app-region:no-drag}
 #set-close:hover{color:var(--text);background:var(--settings-selected)}
 #set-close .ob-icon{width:18px;height:18px}

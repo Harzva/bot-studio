@@ -15,6 +15,7 @@ const { randomUUID } = require('node:crypto');
 const marketInstallQueues = new Map();
 const { pathToFileURL } = require('node:url');
 const { writeJson, validBotId } = require('./persistence');
+const { GrokBotSyncService } = require('./grokbot-sync-service');
 
 const DEFAULT_SOURCES = [
   { id: 'awesome-bot', url: 'https://harzva.github.io/awesome-bot/registry/index.json', label: 'Awesome Bot', builtin: true, enabled: true }
@@ -39,7 +40,7 @@ async function loadEngine(engineRoot) {
 }
 
 class MarketSourceService {
-  constructor({ dir, engineRoot, getBots = () => [], appVersion = '0.0.0', importBundle, getSupervisionPermission = () => null, fetchImpl, now = () => new Date().toISOString() }) {
+  constructor({ dir, engineRoot, getBots = () => [], appVersion = '0.0.0', importBundle, getSupervisionPermission = () => null, fetchImpl, now = () => new Date().toISOString(), grokBotApply, grokBotIntervalMs, grokBotToken, grokBotOnChange, autoStartGrokBotSync = true }) {
     if (!path.isAbsolute(dir) || path.resolve(dir) === path.parse(dir).root) throw fail('市场源需要独立数据目录');
     this.dir = path.resolve(dir);
     this.file = path.join(this.dir, 'market', 'sources.json');
@@ -55,6 +56,8 @@ class MarketSourceService {
     this.closed = false;
     this.engine = null;
     this.registries = new Map(); // sourceId -> { at, registry, baseUrl, error }
+    this.grokBotSync = new GrokBotSyncService({ dir: this.dir, fetchImpl: fetchImpl || globalThis.fetch, now, getBots, intervalMs: grokBotIntervalMs, token: grokBotToken, onChange: grokBotOnChange, applyBundle: grokBotApply });
+    if (autoStartGrokBotSync) this.grokBotSync.start();
   }
 
   async eng() { if (!this.engine) this.engine = await loadEngine(this.engineRoot); return this.engine; }
@@ -399,7 +402,7 @@ class MarketSourceService {
     return { ok: true, botId: receipt.botId, note: '已移除安装关联；BOT 本体、聊天与记忆保留，可在机器人列表删除。' };
   }
 
-  close() { this.closed = true; this.registries.clear(); }
+  close() { this.closed = true; this.registries.clear(); this.grokBotSync?.close(); }
 }
 
 module.exports = { MarketSourceService, DEFAULT_SOURCES };

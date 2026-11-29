@@ -641,6 +641,13 @@ contextBridge.exposeInMainWorld('grokbot', {
   feedbackProposalsAccept: (input) => ipcRenderer.invoke('feedback-proposals:accept', input),
   feedbackProposalsReject: (input) => ipcRenderer.invoke('feedback-proposals:reject', input),
   onFeedbackProposalsChanged: (cb) => subscribe('feedback-proposals:changed', cb),
+  // GrokBot fleet configuration sync. Checking is read-only by default. Applying
+  // a detected change requires a separate explicit confirmation from the UI.
+  grokbotSyncStatus: () => ipcRenderer.invoke('grokbot-sync:status'),
+  grokbotSyncConfigure: input => ipcRenderer.invoke('grokbot-sync:configure', input || {}),
+  grokbotSyncCheck: input => ipcRenderer.invoke('grokbot-sync:check', input || {}),
+  grokbotSyncApply: input => ipcRenderer.invoke('grokbot-sync:apply', input || {}),
+  onGrokbotSyncChanged: cb => subscribe('grokbot-sync:changed', cb),
   onAppTrayChanged: (cb) => subscribe('app-tray:changed', cb),
   onSessionHealthChanged: (cb) => subscribe('session-health:changed', cb),
   onWorktreeL1Changed: (cb) => subscribe('worktree-l1:changed', cb)

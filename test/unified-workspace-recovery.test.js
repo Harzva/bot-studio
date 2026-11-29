@@ -60,7 +60,17 @@ test('recovery fixture: progress reports monotonic file counts through verify an
   }
   assert.equal(archiving.at(-1).processedFiles,result.files);
   assert.equal(archiving.at(-1).totalFiles,result.files);
-  assert.ok(events.some(event=>event.phase==='verifying'));
+  const verifying=events.filter(event=>event.phase==='verifying');
+  assert.ok(verifying.length>=2,'verification reports its starting and completed progress');
+  const verificationStart=verifying.findIndex(event=>event.processedFiles===0);
+  assert.ok(verificationStart>=0,'verification reports its starting progress');
+  const verificationEvents=verifying.slice(verificationStart);
+  assert.equal(verificationEvents.at(-1).processedFiles,result.files);
+  assert.equal(verificationEvents.at(-1).processedBytes,verificationEvents.at(-1).totalBytes);
+  for(let i=1;i<verificationEvents.length;i+=1){
+    assert.ok(verificationEvents[i].processedFiles>=verificationEvents[i-1].processedFiles,'verification file progress never goes backwards');
+    assert.ok(verificationEvents[i].processedBytes>=verificationEvents[i-1].processedBytes,'verification byte progress never goes backwards');
+  }
   assert.ok(events.some(event=>event.phase==='publishing'));
   assert.equal(events.at(-1).phase,'publishing');
 });

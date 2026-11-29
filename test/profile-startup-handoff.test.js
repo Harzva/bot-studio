@@ -173,7 +173,7 @@ test('main awaits startup guard before legacy recovery and clears fence on failu
   const body = main.slice(start, end);
   const events = []; let reject;
   const gate = new Promise((_resolve, fail) => { reject = fail; });
-  const context = { ownsInstanceLock: true, unifiedProfileStartupFence: false, store: undefined, shutdownStarted: false,
+  const context = { ownsInstanceLock: true, permissionCardSelfTest: false, unifiedProfileStartupFence: false, store: undefined, shutdownStarted: false,
     scheduleStartupSplash() {}, dismissStartupSplash() {}, profileWriteBlocked: false,
     app: { on() {}, getPath: () => '/owned/profile', quit: () => events.push('quit') },
     uiText: x => x, reportStartupProgress() {}, dialog: { showErrorBox: () => events.push('error') },

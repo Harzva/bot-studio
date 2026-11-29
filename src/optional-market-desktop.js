@@ -1,4 +1,5 @@
 'use strict';
+const { registerGrokBotSyncIpc } = require('./grokbot-sync-service');
 
 function registerMarketMethods({ handle, prefix, methods, assertOpen, fallbackCode }) {
   for (const [method, invoke] of Object.entries(methods)) {
@@ -32,6 +33,11 @@ function registerMarketSourceIpc({ handle, assertOpen, market }) {
       uninstallTemplate: r => market.uninstall({ entryId: str(r?.entryId) }),
     },
   });
+  // The GrokBot source is exposed next to the existing market source IPC so
+  // the renderer can use one host-owned permission and audit boundary. The
+  // sync service only fetches on a timer or an explicit check, and confirm is
+  // the only operation that crosses into the injected controlled apply path.
+  if (market?.grokBotSync) registerGrokBotSyncIpc({ handle, assertOpen, sync: market.grokBotSync });
 }
 
 function registerGameMarketIpc({ handle, assertOpen, market, chooseFile }) {

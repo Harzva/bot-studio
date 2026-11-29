@@ -150,7 +150,7 @@
   <p class="detail" id="detail">检查资料与归档状态…</p>
   <div class="track indeterminate" id="track"><div class="bar" id="bar"></div></div>
   <div class="meta"><span id="stage">启动检查</span><span id="elapsed">已用 0 秒</span></div>
-  <div class="hint">不会修改你的聊天、Bot、文件或备份。</div>
+  <div class="hint">启动检查会保留原资料，并只写入受保护的恢复记录，不会覆盖聊天、Bot 或文件内容。</div>
 </main>
 <script>
   (function () {
@@ -187,7 +187,8 @@
         track.classList.remove('indeterminate');
         track.classList.add('verifying');
         bar.style.width = '100%';
-        stage.textContent = state.totalFiles > 0 ? '校验中 · ' + state.totalFiles + ' 个文件' : '校验归档完整性';
+        stage.textContent = state.totalFiles > 0 ? '校验中 · ' + state.processedFiles + '/' + state.totalFiles + ' 个文件' : '校验归档完整性';
+        if (state.totalBytes > 0) detail.textContent = '已校验 ' + formatBytes(state.processedBytes) + ' / ' + formatBytes(state.totalBytes) + '，请稍候。';
       } else if (state.phase === 'publishing') {
         track.classList.remove('indeterminate');
         track.classList.add('verifying');

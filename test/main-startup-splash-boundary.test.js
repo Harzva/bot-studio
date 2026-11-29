@@ -14,7 +14,7 @@ test('startup splash opens before profile readiness in an in-memory session, nev
   const context = {
     __dirname: dir, path, nativeTheme: { shouldUseDarkColors: false },
     process: { env: {} }, startupSplash: null, startupSplashTimer: null, startupProgress: null,
-    setTimeout(callback, ms) { assert.equal(ms, 250); activate = callback; return { unref() {} }; },
+    setTimeout(callback, ms) { assert.equal(ms, 0); activate = callback; return { unref() {} }; },
     clearTimeout() {}, reportStartupProgress: () => {},
     BrowserWindow: class {
       constructor(options) { windowOptions = options; this.webContents = { once() {} }; }

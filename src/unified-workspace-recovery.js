@@ -161,12 +161,22 @@ async function fenced(withWriteFence, callback) {
 }
 async function copyPrivate(source,destination) {
   await fsp.mkdir(path.dirname(destination),{recursive:true,mode:0o700});
+  const before=noLinks(source);
+  if(!before.isFile()||before.nlink!==1)fail('UNSAFE_PATH','Only unlinked regular files can be archived.');
   const src=await fsp.open(source,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW),out=await fsp.open(destination,'wx',0o600);
+  const hash=crypto.createHash('sha256');let size=0;
   try {
-    const buffer=Buffer.allocUnsafe(1024*1024);
-    for(;;){const {bytesRead}=await src.read(buffer,0,buffer.length,null);if(!bytesRead)break;let offset=0;while(offset<bytesRead){const {bytesWritten}=await out.write(buffer,offset,bytesRead-offset,null);if(!bytesWritten)fail('IO_ERROR','Incomplete archive write.');offset+=bytesWritten;}}
+    const opened=await src.stat();
+    if(opened.dev!==before.dev||opened.ino!==before.ino)fail('SOURCE_CHANGED','Source identity changed while opening.');
+    const buffer=Buffer.allocUnsafe(4*1024*1024);
+    for(;;){const {bytesRead}=await src.read(buffer,0,buffer.length,null);if(!bytesRead)break;const chunk=buffer.subarray(0,bytesRead);hash.update(chunk);size+=bytesRead;let offset=0;while(offset<bytesRead){const {bytesWritten}=await out.write(buffer,offset,bytesRead-offset,null);if(!bytesWritten)fail('IO_ERROR','Incomplete archive write.');offset+=bytesWritten;}}
     await out.sync();
+    const after=await src.stat();
+    if(after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||size!==after.size)fail('SOURCE_CHANGED','Source changed during copy.');
   } finally {await src.close();await out.close();}
+  const afterPath=noLinks(source);
+  if(afterPath.dev!==before.dev||afterPath.ino!==before.ino)fail('SOURCE_CHANGED','Source path changed while copying.');
+  return {size,sha256:hash.digest('hex')};
 }
 function syncTree(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true}))if(entry.isDirectory())syncTree(path.join(dir,entry.name));syncDirectory(dir); }
 async function createWorkspaceArchive({destination,sources,withWriteFence,kind='backup',migrationId=null,fault,onProgress}={}) {
@@ -193,6 +203,7 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
           if(entry.kind==='sqlite-wal'||entry.kind==='sqlite-journal')continue;assertHeld();
           const rel=prefix+'/'+entry.relativePath,from=path.join(source.path,entry.relativePath),to=path.join(stage,rel);
           if(fault)await fault({phase:'before-copy',relativePath:rel});
+          let fileDigest;
           if(entry.kind==='sqlite'){
             const reader=openSqliteReader(from);
             try{await backup(reader.database,to);}finally{reader.close();}
@@ -201,18 +212,20 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
             // Read-only validation may materialize empty WAL/SHM for WAL-mode
             // archives; checkpoint the private copy and remove only its sidecars.
             const archived=new DatabaseSync(to);try{const row=archived.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(row.busy)fail('SQLITE_BUSY','Private SQLite snapshot checkpoint failed.');archived.exec('PRAGMA journal_mode=DELETE');}finally{archived.close();}
-          }else await copyPrivate(from,to);
-          const digest=await hashFile(to);manifest.files.push({path:rel,kind:entry.kind,...(entry.kind==='sqlite'?{userVersion:entry.userVersion}:{}),...digest});
-          processedFiles+=1;processedBytes+=digest.size||0;
+            fileDigest=await hashFile(to);
+          }else fileDigest=await copyPrivate(from,to);
+          manifest.files.push({path:rel,kind:entry.kind,...(entry.kind==='sqlite'?{userVersion:entry.userVersion}:{}),...fileDigest});
+          processedFiles+=1;processedBytes+=fileDigest.size||0;
           if(processedFiles===totalFiles||processedFiles%32===0||Date.now()-lastProgressAt>=150){lastProgressAt=Date.now();progress('archiving');}
           if(fault)await fault({phase:'after-copy',relativePath:rel});
         }
       }
-      assertHeld();const after=await Promise.all(sources.map(inventory)),stateAfter=await lease.readState();assertHeld();
+      assertHeld();progress('verifying',{processedFiles:totalFiles,processedBytes:totalBytes});
+      const after=await Promise.all(sources.map(inventory)),stateAfter=await lease.readState();assertHeld();
       if(stable(before)!==stable(after)||stable(state)!==stable(stateAfter))fail('SOURCE_CHANGED','Source files, WAL, schema, revision or epoch changed during backup.');
       manifest.directories.sort();manifest.files.sort((a,b)=>a.path.localeCompare(b.path));
-      jsonWrite(path.join(stage,'manifest.json'),manifest);progress('verifying',{processedFiles:totalFiles,processedBytes:totalBytes});
-      await verifyArchive({archiveDirectory:stage});syncTree(stage);
+      jsonWrite(path.join(stage,'manifest.json'),manifest);
+      await verifyArchive({archiveDirectory:stage,onProgress});syncTree(stage);
       if(fault)await fault({phase:'before-publish'});assertHeld();
       if(noLinks(destination,true))fail('DESTINATION_EXISTS','Recovery never overwrites an existing path.');
       progress('publishing',{processedFiles:totalFiles,processedBytes:totalBytes});
@@ -233,10 +246,20 @@ function manifestAt(archiveDirectory) {
   for(const file of manifest.files){relative(file.path);if(paths.has(file.path)||!['file','sqlite'].includes(file.kind)||!Number.isSafeInteger(file.size)||file.size<0||!/^[a-f0-9]{64}$/.test(file.sha256))fail('INVALID_MANIFEST','Invalid archive file record.');paths.add(file.path);}
   return {archiveDirectory,manifest,paths};
 }
-async function verifyArchive({archiveDirectory}={}) {
+async function verifyArchive({archiveDirectory,onProgress}={}) {
   const loaded=manifestAt(archiveDirectory),{manifest,paths}=loaded;archiveDirectory=loaded.archiveDirectory;
+  const totalFiles=manifest.files.length,totalBytes=manifest.files.reduce((sum,file)=>sum+file.size,0);
+  let processedFiles=0,processedBytes=0,lastProgressAt=0;
+  const progress=()=>{
+    if(typeof onProgress!=='function')return;
+    const now=Date.now();
+    if(processedFiles!==0&&processedFiles!==totalFiles&&now-lastProgressAt<150)return;
+    lastProgressAt=now;
+    try{onProgress({phase:'verifying',processedFiles,totalFiles,processedBytes,totalBytes});}catch(_){/* Progress is advisory. */}
+  };
+  progress();
   for(const directory of manifest.directories){const stat=noLinks(path.join(archiveDirectory,directory));if(!stat.isDirectory()||(stat.mode&0o077))fail('INVALID_ARCHIVE','Archive directories must remain private.');}
-  for(const file of manifest.files){const target=path.join(archiveDirectory,file.path),stat=noLinks(target);if(stat.mode&0o077)fail('INVALID_ARCHIVE','Archive files must remain private.');const actual=await hashFile(target);if(actual.size!==file.size||actual.sha256!==file.sha256)fail('DIGEST_MISMATCH','Archive content does not match its manifest.');}
+  for(const file of manifest.files){const target=path.join(archiveDirectory,file.path),stat=noLinks(target);if(stat.mode&0o077)fail('INVALID_ARCHIVE','Archive files must remain private.');const actual=await hashFile(target);if(actual.size!==file.size||actual.sha256!==file.sha256)fail('DIGEST_MISMATCH','Archive content does not match its manifest.');processedFiles+=1;processedBytes+=actual.size;progress();}
   function unexpected(dir,prefix=''){for(const name of fs.readdirSync(dir)){const rel=prefix?prefix+'/'+name:name;if(!paths.has(rel))fail('INVALID_ARCHIVE','Unlisted content exists in archive.');const stat=noLinks(path.join(dir,name));if(stat.isDirectory())unexpected(path.join(dir,name),rel);}}
   unexpected(archiveDirectory);
   return {valid:true,schema:manifest.schema,archiveId:manifest.archiveId,kind:manifest.kind,files:manifest.files.length,bytes:manifest.files.reduce((sum,file)=>sum+file.size,0),manifestSha256:sha(fs.readFileSync(path.join(archiveDirectory,'manifest.json')))};

@@ -3255,6 +3255,7 @@ let board = null;
 let supervisor = null;
 let supervisionTaskIntegrity = { reliable: false, missing: true };
 let marketSources = null;
+let grokBotSyncNoticeKey = '';
 let marketFleetService = null, marketDesktopHost = null;
 let gameMarket = null;
 let skinMaterialPacks = null;
@@ -19684,21 +19685,47 @@ const STARTUP_PROGRESS_COPY = {
   publishing: { title: '写入完成回执', detail: '正在保存归档结果' },
   ready: { title: '资料就绪', detail: '正在加载 Bot、会话与聊天记录' }
 };
+let startupProgressLastSentAt = 0;
+let startupProgressDispatchTimer = null;
+const STARTUP_PROGRESS_MIN_INTERVAL_MS = 250;
+function dispatchStartupProgress(payload) {
+  if (!startupSplash || startupSplash.isDestroyed() || startupSplash.webContents.isDestroyed()) return;
+  startupProgressLastSentAt = Date.now();
+  const script = 'window.__openbotStartupProgress && window.__openbotStartupProgress(' + JSON.stringify(payload) + ');';
+  startupSplash.webContents.executeJavaScript(script, true).catch(() => {});
+}
 function reportStartupProgress(payload) {
   if (!payload || typeof payload !== 'object') return;
   const copy = STARTUP_PROGRESS_COPY[payload.phase];
   if (copy) payload = { ...copy, ...payload };
+  const previousPhase = startupProgress?.phase;
   startupProgress = payload;
   if (!startupSplash || startupSplash.isDestroyed() || startupSplash.webContents.isDestroyed()) return;
-  const script = 'window.__openbotStartupProgress && window.__openbotStartupProgress(' + JSON.stringify(payload) + ');';
-  startupSplash.webContents.executeJavaScript(script, true).catch(() => {});
+  const phaseChanged = previousPhase !== payload.phase;
+  const terminalPhase = ['publishing', 'ready'].includes(payload.phase);
+  const now = Date.now();
+  if (phaseChanged || terminalPhase || now - startupProgressLastSentAt >= STARTUP_PROGRESS_MIN_INTERVAL_MS) {
+    if (startupProgressDispatchTimer) {
+      clearTimeout(startupProgressDispatchTimer);
+      startupProgressDispatchTimer = null;
+    }
+    dispatchStartupProgress(payload);
+    return;
+  }
+  if (!startupProgressDispatchTimer) {
+    startupProgressDispatchTimer = setTimeout(() => {
+      startupProgressDispatchTimer = null;
+      dispatchStartupProgress(startupProgress);
+    }, STARTUP_PROGRESS_MIN_INTERVAL_MS - (now - startupProgressLastSentAt));
+    startupProgressDispatchTimer.unref?.();
+  }
 }
 
 function scheduleStartupSplash() {
   if (process.env.OPENBOT_NO_FOREGROUND === '1') return;
   if (startupSplash || startupSplashTimer) return;
   const configuredDelay = Number(process.env.OPENBOT_STARTUP_SPLASH_DELAY_MS);
-  const delay = Number.isFinite(configuredDelay) ? Math.max(0, Math.min(5000, configuredDelay)) : 250;
+  const delay = Number.isFinite(configuredDelay) ? Math.max(0, Math.min(5000, configuredDelay)) : 0;
   startupSplashTimer = setTimeout(() => {
     startupSplashTimer = null;
     if (startupSplash) return;
@@ -19753,6 +19780,10 @@ function dismissStartupSplash() {
   if (startupSplashTimer) {
     clearTimeout(startupSplashTimer);
     startupSplashTimer = null;
+  }
+  if (typeof startupProgressDispatchTimer !== 'undefined' && startupProgressDispatchTimer) {
+    clearTimeout(startupProgressDispatchTimer);
+    startupProgressDispatchTimer = null;
   }
   const splash = startupSplash;
   startupSplash = null;
@@ -19835,7 +19866,7 @@ function createWindow() {
     bgDiscoveryTimer = setTimeout(() => {
       bgDiscoveryTimer = null;
       triggerBackgroundDiscovery('startup', true);
-    }, 1500);
+    }, 5000);
     bgDiscoveryTimer.unref?.();
   });
   workbenchWindow.on('focus', () => triggerBackgroundDiscovery('focus', false));
@@ -20080,6 +20111,41 @@ app.whenReady().then(async () => {
   marketSources = new MarketSourceService({ dir: app.getPath('userData'),
     engineRoot: path.join(__dirname, 'vendor', 'awesome-bot-engine'),
     getBots: () => currentState.bots, getSupervisionPermission:id=>supervisionAuthority.get({botId:id}), appVersion: app.getVersion(),
+    // GitHub manifest confirmation updates existing same-name Bots only. It
+    // never creates/removes a Bot or changes local credentials, models,
+    // permissions, chats, memory, files, or native workspace bindings.
+    grokBotApply: (payload, context) => {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent();
+      if (payload?.kind !== 'manifest' || !payload.manifest || !Array.isArray(payload.manifest.bots)) {
+        return { ok: false, code: 'GROKBOT_SYNC_BUNDLE_INVALID', message: 'GrokBot 变更不是受支持的 fleet manifest。' };
+      }
+      if (!profileIdle({ marketCommit: true })) return { ok: false, code: 'MARKET_BUSY', message: '请先等待或停止正在运行的任务，再应用 GrokBot 变更。' };
+      const next = structuredClone(currentState), report = { updated: [], skipped: [], missing: [] };
+      for (const declaration of payload.manifest.bots) {
+        const bot = next.bots.find(item => item && item.name === declaration.name);
+        if (!bot) { report.missing.push(declaration.name); continue; }
+        const fields = ['title', 'persona', 'section'];
+        const changed = fields.filter(field => String(bot[field] || '') !== String(declaration[field] || ''));
+        if (!changed.length) { report.skipped.push({ botId: bot.id, name: bot.name }); continue; }
+        for (const field of changed) bot[field] = declaration[field] || '';
+        bot.settingsRevision = (bot.settingsRevision || 0) + 1;
+        report.updated.push({ botId: bot.id, name: bot.name, fields: changed });
+      }
+      const applied = applyImportedState(next);
+      if (!applied.ok) return applied;
+      sendWorkbench('state:changed', currentState);
+      return { ok: true, report, source: context?.source || null };
+    },
+    grokBotOnChange: status => {
+      try { sendWorkbench('grokbot-sync:changed', status); } catch (_) {}
+      const pendingSources = Array.isArray(status?.sources) ? status.sources.filter(source => source?.state === 'pending_confirmation' && source.pending) : [];
+      if (!pendingSources.length) { grokBotSyncNoticeKey = ''; return; }
+      const noticeKey = pendingSources.map(source => source.id + ':' + source.pending.id).sort().join('|');
+      if (noticeKey !== grokBotSyncNoticeKey && Notification && Notification.isSupported()) {
+        grokBotSyncNoticeKey = noticeKey;
+        try { new Notification({ title: 'GrokBot 源有待确认变更', body: 'GitHub 配置已更新，打开设置查看并确认。', silent: false }).show(); } catch (_) {}
+      }
+    },
     // 与 fleet:import 相同的受控导入路径：不绕过确认语义，导入回报用于真实 ID 对账。
     importBundle: bundle => {
       const result = fleetLib.importBundle(bundle, currentState, { strategy: 'merge' });

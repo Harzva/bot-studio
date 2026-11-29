@@ -2172,6 +2172,39 @@ node integrations/channels/weixin.mjs login</code></pre>
         <div class="setting-row" data-setting="工作空间" data-setting-control="org-workspaces-open" data-setting-keywords="空间 工作空间 组织 群聊 Bot 负责人 成员 记忆"><div class="setting-copy"><span class="setting-label" data-i18n-zh="工作空间" data-i18n-en="Spaces">工作空间</span><p data-i18n-zh="按空间组织负责人、成员 Bot、群聊与分域记忆。" data-i18n-en="Organize leaders, member Bots, group chats and scoped memory by Space.">按空间组织负责人、成员 Bot、群聊与分域记忆。</p></div><button class="btn" id="org-workspaces-open" aria-label="打开工作空间" data-i18n-aria-label-zh="打开工作空间" data-i18n-aria-label-en="Open Spaces" data-i18n-zh="打开" data-i18n-en="Open">打开</button></div>
         <div class="setting-row" data-setting="同步技能到各 CLI" data-setting-control="set-sync-cli-skills" data-setting-keywords="技能 skills cli codex claude dsh agents 同步"><div class="setting-copy"><span class="setting-label" data-i18n-zh="同步技能到各 CLI" data-i18n-en="Sync skills to CLIs">同步技能到各 CLI</span><p data-i18n-zh="将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。" data-i18n-en="Project workspace skills/*/SKILL.md into .agents, .codex, .claude, and .dsh (refusing symlinks and never reading auth slots).">将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。</p></div><button class="btn" id="set-sync-cli-skills" data-i18n-zh="选择目录并同步" data-i18n-en="Sync folder">选择目录并同步</button></div>
       </div></section>
+      <section class="settings-section" id="set-grokbot-sync-section" aria-labelledby="set-grokbot-sync-heading" data-setting="GrokBot 配置自动同步" data-setting-control="set-grokbot-sync-check" data-setting-keywords="GrokBot Grok Bot fleet manifest 配置 自动同步 sync repository fleet-config 检查 周期 变更 确认 应用">
+        <h4 aria-level="3" id="set-grokbot-sync-heading" data-i18n-zh="GrokBot 配置自动同步" data-i18n-en="GrokBot configuration sync">GrokBot 配置自动同步</h4>
+        <p class="grokbot-sync-intro" data-i18n-zh="从声明来源读取配置变化。默认只检测，同名 Bot 的公开字段会先留在待确认列表；新增或本地缺失项只提示，不会自动创建或删除 Bot。" data-i18n-en="Read configuration changes from the declared source. Detection is read-only by default. Public fields on matching Bots stay pending until you confirm; missing or new Bots are reported without automatic creation or removal.">从声明来源读取配置变化。默认只检测，同名 Bot 的公开字段会先留在待确认列表；新增或本地缺失项只提示，不会自动创建或删除 Bot。</p>
+        <div class="settings-group grokbot-sync-card">
+          <div class="setting-row" data-setting="GrokBot 同步来源" data-setting-control="set-grokbot-sync-source" data-setting-keywords="source repository manifest fleet.manifest.json">
+            <div class="setting-copy"><span class="setting-label" data-i18n-zh="来源" data-i18n-en="Source">来源</span><p id="set-grokbot-sync-source-note" data-i18n-zh="固定读取 Harzva/grokbot-fleet-config 的 fleet.manifest.json。" data-i18n-en="Reads fleet.manifest.json from Harzva/grokbot-fleet-config.">固定读取 Harzva/grokbot-fleet-config 的 fleet.manifest.json。</p></div>
+            <output class="grokbot-sync-source" id="set-grokbot-sync-source" aria-live="polite">Harzva/grokbot-fleet-config / fleet.manifest.json</output>
+          </div>
+          <div class="setting-row" data-setting="GrokBot 检查周期" data-setting-control="set-grokbot-sync-interval" data-setting-keywords="interval period schedule 周期">
+            <div class="setting-copy"><label for="set-grokbot-sync-interval" data-i18n-zh="检查周期" data-i18n-en="Check interval">检查周期</label><p data-i18n-zh="仅执行只读检查，不会自动应用发现的变化。" data-i18n-en="Runs a read-only check and never applies detected changes automatically.">仅执行只读检查，不会自动应用发现的变化。</p></div>
+            <select class="t" id="set-grokbot-sync-interval" aria-label="GrokBot 检查周期" data-i18n-aria-label-zh="GrokBot 检查周期" data-i18n-aria-label-en="GrokBot check interval">
+              <option value="15" data-i18n-zh="每 15 分钟" data-i18n-en="Every 15 minutes">每 15 分钟</option>
+              <option value="60" data-i18n-zh="每小时" data-i18n-en="Every hour">每小时</option>
+              <option value="360" data-i18n-zh="每 6 小时" data-i18n-en="Every 6 hours">每 6 小时</option>
+              <option value="1440" data-i18n-zh="每天" data-i18n-en="Every day">每天</option>
+            </select>
+          </div>
+          <div class="setting-row" data-setting="启用 GrokBot 检测" data-setting-control="set-grokbot-sync-enabled" data-setting-keywords="enable enabled disable 开启 停用">
+            <div class="setting-copy"><label for="set-grokbot-sync-enabled" data-i18n-zh="启用检测" data-i18n-en="Enable detection">启用检测</label><p id="set-grokbot-sync-enabled-note" data-i18n-zh="关闭后保留已有待确认项，但不会按周期检查。" data-i18n-en="When off, pending changes are kept but scheduled checks stop.">关闭后保留已有待确认项，但不会按周期检查。</p></div>
+            <label class="preference-switch" aria-label="启用 GrokBot 检测" data-i18n-aria-label-zh="启用 GrokBot 检测" data-i18n-aria-label-en="Enable GrokBot detection"><input type="checkbox" id="set-grokbot-sync-enabled"><span class="preference-switch-main" aria-hidden="true"></span></label>
+          </div>
+          <div class="setting-row grokbot-sync-actions-row" data-setting="立即检查 GrokBot 配置" data-setting-control="set-grokbot-sync-check" data-setting-keywords="check now refresh 检查">
+            <div class="setting-copy"><span class="setting-label" data-i18n-zh="立即检查" data-i18n-en="Check now">立即检查</span><p id="set-grokbot-sync-status" role="status" aria-live="polite" data-i18n-zh="正在读取同步状态…" data-i18n-en="Loading sync status…">正在读取同步状态…</p></div>
+            <button class="btn" type="button" id="set-grokbot-sync-check" data-i18n-zh="立即检查" data-i18n-en="Check now">立即检查</button>
+          </div>
+          <div class="grokbot-sync-pending" id="set-grokbot-sync-pending" hidden>
+            <div class="grokbot-sync-pending-heading"><strong data-i18n-zh="待确认变更" data-i18n-en="Pending changes">待确认变更</strong><span id="set-grokbot-sync-pending-count" aria-live="polite"></span></div>
+            <p class="grokbot-sync-pending-note" data-i18n-zh="核对公开字段变更后确认应用；新增或本地缺失项仅作提示。" data-i18n-en="Review public-field changes before applying; new or locally missing items are informational only.">核对公开字段变更后确认应用；新增或本地缺失项仅作提示。</p>
+            <div class="grokbot-sync-change-list" id="set-grokbot-sync-change-list"></div>
+            <button class="btn primary" type="button" id="set-grokbot-sync-apply" disabled data-i18n-zh="确认应用变更" data-i18n-en="Confirm and apply changes">确认应用变更</button>
+          </div>
+        </div>
+      </section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 aria-level="3" id="set-migrate-heading" data-i18n-zh="配置迁移" data-i18n-en="Configuration migration">配置迁移</h4><div class="settings-group">
         <div class="setting-row" data-setting="导出 Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份 分享 工作空间 BOT"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导出 Profile" data-i18n-en="Export Profile">导出 Profile</span><p data-i18n-zh="选择当前 Vault、工作空间或 Bot 的配置，用于分享或生成市场草稿。" data-i18n-en="Choose vault, workspace, or Bot settings to share or prepare a market draft.">选择当前 Vault、工作空间或 Bot 的配置，用于分享或生成市场草稿。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Profile" data-i18n-aria-label-zh="导出 Profile" data-i18n-aria-label-en="Export Profile" data-i18n-zh="导出…" data-i18n-en="Export…">导出…</button></div>
         <div class="setting-row" data-setting="导入配置" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移 profile fleet"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入配置" data-i18n-en="Import configuration">导入配置</span><p data-i18n-zh="换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。" data-i18n-en="Restore Bot configuration on a new device. Reconnect model keys and local runtimes separately. Older configuration packages are supported.">换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置" data-i18n-aria-label-zh="导入配置" data-i18n-aria-label-en="Import configuration" data-i18n-zh="导入" data-i18n-en="Import">导入</button></div>
@@ -2823,6 +2856,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-voice-display-control.js"></script>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
+<script src="openbot-grokbot-sync.js"></script>
 <script src="openbot-presence.js"></script>
 <script src="openbot-fleet-office-link.js"></script>
 <script src="openbot-brain.js"></script>

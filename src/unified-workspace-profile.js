@@ -93,10 +93,10 @@ function assertPendingNonce(pending,expectedNonce){
   if(!pending||expectedNonce&&pending.nonce!==expectedNonce)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档租约已改变');
 }
 function fenceHome(root){return path.join(root,'.shutdown-fence-'+sha(processIdentity().boot).slice(0,32));}
-async function confirmedPendingArchive(home,pending) {
+async function confirmedPendingArchive(home,pending,onProgress) {
   const marker=readMarker(home);
   if(!pending.archiveDirectory||marker?.lastPostUpgradeArchive!==pending.archiveDirectory)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档回执与资料标记不一致');
-  await verifyArchive({archiveDirectory:pending.archiveDirectory});return pending;
+  await verifyArchive({archiveDirectory:pending.archiveDirectory,onProgress});return pending;
 }
 async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expectedNonce,onProgress}={}) {
   home=fs.realpathSync(home);const root=archiveDirectory(home,archiveRoot);
@@ -104,13 +104,13 @@ async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expe
   if(!pending)return null;
   if(expectedNonce&&pending.nonce!==expectedNonce)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档租约已改变');
   expectedNonce=expectedNonce||pending.nonce;
-  if(pending.status==='complete')return confirmedPendingArchive(home,pending);
+  if(pending.status==='complete')return confirmedPendingArchive(home,pending,onProgress);
   if(parentAlive(pending.parent))fail('UW_PROFILE_ARCHIVE_PENDING','原桌面进程尚未退出，持久浏览器资料尚不能归档');
   if(typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','恢复退出归档需要宿主启动栅栏');
   reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'归档完成后会自动进入 Bot Studio，不会修改聊天、Bot 或文件'});
   const deadline=Date.now()+15000;let lock;
   while(!lock){
-    pending=pendingArchive(home,root);assertPendingNonce(pending,expectedNonce);if(pending.status==='complete')return confirmedPendingArchive(home,pending);
+    pending=pendingArchive(home,root);assertPendingNonce(pending,expectedNonce);if(pending.status==='complete')return confirmedPendingArchive(home,pending,onProgress);
     try{lock=await acquireNodeInstanceLock(fenceHome(root));}
     catch(error){if(error.code!=='NODE_HOME_LOCKED'||Date.now()>=deadline)throw error;await new Promise(resolve=>setTimeout(resolve,100));}
   }
@@ -299,7 +299,7 @@ async function migrateProfileOwners({home,isBoundaryHeld,archiveRoot,onProgress,
       await checkpoint('before-archive');
       const archive=await archiveAtBoundary({home,phase:'startup',isBoundaryHeld,kind:'backup',archiveRoot:root,onProgress});
       const archiveDirectory=archive.empty?null:archive.archiveDirectory||archive.destination;
-      const verification=archiveDirectory?await verifyArchive({archiveDirectory}):null;
+      const verification=archiveDirectory?await verifyArchive({archiveDirectory,onProgress}):null;
       await checkpoint('after-archive');
       const currentMarker=owners.readBytes(path.join(home,MARKER),65536);
       if((originalMarker===null)!==(currentMarker===null)||originalMarker&&!originalMarker.equals(currentMarker))fail('UW_PROFILE_RECOVERY_REQUIRED','原升级记录在归档期间改变');
@@ -330,7 +330,7 @@ async function migrateProfileOwners({home,isBoundaryHeld,archiveRoot,onProgress,
     // Before/after digests describe existence as well as content; a missing
     // formerly present file is never initialized from an empty fallback.
     if(receipt.archiveDirectory){
-      const verified=await verifyArchive({archiveDirectory:receipt.archiveDirectory});
+      const verified=await verifyArchive({archiveDirectory:receipt.archiveDirectory,onProgress});
       if(verified.manifestSha256!==receipt.manifestSha256)fail('UW_PROFILE_RECOVERY_REQUIRED','迁移归档清单已经改变');
     }else if(Object.values(receipt.plan).some(entry=>entry.before.exists))fail('UW_PROFILE_RECOVERY_REQUIRED','原 Owner 文件没有归档');
     const documents={};
@@ -443,7 +443,7 @@ async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress
     if(marker.schema===owners.PROFILE_SCHEMA)preflightUnifiedProfile({home,archiveRoot:root});
     if(marker.preUpgradeArchive){
       reportProgress(onProgress,{phase:'verifying',title:'校验恢复归档',detail:'确认升级前资料仍然完整'});
-      await verifyArchive({archiveDirectory:marker.preUpgradeArchive});
+      await verifyArchive({archiveDirectory:marker.preUpgradeArchive,onProgress});
     }
     reportProgress(onProgress,{phase:'ready',title:'资料就绪',detail:'正在加载 Bot、会话与聊天记录'});
     return {status:'existing',marker};
