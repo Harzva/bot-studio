@@ -68,16 +68,17 @@
 }
 .uw-session-tab {
   min-height:32px;
-  padding:4px 2px 5px;
+  position:relative;
+  padding:4px 2px 7px;
   border:0;
-  border-bottom:2px solid transparent;
   color:var(--text-3,#6b7482);
   background:transparent;
   font:inherit;
   font-size:12px;
   cursor:pointer;
 }
-.uw-session-tab[aria-selected="true"] { border-bottom-color:var(--accent,#5b8cff); color:var(--text,#e8ebef); font-weight:600; }
+.uw-session-tab[aria-selected="true"] { color:var(--text,#e8ebef); font-weight:600; }
+.uw-session-tab[aria-selected="true"]::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; border-block-end:2px solid var(--accent,#5b8cff); pointer-events:none; }
 .uw-session-tab:hover { color:var(--text,#e8ebef); }
 .uw-session-tab:focus-visible { outline:2px solid var(--accent,#5b8cff); outline-offset:2px; }
 .uw-session-pane { min-width:0; }

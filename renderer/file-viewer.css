@@ -1,3 +1,5 @@
+@import "openbot-buttons.css";
+
 /* 文件查看窗口。跟随系统浅色/深色。 */
 :root {
   --fv-bg: #f5f6f8;

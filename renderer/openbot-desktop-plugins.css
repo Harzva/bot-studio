@@ -58,9 +58,9 @@
   border-bottom:1px solid var(--settings-line,var(--border-soft));
 }
 #set-panel-apps .desktop-plugin-page{
-  padding:7px 2px;
+  position:relative;
+  padding:7px 2px 9px;
   border:0;
-  border-bottom:2px solid transparent;
   background:transparent;
   color:var(--text-2);
   font:inherit;
@@ -68,9 +68,9 @@
 }
 #set-panel-apps .desktop-plugin-page[aria-selected="true"]{
   color:var(--text);
-  border-bottom-color:var(--accent);
   font-weight:600;
 }
+#set-panel-apps .desktop-plugin-page[aria-selected="true"]::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; border-block-end:2px solid var(--accent); pointer-events:none; }
 #set-panel-apps .desktop-plugin-page:focus-visible{
   outline:2px solid var(--accent);
   outline-offset:-2px;

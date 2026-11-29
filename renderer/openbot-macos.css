@@ -1,4 +1,6 @@
 /* OpenBot macOS appearance. Presentation only; bot/runtime behavior stays in index.html. */
+@import "openbot-buttons.css";
+
 :root {
   color-scheme: light dark;
   --bg: #fff;
@@ -91,26 +93,6 @@ button { transition: background-color 140ms ease, border-color 140ms ease, color
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible,
 [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: .48; }
-
-/* Interaction buttons use surface and color states instead of resting borders. */
-html body button,
-html body button:hover:not(:disabled) {
-  border-width: 0 !important;
-  border-style: none !important;
-  border-color: transparent !important;
-}
-
-/* Keep the keyboard affordance visible after border removal. */
-html body button:focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 2px !important;
-}
-
-@media (forced-colors: active) {
-  html body button:focus-visible {
-    outline-color: CanvasText !important;
-  }
-}
 
 /* Sidebar: the characters carry the color; the navigation stays quiet. */
 #sidebar { width: 244px; background: var(--bg-side); border-color: var(--border-soft); }

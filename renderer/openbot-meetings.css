@@ -140,8 +140,9 @@
 #ob-meetings-dialog .ob-meetings-person-copy span{color:var(--text-3,#686871);font-size:11px;line-height:1.35}
 #ob-meetings-dialog .ob-meetings-person.is-chair .ob-meetings-person-copy span{color:var(--accent,#0866d5)}
 #ob-meetings-dialog .ob-meetings-tabs{display:flex;align-items:center;gap:16px;flex:0 0 auto;padding:12px 28px 0;border-bottom:1px solid var(--border-soft,#e0e0e5)}
-#ob-meetings-dialog .ob-meetings-tabs button{min-height:31px;padding:5px 1px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-3,#686871);font:inherit;font-size:12px;cursor:pointer}
-#ob-meetings-dialog .ob-meetings-tabs button[aria-selected="true"]{border-bottom-color:var(--accent,#0866d5);color:var(--text,#222226);font-weight:600}
+#ob-meetings-dialog .ob-meetings-tabs button{min-height:31px;position:relative;padding:5px 1px 7px;border:0;background:transparent;color:var(--text-3,#686871);font:inherit;font-size:12px;cursor:pointer}
+#ob-meetings-dialog .ob-meetings-tabs button[aria-selected="true"]{color:var(--text,#222226);font-weight:600}
+#ob-meetings-dialog .ob-meetings-tabs button[aria-selected="true"]::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; border-block-end:2px solid var(--accent,#0866d5); pointer-events:none; }
 #ob-meetings-dialog .ob-meetings-discussion{display:flex;flex:1;flex-direction:column;min-height:0}
 #ob-meetings-dialog .ob-meetings-run-banner{display:flex;align-items:center;gap:10px;flex:0 0 auto;margin:14px 28px 0;padding:9px 10px;border:1px solid var(--border-soft,#e0e0e5);border-radius:8px;background:var(--bg-panel,#fafafa)}
 #ob-meetings-dialog .ob-meetings-proposal .ob-meetings-run-banner{margin:0 0 14px}

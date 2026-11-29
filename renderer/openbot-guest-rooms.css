@@ -48,8 +48,9 @@
 .og-room-list-button span { color:var(--text-2); font-size:11px; }
 .openbot-guest-rooms .og-room-list-button[aria-current=true] { background:var(--accent-soft); }
 .og-room-tabs { display:flex; flex-wrap:wrap; gap:1px; margin:4px 0 4px; border-bottom:1px solid var(--border); }
-.og-room-tabs button { border-radius:0; border-bottom:2px solid transparent; color:var(--text-2); }
-.og-room-tabs button[aria-pressed=true] { border-color:transparent transparent var(--accent); color:var(--text); font-weight:600; }
+.og-room-tabs button { position:relative; padding:6px 10px 7px; border:0; border-radius:0; color:var(--text-2); }
+.og-room-tabs button[aria-pressed=true] { color:var(--text); font-weight:600; }
+.og-room-tabs button[aria-pressed=true]::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; border-block-end:2px solid var(--accent); pointer-events:none; }
 .og-room-chat { min-height:120px; flex:1; display:flex; flex-direction:column; }
 .og-room-scroll { flex:1; min-height:52px; padding:10px 2px 8px; overflow:auto; overscroll-behavior:contain; }
 .og-room-log { display:grid; gap:10px; list-style:none; padding:0; margin:0; }

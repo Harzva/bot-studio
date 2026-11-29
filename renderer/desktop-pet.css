@@ -71,11 +71,11 @@ body[data-edge="bottom"] .pet-touch .obc-avatar {
 body[data-companion-mode="quiet"] .pet-bubble-stage{display:none!important}
 body[data-orientation="vertical"] .pet-bubble-stage{justify-content:center}
 body[data-orientation="vertical"] .pet-bubble::after{left:calc(50% - 3px)}
-.pet-touch{width:82px;height:82px;flex:0 0 82px;display:grid;place-items:center;padding:0;border:0;border-radius:14px;background:transparent!important;outline:none!important;cursor:grab;touch-action:none;overflow:visible}
+.pet-touch{width:82px;height:82px;flex:0 0 82px;display:grid;place-items:center;padding:0;border:0;border-radius:14px;background:transparent!important;cursor:grab;touch-action:none;overflow:visible}
 .pet-touch[hidden]{display:none!important}
 #pet-avatar,#pet-avatar-secondary,.pet-avatar-holder{display:inline-grid;place-items:center;transform-origin:50% 88%;transition:transform 460ms cubic-bezier(.34,1.56,.64,1);will-change:transform}
 #pet-avatar[data-mochi-active="true"],#pet-avatar-secondary[data-mochi-active="true"],.pet-avatar-holder[data-mochi-active="true"]{transition:none!important}
-.pet-touch:focus-visible{outline:none!important}
+.pet-touch:focus-visible{outline-offset:-2px}
 .pet-touch:active:not(:disabled){cursor:grabbing}
 .pet-touch .ob-avatar{width:78px;height:78px;filter:drop-shadow(0 6px 14px rgb(0 0 0 / 26%));transition:filter 180ms ease}
 .pet-touch .ob-avatar--material{filter:drop-shadow(0 7px 14px rgb(0 0 0 / 28%))}

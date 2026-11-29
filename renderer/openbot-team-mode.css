@@ -68,9 +68,10 @@
 #team-mode-dialog .team-mode-space-field > label { flex: 0 0 auto; }
 #team-mode-dialog .team-mode-space-field select { width: min(300px, 34vw); min-width: 170px; }
 #team-mode-dialog .team-mode-tabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
-#team-mode-dialog .team-mode-tab { min-height: 30px; padding: 5px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-3, #686871); font-size: 12px; }
+#team-mode-dialog .team-mode-tab { min-height: 30px; position: relative; padding: 5px 10px 7px; border: 0; background: transparent; color: var(--text-3, #686871); font-size: 12px; }
 #team-mode-dialog .team-mode-tab:hover { background: var(--bg-hover, #e9e9ed); color: var(--text, #222226); }
-#team-mode-dialog .team-mode-tab[aria-selected="true"] { border-bottom-color: var(--accent, #0866d5); color: var(--text, #222226); font-weight: 600; }
+#team-mode-dialog .team-mode-tab[aria-selected="true"] { color: var(--text, #222226); font-weight: 600; }
+#team-mode-dialog .team-mode-tab[aria-selected="true"]::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; border-block-end:2px solid var(--accent, #0866d5); pointer-events:none; }
 #team-mode-dialog .team-mode-content { min-width: 0; min-height: 0; flex: 1; overflow: auto; padding: 18px 20px 24px; }
 #team-mode-dialog .team-panel { min-width: 0; }
 #team-mode-dialog .team-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
