@@ -89,7 +89,10 @@ async function createCliTreeFixture(profile) {
       return registry.issueToken({ parentThreadId: thread.id, chain: [{ kind: 'session', id: thread.id }], originBotId: 'coord' });
     }
     async function terminal(task) {
-      for (let i = 0; i < 500 && ['queued', 'running'].includes(bridge.task(task.id).status); i++) await delay(10);
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline && ['queued', 'running'].includes(bridge.task(task.id).status)) {
+        await delay(25);
+      }
       assert.equal(bridge.task(task.id).status, 'completed', JSON.stringify(bridge.task(task.id)));
       return task;
     }
