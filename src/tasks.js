@@ -332,6 +332,36 @@ function newTask(input) {
       return out;
     });
   }
+  const copySafeDelegationMeta = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const visit = (node, depth = 0) => {
+      if (depth > 8) throw Object.assign(new Error('DELEGATION_META_TOO_DEEP'), { code: 'DELEGATION_META_TOO_DEEP' });
+      if (node === null || typeof node === 'boolean' || typeof node === 'number') return node;
+      if (typeof node === 'string') {
+        if (/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(node)) {
+          throw Object.assign(new Error('DELEGATION_SECRET_PERSISTENCE_FORBIDDEN'), { code: 'DELEGATION_SECRET_PERSISTENCE_FORBIDDEN' });
+        }
+        return node.replace(/\0/g, '').slice(0, 2000);
+      }
+      if (Array.isArray(node)) return node.slice(0, 64).map(item => visit(item, depth + 1));
+      if (typeof node === 'object') {
+        const out = {};
+        for (const [key, val] of Object.entries(node)) {
+          if (/^(?:signature|privateKey|secret|token|authorization|credential|bearer|password)$/i.test(key)) {
+            throw Object.assign(new Error('DELEGATION_SECRET_PERSISTENCE_FORBIDDEN'), { code: 'DELEGATION_SECRET_PERSISTENCE_FORBIDDEN' });
+          }
+          if (val !== undefined) out[key] = visit(val, depth + 1);
+        }
+        return out;
+      }
+      return null;
+    };
+    return visit(value, 0);
+  };
+  const safeDelegationSource = copySafeDelegationMeta(input.delegationSource);
+  if (safeDelegationSource) task.delegationSource = safeDelegationSource;
+  const safeDelegationTarget = copySafeDelegationMeta(input.delegationTarget);
+  if (safeDelegationTarget) task.delegationTarget = safeDelegationTarget;
   return task;
 }
 

@@ -13965,7 +13965,7 @@ function registerIpc() {
         return await cloudConnect(descriptor);
       }
       const result = await service.handle(request.action, request.input || {});
-      if (!['state','messages','collaboration','status','authCapabilities','ssoProviders','pollSSO'].includes(request.action) || request.action === 'pollSSO' && result.signedIn || request.action === 'status' && !result.signedIn) desktopPluginHost?.refreshBotbarCollaboration?.();
+      if (!['state','messages','collaboration','status','authCapabilities','ssoProviders','pollSSO','networkDirectory'].includes(request.action) || request.action === 'pollSSO' && result.signedIn || request.action === 'status' && !result.signedIn) desktopPluginHost?.refreshBotbarCollaboration?.();
       return result;
 
     } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }

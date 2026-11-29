@@ -8,6 +8,7 @@ const {createHumanTeamServer}=require('./human-team-server');
 const {createCollectionDesktop}=require('./zhitro-wave-desktop');
 const {createTeamLocalBots}=require('./team-local-bots');
 const {createDeviceNetworkDesktop}=require('./device-network-desktop');
+const {projectDeviceDirectory}=require('./device-network-projection');
 const {runLeasedHumanTeamJob}=require('./human-team-leased-executor');
 const {version:executionProtocol}=require('./human-team-execution-protocol');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -20,6 +21,46 @@ function readPrivate(file){
   catch(error){if(error.code==='ENOENT')return null;throw error;}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
 function origin(value){let url;try{url=new URL(value);}catch{throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');}if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
+
+const directorySnapshotFields=['id','name','platform','executor','createdAt','lastSeen','online','revoked','observedAt','lastObservedAt','lastSeenAt','connected'];
+function publicDirectorySnapshot(network,scope){
+  if(!network||typeof network!=='object')return null;
+  const devices=Array.isArray(network.devices)?network.devices.map(device=>{
+    if(!device||typeof device.id!=='string'||!device.id)return null;
+    const value={};for(const field of directorySnapshotFields){const item=device[field];if(field==='id'&&typeof item==='string'&&item||field==='name'&&typeof item==='string'||field==='platform'&&typeof item==='string'||field==='executor'&&typeof item==='boolean'||['createdAt','lastSeen','observedAt','lastObservedAt','lastSeenAt'].includes(field)&&Number.isSafeInteger(item)&&item>0||['online','revoked','connected'].includes(field)&&typeof item==='boolean')value[field]=item;}
+    if(device.execution&&typeof device.execution==='object'){const state=device.execution.state;const count=device.execution.readyBotCount;if(typeof state==='string'&&state.length<=32)value.execution={state,...(Number.isSafeInteger(count)&&count>=0?{readyBotCount:count}:{})};}
+    return value;
+  }).filter(Boolean):[];
+  return {schema:1,scope,observedAt:Date.now(),localDeviceId:typeof network.localDeviceId==='string'?network.localDeviceId:null,
+    devices,connectedDeviceIds:Array.isArray(network.connectedDeviceIds)?network.connectedDeviceIds.filter(id=>typeof id==='string').slice(0,128):[]};
+}
+function directoryScope(status){
+  if(!status||typeof status!=='object'||typeof status.identityURL!=='string'||typeof status.nodeURL!=='string'||typeof status.user?.id!=='string')return null;
+  const account=accountId({issuer:status.identityURL,id:status.user.id});
+  return {accountId:account,nodeURL:status.nodeURL,vaultId:typeof status.vaultId==='string'?status.vaultId:null,key:digest([account,status.nodeURL,status.vaultId||null])};
+}
+function readDirectoryCache(settings,requested){
+  const all=Array.isArray(settings.networkSnapshots)?settings.networkSnapshots:settings.networkSnapshot?[settings.networkSnapshot]:[];
+  const candidates=all.filter(item=>item&&item.schema===1&&item.scope&&Array.isArray(item.devices));
+  if(!candidates.length)return null;
+  const wanted=requested&&typeof requested==='object'?requested:null;
+  const filtered=candidates.filter(item=>{
+    if(wanted?.accountId&&item.scope.accountId!==wanted.accountId)return false;
+    if(wanted?.vaultId&&item.scope.vaultId!==wanted.vaultId)return false;
+    if(wanted?.nodeURL&&item.scope.nodeURL!==wanted.nodeURL)return false;
+    return true;
+  });
+  if(wanted&&['accountId','vaultId','nodeURL'].some(key=>wanted[key]))return filtered.sort((a,b)=>(b.observedAt||0)-(a.observedAt||0))[0]||null;
+  return candidates.sort((a,b)=>(b.observedAt||0)-(a.observedAt||0))[0]||null;
+}
+function directoryConnectionIds(settings,snapshot){
+  const ids=new Set();
+  if(snapshot?.localDeviceId)ids.add(snapshot.localDeviceId);
+  const facts=[...(Array.isArray(snapshot?.connectedDeviceIds)?snapshot.connectedDeviceIds:[]),...(Array.isArray(settings.networkConnections)?settings.networkConnections:[])];
+  for(const fact of facts){if(typeof fact==='string')ids.add(fact);else if(fact&&typeof fact.deviceId==='string'&&fact.connected!==false&&fact.revoked!==true)ids.add(fact.deviceId);}
+  for(const binding of Object.values(settings.bindings||{})){if(binding&&typeof binding.deviceId==='string')ids.add(binding.deviceId);}
+  return [...ids];
+}
 
 /** Desktop owns tokens and model bindings. The renderer sees only public projections. */
 async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,retrySecureStorage=false,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={},openExternal,getExecutionStatus}){
@@ -39,10 +80,43 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,r
     if(!binding||binding.memberId!==memberId||!model.available(binding.botId))throw failure('HT_EXECUTOR_UNAVAILABLE','请先为本团队显式选择本机模型连接');
     return model.run({botId:binding.botId,teamId,memberId,teamBotId:botId,context,signal,scopeKey:'local:'+teamId+':'+botId});
   }});
-  let server=null,opening=null,closed=false,generation=0,ssoEpoch=0,polling=null,timer=null,closing=null,executionSuspended=settings.executionSuspended===true,authIntent=0,ssoAuthIntent=null;
+  let server=null,opening=null,closed=false,generation=0,ssoEpoch=0,polling=null,timer=null,closing=null,executionSuspended=settings.executionSuspended===true,authIntent=0,ssoAuthIntent=null,activeScope=null;
+  const clearDirectoryCache=()=>{
+    activeScope=null;
+    if(settings.networkSnapshots!==undefined||settings.networkSnapshot!==undefined||settings.networkConnections!==undefined){
+      const next={...settings};delete next.networkSnapshots;delete next.networkSnapshot;delete next.networkConnections;
+      save(next);
+    }
+  };
+  const purgeDirectoryDevice=deviceId=>{
+    if(typeof deviceId!=='string'||!deviceId)return;
+    let changed=false;
+    const filterSnap=snap=>{
+      if(!snap||typeof snap!=='object')return snap;
+      const devices=Array.isArray(snap.devices)?snap.devices.filter(d=>d?.id!==deviceId):snap.devices;
+      const connected=Array.isArray(snap.connectedDeviceIds)?snap.connectedDeviceIds.filter(id=>id!==deviceId):snap.connectedDeviceIds;
+      if(devices?.length!==snap.devices?.length||connected?.length!==snap.connectedDeviceIds?.length)changed=true;
+      return {...snap,devices,connectedDeviceIds:connected};
+    };
+    const next={...settings};
+    if(Array.isArray(next.networkSnapshots))next.networkSnapshots=next.networkSnapshots.map(filterSnap);
+    if(next.networkSnapshot)next.networkSnapshot=filterSnap(next.networkSnapshot);
+    if(Array.isArray(next.networkConnections)){
+      const filtered=next.networkConnections.filter(c=>(typeof c==='string'?c:c?.deviceId)!==deviceId);
+      if(filtered.length!==next.networkConnections.length)changed=true;
+      next.networkConnections=filtered;
+    }
+    if(changed)save(next);
+  };
   const currentAuth=(ticket,code='HT_CANCELLED')=>{if(closed||ticket!==authIntent)throw failure(code,'认证操作已被后来的退出或登录取代');};
   const active=new Map(),proposals=new Map();
   const save=next=>{atomicWrite(file,next);settings=next;};
+  function rememberDirectorySnapshot(status,networkStatus){
+    const scope=directoryScope(status),snapshot=publicDirectorySnapshot(networkStatus,scope);if(!scope||!snapshot)return;
+    const previous=Array.isArray(settings.networkSnapshots)?settings.networkSnapshots:[];
+    const next=[...previous.filter(item=>item?.scope?.key!==scope.key),snapshot].slice(-16);
+    if(JSON.stringify(next)!==JSON.stringify(previous))save({...settings,networkSnapshots:next});
+  }
   const resumeExecution=(ticket,result)=>{currentAuth(ticket);if(result?.signedIn!==true)throw failure('HT_AUTH_REQUIRED');save({...settings,executionSuspended:false});executionSuspended=false;};
   const cancel=()=>{generation++;ssoEpoch++;network.reset();localBots.cancel();for(const controller of active.values())controller.abort();};
   async function ensureServer(identityURL,port=0){
@@ -163,15 +237,31 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,r
   async function handle(action,value={}){
     if(closed)throw failure('HT_CLOSED','团队连接已关闭');
     if(!value||Object.getPrototypeOf(value)!==Object.prototype)throw failure('HT_INVALID_INPUT','参数无效');
-    if(executionSuspended&&!['signOut','configure','status','state','messages','collaboration','collaborationTask','authCapabilities','sendCode','signIn','signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding','ssoProviders','startSSO','pollSSO','cancelSSO'].includes(action))throw failure('HT_SIGNOUT_PENDING','本机协作已暂停，请完成退出或重新登录后继续');
+    if(executionSuspended&&!['signOut','configure','status','state','messages','collaboration','collaborationTask','networkDirectory','authCapabilities','sendCode','signIn','signInPassword','changePassword','setEmployeeCredentials','confirmEmailBinding','ssoProviders','startSSO','pollSSO','cancelSSO'].includes(action))throw failure('HT_SIGNOUT_PENDING','本机协作已暂停，请完成退出或重新登录后继续');
     if(action==='startLocalNode'){
       const status=await client.status();if(status.signedIn)throw failure('HT_SIGNOUT_REQUIRED','请先退出团队账号再调整服务地址');
       const started=await ensureServer(value.identityURL);return {ok:true,result:{nodeURL:started.url}};
     }
-    if(action==='status'){await restore();schedule();const status=await client.status();return status.signedIn&&!status.user?.mustChangePassword?{...status,network:await network.status()}:status;}
+    if(action==='status'){
+      await restore();schedule();const status=await client.status();
+      if(!status.signedIn||status.user?.mustChangePassword){activeScope=null;return status;}
+      activeScope=directoryScope(status);
+      const networkStatus=await network.status();rememberDirectorySnapshot(status,networkStatus);
+      return {...status,network:networkStatus};
+    }
+    if(action==='networkDirectory'){
+      if(executionSuspended)return {available:false,readOnly:true,devices:[],hosts:[],observedAt:null,source:'local-cache'};
+      const requested={};for(const key of ['accountId','vaultId','nodeURL'])if(value[key]!==undefined){if(typeof value[key]!=='string'||value[key].length>512)throw failure('HT_INVALID_INPUT');requested[key]=value[key];}
+      const hasRequested=['accountId','vaultId','nodeURL'].some(key=>requested[key]!==undefined);
+      const lookup=hasRequested?requested:(activeScope?{accountId:activeScope.accountId,vaultId:activeScope.vaultId,nodeURL:activeScope.nodeURL}:requested);
+      const cached=readDirectoryCache(settings,lookup),localDeviceId=cached?.localDeviceId||null;
+      if(!cached)return {available:false,readOnly:true,devices:[],hosts:[],observedAt:null,source:'local-cache'};
+      const projected=projectDeviceDirectory({devices:cached.devices,localDeviceId,allowedDeviceIds:directoryConnectionIds(settings,cached),snapshot:{observedAt:cached.observedAt},now:Date.now()});
+      return {available:true,source:'local-cache',scope:cached.scope,...projected};
+    }
     if(action==='networkDevices')return {ok:true,...await network.status()};
-    if(action==='networkRevoke')return network.revoke(value.deviceId);
-    if(action==='configure'){const ticket=++authIntent;cancel();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;currentAuth(ticket);return client.configure(value);}
+    if(action==='networkRevoke'){const res=await network.revoke(value.deviceId);purgeDirectoryDevice(value.deviceId);return res;}
+    if(action==='configure'){const ticket=++authIntent;cancel();clearDirectoryCache();const stopped=client.cancelSSO?.();await collection.cancel();await stopped;currentAuth(ticket);return client.configure(value);}
     if(action==='sendCode'){ssoEpoch++;return client.sendCode(value);}
     if(action==='authCapabilities')return client.authCapabilities();
     if(['listEmployees','createEmployee','resetEmployeePassword','requestEmailBinding'].includes(action))return client[action](value);
@@ -214,6 +304,7 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,r
       // execution before the first await. A hanging notice cannot defer logout.
       authIntent++;const offline=network.offline();executionSuspended=true;cancel();proposals.clear();
       void offline.catch(()=>{});
+      clearDirectoryCache();
       save({...settings,executionSuspended:true});
       const stopped=client.cancelSSO?.();await collection.cancel();await stopped;
       return client.signOut();

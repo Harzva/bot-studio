@@ -833,6 +833,7 @@
     var executionReady = executionState === 'ready' && Number.isSafeInteger(device.execution && device.execution.readyBotCount) && device.execution.readyBotCount > 0;
     var openBotLabel = connected ? tr('Bot Studio 已连接', 'Bot Studio connected') : disconnected ? tr('Bot Studio 未连接', 'Bot Studio disconnected') : tr('Bot Studio 状态未知', 'Bot Studio status unknown');
     var taskLabel = executor ? tr('接收任务已开启', 'Task reception enabled') : device.executor === false ? tr('接收任务已关闭', 'Task reception disabled') : tr('接收任务设置未知', 'Task reception setting unknown');
+    var directoryLabel = device.directoryState === 'stale' ? tr('目录观测已过期', 'Directory observation expired') : device.directoryState === 'unknown' ? tr('目录观测未验证', 'Directory observation unverified') : '';
     var lastSeen = '';
     if (disconnected) {
       var seenAt = device.lastSeen;
@@ -847,7 +848,7 @@
     }
     return '<li class="ht-device-row" data-device-id="' + esc(device.id) + '">' + deviceIcon(device.platform) +
       '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(device.name) + '</strong><span class="ht-device-platform">' + esc(devicePlatformLabel(device.platform)) + '</span>' + (current ? '<span class="ht-device-current">' + esc(tr('本机', 'This device')) + '</span>' : '') + '</div>' +
-      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(openBotLabel) + '</span><span>' + esc(taskLabel) + '</span><span class="ht-device-execution' + (executionReady ? ' is-ready' : '') + '">' + esc(executionLabel) + '</span>' + lastSeen + '</p></div>' +
+      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(openBotLabel) + '</span><span>' + esc(taskLabel) + '</span><span class="ht-device-execution' + (executionReady ? ' is-ready' : '') + '">' + esc(executionLabel) + '</span>' + (directoryLabel ? '<span class="ht-device-observation">' + esc(directoryLabel) + '</span>' : '') + lastSeen + '</p></div>' +
       (actions ? '<div class="ht-device-actions">' + actions + '</div>' : '') + '</li>';
   }
   function renderExecutionHost(host) {
@@ -860,6 +861,19 @@
     return '<li class="ht-device-row ht-host-row" data-host-id="' + esc(host.id) + '">' + deviceIcon('linux') +
       '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(host.name) + '</strong>' + (host.isDefault ? '<span class="ht-device-current">' + esc(tr('默认', 'Default')) + '</span>' : '') + '</div>' +
       '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(connected ? tr('执行主机已连接', 'Execution host connected') : disconnected ? tr('执行主机未连接', 'Execution host disconnected') : tr('执行主机状态未知', 'Execution host status unknown')) + '</span><span class="ht-device-execution' + (validReady ? ' is-ready' : '') + '">' + esc(availability) + '</span></p></div></li>';
+  }
+  function renderDirectoryObservation(network) {
+    if (!network || network.readOnly !== true) return '';
+    var devices = Array.isArray(network.devices) ? network.devices : [];
+    var observedAt = Number.isSafeInteger(network.observedAt) && network.observedAt > 0 && network.observedAt <= Date.now() ? new Date(network.observedAt) : null;
+    var observedLabel = observedAt && Number.isFinite(observedAt.getTime()) ? observedAt.toLocaleString() : tr('时间未知', 'time unknown');
+    var rows = devices.map(function (device) {
+      var state = device.directoryState === 'stale' ? tr('已过期', 'stale') : device.directoryState === 'fresh' ? tr('已观测', 'observed') : tr('未验证', 'unverified');
+      var at = Number.isSafeInteger(device.observedAt) && device.observedAt > 0 && device.observedAt <= Date.now() ? new Date(device.observedAt) : null;
+      var atLabel = at && Number.isFinite(at.getTime()) ? at.toLocaleString() : tr('时间未知', 'time unknown');
+      return '<li class="ht-device-row"><div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(value(device.name, device.id)) + '</strong>' + (device.id === network.localDeviceId ? '<span class="ht-device-current">' + esc(tr('本机', 'This device')) + '</span>' : '') + '</div><p class="ht-device-status"><span>' + esc(tr('目录观测：' + state, 'Directory: ' + state)) + '</span><span>' + esc(tr('观测于 ' + atLabel, 'Observed ' + atLabel)) + '</span></p></div></li>';
+    }).join('');
+    return '<section class="ht-device-section ht-directory-observation" data-directory-observation><h3>' + esc(tr('节点目录观测', 'Node directory observation')) + '</h3><p class="ht-help">' + esc(tr('仅显示本机与已有账号连接事实；不会建立连接或派发任务。最近读取：' + observedLabel, 'Shows only this device and saved account connection facts. It does not connect or dispatch. Last read: ' + observedLabel)) + '</p>' + (rows ? '<ul class="ht-device-list">' + rows + '</ul>' : '<p class="ht-device-empty">' + esc(tr('没有可显示的本地目录观测。', 'No local directory observations to show.')) + '</p>') + '</section>';
   }
   function coordinatorHostLabel(nodeURL) {
     if (typeof nodeURL !== 'string' || !nodeURL) return '';
@@ -1118,6 +1132,7 @@
       var currentDevice = devices.filter(function (d) { return d.id === (network && network.localDeviceId); });
       var otherDevices = devices.filter(function (d) { return d.id !== (network && network.localDeviceId); });
       var hosts = network && Array.isArray(network.hosts) ? network.hosts : [];
+      var directory = model.status && model.status.networkDirectory;
       var nodeURL = model.status && model.status.nodeURL;
       var coordinatorHost = coordinatorHostLabel(nodeURL);
       var description = personalMode
@@ -1139,7 +1154,7 @@
       return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), description, personalMode) +
         '<p class="ht-device-summary" role="status">' + esc(network && network.available ? deviceSummary : (personalMode ? deviceSummary : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
         (networkFeedback ? '<p class="ht-account-note" role="status">' + esc(networkFeedback) + '</p>' : '') +
-        currentSection + otherSection + hostsSection + coordinatorSection +
+        currentSection + otherSection + hostsSection + coordinatorSection + renderDirectoryObservation(directory) +
         '<div class="ht-device-footer"><button type="button" class="ht-button ht-quiet" data-action="refresh-devices" data-focus-key="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></div></section>';
     }
     if (accountPanel === 'employees') return renderEmployeeAdminPanel();
@@ -1586,6 +1601,9 @@
     if (secureStorageBlocked || secureStorageRetrying) return Promise.resolve(null);
     var request = ++statusEpoch;
     return call('status').then(function (status) {
+      var directoryRead = status && status.signedIn ? call('networkDirectory').catch(function () { return null; }) : Promise.resolve(null);
+      return directoryRead.then(function (directory) {
+      if (directory && directory.readOnly === true) status.networkDirectory = directory;
       if (!live(ticket) || request !== statusEpoch) return status;
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
@@ -1666,6 +1684,7 @@
       updateHeader();
       if (replacedAccount || (!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
       return status;
+      });
     });
   }
   function refreshState(ticket, options) {

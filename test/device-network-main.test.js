@@ -20,3 +20,17 @@ test('closing desktop during device inspection cannot import bots or replace nod
   const invoke=ipc({getHumanTeamDesktop:async()=>({deviceDescriptor:async()=>{open=false;return {};}}),assertExecutionOpen(){if(!open)throw Error('closing');},cloudConnect:async()=>{connected=true;}});
   assert.equal((await invoke(null,{action:'networkConnect',input:{deviceId:'device-one'}})).ok,false);assert.equal(connected,false);
 });
+test('networkDirectory IPC action never triggers refreshBotbarCollaboration or device probing',async()=>{
+  let refreshCalls=0;
+  const dirCalls=[];
+  const invoke=ipc({
+    desktopPluginHost:{refreshBotbarCollaboration(){refreshCalls+=1;}},
+    getHumanTeamDesktop:async()=>({async handle(action,input){dirCalls.push({action,input});return {available:true,readOnly:true,devices:[],hosts:[],observedAt:123};}}),
+    assertExecutionOpen(){},
+    cloudConnect:async()=>{throw Error('should not connect');},
+  });
+  const res=await invoke(null,{action:'networkDirectory',input:{accountId:'acct_01'}});
+  assert.equal(res.readOnly,true);
+  assert.equal(refreshCalls,0);
+  assert.deepEqual(dirCalls,[{action:'networkDirectory',input:{accountId:'acct_01'}}]);
+});

@@ -278,6 +278,7 @@ function createNodeServer(opts) {
         else if (req.method === 'GET' && route === 'events') result = execution.poll(query.get('after') || 0);
         else if (req.method === 'GET' && route === 'tasks') result = execution.tasks();
         else if (req.method === 'GET' && /^tasks\/[^/]+$/.test(route)) result = execution.task(decodeURIComponent(route.split('/')[1]));
+        else if (req.method === 'GET' && /^delegated-read\/[a-f0-9]{64}$/.test(route)) result = await execution.delegatedReadQuery(route.slice('delegated-read/'.length), { callerAccountId: query.get('accountId') || undefined, callerVaultId: query.get('vaultId') || undefined });
         else if (req.method === 'GET' && route === 'screens') { execution.ready(); result = { ok: true, screens: execution.screenList() }; }
         else if (req.method === 'POST') {
           const body = parseJsonBody(await requestBody(req));
@@ -293,6 +294,7 @@ function createNodeServer(opts) {
             finally { res.removeListener('close', abort); }
           }
           else if (route === 'group-chat/cancel') result = execution.groupChats.cancel(body);
+          else if (route === 'delegated-read') result = await execution.delegatedReadAccept(body);
           else if (route === 'tasks') result = execution.submit(body);
           else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
           else if (/^tasks\/[^/]+\/artifacts\/[^/]+$/.test(route)) {

@@ -15,8 +15,8 @@ function operation(value) {
   const u = new URL(value.path, 'http://node.invalid');
   if (u.origin !== 'http://node.invalid' || value.path !== u.pathname + u.search || /[%\\#]/.test(value.path)) throw fail('OPERATION_FORBIDDEN',403);
   const id = '[A-Za-z0-9_-]{1,128}';
-  const get = new RegExp('^/api/v1/execution/(?:describe|tasks|events|audit|screens|tasks/' + id + ')$');
-  const post = new RegExp('^/api/v1/execution/(?:session/(?:open|heartbeat|close)|group-chat/(?:turn|cancel)|tasks|tasks/' + id + '/(?:cancel|artifacts/' + id + ')|approvals|screens/' + id + '/(?:status|capture|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download))$');
+  const get = new RegExp('^/api/v1/execution/(?:describe|tasks|events|audit|screens|tasks/' + id + '|delegated-read/[a-f0-9]{64})$');
+  const post = new RegExp('^/api/v1/execution/(?:session/(?:open|heartbeat|close)|group-chat/(?:turn|cancel)|delegated-read|tasks|tasks/' + id + '/(?:cancel|artifacts/' + id + ')|approvals|screens/' + id + '/(?:status|capture|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download))$');
   if (!(value.method === 'GET' ? get : post).test(u.pathname)) throw fail('OPERATION_FORBIDDEN',403);
   const allowedQuery = u.pathname.endsWith('/events') ? ['after'] : u.pathname.endsWith('/audit') ? ['botId','limit'] : [];
   if ([...u.searchParams.keys()].some(k => !allowedQuery.includes(k)) || value.method === 'GET' && value.body !== undefined) throw fail('OPERATION_FORBIDDEN',403);
