@@ -27,10 +27,10 @@ fs.mkdirSync(moduleCache, { recursive: true });
 const result = spawnSync('/usr/bin/xcrun', [
   'swiftc', '-O', '-target', `${architecture}-apple-macos12.0`,
   '-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'PDFKit', source, '-o', output,
-], { shell: false, stdio: 'inherit', timeout: 120000,
+], { shell: false, stdio: 'inherit', timeout: 900000,
   env: { ...process.env, CLANG_MODULE_CACHE_PATH: moduleCache } });
 if (result.error || result.status !== 0) {
-  console.error('Apple Vision OCR helper compilation failed');
+  console.error('Apple Vision OCR helper compilation failed:', result.error?.message || result.signal || `exit ${result.status}`);
   process.exit(1);
 }
 fs.chmodSync(output, 0o755);

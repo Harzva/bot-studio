@@ -44,11 +44,11 @@ const swiftArgs = [
   source, '-o', output,
 ];
 const result = spawnSync(useXcode ? xcodeCompiler : '/usr/bin/xcrun', swiftArgs, {
-  shell: false, stdio: 'inherit', timeout: 180000,
+  shell: false, stdio: 'inherit', timeout: 900000,
   env: { ...process.env, ...(useXcode ? { DEVELOPER_DIR: developer } : {}), CLANG_MODULE_CACHE_PATH: moduleCache }
 });
 if (result.error || result.status !== 0) {
-  console.error('App audio bridge helper compilation failed');
+  console.error('App audio bridge helper compilation failed:', result.error?.message || result.signal || `exit ${result.status}`);
   process.exit(1);
 }
 fs.chmodSync(output, 0o755);
