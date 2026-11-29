@@ -78,12 +78,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
-// Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 17af4a8243462ca7618958d9affae41c8d288597.
+// Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at c05d8e1405a90e2e3198d5abc2284e58e9c7adfb.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-unified-evolution-rebrand-botas-20261129",
-  "uiSourceCommit": "17af4a8243462ca7618958d9affae41c8d288597",
-  "kernelSourceCommit": "17af4a8243462ca7618958d9affae41c8d288597",
-  "installedSourceSha256": "2d80b6f59f7ef855929a261fb9ecf888488da6459dc4da2542a538f6799239d4"
+  "id": "bot-studio-1.0.35-unified-contextual-directory-20261130",
+  "uiSourceCommit": "c05d8e1405a90e2e3198d5abc2284e58e9c7adfb",
+  "kernelSourceCommit": "c05d8e1405a90e2e3198d5abc2284e58e9c7adfb",
+  "installedSourceSha256": "f9827448c5c832283418ba89e055028e43e6c0f0542727a3d825e30c4d42de16"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
