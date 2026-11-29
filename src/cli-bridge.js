@@ -12,6 +12,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { timingSafeEqual } = require('node:crypto');
 const { writeJson, validBotId } = require('./persistence');
+const { agentDelegationText } = require('./task-delegation-tree');
 const { slugifySkill } = require('./bot-skill-registry');
 const { digest, resolveOwnerKind, ROUTER_VERSION } = require('./bot-service-contract');
 const {
@@ -581,20 +582,30 @@ class CliBridge {
     // replayed rollout JSONL tokens never return cached receipts.
     const delegationInfo = await this.resolveDelegationInput({ principal, parentThreadId, delegationToken });
     const id = subagentId(requestId);
+    const candidateParent = delegationInfo.tokenCtx?.parentRunId;
+    const parentTaskId = SUBAGENT_ID.test(candidateParent || '') ? candidateParent : null;
     this.executor.ready();
     const board = this.executor.board;
+    if (parentTaskId) {
+      const parent = this.subagentTask(parentTaskId, { kind: 'owner' });
+      if (parent.botId !== delegationInfo.tokenCtx.originBotId || parent.id === id) fail('DELEGATION_PARENT_MISMATCH', '父任务归属无效。');
+    }
     // The request handle is scoped to the owner, even when a retry changes the target.
-    const requestDigest = digest({
-      bot: bot.trim(),
-      text,
-      parentThreadId: parentThreadId || null,
-      ...(delegationInfo.studioThreadId ? { studioThreadId: delegationInfo.studioThreadId } : {}),
-    });
+    const request = { bot: bot.trim(), text, parentThreadId: parentThreadId || null,
+      ...(delegationInfo.studioThreadId ? { studioThreadId: delegationInfo.studioThreadId } : {}) };
+    const requestDigest = digest(parentTaskId ? { ...request, parentTaskId } : request);
     const existing = () => {
       const task = board.get(id);
       if (!task) return null;
       const accepted = task.acceptedCommand;
-      if (accepted?.ownerNamespace !== SUBAGENT_NAMESPACE || accepted.requestDigest !== requestDigest) {
+      // Older receipts bound the request to its thread and guard chain but did
+      // not record a business parent. Replay the original receipt without
+      // retroactively attributing it to one of several jobs owned by that Bot.
+      const legacyReplay = parentTaskId && !task.parentTaskId &&
+        (!task.parentRunId || task.parentRunId === parentTaskId) &&
+        accepted?.requestDigest === digest(request) &&
+        digest(accepted.delegationChain?.slice(0, -1) || []) === digest(delegationInfo.baseChain);
+      if (accepted?.ownerNamespace !== SUBAGENT_NAMESPACE || (accepted.requestDigest !== requestDigest && !legacyReplay)) {
         fail('TASK_REQUEST_CONFLICT', '此请求 ID 已对应其他派单，请使用原参数查询。');
       }
       const receipt = board.findAccepted(accepted);
@@ -615,6 +626,7 @@ class CliBridge {
     this.beforeMutation();
     if (this.runningCount() >= this.maxConcurrent) fail('CLI_BUSY', '本机派单正在执行，请稍后查询或提交。');
     const current = this.requireBot(live.id);
+    const delegator = this.getState().bots?.find(entry => entry.id === delegationInfo.tokenCtx?.originBotId);
     const verifiedParent = subagentParent(delegationInfo.parent?.threadId);
     const conversationId = (verifiedParent && verifiedParent.provider === 'codex' && verifiedParent.nativeThreadId === parentThreadId)
       ? verifiedParent.threadId
@@ -632,6 +644,8 @@ class CliBridge {
       taskInput: {
         id, botId: current.id, botName: current.name || current.id, title: text,
         instruction: text, prompt: text, requestId,
+        ...(parentTaskId ? { parentTaskId } : {}),
+        ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || delegator.id } : {}),
         delegationChain: nextChain,
         delegationDepth: nextChain.length,
         ...(delegationInfo.rootId ? { rootId: delegationInfo.rootId } : {}),
@@ -687,6 +701,37 @@ class CliBridge {
       const { result, ...receipt } = this.subagentSnapshot(this.subagentTask(task.id, { kind: 'owner' }));
       return { ...receipt, title: task.title, hasResult: Boolean(result) };
     });
+  }
+
+  // Unlike the recent activity strip, a task tree must retain every accepted ID.
+  subagentLineage(threadIds) {
+    const keys = normalizeQueryIds(threadIds);
+    if (!keys.length) return [];
+    return (this.executor?.board?.list() || []).filter(task => taskMatchesThreadIds(task, keys)).map(task => {
+      const row = this.subagentTask(task.id, { kind: 'owner' });
+      const chain = row.acceptedCommand.delegationChain || row.delegationChain || [];
+      const parentTaskId = SUBAGENT_ID.test(row.parentTaskId || '') ? row.parentTaskId : null;
+      return { id: row.id, botId: row.botId, botName: row.botName, title: row.title,
+        status: row.resultPending ? 'unknown' : SUBAGENT_STATUS[row.status] || row.status,
+        studioThreadId: row.studioThreadId || row.acceptedCommand.studioThreadId || null,
+        conversationId: row.conversationId || null, parentNativeThreadId: row.parentNativeThreadId || null,
+        parentTaskId, unresolvedParent: !parentTaskId && chain.at(-2)?.kind === 'bot' };
+    });
+  }
+
+  agentDelegationSummary(task) {
+    const receiptRef = row => ({ id: row.id, botName: row.botName, status: row.resultPending ? 'unknown' : SUBAGENT_STATUS[row.status] || row.status });
+    const receipts = this.executor.board;
+    const getReceipt = id => receipts.get(id)?.acceptedCommand?.ownerNamespace === SUBAGENT_NAMESPACE
+      ? this.subagentTask(id, { kind: 'owner' }) : null;
+    const parentTask = task.parentTaskId && getReceipt(task.parentTaskId);
+    const thread = subagentParent(task.studioThreadId || task.conversationId, task);
+    const chain = task.acceptedCommand?.delegationChain || [];
+    const parent = parentTask ? receiptRef(parentTask) : (!task.parentTaskId && chain.at(-2)?.kind !== 'bot' && thread
+      ? { id: thread.threadId, botName: task.delegatorBotName || (thread.provider === 'codex' ? 'Codex' : '上级会话') } : null);
+    const directChildren = receipts.list().filter(row => row.parentTaskId === task.id)
+      .map(row => getReceipt(row.id)).filter(Boolean).map(receiptRef);
+    return agentDelegationText({ current: task, parent, directChildren });
   }
 
   subagentChild(threadIdOrQuery, taskId) {
@@ -811,7 +856,8 @@ class CliBridge {
         };
         return runWithDelegationContext(delegationContext, () =>
           executor.execute({ id: task.id, botId: task.botId, messages: [{ role: 'user', text: task.prompt }],
-            signal, origin: { channel: 'cli' }, guard, delegationContext })
+            signal, origin: { channel: 'cli' }, guard, delegationContext,
+            getDelegationSummary: () => owner.agentDelegationSummary(task) })
         );
       }
     });

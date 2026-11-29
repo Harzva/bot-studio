@@ -12,6 +12,7 @@ const { readProjectGoalEvidence, sameProjectGoalEvidence } = require('./project-
 const { CodexHistoryService } = require('./codex-history-service');
 const { readVaultHistoryProjection, searchVaultHistoryProjection } = require('./vault-history-projection');
 const { publicTask } = require('./tasks');
+const taskRelations = require('./task-delegation-tree');
 const { readProjectTaskRecovery, recoverProjectTask, assertProjectTaskRetrySource } = require('./project-task-recovery');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, projectAgentSessionThreadId, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
@@ -1006,6 +1007,12 @@ class UnifiedWorkspaceService {
       }
       return base;
     }
+    // A delegated Bot's task thread hosts the same hop. Keep both identities so
+    // the cycle guard still detects Bot re-entry and same-adapter worktree reuse.
+    if (tail.kind === 'bot' && thread.kind === 'task' && thread.primaryTaskId &&
+        thread.botRef?.id === this.botReference(spaceId, tail.id).id) {
+      return Object.freeze([...base.slice(0, -1), normalizeDelegationNode({ ...currentNode, botId: tail.id })]);
+    }
     return Object.freeze([...base, currentNode]);
   }
   resolveDelegationChainByNativeThreadId(nativeThreadId, { spaceId = 'personal' } = {}) {
@@ -1043,6 +1050,10 @@ class UnifiedWorkspaceService {
       cwd: tailCwd,
       parentThreadRef: { kind: 'thread', id: thread.id, spaceId, nativeThreadId },
     };
+  }
+  readTaskDelegation(input) {
+    if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
+    return taskRelations.readTaskDelegation(this, input);
   }
   async readSessionSubagents(input) {
     if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
@@ -4648,8 +4659,15 @@ class UnifiedWorkspaceService {
           }
         } catch (_) {}
       }
+      // Lineage is optional context. A missing historical anchor or offline
+      // receipt store must not prevent an otherwise authorized conversation.
+      let delegationSummary = '';
+      try {
+        delegationSummary = taskRelations.agentDelegationText(taskRelations.workspaceProjection(this, spaceId,
+          { threadId: thread.id, agent: true }));
+      } catch (_) {}
       const assembleForRun = (visibleMessages, contextOptions) => assembleManifest({
-        spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge, livingBrief: livingBriefPayload
+        spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge, livingBrief: livingBriefPayload, delegationSummary
       });
       // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
       // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。

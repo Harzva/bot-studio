@@ -3126,3 +3126,80 @@ test('R2 Iter 3 Blocking: agent:pi (transport=cli) is NEVER exempted from (adapt
   const hop3Runs = f.service.repository.listEntities({ spaceId: 'personal', type: 'Run' }).filter(r => r.threadId === hop3.id);
   completed(await f.settle(hop3Runs[0].id));
 });
+
+test('delegated Bot task navigation counts immediate and indirect tasks and supplies one-hop executor context', async t => {
+  const f = await fixture(t);
+  for (const id of ['b3', 'b4', 'b5', 'b6']) f.snapshot.bots.push({ ...f.snapshot.bots[0], id, name: 'Worker ' + id });
+  f.state();
+  const root = f.command('createTask', 'root-task', { ownerBotRef: f.bot(), goal: 'Parent' }).entity;
+  const assign = (key, task, botId) => f.command('delegateTask', key, { taskId: task.id, assigneeBotRef: f.bot(botId), goal: key });
+  const mid = assign('mid', root, 'b2');
+  const sibling = assign('sibling', root, 'b3');
+  assign('third', root, 'b4');
+  const read = (task, options) => f.service.readTaskDelegation({ ...scope, taskId: task.id, ...options });
+  const direct = await read(root);
+  assert.equal(direct.directCount, 3);
+  assert.equal(direct.descendantCount, 3);
+  assert.equal(Object.hasOwn(direct, 'tree'), false);
+
+  const leaf = assign('leaf', mid.entity, 'b5');
+  const other = assign('second-leaf', mid.entity, 'b6');
+  assert.equal(assign('leaf', mid.entity, 'b5').duplicate, true);
+  assert.equal(leaf.entity.delegationChain.length, 3);
+  const hostNode = leaf.entity.delegationChain[1];
+  assert.equal(hostNode.id, mid.thread.id);
+  assert.equal(hostNode.botId, 'b2');
+  assert.throws(() => assign('reenter-host', mid.entity, 'b2'), code('DELEGATION_CYCLE_FORBIDDEN'));
+  assert.throws(() => assign('reenter-root', mid.entity, 'b1'), code('DELEGATION_CYCLE_FORBIDDEN'));
+  assert.throws(() => assign('over-depth', leaf.entity, 'b3'), code('DELEGATION_DEPTH_EXCEEDED'));
+  const withLeaves = await read(root);
+  assert.equal(withLeaves.directCount, 3);
+  assert.equal(withLeaves.descendantCount, 5);
+  const branch = await f.service.readTaskDelegation({ ...scope, threadId: mid.thread.id });
+  assert.equal(branch.current.id, mid.entity.id);
+  assert.equal(branch.parent.id, root.id);
+  assert.deepEqual(new Set(branch.directChildren.map(node => node.id)), new Set([leaf.entity.id, other.entity.id]));
+  const fromLeaf = await read(leaf.entity, { tree: true });
+  assert.equal(fromLeaf.parent.id, mid.entity.id);
+  assert.equal(fromLeaf.root.id, root.id);
+  assert.equal(fromLeaf.tree.length, 6);
+  assert.equal(fromLeaf.tree.find(node => node.id === other.entity.id).parentId, mid.entity.id);
+
+  completed(await f.execute(mid.thread, 'mid-execute'));
+  const relation = f.calls[0].messages.find(message => message.role === 'system' && message.content.includes('"delegatedBy"'));
+  assert.ok(relation);
+  const metadata = JSON.parse(relation.content.slice(relation.content.indexOf('{')));
+  assert.equal(metadata.delegatedBy.taskId, root.id);
+  assert.equal(metadata.delegatedBy.botName, 'Worker A');
+  assert.deepEqual(new Set(metadata.delegatedTo.map(node => node.taskId)), new Set([leaf.entity.id, other.entity.id]));
+  assert.ok(!relation.content.includes(sibling.entity.id));
+
+  const requested = deferred(), resume = deferred();
+  const execute = f.service.execute;
+  f.service.execute = async input => {
+    input.onDispatch();
+    input.onApproval({ phase: 'pending', approvalId: 'approval-leaf' });
+    requested.resolve();
+    await resume.promise;
+    input.onApproval({ phase: 'resolved', approvalId: 'approval-leaf', decision: 'allowed' });
+    return { text: 'Approved', transport: 'cli', sessionId: null, sessionMode: 'oneshot' };
+  };
+  const started = f.command('sendThread', 'approval-run', { threadId: leaf.thread.id, text: 'Confirm' });
+  try {
+    await requested.promise;
+    const awaiting = await read(root);
+    assert.deepEqual(awaiting.pending.map(p => p.id), [leaf.entity.id]);
+    assert.deepEqual(awaiting.pending[0].target, { type: 'Run', id: started.runId, approvalId: 'approval-leaf' });
+    assert.equal((await read(sibling.entity)).pending.length, 0);
+  } finally {
+    resume.resolve();
+    await f.settle(started.runId);
+    f.service.execute = execute;
+  }
+  assert.deepEqual((await read(root)).pending, []);
+
+  const plain = f.thread('unrelated-conversation');
+  f.service.codexSubagents = { lineage() { throw new Error('optional receipt board offline'); } };
+  completed(await f.execute(plain, 'unrelated-turn'));
+  assert.ok(!f.calls.at(-1).messages.some(message => message.content.includes('"delegatedBy"')));
+});

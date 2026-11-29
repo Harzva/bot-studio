@@ -6607,6 +6607,7 @@ async function getUnifiedWorkspaceService() {
         ? { agentMcpChecker: ({ descriptor }) => agents.agentMcpStrategy(descriptor?.spec, descriptor?.transport) !== 'none' }
         : {}),
       codexSubagents: { list: threadId => cliBridgeHost().subagentChildren(threadId),
+        lineage: threadIds => cliBridgeHost().subagentLineage(threadIds),
         task: (threadId, taskId) => cliBridgeHost().subagentChild(threadId, taskId),
         cancel: taskId => cliBridgeHost().cancel(taskId, { kind: 'owner' }) },
       botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,
@@ -15926,6 +15927,7 @@ function registerIpc() {
     assertExecutionOpen();
     return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
   }));
+  handle('unified-workspace:delegation', (_event, input) => unifiedReply(input, service => service.readTaskDelegation(input)));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:project-task-recovery', (_event, input) => unifiedReply(input, service => {
     const { ref } = input;
