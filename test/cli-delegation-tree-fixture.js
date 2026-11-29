@@ -46,7 +46,9 @@ async function createCliTreeFixture(profile) {
   new Store(profile).save(state);
   const registry = new DelegationRegistry();
   const requestSecrets = new Map();
+  const executionErrors = new Map();
   let beforeProvider = async () => {};
+  let lastExecution = Promise.resolve();
   const bridge = new CliBridge({
     home: profile, config, getState: () => state, availabilityForBot: () => '',
     delegationRegistry: registry, maxConcurrent: 16, appVersion: () => 'fixture',
@@ -57,7 +59,13 @@ async function createCliTreeFixture(profile) {
       assert.equal(execution.parentRunId, options.id);
       requestSecrets.set(options.id, registry.issueToken(execution));
       await beforeProvider(options, requestSecrets.get(options.id));
-      return execute();
+      // Record nested dispatches immediately, then run one real DSH process at a time.
+      // The scenario checks task identities and model inputs independent of scheduling.
+      const executionResult = lastExecution.then(execute);
+      lastExecution = executionResult.catch(error => {
+        executionErrors.set(options.id, { code: error.code, message: error.message });
+      });
+      return executionResult;
     }
   });
   const service = new UnifiedWorkspaceService({
@@ -91,9 +99,11 @@ async function createCliTreeFixture(profile) {
     async function terminal(task) {
       const deadline = Date.now() + 180_000;
       while (Date.now() < deadline && ['queued', 'running'].includes(bridge.task(task.id).status)) {
-        await delay(25);
+        await delay(100);
       }
-      assert.equal(bridge.task(task.id).status, 'completed', JSON.stringify(bridge.task(task.id)));
+      assert.equal(bridge.task(task.id).status, 'completed', JSON.stringify({
+        task: bridge.task(task.id), executionError: executionErrors.get(task.id), providerCalls: modelCalls.length
+      }));
       return task;
     }
     async function submit(bot, title, owner, requestId = randomUUID(), waitForCompletion = true) {
