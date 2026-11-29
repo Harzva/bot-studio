@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const {parseArgs}=require('node:util');
 const {createTeamLocalBots}=require('../src/team-local-bots');
-const HELP=`OpenBot company space CLI
+const HELP=`Bot Studio company space CLI
   team space ACTION --url https://team.example --team-id TEAM
     [--local-dir /private/local-bots] [--input-file /path/input.json]
 
@@ -13,7 +13,7 @@ Shared: listTemplates, getTemplate, previewResources, repositoryStatus,
 Admin: listBotDevices, requestBotRead, getBotRead
 Local device: serve (keep this process online for administrator reads)
 
-Set OPENBOT_TEAM_SESSION_TOKEN to an existing verified login token.
+Set BOTSTUDIO_TEAM_SESSION_TOKEN or OPENBOT_TEAM_SESSION_TOKEN to an existing verified login token.
 Private actions require --local-dir and never send private Bots to the server.
 Publish requires an explicit fields snapshot; template use pins a version.
 Tool permissions are disclosed metadata; executable capabilities are currently [].
@@ -22,7 +22,7 @@ const LOCAL=new Set(['catalog','listBots','getBot','createBot','updateBot','gran
 function requester(url,token,signal){
   const endpoint=new URL(url);
   if(endpoint.username||endpoint.password||endpoint.pathname!=='/'||endpoint.search||endpoint.hash||!['https:','http:'].includes(endpoint.protocol)||endpoint.protocol==='http:'&&!/^http:\/\/(?:127\.0\.0\.1|\[::1\])(?::\d+)?\/?$/.test(url))throw Error('HTTPS required (numeric loopback HTTP allowed)');
-  if(typeof token!=='string'||!/^\S{1,8192}$/.test(token))throw Error('OPENBOT_TEAM_SESSION_TOKEN is required');
+  if(typeof token!=='string'||!/^\S{1,8192}$/.test(token))throw Error('BOTSTUDIO_TEAM_SESSION_TOKEN or OPENBOT_TEAM_SESSION_TOKEN is required');
   return async (action,input)=>{
     if(!['state','teamResources'].includes(action))throw Error('Invalid action');
     const body=JSON.stringify(input);if(Buffer.byteLength(body)>65536)throw Error('Input too large');
@@ -41,7 +41,7 @@ async function main(argv){
     if(positionals.length!==1||!values.url||!values['team-id'])throw Error('Use --url and --team-id');
     const action=positionals[0];let input={};
     if(values['input-file']){const file=values['input-file'];if(fs.statSync(file).size>65536)throw Error('Input too large');input=JSON.parse(fs.readFileSync(file,'utf8'));}
-    const request=requester(values.url,process.env.OPENBOT_TEAM_SESSION_TOKEN,controller.signal);let result;
+    const request=requester(values.url,process.env.BOTSTUDIO_TEAM_SESSION_TOKEN||process.env.OPENBOT_TEAM_SESSION_TOKEN,controller.signal);let result;
     if(LOCAL.has(action)||action==='serve'){
       if(!path.isAbsolute(values['local-dir']||''))throw Error('Private actions require explicit absolute --local-dir');
       local=createTeamLocalBots({dir:values['local-dir'],request});

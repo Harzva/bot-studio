@@ -226,7 +226,7 @@ function resolveAutoApiTarget(runtime, bot, effective, tempPart) {
 
 class ExternalExecutor {
   constructor(options = {}) {
-    if (!options.runtime || !options.runtime.home) fail('缺少 OpenBot 运行时', 'EXTERNAL_RUNTIME_REQUIRED');
+    if (!options.runtime || !options.runtime.home) fail('缺少 Bot Studio 运行时', 'EXTERNAL_RUNTIME_REQUIRED');
     this.runtime = options.runtime;
     this.llm = options.llm || modelClient;
     this.runAgentTools = createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
@@ -550,7 +550,7 @@ class ExternalExecutor {
       assembled.messages.push(...rawMessages.map(message => ({
         role: message.role === 'bot' ? 'assistant' : 'user', content: message.text })));
       const instructions = toolsEnabled
-        ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
+        ? '你是外部入口接入的 Bot Studio 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
           + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'
           + (run.allowBrowserDelegation ? '需要网页时可向已开启工具的 API Bot 委派 mode:browser，派单和各次屏幕动作均等待实际审批。' : '本入口没有浏览器委派权限。')
           + '如已获应用授权，可查看 app_connections_list 并用 app_connection_call 执行允许的只读操作；不能创建连接、扩大授权或取得凭据。'

@@ -63,13 +63,13 @@ function log(line) {
 }
 
 function homeDir(args) {
-  return path.resolve(args.home || process.env.OPENBOT_HOME || path.join(os.homedir(), '.openbot'));
+  return path.resolve(args.home || process.env.BOTSTUDIO_HOME || process.env.OPENBOT_HOME || path.join(os.homedir(), '.openbot'));
 }
 
 function banner(urls, token, runtime) {
   const lines = [
     '',
-    '  OpenBot Node ' + (APP_VERSION || '') + '  ·  ' + runtime.name,
+    '  Bot Studio Node ' + (APP_VERSION || '') + '  ·  ' + runtime.name,
     '  ' + '─'.repeat(46),
     '  数据目录  ' + runtime.home,
     '  机器人    ' + runtime.state.bots.length + ' 个',
@@ -85,9 +85,9 @@ function banner(urls, token, runtime) {
 
 async function cmdServe(args) {
   const home = homeDir(args);
-  const port = Number(args.port || process.env.OPENBOT_NODE_PORT || DEFAULT_PORT);
+  const port = Number(args.port || process.env.BOTSTUDIO_NODE_PORT || process.env.OPENBOT_NODE_PORT || DEFAULT_PORT);
   // 默认只听本机；Tailscale 场景显式传 --host 0.0.0.0
-  const host = String(args.host || process.env.OPENBOT_NODE_HOST || DEFAULT_HOST);
+  const host = String(args.host || process.env.BOTSTUDIO_NODE_HOST || process.env.OPENBOT_NODE_HOST || DEFAULT_HOST);
   const lock = await acquireNodeInstanceLock(home);
   const lifecycle = cliLifecycle(lock, args['with-desktop'] === true || args['with-cua'] === true ? 30000 : 5000);
   try {
@@ -96,12 +96,12 @@ async function cmdServe(args) {
       log,
       startChannels: args.channels !== false,
       device: args.device || os.hostname(),
-      keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || '',
+      keysPassphrase: process.env.BOTSTUDIO_KEYS_PASSPHRASE || process.env.OPENBOT_KEYS_PASSPHRASE || '',
       integrations: args['with-integrations'] === true,
       execution: args['with-browser'] === true || args['with-desktop'] === true || args['with-cua'] === true ? {
         ...(args['with-cua'] === true ? { cuaConfigPath: String(args['cua-config'] || ''), browserEnabled: args['with-browser'] === true } : {}),
-        executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true,
-        ...(args['with-desktop'] === true ? { desktopConfigPath: String(args['desktop-config'] || process.env.OPENBOT_DESKTOP_CONFIG || '') } : {}) } : false
+        executablePath: String(args.browser || process.env.BOTSTUDIO_BROWSER_EXECUTABLE || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true,
+        ...(args['with-desktop'] === true ? { desktopConfigPath: String(args['desktop-config'] || process.env.BOTSTUDIO_DESKTOP_CONFIG || process.env.OPENBOT_DESKTOP_CONFIG || '') } : {}) } : false
     });
     const started = runtime.start();
     let node = lifecycle.node = createNodeServer({ runtime, log, token: runtime.token, appVersion: APP_VERSION });
@@ -261,7 +261,7 @@ async function cmdMetaProfile(args, importing) {
       const profile = metaProfile.exportProfile(state, config.data, { appVersion: APP_VERSION, platform: process.platform, arch: process.arch,
         defaultHarness: require('../src/agent-driver').describeAgentDriver().id,
         device: String(args.device || os.hostname()).slice(0, 40), defaultProvider: { baseUrl: effective.baseUrl, model: config.view().model } });
-      const out = path.resolve(String(args.out || ('OpenBot-Meta-Profile-' + Date.now() + '.json')));
+      const out = path.resolve(String(args.out || ('BotStudio-Meta-Profile-' + Date.now() + '.json')));
       const destination = resolveExportDestination(out);
       if (destination === lock.home || destination.startsWith(lock.home + path.sep)) throw new Error('请将 Meta Profile 导出到 home 目录以外的新文件。');
       fs.writeFileSync(out, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
@@ -296,7 +296,7 @@ async function main() {
       '  --help, -h     显示帮助，不启动节点',
       '  --version, -v  显示软件版本，不启动节点',
       '',
-      '环境变量：OPENBOT_HOME、OPENBOT_NODE_PORT、OPENBOT_NODE_HOST、OPENBOT_KEYS_PASSPHRASE、OPENBOT_BROWSER_EXECUTABLE',
+      '环境变量：BOTSTUDIO_HOME/OPENBOT_HOME、BOTSTUDIO_NODE_PORT/OPENBOT_NODE_PORT、BOTSTUDIO_NODE_HOST/OPENBOT_NODE_HOST、BOTSTUDIO_KEYS_PASSPHRASE/OPENBOT_KEYS_PASSPHRASE、BOTSTUDIO_BROWSER_EXECUTABLE/OPENBOT_BROWSER_EXECUTABLE',
       ''
     ].join('\n'));
     return;

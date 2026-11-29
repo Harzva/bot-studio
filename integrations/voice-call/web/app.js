@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const messages = { INVITE_EXPIRED:'通话链接已使用或过期，请重新生成。', LINE_BUSY:'已有一通通话，请稍后再试。', CALL_EXPIRED:'通话已结束或到期，请重新生成链接。', TURN_BUSY:'上一个回答尚未结束。', SERVICE_ERROR:'OpenBot 暂时不可用，请在本机检查服务。', CALL_TURN_LIMIT:'本次通话已达60轮，请重新连接。' };
+const messages = { INVITE_EXPIRED:'通话链接已使用或过期，请重新生成。', LINE_BUSY:'已有一通通话，请稍后再试。', CALL_EXPIRED:'通话已结束或到期，请重新生成链接。', TURN_BUSY:'上一个回答尚未结束。', SERVICE_ERROR:'Bot Studio 暂时不可用，请在本机检查服务。', CALL_TURN_LIMIT:'本次通话已达60轮，请重新连接。' };
 let invitation = location.hash.slice(1), token = '', recognition, state = 'idle', epoch = 0;
 let expiresAt = 0, finalText = '', finalTimer, restartTimer, noStarts = 0, paused = false;
 // Keep the invitation fragment until explicit connection so a Feishu webview
@@ -9,7 +9,7 @@ function status(text, error = false) { $('status').textContent = text; $('status
 function controls(active) { $('join').hidden = active; for (const id of ['mute','interrupt','hangup']) $(id).hidden = !active; }
 async function api(route, body) {
   const res = await fetch('/voice/api/' + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(body === undefined ? {} : { 'Content-Type':'application/json' }), ...(token ? { Authorization:'Bearer ' + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-  const data = await res.json(); if (!res.ok) throw Object.assign(Error(messages[data.error] || '连接失败，请检查 OpenBot 和网络。'), { code:data.error }); return data;
+  const data = await res.json(); if (!res.ok) throw Object.assign(Error(messages[data.error] || '连接失败，请检查 Bot Studio 和网络。'), { code:data.error }); return data;
 }
 function add(who, text) { const row = document.createElement('article'), name = document.createElement('strong'), content = document.createElement('p'); name.textContent = who; content.textContent = text; row.append(name, content); $('transcript').append(row); row.scrollIntoView({ block:'nearest', behavior:'smooth' }); }
 function stopAudio() { clearTimeout(finalTimer); clearTimeout(restartTimer); finalText = ''; $('interim').textContent = ''; if (recognition) { const old = recognition; recognition = null; old.onend = old.onresult = old.onerror = old.onstart = null; try { old.abort(); } catch {} } window.speechSynthesis?.cancel(); }

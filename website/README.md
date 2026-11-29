@@ -1,4 +1,4 @@
-# OpenBot 产品站与开发者文档
+# Bot Studio 产品站与开发者文档
 
 单一 `website/` 源码，使用 VitePress 1.6.4。网站0.1.15复用既有产品站，并将可操作的界面预览更新为本树0.12.0组合候选；公开下载与能力文档范围单独记录。预览只包含合成资料，不连接模型或执行任务，不能作为同版安装包已经发布的证明。应用版本、公开安装包、云部署与手机原型分别验收，不由网站版本推导。
 
@@ -70,4 +70,4 @@ OPENBOT_DOCS_BASE=/openbot/ npm run check:artifact --prefix website
 
 ## 参考与许可
 
-阅读结构参考[DeepSeek API文档](https://api-docs.deepseek.com/)，采用VitePress默认文档主题，保留OpenBot自有标志与品牌变量；未复制上游品牌资产。框架和文档依赖许可随静态产物的 `THIRD_PARTY_NOTICES.txt`提供，OpenBot自有内容按仓库MIT许可。
+阅读结构参考[DeepSeek API文档](https://api-docs.deepseek.com/)，采用VitePress默认文档主题，保留Bot Studio自有标志与品牌变量；未复制上游品牌资产。框架和文档依赖许可随静态产物的 `THIRD_PARTY_NOTICES.txt`提供，Bot Studio自有内容按仓库MIT许可。

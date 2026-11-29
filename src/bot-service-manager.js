@@ -630,7 +630,7 @@ class BotServiceManager {
     if (this.gateway) return this.gateway;
     privateDirectory(this.home); const runtimeHome = path.join(this.home, 'runtime'); privateDirectory(runtimeHome);
     const owner = this;
-    const runtime = { home: runtimeHome, config: this.config, name: 'OpenBot desktop service',
+    const runtime = { home: runtimeHome, config: this.config, name: 'Bot Studio desktop service',
       // Text-only facade: even publishing the primary Bot cannot expose tools,
       // other Bot identities, desktop memory, attachments or workspace agents.
       get state() {
@@ -645,7 +645,7 @@ class BotServiceManager {
       },
       store: { save() { fail('EXTERNAL_WRITE_DENIED', '外部服务不允许写入桌面配置。'); } },
       contextOptions(bot) { return { directory: { bots: [bot], primaryBotId: null, hosts: [] },
-        runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'OpenBot desktop service' } }; }
+        runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'Bot Studio desktop service' } }; }
     };
     const executor = new ExternalExecutor({ runtime });
     const execute = executor.execute.bind(executor);

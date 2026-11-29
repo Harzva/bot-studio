@@ -56,7 +56,7 @@ test('all three sources freeze distinct native target; stop waits for finalizati
   for (const source of ['app', 'application', 'screen']) {
     const { backend, state, outputDir } = await fixture(t);
     const session = await backend.start({ source, targetId: source === 'application' ? 'opaque' : undefined, outputDir });
-    assert.equal(session.targetName, source === 'application' ? 'Safari' : source === 'app' ? 'OpenBot' : '当前屏幕');
+    assert.equal(session.targetName, source === 'application' ? 'Safari' : source === 'app' ? 'Bot Studio' : '当前屏幕');
     assert.equal(state.request.windowId, source === 'app' ? 123 : source === 'application' ? 99 : undefined);
     assert.equal(state.request.displayId, source === 'screen' ? 7 : undefined);
     if (source === 'application') assert.equal(state.request.launchDate, 1234.5);

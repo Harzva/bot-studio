@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-superterminal",
   "version": "0.2.3",
-  "description": "Independently versioned terminal commands for OpenBot desktop Host API v1",
+  "description": "Independently versioned terminal commands for Bot Studio desktop Host API v1",
   "license": "MIT",
   "main": "./worker.cjs",
   "files": [

@@ -174,13 +174,13 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     return Object.keys(headers).length ? [{ headers }] : [];
   };
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
-    '通过本机 OpenBot CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
+    '通过本机 Bot Studio CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
     + '先 openbot_bots 确认可用 Bot（建议传入 bot、query、onlyDispatchable=true 或 compact=true 避免目录过长被截断）；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
   server.registerResource(
     'openbot-bot-directory',
     BOT_DIRECTORY_URI,
     {
-      title: 'OpenBot Bot 能力目录',
+      title: 'Bot Studio Bot 能力目录',
       description: '交互式桌面 Bot 与技能能力目录卡片（支持搜索、可派单过滤与刷新）。',
       mimeType: MCP_APP_MIME_TYPE,
     },
@@ -197,7 +197,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     'openbot-task-status',
     TASK_STATUS_URI,
     {
-      title: 'OpenBot 子任务状态卡片',
+      title: 'Bot Studio 子任务状态卡片',
       description: '交互式子任务进度、耗时、Token 用量与结果预览卡片（支持刷新与取消）。',
       mimeType: MCP_APP_MIME_TYPE,
     },
@@ -211,8 +211,8 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     })
   );
   server.registerTool('openbot_bots', {
-    title: 'OpenBot Bot 列表',
-    description: '列出本机 OpenBot 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。支持可选筛选/压缩参数（bot、query、onlyDispatchable、compact、limit）以避免返回体积过大被截断；派发前先用它确认最匹配领域的目标 Bot。',
+    title: 'Bot Studio Bot 列表',
+    description: '列出本机 Bot Studio 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。支持可选筛选/压缩参数（bot、query、onlyDispatchable、compact、limit）以避免返回体积过大被截断；派发前先用它确认最匹配领域的目标 Bot。',
     inputSchema: z.object({
       bot: z.string().trim().min(1).max(120).optional().describe('按 Bot 名称或 ID 精确筛选（不区分大小写）'),
       query: z.string().trim().min(1).max(200).optional().describe('按名称、职责摘要、模型或已启用技能关键词筛选（空格分隔多词须同时命中）'),
@@ -227,10 +227,10 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     return textPayload(filterBotsPayload(bots, args), { structured: true });
   });
   server.registerTool('openbot_dispatch', {
-    title: 'OpenBot 派发任务',
+    title: 'Bot Studio 派发任务',
     description: '把一条文字任务派发给指定 Bot。指定 requestId 立即返回受理回执，用 openbot_task 查原 ID；省略 requestId 沿用旧等待方式。',
     inputSchema: z.object({
-      bot: z.string().min(1).describe('Bot 名称或 ID（须已存在于 OpenBot）'),
+      bot: z.string().min(1).describe('Bot 名称或 ID（须已存在于 Bot Studio）'),
       text: z.string().min(1).max(20000).describe('任务内容'),
       waitSeconds: z.number().int().positive().max(3600).optional().describe('等待终态的秒数，默认 600'),
       requestId: uuidV4Schema('异步派单时生成并保留此 UUID，重复提交须沿用原参数').optional(),
@@ -254,7 +254,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     return textPayload({ task: final }, { structured: true });
   });
   server.registerTool('openbot_task', {
-    title: 'OpenBot 查询任务',
+    title: 'Bot Studio 查询任务',
     description: '按原任务 ID 或原请求 ID 查询状态和结果（只读）。',
     inputSchema: z.object({
       id: z.string().min(1).optional().describe('任务 ID（clitask_…）'),
@@ -269,7 +269,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     return textPayload({ task }, { structured: true });
   });
   server.registerTool('openbot_cancel', {
-    title: 'OpenBot 取消任务',
+    title: 'Bot Studio 取消任务',
     description: '请求取消一个仍在执行的任务（请求-确认；晚到结果按 unknown 处理，不回滚副作用）。',
     inputSchema: z.object({ id: z.string().min(1).describe('任务 ID（clitask_…）') }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -357,12 +357,12 @@ function createDshWorkbenchMcpServer(client) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
-    process.stdout.write(`OpenBot CLI 桥 MCP server（stdio）。
+    process.stdout.write(`Bot Studio CLI 桥 MCP server（stdio）。
 
 MCP 客户端配置示例（Kimi/codex/ZCode 等通用）：
   {"command": "${process.execPath}", "args": ["${require('node:path').resolve(__dirname, '..', 'bin', 'openbot-mcp')}"]}
 
-环境变量 OPENBOT_USER_DATA 可覆盖 OpenBot 数据目录（默认 ~/Library/Application Support/openbot）。
+环境变量 OPENBOT_USER_DATA 可覆盖 Bot Studio 数据目录（默认 ~/Library/Application Support/openbot）。
 默认工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel / openbot_knowledge_search / openbot_knowledge_read。
 工作台模式：--dsh2agent 提供 dsh_workbench_list / dsh_workbench_invoke / dsh_workbench_status。\n`);
     process.exit(0);

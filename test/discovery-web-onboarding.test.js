@@ -1053,7 +1053,7 @@ test('blank vault surfaces discovered external BOT sources in KPI row and BOT vi
     sources: [
       {
         id: 'openbot',
-        name: 'OpenBot',
+        name: 'Bot Studio',
         status: 'available',
         candidateCount: 3,
         importedCount: 0,
@@ -1061,23 +1061,23 @@ test('blank vault surfaces discovered external BOT sources in KPI row and BOT vi
         root: '/Users/secret/Library/Application Support/OpenBot',
         files: ['/Users/secret/Library/Application Support/OpenBot/bots.json'],
         vaults: [
-          { id: 'main', name: 'OpenBot 主资料库', count: 2 },
+          { id: 'main', name: 'Bot Studio 主资料库', count: 2 },
           { id: 'ops', name: '资料库 · 工程运维', count: 1 }
         ],
         candidates: [
           {
-            id: 'ob-1', name: 'botstudio', sourceId: 'openbot', sourceName: 'OpenBot',
-            vaultName: 'OpenBot 主资料库', avatar: 'pal-watermelon', executorId: 'codex',
+            id: 'ob-1', name: 'botstudio', sourceId: 'openbot', sourceName: 'Bot Studio',
+            vaultName: 'Bot Studio 主资料库', avatar: 'pal-watermelon', executorId: 'codex',
             model: 'gpt-5.4', skillCount: 3, description: '负责工程发现与总控台开发', imported: false,
             apiKey: 'sk-ant-secret-must-strip', root: '/Users/secret/openbot/main'
           },
           {
-            id: 'ob-2', name: 'paper-helper', sourceId: 'openbot', sourceName: 'OpenBot',
-            vaultName: 'OpenBot 主资料库', avatar: 'studio-kb', executorId: 'claude',
+            id: 'ob-2', name: 'paper-helper', sourceId: 'openbot', sourceName: 'Bot Studio',
+            vaultName: 'Bot Studio 主资料库', avatar: 'studio-kb', executorId: 'claude',
             model: 'claude-sonnet', skillCount: 2, description: '文献与知识库整理 /Users/secret/private/notes', imported: true
           },
           {
-            id: 'ob-3', name: 'ops-watcher', sourceId: 'openbot', sourceName: 'OpenBot',
+            id: 'ob-3', name: 'ops-watcher', sourceId: 'openbot', sourceName: 'Bot Studio',
             vaultName: '资料库 · 工程运维', avatar: 'pal-peach', executorId: 'codex',
             model: 'gpt-5-mini', skillCount: 1, description: 'CI 与部署巡检', imported: false
           }
@@ -1148,10 +1148,10 @@ test('blank vault surfaces discovered external BOT sources in KPI row and BOT vi
   assert.equal(await page.locator('#bot-directory .agent-rail-item[data-bot-key="source:grokbot"]').count(), 1);
   assert.equal(await page.locator('#bot-directory .agent-rail-item[data-bot-key="source:teambot"]').count(), 0);
 
-  // 3. OpenBot source detail: KPIs, Vault filter, candidate search, zero broken images
+  // 3. Bot Studio source detail: KPIs, Vault filter, candidate search, zero broken images
   await page.locator('#bot-directory .agent-rail-item[data-bot-key="source:openbot"]').click();
   const stageText = await page.locator('#bot-stage').innerText();
-  assert.match(stageText, /OpenBot/);
+  assert.match(stageText, /Bot Studio/);
   assert.match(stageText, /发现 BOT 数.*3 个/s);
   assert.match(stageText, /资料库分布矩阵（2）/);
   assert.match(stageText, /本机已发现 BOT 名册（3 \/ 3）/);
@@ -1328,15 +1328,15 @@ test('E2E selective import of external BOTs, partial agent scope, Meta Profile e
     sources: [
       {
         id: 'openbot',
-        name: 'OpenBot',
+        name: 'Bot Studio',
         status: 'available',
         candidateCount: 2,
         importedCount: 0,
         detectedRootsCount: 1,
-        vaults: [{ id: 'main', name: 'OpenBot 主资料库', count: 2 }],
+        vaults: [{ id: 'main', name: 'Bot Studio 主资料库', count: 2 }],
         candidates: [
-          { id: 'ob-1', name: 'botstudio', sourceId: 'openbot', sourceName: 'OpenBot', vaultName: 'OpenBot 主资料库', avatar: 'pal-watermelon', executorId: 'codex', model: 'gpt-5.4', skillCount: 3, description: '核心助手', imported: false },
-          { id: 'ob-2', name: 'reviewer', sourceId: 'openbot', sourceName: 'OpenBot', vaultName: 'OpenBot 主资料库', avatar: 'studio-kb', executorId: 'claude', model: 'sonnet', skillCount: 1, description: '复核助手', imported: false }
+          { id: 'ob-1', name: 'botstudio', sourceId: 'openbot', sourceName: 'Bot Studio', vaultName: 'Bot Studio 主资料库', avatar: 'pal-watermelon', executorId: 'codex', model: 'gpt-5.4', skillCount: 3, description: '核心助手', imported: false },
+          { id: 'ob-2', name: 'reviewer', sourceId: 'openbot', sourceName: 'Bot Studio', vaultName: 'Bot Studio 主资料库', avatar: 'studio-kb', executorId: 'claude', model: 'sonnet', skillCount: 1, description: '复核助手', imported: false }
         ]
       }
     ]

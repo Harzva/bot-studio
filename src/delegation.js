@@ -146,7 +146,7 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
     signal, botId: task.botId, instanceId, cwd: task.cwd,
     context: { botId: task.botId, taskId: task.id, instanceId }, allowedTools: [], maxSteps: 1,
     modelTimeoutMs: textBudgetMs,
-    messages: [{ role: 'system', content: '你是接收派单的OpenBot。只完成这份任务书中的分析、写作或文字工作。' +
+    messages: [{ role: 'system', content: '你是接收派单的 Bot Studio。只完成这份任务书中的分析、写作或文字工作。' +
       '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
       '只返回可交付的文本；由宿主保存结果。不要把计划、猜测或不存在的文件称为已执行。' },
       { role: 'user', content: String(task.prompt || '') }],

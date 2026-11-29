@@ -100,7 +100,7 @@ async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs =
       }
     });
     deadline = setTimeout(fail, duration);
-    await request('initialize', { clientInfo: { name: 'openbot_agent_workspace', title: 'OpenBot Agent Workspace', version: '0.1.0' } });
+    await request('initialize', { clientInfo: { name: 'openbot_agent_workspace', title: 'Bot Studio Agent Workspace', version: '0.1.0' } });
     child.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
     await Promise.allSettled([
       (async () => {

@@ -26,7 +26,7 @@
   var webPolicyDrafts = Object.create(null), agentPolicyDrafts = Object.create(null), sectionVersion = 0, undeliveredGrant = '';
 
   var unavailableReasons = {
-    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
+    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (botstudio --workspace，兼容 openbot) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (botstudio --workspace, openbot compatible) rather than the HTTP BOT service.'],
     REMOTE_BOT_UNSUPPORTED: ['远程节点 BOT 通过节点通道转发，不走本机 HTTP BOT 服务。', 'Remote node Bots route through node channels rather than the local HTTP BOT service.'],
     MODEL_UNCONFIGURED: ['BOT 尚未配置可用模型。', 'Configure an available model for this BOT first.'],
     HARNESS_UNSUPPORTED: ['当前执行器尚不支持 BOT 服务发布。', 'This execution harness is not supported by the BOT service.'],
@@ -45,7 +45,7 @@
     SERVICE_START_FAILED: ['服务启动失败，请检查 BOT 配置和私有服务目录后重试。', 'The service could not start. Check the BOT configuration and private service directory, then try again.'],
     PUBLICATION_REQUIRED: ['请先选择并发布一个可用的本机 API BOT。', 'Publish an available local API BOT first.'],
     BOT_NOT_FOUND: ['该 BOT 不存在或已不可用，请刷新列表。', 'This BOT no longer exists or is unavailable. Refresh the list.'],
-    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
+    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (botstudio --workspace，兼容 openbot) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (botstudio --workspace, openbot compatible) rather than the HTTP BOT service.'],
     REMOTE_BOT_UNSUPPORTED: ['远程节点 BOT 通过节点通道转发，不走本机 HTTP BOT 服务。', 'Remote node Bots route through node channels rather than the local HTTP BOT service.'],
     HARNESS_UNSUPPORTED: ['当前执行器尚不支持 BOT 服务发布。', 'This execution harness is not supported by the BOT service.'],
     MODEL_UNCONFIGURED: ['BOT 尚未配置可用模型。', 'Configure an available model for this BOT first.'],

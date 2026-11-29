@@ -38,7 +38,7 @@ function selectDataDirectory(appData, env = process.env) {
     return { dir, warning: '' };
   } catch (e) {
     // Preserve both the old data and any partial migration for recovery.
-    return { dir: legacy, warning: 'OpenBot 数据迁移未完成，继续使用旧数据目录：' + e.message };
+    return { dir: legacy, warning: 'Bot Studio 数据迁移未完成，继续使用旧数据目录：' + e.message };
   }
 }
 

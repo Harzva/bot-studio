@@ -30,7 +30,7 @@ function resolveClient(options = {}) {
     return clientFor(options.baseUrl, options.token, { direct: true, delegationToken });
   }
   if (!fs.existsSync(endpointFile) || !fs.existsSync(tokenFile)) {
-    throw new BridgeUnavailableError('桌面端没有正在运行的 CLI 桥（先启动 OpenBot 桌面应用）。');
+    throw new BridgeUnavailableError('桌面端没有正在运行的 CLI 桥（先启动 Bot Studio 桌面应用）。');
   }
   let endpoint;
   try { endpoint = JSON.parse(fs.readFileSync(endpointFile, 'utf8')); }

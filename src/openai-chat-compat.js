@@ -204,7 +204,7 @@ function readBearer(req) {
   const authorization = singletonHeader(req, 'authorization', 401, 'invalid_api_key');
   if (typeof authorization !== 'string' || authorization.length > 1031
     || !/^Bearer [A-Za-z0-9._~+\/-]+=*$/i.test(authorization)) {
-    fail(401, 'invalid_api_key', 'A valid OpenBot service credential is required.');
+    fail(401, 'invalid_api_key', 'A valid Bot Studio service credential is required.');
   }
   return authorization.slice(7);
 }
@@ -272,7 +272,7 @@ function openAIError(error) {
       ? '没有收到结果，任务可能仍在运行，请先核查。'
       : rawCode === 'run_outcome_unknown'
         ? '任务结果未知，请先按原 Run ID 核查。'
-        : 'OpenBot could not complete the request. Check the original Run before retrying.')
+        : 'Bot Studio could not complete the request. Check the original Run before retrying.')
     : redactSecrets(typeof error?.message === 'string' ? error.message : 'Request failed.');
   return {
     status,
@@ -287,7 +287,7 @@ function hashToken(token) {
 function findMatchingGrant(service, token) {
   const grants = service?.config?.grants;
   if (!Array.isArray(grants) || typeof token !== 'string' || token.length < 24 || token.length > 1024) {
-    fail(401, 'invalid_api_key', 'A valid OpenBot service credential is required.');
+    fail(401, 'invalid_api_key', 'A valid Bot Studio service credential is required.');
   }
   const digest = hashToken(token);
   const bytes = Buffer.from(digest, 'hex');
@@ -298,7 +298,7 @@ function findMatchingGrant(service, token) {
       }
     }
   }
-  fail(401, 'invalid_api_key', 'A valid OpenBot service credential is required.');
+  fail(401, 'invalid_api_key', 'A valid Bot Studio service credential is required.');
 }
 
 function hasChatGrantScopes(grant) {

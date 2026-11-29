@@ -23,6 +23,6 @@ try {
   process.exit(result.status ?? 1);
 }
 require(entry).main().catch(err => {
-  process.stderr.write(`openbot-mcp 启动失败：${err?.code ?? ''} ${err?.message ?? err}\n`);
+  process.stderr.write(`Bot Studio MCP (botstudio-mcp) 启动失败：${err?.code ?? ''} ${err?.message ?? err}\n`);
   process.exit(1);
 });

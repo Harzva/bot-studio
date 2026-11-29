@@ -251,7 +251,7 @@ async function install() {
     const stepCount = captureSource === 'app' ? 2 : 4;
     assert.equal(await review.locator('[data-app-demo-step]').count(), stepCount);
     const text = await review.innerText();
-    for (const word of ['Tingting', '系统声音', '麦克风', captureSource === 'app' ? 'OpenBot' : '切到前台']) assert(text.includes(word));
+    for (const word of ['Tingting', '系统声音', '麦克风', captureSource === 'app' ? 'Bot Studio' : '切到前台']) assert(text.includes(word));
     const preparedRoot = path.join(store.workDir(botId), 'app-demos');
     const preparedPlans = fs.readdirSync(preparedRoot).map(id => path.join(preparedRoot, id, 'plan.json')).filter(file => fs.existsSync(file));
     assert.equal(preparedPlans.length, 1);

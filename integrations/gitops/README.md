@@ -1,6 +1,6 @@
-# OpenBot GitOps webhook service
+# Bot Studio GitOps webhook service
 
-This optional, headless OpenBot process receives GitHub events and sends compact text to one configured Feishu group. It uses no LLM and performs no repository polling. These files are an implementation and deployment example; they do not establish that a public service or real Feishu delivery has been deployed or verified.
+This optional, headless Bot Studio process receives GitHub events and sends compact text to one configured Feishu group. It uses no LLM and performs no repository polling. These files are an implementation and deployment example; they do not establish that a public service or real Feishu delivery has been deployed or verified.
 
 ## Run
 

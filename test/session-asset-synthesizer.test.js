@@ -91,14 +91,14 @@ function buildFixturePayload() {
       sources: [
         {
           id: 'openbot',
-          name: 'OpenBot',
+          name: 'Bot Studio',
           candidates: [
             {
               id: 'ob-1',
               name: '主线工程助手',
               sourceId: 'openbot',
-              sourceName: 'OpenBot',
-              vaultName: 'OpenBot 主资料库',
+              sourceName: 'Bot Studio',
+              vaultName: 'Bot Studio 主资料库',
               avatar: 'pal-watermelon',
               executorId: 'codex',
               skillCount: 4,

@@ -40,9 +40,9 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 开发数据放在仓库外，与日常安装的数据分开。启动后先[接入模型](/guide/models)并确认真实文字回复，再按任务需要开启工具。
 
-## 理解 OpenBot 的边界
+## 理解 Bot Studio 的边界
 
-| 部分 | OpenBot 负责什么 |
+| 部分 | Bot Studio 负责什么 |
 | --- | --- |
 | Bot | 身份、职责、记忆边界、任务与结果记录 |
 | Harness | 适配默认 DSH、显式 Pi 或兼容工具循环；不随切换增加权限 |

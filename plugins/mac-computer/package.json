@@ -1,7 +1,7 @@
 {
   "name": "@openbot/mac-computer",
   "version": "0.3.0",
-  "description": "Optional Mac application control for the shared OpenBot host",
+  "description": "Optional Mac application control for the shared Bot Studio host",
   "license": "MIT",
   "main": "./worker.cjs",
   "files": [

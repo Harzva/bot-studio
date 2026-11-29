@@ -1,11 +1,11 @@
 ---
 title: 开发者工具
-description: OpenBot 之外的公开开发者工具：CodexHome Manager、AgentWorkOS 与 DSH SuperTerminal。
+description: Bot Studio 之外的公开开发者工具：CodexHome Manager、AgentWorkOS 与 DSH SuperTerminal。
 ---
 
 # 为智能体开发，少处理一点杂事
 
-除了 OpenBot，我们也维护面向智能体开发者的公开工具。它们各自安装、各自维护；使用范围与发布状态以对应仓库为准。
+除了 Bot Studio，我们也维护面向智能体开发者的公开工具。它们各自安装、各自维护；使用范围与发布状态以对应仓库为准。
 
 ## CodexHome Manager {#codexhome-manager}
 
@@ -31,8 +31,8 @@ description: OpenBot 之外的公开开发者工具：CodexHome Manager、AgentW
 
 [访问产品官网](https://harzva.github.io/dsh-superterminal/) · [访问公开仓库](https://github.com/Harzva/dsh-superterminal)
 
-## 回到 OpenBot
+## 回到 Bot Studio
 
-OpenBot 把长期存在的 Bot、任务和浏览器屏幕组织在一个工作台里。开发者工具可以独立使用；它们不会因出现在这里就自动安装到 OpenBot。
+Bot Studio 把长期存在的 Bot、任务和浏览器屏幕组织在一个工作台里。开发者工具可以独立使用；它们不会因出现在这里就自动安装到 Bot Studio。
 
-[了解 OpenBot](/) · [开始开发](/development/contributing) · [更多公开项目](https://github.com/Harzva)
+[了解 Bot Studio](/) · [开始开发](/development/contributing) · [更多公开项目](https://github.com/Harzva)

@@ -4,7 +4,7 @@
   else root.OpenBotDirectoryContext = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var MARKER = '## OpenBot 身份与机器上下文';
+  var MARKER = '## Bot Studio 身份与机器上下文';
   var ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
   var LIMITS = Object.freeze({ bots: 24, chars: 9000, scan: 2048 });
   function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }

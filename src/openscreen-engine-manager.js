@@ -90,7 +90,7 @@ function createOpenScreenEngineManager({root,backend=defaultBackend(),reviewed=R
  async function inspectInstalled(v){const app=appFor(v),parent=path.dirname(app),p=await fsp.lstat(parent),s=await fsp.lstat(app);if(!p.isDirectory()||p.isSymbolicLink()||p.uid!==process.getuid()||(p.mode&0o077)||await fsp.realpath(parent)!==parent||!s.isDirectory()||s.isSymbolicLink()||s.uid!==process.getuid()||await fsp.realpath(app)!==app)throw fail('Engine bundle missing or unsafe');await backend.verify(app,checkedVersion(v));return app;}
  return Object.freeze({
   async status(){await ensure();const state=await read();return {...state,busy:busy||await lockExists()};},
-  async checkUpdate(){const latest=await backend.latest();const reviewed=Object.hasOwn(policy,latest);return {latest,reviewed,compatible:reviewed,reason:reviewed?null:'Upstream version has not passed OpenBot compatibility review'};},
+  async checkUpdate(){const latest=await backend.latest();const reviewed=Object.hasOwn(policy,latest);return {latest,reviewed,compatible:reviewed,reason:reviewed?null:'Upstream version has not passed Bot Studio compatibility review'};},
   async install(version,{signal}={}){return locked(async()=>{signal?.throwIfAborted();const pin=checkedVersion(version),before=await read();if(before.active===version){await inspectInstalled(version);signal?.throwIfAborted();return before;}
    if(before.previous===version){
     const stage=await fsp.mkdtemp(path.join(root,'.stage-'));

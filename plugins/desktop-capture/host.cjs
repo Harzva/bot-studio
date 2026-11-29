@@ -37,7 +37,7 @@ function createHostCapture({ electron, getWindow, getRecordingWindow = getWindow
         const image = await window.webContents.capturePage();
         check();
         if (!image || image.isEmpty()) throw failure('APP_OBSERVATION_EMPTY', 'Captured image is empty');
-        return { image, metadata: { sourceLabel: 'OpenBot', targetName: 'OpenBot' } };
+        return { image, metadata: { sourceLabel: 'Bot Studio', targetName: 'Bot Studio' } };
       })();
       pending.add(operation);
       const clear = () => pending.delete(operation); operation.then(clear, clear);

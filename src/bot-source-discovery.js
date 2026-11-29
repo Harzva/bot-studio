@@ -39,7 +39,7 @@ const BOT_SOURCE_DEFINITIONS = Object.freeze([
   },
   {
     id: 'openbot',
-    name: 'OpenBot',
+    name: 'Bot Studio',
     roots: home => [
       path.join(home, '.openbot'),
       path.join(home, '.config', 'openbot'),
@@ -274,9 +274,8 @@ function collectRoots(paths) {
 function rootVaultLabel(sourceId, rawPath) {
   if (sourceId !== 'openbot') return '';
   const base = path.basename(rawPath);
-  if (base === 'OpenBot') return 'OpenBot 主资料库';
-  if (base === 'OpenBot Preview') return 'OpenBot Preview';
-  if (base === 'Bot Studio') return 'Bot Studio';
+  if (base === 'OpenBot' || base === 'Bot Studio' || base === 'openbot') return 'Bot Studio 主资料库';
+  if (base === 'OpenBot Preview') return 'Bot Studio Preview';
   return '';
 }
 
@@ -333,7 +332,7 @@ class BotSourceDiscovery {
         if (vaultMeta) files.push(vaultMeta.file);
         const rawVaultName = sanitizeText(vaultMeta?.parsed?.name || entry.name, 80);
         const vaultLabel = rawVaultName
-          ? (rawVaultName.startsWith('资料库') || rawVaultName.startsWith('OpenBot') ? rawVaultName : `资料库 · ${rawVaultName}`)
+          ? (rawVaultName.startsWith('资料库') || rawVaultName.startsWith('Bot Studio') || rawVaultName.startsWith('OpenBot') ? rawVaultName : `资料库 · ${rawVaultName}`)
           : `资料库 · ${entry.name}`;
         const vaultId = sanitizeText(String(vaultMeta?.parsed?.vaultId || entry.name), 80) || entry.name;
 

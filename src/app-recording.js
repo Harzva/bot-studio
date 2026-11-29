@@ -156,7 +156,7 @@ class AppRecording {
     this._root();
     const recordingId = crypto.randomBytes(16).toString('hex'), directory = path.join(this.root, recordingId);
     fs.mkdirSync(directory, { mode: 0o700 });
-    const record = { recordingId, botId, scope: authorizedScope, held, source, audioMode: mode, targetName: source === 'app' ? 'OpenBot' : '',
+    const record = { recordingId, botId, scope: authorizedScope, held, source, audioMode: mode, targetName: source === 'app' ? 'Bot Studio' : '',
       startedAt: this.now(), state: 'reserved', directory, controller: new AbortController(), session: null,
       done: null, startDone: null, cancelled: false, captureClosed: true, startSettled: true, consumed: false };
     this.active = record; this.errors.delete(botId); return record;

@@ -31,7 +31,7 @@ async function readBody(req) {
 }
 function exact(value, keys) { if (Object.keys(value).some(k => !keys.includes(k))) fail('INVALID_ARGUMENT'); }
 function webhookPayload({ link, botName, secret, timestamp = Math.floor(Date.now() / 1000) }) {
-  const payload = { msg_type: 'text', content: { text: `OpenBot 语音通话 · ${botName}\n${link}\n链接10分钟内有效，仅可接通一次。请勿转发；如飞书内无法使用麦克风，请在系统浏览器打开。` } };
+  const payload = { msg_type: 'text', content: { text: `Bot Studio 语音通话 · ${botName}\n${link}\n链接10分钟内有效，仅可接通一次。请勿转发；如飞书内无法使用麦克风，请在系统浏览器打开。` } };
   if (secret) Object.assign(payload, { timestamp: String(timestamp), sign: crypto.createHmac('sha256', `${timestamp}\n${secret}`).update('').digest('base64') });
   return payload;
 }

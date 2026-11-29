@@ -19,7 +19,7 @@ function createNativeCapture({record,electron,getWindow,getRecordingWindow=getWi
       };
       await check();const image=await window.webContents.capturePage();await check();
       if(!image||image.isEmpty())throw new Error('Captured image is empty');
-      return {image,metadata:{sourceLabel:'OpenBot',targetName:'OpenBot'}};
+      return {image,metadata:{sourceLabel:'Bot Studio',targetName:'Bot Studio'}};
     },
     async loadDemoComponents(){
       if(closed)throw new Error('Capture closed');

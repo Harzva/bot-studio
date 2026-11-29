@@ -193,7 +193,7 @@ const HABBLAUD_STATUSES = ['idle', 'queued', 'thinking', 'working', 'waiting', '
 const HARNESS_NAMES = {
   'dsh': 'DeepSeek Harness',
   'pi': 'Pi Agent Core',
-  'legacy': 'OpenBot',
+  'legacy': 'Bot Studio',
   'agent:kimi': 'Kimi Code',
   'agent:codex': 'Codex',
   'agent:claude': 'Claude Code',

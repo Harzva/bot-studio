@@ -56,7 +56,7 @@ def inspect():
           {'name':'SSH 与主机服务网络一致','ok':facts['sameNetworkNamespace']},
           {'name':'至少 512 MiB 当前可用内存','ok':facts['availableMemoryMiB'] is not None and facts['availableMemoryMiB']>=512},
           {'name':'至少 10 GiB 可用磁盘','ok':facts['freeDiskGiB']>=10},
-          {'name':'没有已有或未完成的 OpenBot 安装','ok':not facts['existingNode']}
+          {'name':'没有已有或未完成的 Bot Studio 安装','ok':not facts['existingNode']}
         ]
         return {'ok':True,'ready':all(c['ok'] for c in checks),'facts':facts,'checks':checks}
     except Exception:

@@ -54,7 +54,7 @@ function readProfileMarker(home) {
   if (bytes === null) return null;
   const marker = parse(bytes);
   if (!object(marker) || !['openbot.unified-profile/1', PROFILE_SCHEMA].includes(marker.schema)) {
-    throw Object.assign(new Error('This profile requires another OpenBot version'), { code: 'UW_PROFILE_SCHEMA_UNSUPPORTED' });
+    throw Object.assign(new Error('This profile requires another Bot Studio version'), { code: 'UW_PROFILE_SCHEMA_UNSUPPORTED' });
   }
   if (marker.schema === PROFILE_SCHEMA) {
     if (!['migrating', 'ready'].includes(marker.state) || typeof marker.migrationId !== 'string' ||

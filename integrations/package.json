@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Optional channel adapters and the OpenBot MCP stdio bridge",
+  "description": "Optional channel adapters and the Bot Studio MCP stdio bridge",
   "scripts": {
     "mcp": "node mcp.mjs",
     "test:mcp": "node --test ../test/external-mcp.test.mjs"

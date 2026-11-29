@@ -1,8 +1,8 @@
-# Mac Computer for OpenBot
+# Mac Computer for Bot Studio
 
-Optional desktop plugin for macOS 14+ and OpenBot Host API 1.1.0 or newer. PI, DSH and Codex receive the same
+Optional desktop plugin for macOS 14+ and Bot Studio Host API 1.1.0 or newer. PI, DSH and Codex receive the same
 `mac_computer` host tool. Installing the package does not enable control. Enable
-it through OpenBot's verified plugin management, then grant the responsible app
+it through Bot Studio's verified plugin management, then grant the responsible app
 Accessibility and Screen Recording permission in macOS if needed.
 
 Use `status`, `list`, then `observe` with an opaque target ID. Before keyboard
@@ -24,7 +24,7 @@ foreground window before each event. Background keyboard delivery is refused.
 Native app state can still change asynchronously;
 inspect the returned result and fresh observation.
 
-The isolated worker declares JSON operations only. The trusted OpenBot host
+The isolated worker declares JSON operations only. The trusted Bot Studio host
 owns app identities, approvals, images, native helper verification and cleanup.
 It uses the pinned MIT DSH macOS helper, which adapts selected MIT Cua Driver
 modules. See native provenance and notices. The DSH model runtime is not needed.

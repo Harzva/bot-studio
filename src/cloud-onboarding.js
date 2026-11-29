@@ -210,8 +210,8 @@ class CloudOnboarding {
     if(!description.available||!description.host?.id||!Array.isArray(description.bots))fail('节点未启用浏览器执行，请用 --with-browser 启动');
     const liveTunnel=[...this.tunnels.values()].find(t=>t.live&&sameOrigin(t.url,url));
     if(liveTunnel){if(liveTunnel.hostId&&liveTunnel.hostId!==description.host.id)fail('隧道内的节点身份发生变化','HOST_CHANGED');liveTunnel.hostId=description.host.id;}
-    const id=crypto.randomBytes(16).toString('hex');this.reviews.set(id,{url,token:n.token,...(liveTunnel?{tunnelTarget:liveTunnel.target,tunnelRemotePort:remotePortOf(liveTunnel.remotePort),tunnelMachine:liveTunnel.machine}:{}),hostId:description.host.id,name:description.host.name||'OpenBot Node',expires:Date.now()+5*60*1000});
-    return {ok:true,id,url,host:{id:description.host.id,name:description.host.name||'OpenBot Node'},bots:description.bots.map(b=>({id:b.id,name:b.name,available:b.available===true,toolsEnabled:b.toolsEnabled===true}))};
+    const id=crypto.randomBytes(16).toString('hex');this.reviews.set(id,{url,token:n.token,...(liveTunnel?{tunnelTarget:liveTunnel.target,tunnelRemotePort:remotePortOf(liveTunnel.remotePort),tunnelMachine:liveTunnel.machine}:{}),hostId:description.host.id,name:description.host.name||'Bot Studio Node',expires:Date.now()+5*60*1000});
+    return {ok:true,id,url,host:{id:description.host.id,name:description.host.name||'Bot Studio Node'},bots:description.bots.map(b=>({id:b.id,name:b.name,available:b.available===true,toolsEnabled:b.toolsEnabled===true}))};
   }
   async finish(request={}) {
     this.assertOpen();const review=this.reviews.get(request.reviewId);if(!review||review.expires<Date.now())fail('连接检查已过期，请重新测试','REVIEW_EXPIRED');

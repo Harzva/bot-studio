@@ -6,6 +6,8 @@
   "description": "Bot Studio - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "bin": {
+    "botstudio": "bin/openbot",
+    "botstudio-mcp": "bin/openbot-mcp",
     "openbot": "bin/openbot",
     "openbot-mcp": "bin/openbot-mcp"
   },

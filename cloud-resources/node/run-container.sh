@@ -7,10 +7,10 @@ deploy_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 data_dir=${OPENBOT_DATA_DIR:-/var/lib/openbot}
 case "$data_dir" in
   /*) ;;
-  *) echo 'OpenBot: OPENBOT_DATA_DIR must be an absolute path' >&2; exit 1 ;;
+  *) echo 'Bot Studio: OPENBOT_DATA_DIR must be an absolute path' >&2; exit 1 ;;
 esac
 if [ ! -d "$data_dir" ] || [ ! -f "$deploy_dir/seccomp_profile.json" ]; then
-  echo 'OpenBot: prepare the persistent directory and the pinned seccomp profile first' >&2
+  echo 'Bot Studio: prepare the persistent directory and the pinned seccomp profile first' >&2
   exit 1
 fi
 

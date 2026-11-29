@@ -795,14 +795,14 @@ class CliBridge {
     const owner = this;
     const runtimeHome = path.join(this.home, 'runtime');
     privateDirectory(runtimeHome);
-    const runtime = { home: runtimeHome, config: this.config, name: 'OpenBot CLI bridge',
+    const runtime = { home: runtimeHome, config: this.config, name: 'Bot Studio CLI bridge',
       // Text-only facade: CLI tasks never expose tools, other Bot identities,
       // desktop memory, attachments or workspace agents.
       get state() { const s = owner.getState(); return { version: s.version, primaryBotId: null,
         bots: (s.bots || []).filter(bot => !owner.availabilityOf(bot)).map(bot => ({ ...bot, toolsEnabled: false })), shared: { files: [], skills: [] } }; },
       store: { save() { fail('EXTERNAL_WRITE_DENIED', 'CLI 桥不允许写入桌面配置。'); } },
       contextOptions(bot) { return { directory: { bots: [bot], primaryBotId: null, hosts: [] },
-        runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'OpenBot CLI bridge' } }; } };
+        runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'Bot Studio CLI bridge' } }; } };
     const Executor = this.loadExecutor();
     const executor = new Executor({
       runtime,

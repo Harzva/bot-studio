@@ -937,7 +937,7 @@ function buildSelectiveMetaProfile({
 
   const metaProfile = {
     schema: META_PROFILE_SCHEMA,
-    app: 'OpenBot',
+    app: 'Bot Studio',
     appVersion: '1.0.34',
     exportedAt: Date.now(),
     mode: 'config',

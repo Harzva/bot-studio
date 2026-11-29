@@ -18790,7 +18790,7 @@ function initAgentWorkspace(){
 }
 function openAgents(){
   rememberFocus(); initAgentWorkspace();
-  if (!window.OpenBotAgentWorkspace){ toast(tr("智能体工作空间未加载，请重启 Bot Studio", "Local agents did not load. Restart OpenBot.")); return; }
+  if (!window.OpenBotAgentWorkspace){ toast(tr("智能体工作空间未加载，请重启 Bot Studio", "Local agents did not load. Restart Bot Studio.")); return; }
   return flush().then(function(){ return window.OpenBotAgentWorkspace.open(); }).catch(function(error){ toast(error.message || tr("智能体工作空间暂不可用", "Local agents are currently unavailable")); });
 }
 function closeAgents(){

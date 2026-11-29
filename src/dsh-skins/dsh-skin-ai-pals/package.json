@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-skin-ai-pals",
   "version": "1.0.0",
-  "description": "OpenBot Official AI Model Companion Series (Clawd & Friends)",
+  "description": "Bot Studio Official AI Model Companion Series (Clawd & Friends)",
   "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "claude", "clawd", "chatgpt", "deepseek", "grok"],
   "license": "Apache-2.0",
   "type": "module",

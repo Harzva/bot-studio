@@ -1,7 +1,7 @@
 # BotBar
 
-BotBar is an optional multi-BOT desktop status bar for OpenBot Host API **1.1.0 or
-later in the 1.x series**. OpenBot 1.0.0 does not contain the required native
+BotBar is an optional multi-BOT desktop status bar for Bot Studio Host API **1.1.0 or
+later in the 1.x series**. Legacy OpenBot 1.0.0 does not contain the required native
 window broker and correctly refuses this package.
 
 Install from an admitted signed publisher catalog in Settings → App Connections
@@ -25,7 +25,7 @@ only independently versioned actions and configuration, not arbitrary renderer
 code or Electron bindings. Its runtime is trusted publisher JavaScript in a
 separate Node process; it is not an OS security sandbox.
 
-The host reuses existing OpenBot avatars and status aggregation. Its four-edge
+The host reuses existing Bot Studio avatars and status aggregation. Its four-edge
 drag design was informed by jazzenchen/agent-hud-open at
 fc6f0e976e041dc64a7d75c53fd01419231f0391. This package does not redistribute that
 project's code, artwork, or provider marks.

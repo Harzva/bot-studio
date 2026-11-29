@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenBot GitOps webhook to Feishu
+Description=Bot Studio GitOps webhook to Feishu
 After=network-online.target
 Wants=network-online.target
 

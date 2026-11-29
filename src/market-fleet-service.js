@@ -292,7 +292,7 @@ class MarketFleetService {
     const additions = applied.patch.additions || [];
     let ids = new Map();
     if (additions.length) {
-      const imported = this.importNew({ schema: 'openbot.fleet/1', app: 'OpenBot', appVersion: this.appVersion,
+      const imported = this.importNew({ schema: 'openbot.fleet/1', app: 'Bot Studio', appVersion: this.appVersion,
         exportedAt: this.now(), device: 'market', mode: 'config', bots: additions, shared: { skills: [], files: [] } }, next);
       next = imported.state; ids = imported.ids;
     }

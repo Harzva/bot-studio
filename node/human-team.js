@@ -23,6 +23,6 @@ async function stop(){if(stopping)return;stopping=true;try{await service?.close(
     }
   }
   service=await createHumanTeamServer({dir:values.data,identityURL:values['identity-url'],host:values.host,port,publicOrigin:values['public-origin'],teamRepositories});
-  console.log('OpenBot team node listening on '+values.host+':'+port);
+  console.log('Bot Studio team node listening on '+values.host+':'+port);
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
 })().catch(()=>{console.error('Team node startup failed. Check identity URL, private data directory and port.');process.exitCode=1;});

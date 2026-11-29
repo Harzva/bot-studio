@@ -128,7 +128,7 @@ function checkProfile(profile) {
   object(profile, ['schema', 'app', 'appVersion', 'exportedAt', 'mode', 'source', 'primaryBotId',
     'activeProfileId', 'bots', 'profiles', 'preferences', 'shared'], 'Meta Profile');
   if (profile.schema !== SCHEMA) fail('不支持的 Meta Profile 版本', 'UNSUPPORTED_META_PROFILE_SCHEMA');
-  if (profile.app !== 'OpenBot' || profile.mode !== 'config') fail('Meta Profile 必须为 OpenBot 配置迁移格式');
+  if (!['Bot Studio', 'OpenBot'].includes(profile.app) || profile.mode !== 'config') fail('Meta Profile 必须为 Bot Studio 配置迁移格式');
   text(profile.appVersion, 40, '应用版本');
   if (!Number.isSafeInteger(profile.exportedAt) || profile.exportedAt < 0) fail('导出时间无效');
   object(profile.source, ['platform', 'arch', 'device'], '导出设备');
@@ -255,7 +255,7 @@ function exportProfile(state, configData, opts = {}) {
     result.model = selected.model; result.channels = selected.channels; result.agent = selected.agent;
     return result;
   });
-  const result = { schema: SCHEMA, app: 'OpenBot', appVersion: opts.appVersion === undefined ? '' : opts.appVersion,
+  const result = { schema: SCHEMA, app: 'Bot Studio', appVersion: opts.appVersion === undefined ? '' : opts.appVersion,
     exportedAt: Date.now(), mode: 'config', source: { platform: opts.platform === undefined ? 'unknown' : opts.platform,
       arch: opts.arch === undefined ? 'unknown' : opts.arch, device: opts.device === undefined ? '' : opts.device },
     primaryBotId: state.primaryBotId === undefined || state.primaryBotId === '' ? null : state.primaryBotId,

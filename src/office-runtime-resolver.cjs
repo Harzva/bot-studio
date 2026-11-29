@@ -24,7 +24,7 @@ function configureOfficeRuntime(root) {
 
 function resolveEnginePackage(name) {
   if (name !== defaultRelease.name || process.platform !== 'darwin' || process.arch !== 'arm64') {
-    throw Object.assign(new Error('This OpenBot Office component does not support the requested platform.'), { code: 'OFFICE_RUNTIME_UNSUPPORTED' });
+    throw Object.assign(new Error('This Bot Studio Office component does not support the requested platform.'), { code: 'OFFICE_RUNTIME_UNSUPPORTED' });
   }
   try {
     const root = physicalLocation(configuredRoot || explicitOrDefaultRoot());

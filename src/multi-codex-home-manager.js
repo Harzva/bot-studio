@@ -188,7 +188,7 @@ class MultiCodexHomeManager {
   }
   async assertNative(id) {
     const home = await this.bridge.resolveHome(id), described = await this.describeHome(id, home);
-    if (described.authKind !== 'native-codex') throw fail('CHATGPT_NATIVE_LOGIN_DISABLED', '此 Home 使用 OpenBot 的 ChatGPT 订阅授权，请使用对应的登录入口。');
+    if (described.authKind !== 'native-codex') throw fail('CHATGPT_NATIVE_LOGIN_DISABLED', '此 Home 使用 Bot Studio 的 ChatGPT 订阅授权，请使用对应的登录入口。');
   }
   async close() {
     this.closed = true;

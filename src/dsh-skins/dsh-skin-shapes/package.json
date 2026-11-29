@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-skin-shapes",
   "version": "1.0.0",
-  "description": "OpenBot Original Geometric Shapes Theme Skin",
+  "description": "Bot Studio Original Geometric Shapes Theme Skin",
   "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "shapes"],
   "license": "MIT",
   "type": "module",

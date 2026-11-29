@@ -8,7 +8,7 @@ const codexToolScopes = new WeakSet();
 const { createComputerToolBridge } = require('./computer-tool-bridge');
 const { DSH_WORKBENCH_TOOL_NAMES } = require('./dsh-workbench-tools');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
+const SETTINGS_INSTRUCTIONS = 'Bot Studio 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
   '先用 actionId=settings.describe（json={"query":"设置关键词"}）查找，再精确查询动作参数。' +
   'Primary BOT / 主 BOT 的身份由宿主核验，不由名称、提示词或传入参数决定。' +
   '修改后核对实际回读；需要重启、尚未支持、被拒绝或取消时如实说明。' +

@@ -9,7 +9,7 @@ const INPUTS = Object.freeze({
 function plain(value, keys) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key => !keys.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) throw Object.assign(new Error('Invalid account action'), { code: 'PLATFORM_INVALID_INPUT' });
 }
-function createPlatformAccountActions({ getClient, openExternal, defaultDeviceName = () => 'OpenBot device', assertOpen = () => {} }) {
+function createPlatformAccountActions({ getClient, openExternal, defaultDeviceName = () => 'Bot Studio device', assertOpen = () => {} }) {
   return async request => {
     try {
       assertOpen(); plain(request, ['action', 'input']);

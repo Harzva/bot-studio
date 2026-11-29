@@ -73,7 +73,7 @@
 
 手机连接Mac与云端的条件、历史真机结果及待验收项见[手机联动实测矩阵](docs/phone-link-status.md)；本次[Personal Bot参考审计](docs/personal-bot-closeout-review.md)只收紧连接检查，不扩展产品功能。
 
-会议室支持立即开会或一次/每周/每月预约，自动场次分别保存讨论与方案；本机到时需 OpenBot 运行，错过不补开，详见[预约规则](docs/meetings.md#立即开会与预约)和[源码验收](docs/meeting-schedules-verification.json)。
+会议室支持立即开会或一次/每周/每月预约，自动场次分别保存讨论与方案；本机到时需 Bot Studio 运行，错过不补开，详见[预约规则](docs/meetings.md#立即开会与预约)和[源码验收](docs/meeting-schedules-verification.json)。
 
 [网盘应用入口](docs/netdisk-apps.md)新增阿里云盘、百度网盘、夸克网盘的官方网页版与接入指引，和 Google Drive、OneDrive、Dropbox 一起支持“网盘”搜索。当前文件连接器仍待接入，网页登录不等于已向 Bot 授权文件访问。
 
@@ -107,7 +107,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 - **应用连接**：设置中集中显示24项应用及独立离线Logo，21个尚无连接器的项目明确标记待接入。Telegram 打开桌面主 Bot 的原渠道配置；微信 ClawBot 和飞书提供自建 Node 适配器指引，不将配置指南显示成已经连接。
 - **多浏览器工作屏幕**：每 Bot 独立 Chromium 分区与操作队列，支持预览、人工接管、交还和停止；交还后重新观察，旧输入不重放。
 - **自建执行节点**：按 Bot 选择任务与屏幕位置，Node 自己运行模型与浏览器。桌面显式建立单控制连接，缺少授权通道时等待或拒绝，断线后重新连接和交还；不自动重派不确定的请求。日常聊天仍留在本机。
-- **有记录的执行**：逐次授权状态修改，缺少授权通道时拒绝。OpenBot 记录工具、授权和模型报告的用量；未知费用不估造，CLI 内部工具不宣称全部可见。
+- **有记录的执行**：逐次授权状态修改，缺少授权通道时拒绝。Bot Studio 记录工具、授权和模型报告的用量；未知费用不估造，CLI 内部工具不宣称全部可见。
 - **任务与结果**：同一 Bot 的任务分别保存状态，聊天显示聚合进度，展开任务抽屉查看或停止。本机 API Pi/DSH 无工具文字实例全局默认最多两个在途；其他共享资源保持原队列。结果保存失败显示待回写，重启补齐同一任务结果，不重新启动执行器。
 - **Bot 图标关系图**：在“展开工作 → 任务 → 关系图”，以 Bot 原有头像为节点，用有向箭头直接表示已记录委派；点头像或箭头再看任务与结果。空闲 Bot 不加虚构连线，来源缺失明确标注。见[关系图说明](docs/delegation-graph.md)。
 - **持久身份和空间**：对话、记忆、文件、模型绑定、任务与审计保留到下一次启动。未完成任务标为中断，不静默重放可能产生副作用的动作。
@@ -121,13 +121,13 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
-OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为与架构参考；实际依赖及许可见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
+Bot Studio 为独立实现，不是 xAI 官方客户端。上游项目仅作行为与架构参考；实际依赖及许可见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
 
 ## 开发与验收
 
 ### 外部接入预览
 
-提供 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派子任务并汇总。桌面的“应用连接”页不代替 Node 端的安装和凭据配置，也不代表所有外部服务已连通。Codex / Claude Code 通过 MCP 向 OpenBot 交办，不读取这些客户端的项目或历史。启用与边界见[对外接入说明](docs/external-integrations.md)。模型可见的授权伙伴目录和实际/配置机器信息见[Bot身份与机器上下文](docs/bot-directory-context.md)，不会共享伙伴私聊、记忆或凭据。
+提供 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派子任务并汇总。桌面的“应用连接”页不代替 Node 端的安装和凭据配置，也不代表所有外部服务已连通。Codex / Claude Code 通过 MCP 向 Bot Studio 交办，不读取这些客户端的项目或历史。启用与边界见[对外接入说明](docs/external-integrations.md)。模型可见的授权伙伴目录和实际/配置机器信息见[Bot身份与机器上下文](docs/bot-directory-context.md)，不会共享伙伴私聊、记忆或凭据。
 
 ### 开发者文档站
 
@@ -167,4 +167,4 @@ npm run test:release
 
 版本变化见 [CHANGELOG](CHANGELOG.md)，下载与校验值见 [GitHub Releases](https://github.com/Harzva/openbot/releases)。请通过 [Issues](https://github.com/Harzva/openbot/issues) 反馈问题，通过 Pull Request 提交改进；先阅读[贡献说明](CONTRIBUTING.md)。安全问题按 [SECURITY.md](SECURITY.md) 私下协调，不在公开 Issue 上传凭据或私人数据。
 
-工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。
+工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：Bot Studio 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。

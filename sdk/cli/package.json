@@ -2,7 +2,7 @@
   "name": "@openbot/cli-sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Node client for the OpenBot owner CLI bridge: dispatch real text tasks to desktop Bots",
+  "description": "Node client for the Bot Studio owner CLI bridge: dispatch real text tasks to desktop Bots",
   "main": "src/index.js",
   "license": "MIT",
   "engines": {

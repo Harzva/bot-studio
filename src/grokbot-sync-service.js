@@ -56,7 +56,7 @@ function sanitizeBundle(value) {
   const manifestResult = inspectManifest(value);
   if (manifestResult.ok) return { kind: 'manifest', manifest: manifestResult.reference };
   const error = validateBundle(value);
-  if (error) throw fail('GitHub 配置不是有效的 OpenBot 配置包：' + error, 'GROKBOT_SYNC_BUNDLE_INVALID');
+  if (error) throw fail('GitHub 配置不是有效的 Bot Studio 配置包：' + error, 'GROKBOT_SYNC_BUNDLE_INVALID');
   const bots = value.bots.map(bot => exportBot(bot, 'config')).filter(Boolean);
   if (!bots.length) throw fail('GitHub 配置包没有可导入的 Bot', 'GROKBOT_SYNC_BUNDLE_INVALID');
   const shared = value.shared && typeof value.shared === 'object' ? value.shared : {};
@@ -68,7 +68,7 @@ function sanitizeBundle(value) {
       id: text(file?.id, 80), name: text(file?.name, 120), size: Number(file?.size) || 0, ts: Number(file?.ts) || 0
     })).filter(file => file.name) : []
   };
-  const result = { schema: value.schema, app: 'OpenBot', appVersion: text(value.appVersion, 40),
+  const result = { schema: value.schema, app: 'Bot Studio', appVersion: text(value.appVersion, 40),
     exportedAt: Number(value.exportedAt) || Date.now(), device: 'grokbot-github', mode: 'config', bots, shared: cleanShared };
   if (Array.isArray(value.hiddenBotIds)) result.hiddenBotIds = value.hiddenBotIds.filter(id => typeof id === 'string').slice(0, 200);
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_PENDING_BYTES) throw fail('GitHub 配置包过大', 'GROKBOT_SYNC_BUNDLE_TOO_LARGE');

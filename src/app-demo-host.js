@@ -107,7 +107,7 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
         if (s.source === 'app') {
           s.own = await ownWindowBinding.acquire(s.client, { guard: live, signal: s.signal });
           s.target = c.validateTarget(s.own.target);
-          s.targetName = 'OpenBot';
+          s.targetName = 'Bot Studio';
         } else {
           const resolved = await s.runtime.capture.resolveRecordingTarget(s.targetId, { signal: s.signal, guard: live });
           const enumeration = await s.client.enumerate({ signal: s.signal });

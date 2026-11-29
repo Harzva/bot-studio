@@ -1,6 +1,6 @@
 'use strict';
 
-// @openbot/cli-sdk — Node client for the OpenBot owner CLI bridge.
+// @openbot/cli-sdk — Node client for the Bot Studio owner CLI bridge.
 // Standalone: no dependencies, works from any Node >= 18.17 process that can
 // read the desktop profile directory (or is given baseUrl + token directly).
 // All calls carry the bridge's Bearer token; scope and Bot visibility rules
@@ -28,7 +28,8 @@ class OpenBotApiError extends Error {
 }
 
 function defaultHome() {
-  return process.env.OPENBOT_USER_DATA ||
+  return process.env.BOTSTUDIO_USER_DATA ||
+    process.env.OPENBOT_USER_DATA ||
     path.join(os.homedir(), 'Library', 'Application Support', 'openbot');
 }
 
@@ -54,7 +55,7 @@ function resolveConnection(options = {}) {
 class OpenBotClient {
   /**
    * @param {{home?: string, baseUrl?: string, token?: number|string}} options
-   *   `home` points at the OpenBot data directory (default auto-detected);
+   *   `home` points at the Bot Studio data directory (default auto-detected);
    *   `baseUrl`+`token` connect directly, e.g. from another machine over ssh.
    *   Connection resolution is lazy: constructing never throws, the first
    *   call reports a missing bridge as OpenBotBridgeUnavailableError.

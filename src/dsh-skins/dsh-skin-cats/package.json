@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-skin-cats",
   "version": "1.0.0",
-  "description": "OpenBot Official Cat Series Theme Skin (OpCat Family)",
+  "description": "Bot Studio Official Cat Series Theme Skin (OpCat Family)",
   "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "opcat"],
   "license": "MIT",
   "type": "module",

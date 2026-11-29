@@ -235,7 +235,7 @@ class CodexAppServerClient {
       this.child.stdout.setEncoding('utf8');
       this.child.stdout.on('data', chunk => this.consume(chunk));
       const result = await this._request('initialize', { clientInfo: this.runtimeAuthorization?.clientInfo || { name: 'openbot_native_session',
-        title: 'OpenBot', version: '0.1.0' } });
+        title: 'Bot Studio', version: '0.1.0' } });
       // Version is informational. Each operation validates its own response;
       // a version number alone does not prove native resume support.
       // The server uses initialize.clientInfo.name as its product prefix (for
@@ -806,7 +806,7 @@ class CodexAppServerClient {
       const current = active && !active.terminal && !active.aborting && !active.signal?.aborted &&
         active.turnId && params.threadId === this.thread?.threadId && params.turnId === active.turnId;
       if (!current || !Array.isArray(params.questions) || params.questions.length === 0) {
-        this.write({ id: message.id, error: { code: -32601, message: 'OpenBot did not collect Codex user-input answers on this connection' } });
+        this.write({ id: message.id, error: { code: -32601, message: 'Bot Studio did not collect Codex user-input answers on this connection' } });
         if (current && typeof this.onStatus === 'function') {
           try { this.onStatus('Codex 请求填写回答；问题参数无效或当前状态不可交互，未提交回答。'); } catch (_) {}
         }
@@ -836,7 +836,7 @@ class CodexAppServerClient {
         } catch (_) { collectedAnswers = null; }
         if (!this.closed && !this.closing && !this.terminalError) {
           if (collectedAnswers) this.write({ id: message.id, result: { answers: collectedAnswers } });
-          else this.write({ id: message.id, error: { code: -32601, message: 'OpenBot did not collect Codex user-input answers on this connection' } });
+          else this.write({ id: message.id, error: { code: -32601, message: 'Bot Studio did not collect Codex user-input answers on this connection' } });
         }
       } finally { this.hostRequests.delete(message.id); }
       return;
@@ -850,7 +850,7 @@ class CodexAppServerClient {
       else if (kind === 'permissions') this.write({ id: message.id, result: { permissions: {}, scope: 'turn' } });
       // RequestUserInputResponse has answers only, with no decline/cancel
       // variant. An empty map would pretend that the host collected answers.
-      else this.write({ id: message.id, error: { code: -32601, message: 'OpenBot cannot collect Codex user-input answers on this connection' } });
+      else this.write({ id: message.id, error: { code: -32601, message: 'Bot Studio cannot collect Codex user-input answers on this connection' } });
       if (current && typeof this.onStatus === 'function') {
         try { this.onStatus(kind === 'input' ? 'Codex 请求填写回答；当前连接尚未支持，未提交回答。'
           : kind === 'permissions' ? 'Codex 请求额外权限；当前连接尚未支持，未授予权限。'

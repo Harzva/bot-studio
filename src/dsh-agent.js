@@ -435,7 +435,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   try {
     await assertCanonicalCurrent();
     const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
-    const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
+    const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 Bot Studio 用户任务。';
     const sessionIds = [];
     let result, toolCalls = 0, pluginCalls = 0, schedulerModelCalls = 0;
     let allowedTools = normalizedAllowedTools(options.allowedTools);
@@ -443,7 +443,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       try {
         if (typeof options.onExecutionBoundary === 'function') await options.onExecutionBoundary({ kind: 'harness-start' });
         result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
-          tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
+          tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved Bot Studio policy call.',
             parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
           ...(flow ? { timeoutMs: remainingTime() } : Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
       } catch (error) {

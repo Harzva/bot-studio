@@ -68,7 +68,7 @@
       featured: true,
       description: tr('“标志即桌宠，桌宠即标志”；包含极客蓝白、元气暖橘、黑客黑猫、奶盖三花。专为程序员设计的终极陪伴，自带揣手手与抓Bug物理。',
         'Official OpCat family featuring Cyber Blue, Tangerine Ginger, Obsidian Tuxedo and Calico Mochi with cat loafing and bug hunter mechanics.'),
-      author: { name: 'OpenBot Studio', url: 'https://openbot.harzva.online' },
+      author: { name: 'Bot Studio', url: 'https://openbot.harzva.online' },
       characters: ['opcat', 'cat-ginger', 'cat-tuxedo', 'cat-calico'],
       defaultCharacterId: 'opcat',
       tags: ['cat', 'opcat', 'mascot', 'cyber', 'kawaii']
@@ -101,7 +101,7 @@
       featured: true,
       description: tr('汇聚全球主流 AI 模型专属形象：主打 Claude 原版像素桌宠 Clawd（珊瑚橙软萌体，具备打字/思考/跳舞等18套原版动画）、ChatGPT 智慧光环、DeepSeek 湛蓝小鲸鱼、Grok 星环机器人、Antigravity 四芒星、Kimi 极客紫星与 Qwen 水晶灵石。',
         'All-star AI companion pack: Anthropic Claude official Clawd pixel mascot with 18 animations, ChatGPT wisdom halo, DeepSeek blue whale, Grok Saturn robot, Antigravity star, Kimi star and Qwen gem.'),
-      author: { name: 'OpenBot Studio × OpenSource Community', url: 'https://github.com/jazzenchen/agent-hud-open' },
+      author: { name: 'Bot Studio × OpenSource Community', url: 'https://github.com/jazzenchen/agent-hud-open' },
       characters: ['clawd', 'openai-spark', 'deepseek-whale', 'grok-saturn', 'antigravity-spark', 'kimi-star', 'qwen-gem'],
       defaultCharacterId: 'clawd',
       tags: ['claude', 'clawd', 'chatgpt', 'deepseek', 'grok', 'antigravity', 'kimi', 'qwen', 'pixel', 'mascot'],
@@ -119,7 +119,7 @@
       featured: false,
       description: tr('元气满满、摇尾应援的小伙伴；包含呆萌柴犬与短腿柯基，活泼热情，守护每一个自动化与长时构建任务。',
         'Loyal canine companions featuring Golden Shiba and Peach Corgi to cheer and watch over tasks.'),
-      author: { name: 'OpenBot Studio', url: 'https://openbot.harzva.online' },
+      author: { name: 'Bot Studio', url: 'https://openbot.harzva.online' },
       characters: ['dog-shiba', 'dog-corgi'],
       defaultCharacterId: 'dog-shiba',
       tags: ['dog', 'corgi', 'shiba', 'cheer', 'companion']
@@ -135,7 +135,7 @@
       featured: false,
       description: tr('12 个原生极简几何角色（门门、芽芽、团团、啵啵、糯糯等），纯粹克制，高对比度，专注沉浸工作流。',
         '12 original geometric minimal characters (Peek, Sprout, TuanTuan, Capsule, Mochi, etc.) for focused coding.'),
-      author: { name: 'OpenBot Studio', url: 'https://openbot.harzva.online' },
+      author: { name: 'Bot Studio', url: 'https://openbot.harzva.online' },
       characters: ['peek', 'sprout', 'tuantuan', 'bubble', 'fold', 'mochi', 'ghost', 'moon', 'curl', 'clover', 'seed', 'capsule'],
       defaultCharacterId: 'capsule',
       tags: ['minimal', 'geometry', 'classic']
@@ -151,7 +151,7 @@
       featured: false,
       description: tr('20 个鲜艳多汁的角色（草莓、桃子、香蕉、柠檬、蓝莓、闪闪、冻冻等），萌趣活泼，日常任务轻松愉快。',
         '20 vibrant and juicy characters (Strawberry, Peach, Banana, Lemon, Blueberry, Bolt, Jelly, etc.).'),
-      author: { name: 'OpenBot Studio', url: 'https://openbot.harzva.online' },
+      author: { name: 'Bot Studio', url: 'https://openbot.harzva.online' },
       characters: ['strawberry', 'peach', 'banana', 'lemon', 'pear', 'watermelon', 'pineapple', 'blueberry', 'eggplant', 'chili', 'carrot', 'mushroom', 'peas', 'broccoli', 'garlic', 'pumpkin', 'cloud', 'bolt', 'jelly', 'ink'],
       defaultCharacterId: 'strawberry',
       tags: ['fruit', 'vegetable', 'nature', 'colorful']
@@ -167,7 +167,7 @@
       featured: false,
       description: tr('20 个主流 Agent 与 CLI 执行器专属角色（Claude / Codex / DeepSeek / Gemini / Kimi / Qwen / OpenCode 等），支持矢量图标、软陶与羊毛毡切换。',
         '20 Agent & CLI executor avatars supporting Vector, Clay, and Felt skins.'),
-      author: { name: 'OpenBot Studio', url: 'https://openbot.harzva.online' },
+      author: { name: 'Bot Studio', url: 'https://openbot.harzva.online' },
       characters: [
         'agent-claude', 'agent-openai', 'agent-deepseek', 'agent-antigravity', 'agent-kimi', 'agent-qwen',
         'agent-grok', 'agent-grok-bot', 'agent-cursor', 'agent-opencode', 'agent-pi', 'agent-glm',

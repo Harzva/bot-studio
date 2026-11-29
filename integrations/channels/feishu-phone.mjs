@@ -101,9 +101,10 @@ An accepted response does not prove the recipient answered. Reuse the same reque
 export async function runPhoneCli({ args = process.argv.slice(2), env = process.env, sdk } = {}) {
   if (args.length === 1 && ['--help', 'help'].includes(args[0])) return { help: usage };
   if (!(args.length === 1 && args[0] === '--check') && !(args.length === 2 && args[0] === '--request' && path.isAbsolute(args[1]))) throw coded('INVALID_ARGUMENT');
-  const appId = env.OPENBOT_FEISHU_APP_ID, appSecret = env.OPENBOT_FEISHU_APP_SECRET;
-  const allowedUsers = [...parseAllowlist(env.OPENBOT_FEISHU_ALLOWED_USERS)];
-  const dir = env.OPENBOT_FEISHU_PHONE_DIR;
+  const appId = env.BOTSTUDIO_FEISHU_APP_ID || env.OPENBOT_FEISHU_APP_ID;
+  const appSecret = env.BOTSTUDIO_FEISHU_APP_SECRET || env.OPENBOT_FEISHU_APP_SECRET;
+  const allowedUsers = [...parseAllowlist(env.BOTSTUDIO_FEISHU_ALLOWED_USERS || env.OPENBOT_FEISHU_ALLOWED_USERS)];
+  const dir = env.BOTSTUDIO_FEISHU_PHONE_DIR || env.OPENBOT_FEISHU_PHONE_DIR;
   if (!/^cli_[0-9a-fA-F]{16}$/.test(appId || '') || !appSecret || !allowedUsers.length || !dir || !path.isAbsolute(dir)) throw coded('FEISHU_CONFIG_REQUIRED');
   const input = args[0] === '--request' ? JSON.parse(fs.readFileSync(args[1], 'utf8')) : null;
   if (input) validatePhoneRequest(input, allowedUsers);

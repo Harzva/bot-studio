@@ -4753,7 +4753,7 @@ class UnifiedWorkspaceService {
             let digest = null;
             if (compacted.summary) {
               digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
-                text: '[OpenBot 上下文压缩] 提交上下文超过按模型窗口计算的触发阈值：此前 ' + compacted.originalCount
+                text: '[Bot Studio 上下文压缩] 提交上下文超过按模型窗口计算的触发阈值：此前 ' + compacted.originalCount
                   + ' 条消息（估算 ' + compacted.estimatedBefore + ' token）已折叠，保留 ' + compacted.keptCount
                   + ' 条。最终提交估算见运行详情；原文仍在会话存储中，可随时查阅。估算不是计费用量。' };
               try {
@@ -4811,7 +4811,7 @@ class UnifiedWorkspaceService {
           const compactedMessages = messages.length - kept.length;
           const keptChars = kept.reduce((sum, message) => sum + String(message.text || '').length, 0);
           const digest = { id: stableId('message', runId, 'compaction'), role: 'user', kind: 'compaction', ts: Date.now(), runId,
-            text: '[OpenBot 上下文压缩] 提交上下文超过字符回退预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
+            text: '[Bot Studio 上下文压缩] 提交上下文超过字符回退预算：此前 ' + compactedMessages + ' 条消息（约 ' + (totalChars - keptChars) + ' 字符）已折叠，保留最近 ' + kept.length + ' 条。原文仍在会话存储中，可随时查阅。' };
           try {
             this.transcripts.append({ spaceId, threadId, operationId: operationId + ':compact', messages: [digest] });
             submittedMessages = [digest, ...kept];

@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-skin-fruits",
   "version": "1.0.0",
-  "description": "OpenBot Fresh Produce & Spirits Theme Skin",
+  "description": "Bot Studio Fresh Produce & Spirits Theme Skin",
   "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "fruits", "produce"],
   "license": "MIT",
   "type": "module",

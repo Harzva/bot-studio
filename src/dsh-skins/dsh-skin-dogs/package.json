@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-skin-dogs",
   "version": "1.0.0",
-  "description": "OpenBot Official Dog Series Theme Skin (OpDog Family)",
+  "description": "Bot Studio Official Dog Series Theme Skin (OpDog Family)",
   "keywords": ["openbot", "openbot-skin", "dsh-plugin", "mascot", "desktop-pet", "dog", "shiba", "corgi"],
   "license": "MIT",
   "type": "module",

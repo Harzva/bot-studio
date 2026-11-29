@@ -1,6 +1,6 @@
 # 执行内核与健康检测
 
-Harness 负责一次任务的模型与工具循环。OpenBot 通过薄 Adapter 接入驱动，自己持有 Bot 身份、记忆边界、权限、屏幕、任务与责任记录。切换内核不会增加权限，也不会重跑失败任务。
+Harness 负责一次任务的模型与工具循环。Bot Studio 通过薄 Adapter 接入驱动，自己持有 Bot 身份、记忆边界、权限、屏幕、任务与责任记录。切换内核不会增加权限，也不会重跑失败任务。
 
 先完成[模型配置](/guide/models)，再为需要工具的 API Bot 选择执行路径。
 
@@ -9,9 +9,9 @@ Harness 负责一次任务的模型与工具循环。OpenBot 通过薄 Adapter �
 | 选项 | 驱动 ID | 实现与用途 |
 | --- | --- | --- |
 | 跟随应用默认 | 空值 | 当前默认 DSH，可由明确的启动配置调整 |
-| DeepSeek Harness | `dsh` | 已打包的 Bot runtime，OpenBot Adapter `0.6.0`；API Bot 默认路径 |
+| DeepSeek Harness | `dsh` | 已打包的 Bot runtime，Bot Studio Adapter `0.6.0`；API Bot 默认路径 |
 | Pi Agent | `pi` | `@earendil-works/pi-agent-core` `1.3.0`，Adapter `0.1.0`；显式辅助路径 |
-| OpenBot 工具循环 | `legacy` | 原有兼容循环，版本跟随 OpenBot |
+| Bot Studio 工具循环 | `legacy` | 原有兼容循环，版本跟随 Bot Studio |
 
 DeepSeek模型API和DSH是两件事。默认使用DSH不要求绑定某个模型提供商；模型仍由每个Bot自己的连接决定。未知驱动报错，加载或执行失败不静默改用另一内核。
 
@@ -26,7 +26,7 @@ API Bot分别拥有自己的runtime profile、工作目录和运行锁。已绑�
 
 ## 插件和能力的边界
 
-DSH插件按Bot profile装配，使用已审核的本地配置，不等于任意上游插件都能一键安装或获得宿主权限。OpenBot继续校验工具参数、审批、取消和副作用边界。
+DSH插件按Bot profile装配，使用已审核的本地配置，不等于任意上游插件都能一键安装或获得宿主权限。Bot Studio继续校验工具参数、审批、取消和副作用边界。
 
 本版没有通用Harness在线升级市场。更新上游框架时固定版本、锁文件和Adapter契约，分别记录提供商与适配器版本，先验证拒绝、取消、停止、接管与不重放，再发布。
 
@@ -49,10 +49,10 @@ DSH插件按Bot profile装配，使用已审核的本地配置，不等于任意
 | 责任 | 持有方 |
 | --- | --- |
 | 单次模型和工具调度 | DSH/Pi Adapter 或兼容循环 |
-| 工具清单、校验、授权与拒绝去重 | OpenBot共享工具策略 |
-| 步数、超时、取消与重复调用限制 | OpenBot策略与驱动契约 |
-| 接管、交还、新观察和停止旧输入 | OpenBot Computer Use |
-| 身份、记忆、任务与审计 | OpenBot持久层 |
+| 工具清单、校验、授权与拒绝去重 | Bot Studio共享工具策略 |
+| 步数、超时、取消与重复调用限制 | Bot Studio策略与驱动契约 |
+| 接管、交还、新观察和停止旧输入 | Bot Studio Computer Use |
+| 身份、记忆、任务与审计 | Bot Studio持久层 |
 
 只读查看当前打包的驱动描述，不调用模型：
 

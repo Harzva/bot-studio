@@ -294,7 +294,7 @@ function toolStreamState(opts, scope) {
         if (typeof choice.finish_reason !== 'string') invalid();
         if (finishReason && finishReason !== choice.finish_reason) invalid();
         if (choice.finish_reason === 'length') throw outputLimit(usage);
-        if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw failure('模型回答未正常完成，请在 OpenBot 中查看原因', 'STREAM_INCOMPLETE');
+        if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw failure('模型回答未正常完成，请在 Bot Studio 中查看原因', 'STREAM_INCOMPLETE');
         finishReason = choice.finish_reason;
       }
     },

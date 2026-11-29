@@ -130,7 +130,7 @@ function normalizeDefinition(document, botId) {
     ignoredFields = ['primaryBotId', 'activeProfileId', 'profiles', 'preferences', 'shared',
       ...Object.keys(selected).filter(field => !allowed.includes(field)).map(field => 'bot.' + field)];
     return { schema: SCHEMA, kind: 'bot-settings', profile, ignoredFields, selectedBotId: selected.id };
-  } else fail('不支持该配置格式；需要 openbot.bot-settings/1 或 OpenBot Meta Profile v1。', 'BOT_SETTINGS_SOURCE_UNSUPPORTED');
+  } else fail('不支持该配置格式；需要 openbot.bot-settings/1 或 Bot Studio Meta Profile v1。', 'BOT_SETTINGS_SOURCE_UNSUPPORTED');
   return { schema: SCHEMA, kind: 'bot-settings', profile, ignoredFields };
 }
 

@@ -19,7 +19,7 @@ const { importedHiddenBotIds } = require('./bot-import-visibility');
 const { validatePortableProfile } = require('./agent-workspace-portable');
 
 const SCHEMA = 'openbot.fleet/1';
-const APP = 'OpenBot';
+const APP = 'Bot Studio';
 const MAX_BOTS = 200;
 const MAX_MESSAGES = 2000;
 
@@ -172,7 +172,7 @@ function exportBundle(state, opts) {
 function validateBundle(bundle) {
   if (!isObj(bundle)) return '配置包不是有效的 JSON 对象';
   if (typeof bundle.schema !== 'string' || bundle.schema.indexOf('openbot.fleet/') !== 0) {
-    return '这不是 OpenBot 的配置包（缺少 openbot.fleet 版本标记）';
+    return '这不是 Bot Studio 的配置包（缺少 openbot.fleet 版本标记）';
   }
   if (!Array.isArray(bundle.bots)) return '配置包里没有机器人列表';
   if (bundle.bots.length > MAX_BOTS) return '配置包里的机器人数量异常（超过 ' + MAX_BOTS + '）';

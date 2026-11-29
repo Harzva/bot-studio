@@ -15,7 +15,7 @@ const fail = (code, message) => Object.assign(new Error(message), { code });
 const API = Object.freeze([
   Object.freeze({ id: 'dsh', name: 'DeepSeek Harness', description: '默认执行器' }),
   Object.freeze({ id: 'pi', name: 'Pi Agent Core', description: '可选执行器' }),
-  Object.freeze({ id: 'legacy', name: 'OpenBot tool loop', description: '原有工具循环' })
+  Object.freeze({ id: 'legacy', name: 'Bot Studio tool loop', description: '原有工具循环' })
 ]);
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }

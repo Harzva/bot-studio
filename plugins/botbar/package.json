@@ -1,7 +1,7 @@
 {
   "name": "@openbot/botbar",
   "version": "0.1.0",
-  "description": "A compact multi-BOT desktop bar for OpenBot Host API 1.1",
+  "description": "A compact multi-BOT desktop bar for Bot Studio Host API 1.1",
   "license": "MIT",
   "main": "./worker.cjs",
   "files": ["worker.cjs", "desktop-plugin.json", "cordis.patch.yml", "README.md", "LICENSE"],

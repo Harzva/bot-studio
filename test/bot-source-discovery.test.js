@@ -133,7 +133,7 @@ test('aggregates multiple roots and Bot Studio Vaults without short-circuiting o
   assert.equal(openbot.candidates.length, 4);
   assert.equal(openbot.vaults.length, 3);
   assert.deepEqual(openbot.vaults.map(v => [v.name, v.count]), [
-    ['OpenBot 主资料库', 1],
+    ['Bot Studio 主资料库', 1],
     ['资料库 · 工程运维', 2],
     ['资料库 · 研究内容', 1],
   ]);

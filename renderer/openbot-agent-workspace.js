@@ -1319,7 +1319,7 @@
       renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
       return;
     }
-    hub.botSources.replaceChildren(el('p', 'discovery-bot-source-empty', tr('正在读取 Muse、GrokBot、OpenBot 和 OpenManusBot…', 'Reading Muse, GrokBot, OpenBot and OpenManusBot…')));
+    hub.botSources.replaceChildren(el('p', 'discovery-bot-source-empty', tr('正在读取 Muse、GrokBot、Bot Studio 和 OpenManusBot…', 'Reading Muse, GrokBot, Bot Studio and OpenManusBot…')));
     bridgeCall('discoverBotSources').then(function(result){
       if (!result || result.ok === false) throw new Error(result && (result.message || result.code) || tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.'));
       renderBotSources(result && Array.isArray(result.sources) ? result.sources : []);
@@ -1427,7 +1427,7 @@
     var project = card('project', tr('工程发现', 'Project discovery'), tr('工程扫描会读取目录、历史和会话边界，属于慢任务，完成后仍生成模板 HTML 报告。', 'Project discovery reads directories, history and session boundaries. It is slower and still produces the template HTML report.'), tr('慢扫描 · 后台运行', 'Slow scan · runs in background'), tr('发现工程', 'Discover projects'));
     grid.appendChild(bot.article); grid.appendChild(agent.article); grid.appendChild(project.article);
     dialog.appendChild(grid);
-    var sourceNote = el('p', 'discovery-hub-source-note', tr('外部 BOT 来源：Muse · GrokBot · OpenBot · OpenManusBot。只有检测到可验证 manifest 或运行时，才会出现导入按钮。', 'External BOT sources: Muse · GrokBot · OpenBot · OpenManusBot. Import appears only when a verifiable manifest or runtime is detected.'));
+    var sourceNote = el('p', 'discovery-hub-source-note', tr('外部 BOT 来源：Muse · GrokBot · Bot Studio · OpenManusBot。只有检测到可验证 manifest 或运行时，才会出现导入按钮。', 'External BOT sources: Muse · GrokBot · Bot Studio · OpenManusBot. Import appears only when a verifiable manifest or runtime is detected.'));
     dialog.appendChild(sourceNote);
     var sourcePanel = el('div', 'discovery-bot-sources-panel');
     sourcePanel.appendChild(el('h3', '', tr('外部 BOT 候选', 'External BOT candidates')));

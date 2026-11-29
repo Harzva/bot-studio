@@ -94,13 +94,13 @@ class MacRecordingBackend {
         checkTarget = target.validate; targetName = target.app.name || '应用窗口';
       } else if (source === 'app') {
         const window = this.getWindow();
-        if (!window || window.isDestroyed()) throw err('APP_RECORDING_TARGET_CLOSED', 'OpenBot窗口已关闭');
-        targetName = 'OpenBot';
+        if (!window || window.isDestroyed()) throw err('APP_RECORDING_TARGET_CLOSED', 'Bot Studio 窗口已关闭');
+        targetName = 'Bot Studio';
         const mediaId = window.getMediaSourceId();
         const match = /^window:([1-9]\d*):\d+$/.exec(mediaId);
-        if (!match || !Number.isSafeInteger(Number(match[1]))) throw err('APP_RECORDING_TARGET_CLOSED', '无法识别OpenBot窗口');
+        if (!match || !Number.isSafeInteger(Number(match[1]))) throw err('APP_RECORDING_TARGET_CLOSED', '无法识别 Bot Studio 窗口');
         Object.assign(request, { windowId: Number(match[1]), pid: process.pid });
-        checkTarget = async () => { if (this.getWindow() !== window || window.isDestroyed() || window.getMediaSourceId() !== mediaId) throw err('APP_RECORDING_TARGET_CLOSED', 'OpenBot窗口已关闭或改变'); };
+        checkTarget = async () => { if (this.getWindow() !== window || window.isDestroyed() || window.getMediaSourceId() !== mediaId) throw err('APP_RECORDING_TARGET_CLOSED', 'Bot Studio 窗口已关闭或改变'); };
       } else {
         const display = this.electron.screen.getDisplayNearestPoint(this.electron.screen.getCursorScreenPoint());
         if (!Number.isInteger(display?.id) || display.id <= 0) throw err('APP_RECORDING_TARGET_CLOSED', '无法识别当前屏幕');

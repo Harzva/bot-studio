@@ -465,6 +465,7 @@ test('typed Bot tags round trip as configuration, never as space authority or ta
   assert.equal(planImport(jarvis, target, config(), { applyPreferences: false }).state.botMode, 'space');
 });
 test('optional global and per-BOT bilingual labels roundtrip without importing authority',()=>{
- const source=state({botRoleLabels:{primary:{zh:'总协调',en:'Coordinator'}},bots:[bot({roleLabelOverrides:{member:{en:'Specialist'}}})]});const profile=exported(source);assert.equal(validateProfile(profile).ok,true);assert.deepEqual(profile.preferences.botRoleLabels,source.botRoleLabels);assert.deepEqual(profile.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
+ const source=state({botRoleLabels:{primary:{zh:'总协调',en:'Coordinator'}},bots:[bot({roleLabelOverrides:{member:{en:'Specialist'}}})]});const profile=exported(source);assert.equal(profile.app,'Bot Studio');assert.equal(validateProfile(profile).ok,true);assert.deepEqual(profile.preferences.botRoleLabels,source.botRoleLabels);assert.deepEqual(profile.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
  const imported=planImport(profile,empty(),{profiles:[]});assert.equal(imported.ok,true);assert.deepEqual(imported.state.botRoleLabels,source.botRoleLabels);assert.deepEqual(imported.state.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
+ const legacyAppProfile=copy(profile);legacyAppProfile.app='OpenBot';assert.equal(validateProfile(legacyAppProfile).ok,true);assert.equal(planImport(legacyAppProfile,empty(),{profiles:[]}).ok,true);
 });

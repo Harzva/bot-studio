@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenBot shared-host virtual desktops manager
+Description=Bot Studio shared-host virtual desktops manager
 After=network-online.target
 Wants=network-online.target
 

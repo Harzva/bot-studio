@@ -72,7 +72,7 @@ class NodeIdentity {
 class NodeRuntime {
   /**
    * @param {object} opts
-   * @param {string} opts.home            节点数据目录（OPENBOT_HOME）
+   * @param {string} opts.home            节点数据目录（BOTSTUDIO_HOME / OPENBOT_HOME）
    * @param {function} opts.log           日志函数
    * @param {boolean} opts.startChannels  是否启动渠道（测试里关掉，避免真去连 Telegram）
    * @param {string} opts.device          设备名（写进共享仓库的冲突文件名）
@@ -87,7 +87,7 @@ class NodeRuntime {
     // Validate explicit broker mode before touching any Node/local auth store.
     const brokerConnections = loadCredentialBrokerRuntime({ client: o.credentialBrokerClient,
       configFile: o.credentialBrokerConfigFile, getBot });
-    this.home = path.resolve(o.home || process.env.OPENBOT_HOME || path.join(os.homedir(), '.openbot'));
+    this.home = path.resolve(o.home || process.env.BOTSTUDIO_HOME || process.env.OPENBOT_HOME || path.join(os.homedir(), '.openbot'));
     this.log = o.log || (() => {});
     this.device = String(o.device || os.hostname() || 'node').slice(0, 40);
     this.startChannels = o.startChannels !== false;
@@ -108,11 +108,11 @@ class NodeRuntime {
     this.state.shared = this.state.shared || { files: [], skills: [] };
 
     this.vault = new Vault({ dir: path.join(this.home, 'vault'), device: this.device });
-    this.keys = new KeyStore({ dir: this.home, passphrase: o.keysPassphrase || process.env.OPENBOT_KEYS_PASSPHRASE || '' });
+    this.keys = new KeyStore({ dir: this.home, passphrase: o.keysPassphrase || process.env.BOTSTUDIO_KEYS_PASSPHRASE || process.env.OPENBOT_KEYS_PASSPHRASE || '' });
     this.connections = brokerConnections || new AppAuthorizationService({
       dir: path.join(this.home, 'app-authorizations'),
-      passphrase: o.keysPassphrase === undefined ? process.env.OPENBOT_KEYS_PASSPHRASE || '' : o.keysPassphrase,
-      githubClientId: o.githubClientId || process.env.OPENBOT_GITHUB_CLIENT_ID || '',
+      passphrase: o.keysPassphrase === undefined ? (process.env.BOTSTUDIO_KEYS_PASSPHRASE || process.env.OPENBOT_KEYS_PASSPHRASE || '') : o.keysPassphrase,
+      githubClientId: o.githubClientId || process.env.BOTSTUDIO_GITHUB_CLIENT_ID || process.env.OPENBOT_GITHUB_CLIENT_ID || '',
       getBot,
       ...(o.appAuthorizationProviders ? { providers: o.appAuthorizationProviders } : {})
     });

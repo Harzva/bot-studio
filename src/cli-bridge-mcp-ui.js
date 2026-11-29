@@ -343,7 +343,7 @@ function buildBotDirectoryHtml() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenBot Bot Directory</title>
+<title>Bot Studio Bot Directory</title>
 <style>
 ${sharedStyles()}
 .filter-row {
@@ -460,7 +460,7 @@ ${sharedStyles()}
 <main class="app-shell">
   <header class="header-bar">
     <div class="header-copy">
-      <h1 class="header-title">OpenBot Bot 能力目录</h1>
+      <h1 class="header-title">Bot Studio Bot 能力目录</h1>
       <p id="summary-line" class="header-sub" role="status">等待宿主传入 Bot 目录…</p>
     </div>
     <div class="toolbar">
@@ -678,7 +678,7 @@ function buildTaskStatusHtml() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenBot Task Status</title>
+<title>Bot Studio Task Status</title>
 <style>
 ${sharedStyles()}
 .task-card {
@@ -761,7 +761,7 @@ ${sharedStyles()}
 <main class="app-shell">
   <header class="header-bar">
     <div class="header-copy">
-      <h1 class="header-title">OpenBot 子任务回执</h1>
+      <h1 class="header-title">Bot Studio 子任务回执</h1>
       <p id="status-note" class="header-sub" role="status">等待宿主推送任务状态…</p>
     </div>
     <div class="toolbar">

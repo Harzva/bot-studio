@@ -13,7 +13,7 @@
   "category": "animals",
   "official": true,
   "author": {
-    "name": "OpenBot Studio",
+    "name": "Bot Studio",
     "url": "https://github.com/OpenBot"
   },
   "description": "“标志即桌宠，桌宠即标志”；包含极客蓝白、元气暖橘、黑客黑猫、奶盖三花。专为程序员设计的终极陪伴，自带揣手手与抓Bug物理。",
@@ -24,7 +24,7 @@
       "name": "喵码 (极客蓝白猫)",
       "color": "#075BFF",
       "badge": "🐱",
-      "note": "OpenBot 官方首席猫咪，科技发光项圈，一爪拍扁所有Bug",
+      "note": "Bot Studio 官方首席猫咪，科技发光项圈，一爪拍扁所有Bug",
       "motion": "科技立耳 · 灵动注视 · 揣手手",
       "physics": {
         "jellyStiffness": 280,

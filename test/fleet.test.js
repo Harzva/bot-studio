@@ -248,7 +248,7 @@ async function run() {
     assert.deepStrictEqual(r.report.skipped, ['调研员']);
   });
 
-  await check('导入：拒绝不是 OpenBot 配置包的文件', async () => {
+  await check('导入：拒绝不是 Bot Studio 配置包的文件', async () => {
     assert.ok(validateBundle({ hello: 1 }));
     assert.strictEqual(importBundle({ hello: 1 }, { bots: [] }).ok, false);
     assert.strictEqual(importBundle({ schema: 'other/1', bots: [] }, { bots: [] }).ok, false);

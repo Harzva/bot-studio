@@ -499,7 +499,7 @@ class ChannelHub extends EventEmitter {
     const key = String(chatId);
     const text = String(msg.text || '').trim();
     if (/^\/(start|help)(?:@\w+)?\b/.test(text)) {
-      await this._send(st, chatId, 'OpenBot 已连接。你的 Chat ID：' + chatId + '\n请在桌面端将此 ID 加入允许列表，再开始聊天。');
+      await this._send(st, chatId, 'Bot Studio 已连接。你的 Chat ID：' + chatId + '\n请在桌面端将此 ID 加入允许列表，再开始聊天。');
       return;
     }
     if (!this._allowed(botId, chatId)) return;

@@ -13,10 +13,10 @@ function apiRuntimeContext(bot, driver, codingAvailable) {
 
 function nativeRuntimeContext(spec, transport, mcpSupported) {
   return '当前回合使用原生执行器 ' + spec.name + '（' + spec.id + ' / ' + transport + '）。' +
-    '文件、命令等原生工具由执行器自身提供并服从其实际权限；OpenBot 未因宿主工具适配状态而禁用这些原生工具。' +
+    '文件、命令等原生工具由执行器自身提供并服从其实际权限；Bot Studio 未因宿主工具适配状态而禁用这些原生工具。' +
     (mcpSupported
-      ? 'OpenBot 宿主工具通过本轮受控工具桥提供，以实际目录及回执为准。'
-      : '此执行方式尚未适配 OpenBot 宿主 MCP，不能调用其设置、插件和应用授权工具；这不等于原生文件与命令工具不可用。') +
+      ? 'Bot Studio 宿主工具通过本轮受控工具桥提供，以实际目录及回执为准。'
+      : '此执行方式尚未适配 Bot Studio 宿主 MCP，不能调用其设置、插件和应用授权工具；这不等于原生文件与命令工具不可用。') +
     '不得通过配置文件、凭据或另一执行器绕过宿主授权。';
 }
 

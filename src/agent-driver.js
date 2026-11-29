@@ -6,7 +6,7 @@ const pkg = require('../package.json');
 
 function describeAgentDriver(id = process.env.OPENBOT_AGENT_ENGINE || 'dsh') {
   if (id === 'pi') return { id: 'pi', name: 'Pi Agent', version: pkg.dependencies['@earendil-works/pi-agent-core'], adapterVersion: '0.1.0', updatePolicy: 'verified-release' };
-  if (id === 'legacy') return { id: 'legacy', name: 'OpenBot tool loop', version: pkg.version, adapterVersion: '0.1.0', updatePolicy: 'verified-release' };
+  if (id === 'legacy') return { id: 'legacy', name: 'Bot Studio tool loop', version: pkg.version, adapterVersion: '0.1.0', updatePolicy: 'verified-release' };
   if (id === 'dsh') {
     const compat = require('./dsh-core-compat');
     return { id: 'dsh', name: 'DeepSeek Harness BOT runtime', version: compat.DSH_VERSION, adapterVersion: compat.DSH_RUNTIME_VERSION, updatePolicy: 'verified-release' };

@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' wss:; base-uri 'none'; form-action 'self'; object-src 'none';">
   <meta name="theme-color" content="#f5f5f6">
-  <title data-i18n-text-zh="OpenBot · 手机连接" data-i18n-text-en="OpenBot · Mobile access">OpenBot · 手机连接</title>
+  <title data-i18n-text-zh="Bot Studio · 手机连接" data-i18n-text-en="Bot Studio · Mobile access">Bot Studio · 手机连接</title>
   <link rel="stylesheet" href="./styles.css">
   <script defer src="./app.js"></script>
 </head>
 <body>
   <div id="mobile-web-app" class="mobile-app">
     <header class="mobile-header">
-      <div class="mobile-brand" aria-label="OpenBot">
+      <div class="mobile-brand" aria-label="Bot Studio">
         <span class="mobile-brand-mark" aria-hidden="true">OB</span>
-        <span>OpenBot</span>
+        <span>Bot Studio</span>
       </div>
       <span id="connection-indicator" class="connection-indicator" role="status" aria-live="polite"></span>
     </header>
@@ -26,8 +26,8 @@
 
     <main id="mobile-main" class="mobile-main">
       <section id="pairing-view" class="mobile-screen pairing-screen" aria-labelledby="pairing-title">
-        <h1 id="pairing-title" data-i18n-text-zh="连接 OpenBot" data-i18n-text-en="Connect to OpenBot">连接 OpenBot</h1>
-        <p class="screen-intro" data-i18n-text-zh="确保手机与运行 OpenBot 的电脑连接同一 Wi‑Fi，然后确认连接。" data-i18n-text-en="Connect this phone and the computer running OpenBot to the same Wi-Fi, then confirm.">确保手机与运行 OpenBot 的电脑连接同一 Wi‑Fi，然后确认连接。</p>
+        <h1 id="pairing-title" data-i18n-text-zh="连接 Bot Studio" data-i18n-text-en="Connect to Bot Studio">连接 Bot Studio</h1>
+        <p class="screen-intro" data-i18n-text-zh="确保手机与运行 Bot Studio 的电脑连接同一 Wi‑Fi，然后确认连接。" data-i18n-text-en="Connect this phone and the computer running Bot Studio to the same Wi-Fi, then confirm.">确保手机与运行 Bot Studio 的电脑连接同一 Wi‑Fi，然后确认连接。</p>
 
         <div id="pair-form" class="pair-form">
           <label for="pair-device-name" data-i18n-text-zh="设备名称" data-i18n-text-en="Device name">设备名称</label>
@@ -38,7 +38,7 @@
 
         <details id="certificate-help" class="quiet-disclosure">
           <summary data-i18n-text-zh="首次连接需要安装证书" data-i18n-text-en="First connection requires a certificate">首次连接需要安装证书</summary>
-          <p data-i18n-text-zh="请在运行 OpenBot 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。" data-i18n-text-en="Export the public CA certificate from the computer running OpenBot, then install and trust it using your phone’s system settings. Do not ignore or bypass browser certificate warnings.">请在运行 OpenBot 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。</p>
+          <p data-i18n-text-zh="请在运行 Bot Studio 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。" data-i18n-text-en="Export the public CA certificate from the computer running Bot Studio, then install and trust it using your phone’s system settings. Do not ignore or bypass browser certificate warnings.">请在运行 Bot Studio 的电脑上导出公开 CA 证书，并按照手机系统提示安装和信任。不要忽略或绕过浏览器的证书警告。</p>
         </details>
       </section>
 
@@ -52,10 +52,10 @@
           <input id="bot-search" type="search" autocomplete="off" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Search Bots" placeholder="搜索 Bot">
         </label>
         <div id="bot-list" class="bot-list" role="list"></div>
-        <p id="bot-empty" class="empty-copy" role="status" hidden data-i18n-text-zh="没有可用的 Bot。请在 OpenBot 桌面端检查设备授权。" data-i18n-text-en="No Bots are available. Check this device’s access in OpenBot desktop.">没有可用的 Bot。请在 OpenBot 桌面端检查设备授权。</p>
+        <p id="bot-empty" class="empty-copy" role="status" hidden data-i18n-text-zh="没有可用的 Bot。请在 Bot Studio 桌面端检查设备授权。" data-i18n-text-en="No Bots are available. Check this device’s access in Bot Studio desktop.">没有可用的 Bot。请在 Bot Studio 桌面端检查设备授权。</p>
       </section>
 
-      <section id="chat-view" class="mobile-screen chat-screen" aria-label="OpenBot 对话" data-i18n-aria-label-zh="OpenBot 对话" data-i18n-aria-label-en="OpenBot conversation" hidden>
+      <section id="chat-view" class="mobile-screen chat-screen" aria-label="Bot Studio 对话" data-i18n-aria-label-zh="Bot Studio 对话" data-i18n-aria-label-en="Bot Studio conversation" hidden>
         <header class="chat-header">
           <button id="chat-back" class="icon-button" type="button" aria-label="返回 Bot 列表" data-i18n-aria-label-zh="返回 Bot 列表" data-i18n-aria-label-en="Back to Bots">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5M7.5 10h8" /></svg>

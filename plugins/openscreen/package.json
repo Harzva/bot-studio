@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-openscreen",
   "version": "0.2.0",
-  "description": "OpenBot host-brokered OpenScreen video post-processing plugin",
+  "description": "Bot Studio host-brokered OpenScreen video post-processing plugin",
   "private": true,
   "license": "UNLICENSED",
   "main": "./worker.cjs",

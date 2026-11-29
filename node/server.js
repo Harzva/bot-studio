@@ -166,10 +166,10 @@ function createNodeServer(opts) {
 
     if (req.method === 'GET' && pathname === '/') {
       html(res, 200,
-        '<!doctype html><meta charset="utf-8"><title>OpenBot Node</title>' +
+        '<!doctype html><meta charset="utf-8"><title>Bot Studio Node</title>' +
         '<body style="font:15px/1.7 -apple-system,sans-serif;background:#0b0b0d;color:#e8e8ea;padding:40px">' +
-        '<h1 style="font-size:20px">OpenBot Node 正在运行</h1>' +
-        '<p style="color:#9a9aa2">这是一个自托管的 OpenBot 节点。桌面端在「设置 → 云上节点」里填入地址与访问令牌即可接入。</p>' +
+        '<h1 style="font-size:20px">Bot Studio Node 正在运行</h1>' +
+        '<p style="color:#9a9aa2">这是一个自托管的 Bot Studio 节点。桌面端在「设置 → 云上节点」里填入地址与访问令牌即可接入。</p>' +
         '<p style="color:#9a9aa2">接口需要令牌；健康检查：<code>GET /api/v1/health</code></p></body>');
       return;
     }
@@ -472,7 +472,7 @@ function createNodeServer(opts) {
           unlocked: runtime.keys.ready,
           entries: runtime.keys.list(),
           agents: runtime.keys.listAgents(),
-          hint: runtime.keys.ready ? '' : '节点启动时没有设置 OPENBOT_KEYS_PASSPHRASE，凭据网关处于关闭状态'
+          hint: runtime.keys.ready ? '' : '节点启动时没有设置 BOTSTUDIO_KEYS_PASSPHRASE 或 OPENBOT_KEYS_PASSPHRASE，凭据网关处于关闭状态'
         });
         return;
       }

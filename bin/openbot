@@ -1,53 +1,53 @@
 #!/usr/bin/env node
 'use strict';
-// OpenBot CLI: dispatch real text tasks to desktop Bots through the local CLI
+// Bot Studio CLI: dispatch real text tasks to desktop Bots through the local CLI
 // bridge (loopback + private token). Default execution follows each Bot's
 // saved executor binding — dsh kernel and its configured provider API.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot 执行
+const USAGE = `Bot Studio CLI（命令: botstudio / openbot）— 把任务真实派发给桌面 Bot Studio 的 Bot 执行
 
 用法:
-  openbot bots                          列出 Bot 与可用性
-  openbot bot <名称|ID>                 查看 Bot 详情（harness/模型/绑定）
-  openbot exec -b <bot> <任务文本>       派发并等待结果（默认）
+  botstudio bots                          列出 Bot 与可用性
+  botstudio bot <名称|ID>                 查看 Bot 详情（harness/模型/绑定）
+  botstudio exec -b <bot> <任务文本>       派发并等待结果（默认）
       别名: run；-b 可重复，向多个 Bot 各派一份并等待全部结束
       --workspace <绝对目录>             owner 原生工程派单，保存的 native Bot 与模型；沿用原生会话策略（工作空间绑定可复用）
       --stdin                            从管道读取任务文本
       --no-wait                          只派发不等待（等同 send）
       --timeout <秒>                     等待超时（默认 900）
-  openbot send -b <bot> <任务文本>       派发后立即返回任务 ID
-  openbot tasks [--bot B] [--status S] [--limit N]   列出近期任务
-  openbot task <ID>                     查看任务状态与结果
-  openbot wait <ID> [--timeout 秒]      等待任务结束
-  openbot cancel <ID>                   取消任务
-  openbot status                        CLI 桥与桌面端状态
-  openbot workbench doctor              检查本机 DSH 工作台入口
-  openbot workbench list <botId>        读取指定 Bot 的工作台面板与动作
-  openbot workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
-  openbot workbench status <requestId>  按原请求 ID 查询动作回执
-  openbot workflow export               将自回归流程包导出为 JSON
-  openbot workflow import --stdin       校验流程包并输出规范化 JSON
-  openbot publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
-  openbot benchmark status              查看能力基准与真实轮次状态计数
-  openbot benchmark run [--capability webgen|appgen|mediaops]
+  botstudio send -b <bot> <任务文本>       派发后立即返回任务 ID
+  botstudio tasks [--bot B] [--status S] [--limit N]   列出近期任务
+  botstudio task <ID>                     查看任务状态与结果
+  botstudio wait <ID> [--timeout 秒]      等待任务结束
+  botstudio cancel <ID>                   取消任务
+  botstudio status                        CLI 桥与桌面端状态
+  botstudio workbench doctor              检查本机 DSH 工作台入口
+  botstudio workbench list <botId>        读取指定 Bot 的工作台面板与动作
+  botstudio workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
+  botstudio workbench status <requestId>  按原请求 ID 查询动作回执
+  botstudio workflow export               将自回归流程包导出为 JSON
+  botstudio workflow import --stdin       校验流程包并输出规范化 JSON
+  botstudio publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
+  botstudio benchmark status              查看能力基准与真实轮次状态计数
+  botstudio benchmark run [--capability webgen|appgen|mediaops]
                         [--difficulty easy|medium|hard|expert|extreme]
                         [--seed <1-128字符>] [-b <Bot名称|ID>]
-  openbot benchmark get <roundId>       查看轮次与关联任务
-  openbot benchmark score <roundId> --receipt-file <绝对路径>
+  botstudio benchmark get <roundId>       查看轮次与关联任务
+  botstudio benchmark score <roundId> --receipt-file <绝对路径>
                                         从 JSON 验收回执文件提交 owner 评分
-  openbot -b <bot> "<任务>"             等同 exec 的快捷形式
+  botstudio -b <bot> "<任务>"             等同 exec 的快捷形式
 
-全局: --json 输出机器可读 JSON；--home <目录> 覆盖 OpenBot 数据目录。
+全局: --json 输出机器可读 JSON；--home <目录> 覆盖 Bot Studio 数据目录（也支持兼容别名 openbot）。
 
 退出码: 0 成功；1 失败/已取消；2 用法或请求错误；3 结果未知/超时；4 桌面端不可达。
 
 示例:
-  openbot -b lily "整理这份周报的要点"
-  openbot exec -b lily --stdin < notes.txt
-  openbot exec -b lily -b 小程序交付 Bot "各自评估这个方案的风险" --json`;
+  botstudio -b lily "整理这份周报的要点"
+  botstudio exec -b lily --stdin < notes.txt
+  botstudio exec -b lily -b 小程序交付 Bot "各自评估这个方案的风险" --json`;
 
 const fail = (message, code = 2) => { process.stderr.write(`error: ${message}\n`); process.exit(code); };
 const JSON_OUT = process.argv.includes('--json');
@@ -66,7 +66,7 @@ function homeDir() {
     process.argv.splice(flag, 2);
     return path.resolve(value);
   }
-  return process.env.OPENBOT_USER_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'openbot');
+  return process.env.BOTSTUDIO_USER_DATA || process.env.OPENBOT_USER_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'openbot');
 }
 
 function client() {
@@ -74,7 +74,7 @@ function client() {
   const endpointFile = path.join(home, 'cli-bridge', 'endpoint.json');
   const tokenFile = path.join(home, 'cli-bridge', 'token');
   if (!fs.existsSync(endpointFile) || !fs.existsSync(tokenFile)) {
-    fail('桌面端没有正在运行的 CLI 桥（先启动 OpenBot 桌面应用）。', 4);
+    fail('桌面端没有正在运行的 CLI 桥（先启动 Bot Studio 桌面应用）。', 4);
   }
   let endpoint;
   try { endpoint = JSON.parse(fs.readFileSync(endpointFile, 'utf8')); }
@@ -103,7 +103,7 @@ async function waitTask(api, id, timeoutSeconds) {
   while (true) {
     const { task } = await api('GET', `/v1/tasks/${encodeURIComponent(id)}`);
     if (TERMINAL.has(task.status)) return task;
-    if (Date.now() > deadline) fail(`等待超时：任务 ${id} 仍在执行（${task.status}），用 openbot task ${id} 回查，不要重复派发。`, 3);
+    if (Date.now() > deadline) fail(`等待超时：任务 ${id} 仍在执行（${task.status}），用 botstudio task ${id} 回查，不要重复派发。`, 3);
     await new Promise(resolve => setTimeout(resolve, 500));
   }
 }
@@ -141,7 +141,7 @@ function workflowCommand(argv) {
   const args = argv.filter(arg => arg !== '--json');
   const exporting = args.length === 1 && args[0] === 'export';
   const importing = args.length === 2 && args[0] === 'import' && args[1] === '--stdin';
-  if (!exporting && !importing) fail('用法：openbot workflow export 或 openbot workflow import --stdin。');
+  if (!exporting && !importing) fail('用法：botstudio workflow export 或 botstudio workflow import --stdin。');
 
   // The installed CLI is unpacked, but its shared package contract remains in ASAR.
   const unpacked = path.dirname(__dirname);
@@ -237,7 +237,7 @@ function workbenchReceiptText(receipt) {
   if (receipt.code) lines.push(`code:    ${receipt.code}`);
   if (receipt.resultOmitted) lines.push('result:  omitted (too large or not public JSON)');
   else if (receipt.result !== undefined) lines.push('result:  ' + JSON.stringify(receipt.result, null, 2));
-  if (receipt.status === 'accepted') lines.push('', '已提交；请保存 requestId，并用 openbot workbench status <requestId> 回查。本命令不会自动等待或重试。');
+  if (receipt.status === 'accepted') lines.push('', '已提交；请保存 requestId，并用 botstudio workbench status <requestId> 回查。本命令不会自动等待或重试。');
   if (receipt.status === 'unknown') lines.push('', '结果未知；请继续用原 requestId 回查，不要重新提交。');
   return lines.join('\n');
 }
@@ -321,7 +321,7 @@ function parseBenchmark(rest, globalBot) {
   if (action === 'status' || action === 'run') {
     if (positional.length) fail(`benchmark ${action} 不接受位置参数：${positional.join(' ')}`);
   } else {
-    if (!positional.length) fail(`请提供 roundId，例如 openbot benchmark ${action} <roundId>${action === 'score' ? ' --receipt-file <绝对路径>' : ''}。`);
+    if (!positional.length) fail(`请提供 roundId，例如 botstudio benchmark ${action} <roundId>${action === 'score' ? ' --receipt-file <绝对路径>' : ''}。`);
     if (positional.length > 1) fail(`benchmark ${action} 只接受一个 roundId。`);
     if (!positional[0].trim()) fail('roundId 不能为空。');
     values.roundId = positional[0];
@@ -373,7 +373,7 @@ async function main() {
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
   const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow']);
-  if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
+  if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
   const rest = argv.slice(index + 1);
   if (command === 'workflow') {
     if (argv.slice(0, index).some(arg => arg !== '--json')) fail('工作流导入导出只支持全局 --json。');
@@ -437,7 +437,7 @@ async function main() {
         args.splice(scan, 2); scan -= 1;
       }
     }
-    if (!targets.length) fail('请用 -b 指定要派活的 Bot，例如 openbot -b lily "任务"。');
+    if (!targets.length) fail('请用 -b 指定要派活的 Bot，例如 botstudio -b lily "任务"。');
     const noWait = command === 'send' || args.includes('--no-wait');
     const text = textFrom(args.filter(arg => arg !== '--no-wait'));
     const tasks = [];
@@ -447,7 +447,7 @@ async function main() {
     }
     if (noWait) {
       if (JSON_OUT) return emit({ tasks });
-      return emit(tasks.map(task => taskText(task).split('\n').slice(0, 3).join('\n')).join('\n---\n') + '\n（未等待；用 openbot task <ID> 回查结果）');
+      return emit(tasks.map(task => taskText(task).split('\n').slice(0, 3).join('\n')).join('\n---\n') + '\n（未等待；用 botstudio task <ID> 回查结果）');
     }
     const settled = [];
     for (const task of tasks) settled.push(await waitTask(api, task.id, localTimeout ?? timeout));
@@ -546,13 +546,13 @@ async function main() {
     const status = await api('GET', '/v1/status');
     if (JSON_OUT) return emit({ status });
     return emit([
-      `desktop:  OpenBot ${status.appVersion}`,
+      `desktop:  Bot Studio ${status.appVersion}`,
       `bridge:   ${status.running ? `127.0.0.1:${status.port}` : 'stopped'}`,
       `active:   ${status.active} / limit ${status.maxConcurrent}`,
       `tasks:    ${status.total} total`,
     ].join('\n'));
   }
-  fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
+  fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
 }
 
 main().catch(error => fail(error.code ? `${error.code}: ${error.message}` : String(error)));

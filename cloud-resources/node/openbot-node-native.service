@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenBot native shared-host node
+Description=Bot Studio native shared-host node
 Requires=openbot-desktops.service
 After=openbot-desktops.service network-online.target
 Wants=network-online.target

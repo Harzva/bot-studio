@@ -1,6 +1,6 @@
 # 平台与下载
 
-在电脑上执行工作，在手机上交办和查看结果。OpenBot 的跨平台目标正在逐步推进，各端进度如下；下载以实际公开产物为准。
+在电脑上执行工作，在手机上交办和查看结果。Bot Studio 的跨平台目标正在逐步推进，各端进度如下；下载以实际公开产物为准。
 
 <PlatformCards compact id-prefix="platform-guide" />
 
@@ -8,7 +8,7 @@
 
 当前公开可下载的是 **v0.9.3 开发预览版**，按芯片选择：
 
-- **Apple Silicon（arm64）**：公开预览。请在[该版本发布页](https://github.com/Harzva/openbot/releases/tag/v0.9.3)下载 `OpenBot-0.9.3-arm64.dmg`，并用同页 `SHA256SUMS` 核对校验值后再安装。
+- **Apple Silicon（arm64）**：公开预览。请在[该版本发布页](https://github.com/Harzva/openbot/releases/tag/v0.9.3)下载 `Bot Studio-0.9.3-arm64.dmg`，并用同页 `SHA256SUMS` 核对校验值后再安装。
 - **Intel（x86_64）**：暂未提供。Intel 支持须独立构建和实机验收后再发布，当前没有可下载的包。
 
 安装、模型接入与首次任务见[本机快速开始](./quickstart.md)；系统与运行要求见[使用门槛与运行方式](./requirements.md)，已验证范围见[支持范围](./status.md)。当前只有预览渠道，尚无稳定渠道；历史版本与更新记录见 [GitHub Releases](https://github.com/Harzva/openbot/releases)。

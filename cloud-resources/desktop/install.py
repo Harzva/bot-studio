@@ -71,7 +71,7 @@ def install(request):
     require(isinstance(job_id,str) and re.fullmatch(r'[0-9a-f]{32}',job_id),'部署编号无效')
     require(os.geteuid()==0,'需要 root 或免密 sudo 权限')
     require(hashlib.sha256(at('/etc/machine-id').read_bytes()).hexdigest()==request['hostId'],'服务器身份变化，请重新检查')
-    require(not any(at(p).exists() or at(p).is_symlink() for p in RESERVED),'服务器已有 OpenBot 或未完成安装，请连接已有节点并人工核查')
+    require(not any(at(p).exists() or at(p).is_symlink() for p in RESERVED),'服务器已有 Bot Studio 或未完成安装，请连接已有节点并人工核查')
     values=os_release(); require(supported_os(values),'需要 Debian 12+ 或 Ubuntu 22.04+')
     node=shutil.which('node'); npm=shutil.which('npm')
     require(node and npm and node_version(node)>=(24,9,0),'请先通过受信任的软件源安装 Node.js 24.9.0+ 与 npm')
@@ -214,7 +214,7 @@ def install(request):
         step('configure')
         private_json(home/'bots.json',request['bots'],(10001,10001))
         private_json(home/'config.json',request['config'],(10001,10001))
-        private_json(home/'node.json',{'version':1,'name':'OpenBot '+os.uname().nodename},(10001,10001))
+        private_json(home/'node.json',{'version':1,'name':'Bot Studio '+os.uname().nodename},(10001,10001))
         envdir=at('/etc/openbot'); envdir.mkdir(mode=0o750); envdir.chmod(0o750); os.chown(envdir,0,10001)
         private_json(envdir/'desktop.json',{'version':1,'acceptanceVersion':'linux-desktop-v1','runtimes':{bot:{'socketPath':'/run/openbot-desktops/'+hashlib.sha256(bot.encode('utf-8')).hexdigest()[:32]+'.sock'} for bot in ids}},(10001,10001))
         env=envdir/'node.env'

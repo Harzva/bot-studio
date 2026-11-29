@@ -1,7 +1,7 @@
 {
   "name": "@openbot/dsh-nas",
   "version": "0.1.0",
-  "description": "Scoped NAS entry and navigation for OpenBot desktop",
+  "description": "Scoped NAS entry and navigation for Bot Studio desktop",
   "license": "MIT",
   "main": "./worker.cjs",
   "files": ["worker.cjs", "protocol.json", "desktop-plugin.json", "cordis.patch.yml", "README.md"],

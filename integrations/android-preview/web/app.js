@@ -666,7 +666,7 @@ function renderTurn(turn) {
 
   if (turn.progress && isActive(turn)) appendText(article, "turn-progress", turn.progress);
   if (turn.error) appendText(article, "turn-error", turn.error);
-  if (turn.status === "pending_check") appendText(article, "turn-progress", "提交结果待核查，OpenBot 不会重复提交。");
+  if (turn.status === "pending_check") appendText(article, "turn-progress", "提交结果待核查，Bot Studio 不会重复提交。");
   return article;
 }
 

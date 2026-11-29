@@ -2357,7 +2357,7 @@ function renderDiscoveryOverviewHtml({
 
         var metaProfile = {
           schema: 'openbot.meta-profile/1',
-          app: 'OpenBot',
+          app: 'Bot Studio',
           appVersion: '1.0.34',
           exportedAt: Date.now(),
           mode: 'config',
@@ -2386,7 +2386,7 @@ function renderDiscoveryOverviewHtml({
         };
         var vaultPart = opts.vaultName ? sanitizeExportId(opts.vaultName, 'vault') : 'selective';
         return {
-          filename: 'openbot-' + vaultPart + '-meta-profile.json',
+          filename: 'botstudio-' + vaultPart + '-meta-profile.json',
           metaProfile: metaProfile,
           selectionSummary: { botCount: botsOut.length, projectCount: targetProjs.length, externalBotCount: extList.length }
         };
@@ -7317,7 +7317,7 @@ function renderDiscoveryOverviewHtml({
               var data = null;
               try { data = await resp.json(); } catch {}
               if (resp.ok && data && data.ok !== false && data.metaProfile) {
-                downloadTextFile(data.filename || 'openbot-selective-meta-profile.json', JSON.stringify(data.metaProfile, null, 2), 'application/json;charset=utf-8');
+                downloadTextFile(data.filename || 'botstudio-selective-meta-profile.json', JSON.stringify(data.metaProfile, null, 2), 'application/json;charset=utf-8');
                 var botCnt = (data.metaProfile.bots || []).length;
                 var msg = '已导出 Meta Profile（含 ' + botCnt + ' 个 BOT，格式 ' + data.metaProfile.schema + '）。';
                 if (data.vaultCreated && data.vaultCreated.vaultName) {
@@ -7912,7 +7912,7 @@ class DiscoveryOverviewServer {
         }
         return this._sendJson(res, 200, {
           ok: true,
-          filename: built.filename || 'openbot-selective-meta-profile.json',
+          filename: built.filename || 'botstudio-selective-meta-profile.json',
           metaProfile: built.metaProfile,
           selectionSummary: built.selectionSummary || null,
         });

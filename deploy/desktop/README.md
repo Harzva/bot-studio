@@ -4,7 +4,7 @@
 
 ## 默认原生安装
 
-OpenBot 的云端新建向导通过已核验 SSH 连接检查主机、展示部署计划、传入逐文件 SHA-256 清单，然后执行本目录的 `install.py`。安装器仅支持新主机；已有 OpenBot 目录、服务、同名用户或 UID/GID 10001、占用端口时拒绝覆盖。该脚本接收向导内部请求，不是从网页复制后直接执行的通用安装脚本。已有生产节点需单独审核升级流程。
+Bot Studio 的云端新建向导通过已核验 SSH 连接检查主机、展示部署计划、传入逐文件 SHA-256 清单，然后执行本目录的 `install.py`。安装器仅支持新主机；已有历史 OpenBot/Bot Studio 目录、服务、同名用户或 UID/GID 10001、占用端口时拒绝覆盖。该脚本接收向导内部请求，不是从网页复制后直接执行的通用安装脚本。已有生产节点需单独审核升级流程。
 
 主机须预先从可信软件源安装 Node.js 24.9.0+、npm、Python 3、systemd 和 apt；不下载或执行远程 shell 安装脚本。向导要求 `/proc/meminfo` 中的 `MemAvailable` 至少 512 MiB、可用磁盘至少 10 GiB；不再要求固定 5 GiB 总内存。这只是安装前的基础余量，不代表任意网页或多个 Chrome 同时运行的容量保证，实际并发应另行测量。安装准备在宿主机执行 apt，增加 Xvfb、xfwm4 窗口管理器、X11 工具、按需使用的 Thunar 文件管理器、Mousepad 文本编辑器和字体。每 Bot 图形会话默认仅启动 Xvfb 和窗口管理器，不常驻桌面背景、面板、应用启动器或文件管理器；浏览器及文件应用在使用时启动。Debian 使用系统 `chromium` 和 `chromium-sandbox`；Ubuntu 使用发布源码锁定的 `playwright-core@1.62.1` 本地 CLI 下载 Chromium，避免 Ubuntu 的 snap 包入口。
 
@@ -79,7 +79,7 @@ root 私有的 `<jobId>.runtime.json` 记录 Node、Playwright、实际浏览器
 
 ## Legacy Docker
 
-本目录提供 OpenBot 0.10.12 候选中每 Bot 一个 Linux 桌面 sidecar 的 Docker 构建和启动入口。Node 保留模型、审批、动作账本和控制租约；sidecar 只运行该 Bot 的图形应用。用户操作见 [cloud-desktop.md](../../docs/cloud-desktop.md)，内部协议见 [PROTOCOL.md](../../desktop-runtime/PROTOCOL.md)。
+本目录提供 Bot Studio 0.10.12（原 OpenBot）候选中每 Bot 一个 Linux 桌面 sidecar 的 Docker 构建和启动入口。Node 保留模型、审批、动作账本和控制租约；sidecar 只运行该 Bot 的图形应用。用户操作见 [cloud-desktop.md](../../docs/cloud-desktop.md)，内部协议见 [PROTOCOL.md](../../desktop-runtime/PROTOCOL.md)。
 
 以下命令是部署模板，不是对现有生产节点的自动迁移。执行前核对源码、镜像、已有容器和数据目录。不要同时启动两个 Node 写同一 home，也不要把生产目录因名字包含 `verify` 或 `test` 而当作临时数据。
 
@@ -208,7 +208,7 @@ Node 只挂载桌面 socket，不挂载桌面 home。反向也不把 Node home�
 
 ## 5. 检查与逐 Bot 授权
 
-启动 sidecar 后，Docker 健康检查只验证运行时可用，不会替用户开启桌面。Node 探测成功也不会自动将 `desktopEnabled` 改为 true。连接 OpenBot 后，逐 Bot 开启桌面权限；模型任务还要求 `toolsEnabled:true`。不要通过覆盖旧的 Bot JSON 来绕过权限版本核验。
+启动 sidecar 后，Docker 健康检查只验证运行时可用，不会替用户开启桌面。Node 探测成功也不会自动将 `desktopEnabled` 改为 true。连接 Bot Studio 后，逐 Bot 开启桌面权限；模型任务还要求 `toolsEnabled:true`。不要通过覆盖旧的 Bot JSON 来绕过权限版本核验。
 
 可通过 Docker 的健康状态检查容器是否具备运行条件：
 
