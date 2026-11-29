@@ -721,6 +721,7 @@ function renderDiscoveryOverviewHtml({
     align-items: flex-start;
   }
   .kpi-label { font-size: 11.5px; line-height: 1.4; color: var(--text-2); text-wrap: balance; }
+  @media (min-width: 390px) and (max-width: 680px), (min-width: 1040px) { .kpi-workflows { grid-column: span 2; } }
   .kpi-value { font-size: clamp(18px, 1.45vw, 20px); line-height: 1.25; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; text-wrap: balance; word-break: keep-all; line-break: strict; overflow-wrap: normal; }
   .kpi-sub { font-size: 11px; line-height: 1.4; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
   .toolbar {
@@ -2166,7 +2167,7 @@ function renderDiscoveryOverviewHtml({
           ['核心重点（≥65 分）', String(highCount)],
           ['已发现 Agent', capSum.agentCount ? (agentSet.size + ' 活跃 / ' + capSum.agentCount + ' 已配置') : String(agentSet.size)],
           ['发现 Skill（去重）', capSum.uniqueSkillCount + (capSum.sharedSkillCount ? '（' + capSum.sharedSkillCount + ' 共享）' : '')],
-          ['Workflow 与工具', capSum.workflowCount + ' Workflow · ' + capSum.mcpAndPluginCount + ' MCP/插件'],
+          ['Workflow 与工具', capSum.workflowCount + ' Workflow · ' + capSum.mcpAndPluginCount + ' MCP/插件', null, 'kpi-workflows'],
           ['扫描覆盖的会话', measuredSessions.length ? String(totalSessions) : '暂无记录'],
           ['已记录 Token', tokenProjects.length ? fmtTokens({ tokenTotal: totalTokens, tokenStatus: partialTokens ? 'partial' : 'measured' }) : '暂无统计']
         ] : [
@@ -2187,7 +2188,7 @@ function renderDiscoveryOverviewHtml({
           ]);
         }
         kpis.forEach(function (pair) {
-          var card = createEl('div', 'kpi');
+          var card = createEl('div', pair[3] ? 'kpi ' + pair[3] : 'kpi');
           card.appendChild(createEl('div', 'kpi-label', pair[0]));
           card.appendChild(createEl('div', 'kpi-value', pair[1]));
           if (pair[2]) card.appendChild(createEl('div', 'kpi-sub', pair[2]));
