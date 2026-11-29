@@ -167,7 +167,9 @@
 
   function needsAttention(row) {
     var execution = row && row.execution || {};
-    return Boolean(row && (row.stale || ['stale', 'checking', 'unchecked', 'unverified', 'unknown'].includes(row.status) || baseStatus(row) !== 'healthy' ||
+    var agentHealth = agentHealthOf(row);
+    var agentNeedsAttention = agentHealth && ['unhealthy', 'degraded', 'unverified'].includes(agentHealth.status);
+    return Boolean(row && (row.stale || agentNeedsAttention || ['stale', 'checking', 'unchecked', 'unverified', 'unknown'].includes(row.status) || baseStatus(row) !== 'healthy' ||
       execution.blocked || execution.unknownOutcome || execution.pendingApproval));
   }
 
@@ -330,6 +332,88 @@
   function elapsed(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '';
     return ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(1) + 's';
+  }
+
+  function agentHealthOf(row) {
+    var value = row && row.agentHealth;
+    return value && typeof value === 'object' ? value : null;
+  }
+
+  function formatBytes(value) {
+    if (!Number.isFinite(value) || value < 0) return '';
+    var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+    var index = 0;
+    var amount = value;
+    while (amount >= 1024 && index < units.length - 1) {
+      amount /= 1024;
+      index += 1;
+    }
+    var digits = index >= 3 ? 2 : index >= 1 ? 1 : 0;
+    return amount.toFixed(digits) + ' ' + units[index];
+  }
+
+  function agentBottleneckLabel(code) {
+    var labels = {
+      home_size: tr('Home 体积偏大', 'Home is large'),
+      session_store: tr('Session 存储偏大', 'Session store is large'),
+      session_volume: tr('Session 数量偏多', 'Many sessions'),
+      home_unavailable: tr('Home 不可用', 'Home unavailable'),
+      home_changed: tr('Home 身份已变化', 'Home identity changed'),
+      runtime_unavailable: tr('运行时不可用', 'Runtime unavailable'),
+    };
+    return labels[code] || '';
+  }
+
+  function agentHealthStatusText(value) {
+    return STATUS[value && value.status] || STATUS.unverified;
+  }
+
+  function agentHealthIssueText(value) {
+    if (!value) return '';
+    var bottleneck = agentBottleneckLabel(value.bottleneck);
+    if (value.status === 'unhealthy') {
+      return tr('Agent 无法接收新任务' + (bottleneck ? ' · ' + bottleneck : ''),
+        'Agent cannot accept new tasks' + (bottleneck ? ' · ' + bottleneck : ''));
+    }
+    if (value.status === 'degraded') {
+      return tr('Agent 降级运行' + (bottleneck ? ' · ' + bottleneck : ''),
+        'Agent is degraded' + (bottleneck ? ' · ' + bottleneck : ''));
+    }
+    if (value.status === 'unverified') return tr('Agent 健康待复测', 'Agent health needs a recheck');
+    return '';
+  }
+
+  function renderAgentHealth(row) {
+    var value = agentHealthOf(row);
+    if (!value) return null;
+    var status = value.status || 'unverified';
+    var section = el('div', 'ob-health-agent-health ob-health-agent-health-' + status);
+    var head = el('div', 'ob-health-agent-health-head');
+    head.appendChild(el('span', 'ob-health-agent-health-label', tr('Agent 健康', 'Agent health')));
+    head.appendChild(el('span', 'ob-health-agent-health-state', agentHealthStatusText(value)));
+    var score = Number.isFinite(value.score) ? String(value.score) : '—';
+    head.appendChild(el('strong', 'ob-health-agent-health-score', score));
+    section.appendChild(head);
+    var metrics = [
+      [tr('Home', 'Home'), formatBytes(value.homeBytes)],
+      [tr('Session 存储', 'Session store'), formatBytes(value.sessionStoreBytes)],
+      [tr('Session 数', 'Sessions'), Number.isSafeInteger(value.sessionCount) ? String(value.sessionCount) : ''],
+    ].filter(function (item) { return item[1] !== ''; });
+    if (metrics.length) {
+      var grid = el('div', 'ob-health-agent-health-metrics');
+      metrics.forEach(function (item) {
+        var metric = el('div', 'ob-health-agent-health-metric');
+        metric.appendChild(el('span', 'ob-health-agent-health-metric-label', item[0]));
+        metric.appendChild(el('strong', 'ob-health-agent-health-metric-value', item[1]));
+        grid.appendChild(metric);
+      });
+      section.appendChild(grid);
+    }
+    var detail = agentHealthIssueText(value);
+    if (!detail && value.status === 'healthy') detail = tr('资源检查正常', 'Resource check passed');
+    if (value.checkedAt) detail += (detail ? ' · ' : '') + timeAgo(value.checkedAt);
+    if (detail) section.appendChild(el('p', 'ob-health-agent-health-note', detail));
+    return section;
   }
 
   function isCooling(row) {
@@ -510,6 +594,7 @@
       total: botScopeRows().length, healthy: 0, degraded: 0, unhealthy: 0,
       studioUnhealthy: 0, externalAttention: 0,
       unchecked: 0, unverified: 0, stale: 0, cooling: 0,
+      agent: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0 },
       usage: {
         botReplies: 0, userMessages: 0, invocations: 0, meteredRuns: 0,
         inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedTokens: 0,
@@ -522,6 +607,8 @@
     };
     botScopeRows().forEach(function (row) {
       var status = baseStatus(row);
+      var agentHealth = agentHealthOf(row);
+      if (agentHealth && out.agent[agentHealth.status] !== undefined) out.agent[agentHealth.status] += 1;
       var cls = classifyExternalIssue(row);
       if (!needsAttention(row) && status === 'healthy') out.healthy += 1;
       else if (status !== 'healthy' && out[status] !== undefined) out[status] += 1;
@@ -625,6 +712,9 @@
     if (s.unchecked) addSummaryChip('muted', tr('待检测 ' + s.unchecked, s.unchecked + ' unchecked'));
     if (s.stale) addSummaryChip('muted', tr('证据过期 ' + s.stale, s.stale + ' stale'));
     if (s.cooling) addSummaryChip('warn', tr('冷却 ' + s.cooling, 'Cooling ' + s.cooling));
+    if (s.agent.degraded) addSummaryChip('warn', tr('Agent 待改善 ' + s.agent.degraded, s.agent.degraded + ' Agents degraded'));
+    if (s.agent.unhealthy) addSummaryChip('bad', tr('Agent 不健康 ' + s.agent.unhealthy, s.agent.unhealthy + ' Agents unhealthy'));
+    if (s.agent.unverified) addSummaryChip('muted', tr('Agent 未验证 ' + s.agent.unverified, s.agent.unverified + ' Agents unverified'));
     LAYERS.forEach(function (id) {
       var count = s.layers[id];
       var suffix = count.studioUnhealthy ? 'bad' : (count.externalAttention || count.degraded || count.unverified) ? 'warn' : count.healthy ? 'ok' : 'muted';
@@ -679,6 +769,9 @@
   function issueText(row) {
     if (row.status === 'stale') return tr('结果已过期；下列分数是上次检查，不代表当前状态。',
       'Results are stale; the values below are from the last check, not the current state.');
+    var agentHealth = agentHealthOf(row);
+    var agentIssue = agentHealthIssueText(agentHealth);
+    if (agentIssue) return agentIssue;
     var id = row.bottleneck;
     if (!id) return '';
     var value = layer(row, id);
@@ -1505,6 +1598,8 @@
     card.dataset.botId = row.id;
     card.dataset.status = row.status;
     card.dataset.overall = effectiveOverall;
+    var agentHealth = agentHealthOf(row);
+    if (agentHealth) card.dataset.agentStatus = agentHealth.status || 'unverified';
     if (cls.faultOwner !== 'none') card.dataset.faultOwner = cls.faultOwner;
     card.dataset.cooling = isCooling(row) ? '1' : '0';
     if (state.expanded[row.id]) card.classList.add('is-expanded');
@@ -1542,6 +1637,8 @@
     var layers = el('div', 'ob-health-layers');
     LAYERS.forEach(function (id) { layers.appendChild(renderLayerSegment(row, id)); });
     card.appendChild(layers);
+    var agentHealthNode = renderAgentHealth(row);
+    if (agentHealthNode) card.appendChild(agentHealthNode);
     card.appendChild(renderUsageStrip(row, identities));
 
     if (cls.originText && row.status !== 'stale') {
@@ -1551,8 +1648,10 @@
     }
     var issue = issueText(row);
     if (issue) {
-      var warnIssue = cls.faultOwner !== 'studio' && (effectiveOverall === 'degraded' || row.status === 'stale');
-      card.appendChild(el('p', 'ob-health-issue' + (warnIssue ? ' is-warn' : ''), issue));
+      var agentIssueStatus = agentHealth && agentHealth.status;
+      var warnIssue = cls.faultOwner !== 'studio' && (effectiveOverall === 'degraded' || row.status === 'stale' || agentIssueStatus === 'degraded');
+      var issueClass = 'ob-health-issue' + (warnIssue ? ' is-warn' : '') + (agentIssueStatus === 'unverified' ? ' is-agent-unverified' : '');
+      card.appendChild(el('p', issueClass, issue));
     }
     var qd = state.quickDiag && state.quickDiag[row.id];
     if (qd && qd.category && qd.category !== 'healthy') {
@@ -1693,16 +1792,18 @@
   }
 
   function matchesFilter(row) {
+    var agentHealth = agentHealthOf(row);
+    var agentStatus = agentHealth && agentHealth.status;
     if (state.focusBotId && row.id !== state.focusBotId) return false;
     if (STYLE_FILTER_IDS.indexOf(state.filter) >= 0) {
       var traits = personalityOf(row);
       if (state.filter === 'unlabeled') return !traits;
       return Boolean(traits && traits.interactionStyle === state.filter);
     }
-    if (state.filter === 'issues') return ['unhealthy', 'degraded'].includes(baseStatus(row));
+    if (state.filter === 'issues') return ['unhealthy', 'degraded'].includes(baseStatus(row)) || ['unhealthy', 'degraded'].includes(agentStatus);
     if (state.filter === 'model') return ['unhealthy', 'degraded'].includes(layer(row, 'model').status);
     if (state.filter === 'harness') return ['unhealthy', 'degraded'].includes(layer(row, 'harness').status);
-    if (state.filter === 'unverified') return ['unverified', 'unchecked', 'checking', 'unknown'].includes(baseStatus(row));
+    if (state.filter === 'unverified') return ['unverified', 'unchecked', 'checking', 'unknown'].includes(baseStatus(row)) || agentStatus === 'unverified';
     if (state.filter === 'cooling') return isCooling(row);
     return true;
   }
@@ -1716,7 +1817,9 @@
     var traitTexts = traits && root.OpenBotPersonality
       ? [traits.mbti, root.OpenBotPersonality.styleLabel(traits.interactionStyle), traits.note]
       : [];
+    var agentHealth = agentHealthOf(row);
     return [row.name, row.id, row.providerId, row.model, row.harness,
+      agentHealth && agentHealth.status, agentHealth && agentBottleneckLabel(agentHealth.bottleneck),
       u.topPartner && u.topPartner.name, displayStatus(row)].concat(spaceNames, traitTexts)
       .filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
   }
@@ -2303,16 +2406,29 @@
       var members = el('div', 'ob-health-harnessmembers');
       harness.members.forEach(function (bot) {
         var chipLamp = lampOfStatus(bot.status);
+        var memberRow = bot && bot.botId ? currentRow(bot.botId) : null;
+        var memberAgentHealth = agentHealthOf(memberRow);
         if (chipLamp === 'bad') {
-          var memberRow = bot && bot.botId ? currentRow(bot.botId) : null;
           var memberStudioFault = memberRow
             ? classifyExternalIssue(memberRow).faultOwner === 'studio'
             : harnessStudioFault;
           if (!memberStudioFault) chipLamp = 'warn';
         }
-        var chip = button(bot.name, 'ob-health-botchip ob-health-botharness-' + chipLamp);
+        var chip = button('', 'ob-health-botchip ob-health-botharness-' + chipLamp);
         chip.dataset.botId = bot.botId;
-        chip.title = tr('Harness 层：' + (STATUS[bot.status] || bot.status), 'Harness layer: ' + bot.status);
+        var chipName = el('span', 'ob-health-botchip-name', bot.name);
+        chip.appendChild(chipName);
+        if (memberAgentHealth) {
+          var agentLabel = agentHealthStatusText(memberAgentHealth);
+          chip.appendChild(el('span', 'ob-health-botchip-agent ob-health-botchip-agent-' + (memberAgentHealth.status || 'unverified'), agentLabel));
+        }
+        chip.title = tr('Harness 层：' + (STATUS[bot.status] || bot.status) +
+          (memberAgentHealth ? ' · Agent：' + agentHealthStatusText(memberAgentHealth) : ''),
+          'Harness layer: ' + bot.status + (memberAgentHealth ? ' · Agent: ' + agentHealthStatusText(memberAgentHealth) : ''));
+        chip.setAttribute('aria-label', tr(bot.name + '，Harness ' + (STATUS[bot.status] || bot.status) +
+          (memberAgentHealth ? '，Agent ' + agentHealthStatusText(memberAgentHealth) : ''),
+          bot.name + ', Harness ' + (STATUS[bot.status] || bot.status) +
+          (memberAgentHealth ? ', Agent ' + agentHealthStatusText(memberAgentHealth) : '')));
         chip.addEventListener('click', function () { jumpToBot(bot.botId); });
         members.appendChild(chip);
       });

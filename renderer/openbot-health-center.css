@@ -150,6 +150,23 @@
 #ob-health-dialog .ob-health-layer-unhealthy{background:rgba(189,51,44,.11);color:#9d2b25}
 #ob-health-dialog .ob-health-layer-checking{background:rgba(8,102,213,.1);color:#0a58b8}
 #ob-health-dialog .ob-health-layer-unverified,#ob-health-dialog .ob-health-layer-unchecked{background:var(--bg-hover,#e9e9ed);color:var(--text-3,#686871)}
+#ob-health-dialog .ob-health-agent-health{
+  min-width:0;margin-top:7px;padding:7px 8px;border-radius:8px;
+  background:color-mix(in srgb,var(--bg-hover,#e9e9ed) 62%,transparent);
+}
+#ob-health-dialog .ob-health-agent-health-head{display:flex;align-items:center;gap:6px;min-width:0}
+#ob-health-dialog .ob-health-agent-health-label{font-size:11px;color:var(--text-2,#51515a)}
+#ob-health-dialog .ob-health-agent-health-state{font-size:11px;color:var(--text-3,#686871)}
+#ob-health-dialog .ob-health-agent-health-score{margin-left:auto;font-size:13px;line-height:1.2;font-variant-numeric:tabular-nums}
+#ob-health-dialog .ob-health-agent-health-healthy{background:rgba(31,138,76,.08);color:#1b7a45}
+#ob-health-dialog .ob-health-agent-health-degraded{background:rgba(196,128,18,.11);color:#8a5a08}
+#ob-health-dialog .ob-health-agent-health-unhealthy{background:rgba(189,51,44,.1);color:#9d2b25}
+#ob-health-dialog .ob-health-agent-health-unverified{background:var(--bg-hover,#e9e9ed);color:var(--text-3,#686871)}
+#ob-health-dialog .ob-health-agent-health-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px}
+#ob-health-dialog .ob-health-agent-health-metric{display:flex;flex-direction:column;gap:1px;min-width:0}
+#ob-health-dialog .ob-health-agent-health-metric-label{color:var(--text-3,#686871);font-size:10px;line-height:1.25}
+#ob-health-dialog .ob-health-agent-health-metric-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums}
+#ob-health-dialog .ob-health-agent-health-note{margin:5px 0 0;color:inherit;font-size:10.5px;line-height:1.35;overflow-wrap:anywhere}
 #ob-health-dialog .ob-health-usage{
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:7px;
 }
@@ -291,6 +308,7 @@
 #ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-reason,
 #ob-health-dialog .ob-health-check-row.is-external-warn .ob-health-check-result,
 #ob-health-dialog .ob-health-check-row.is-external-warn .ob-health-check-reason{color:#8a5a08}
+#ob-health-dialog .ob-health-issue.is-agent-unverified{color:var(--text-3,#686871)}
 #ob-health-dialog .ob-health-card:is([data-overall="unverified"],[data-overall="unchecked"],[data-overall="checking"]) .ob-health-issue{color:var(--text-3,#686871)}
 
 @media (prefers-color-scheme: dark){
@@ -317,6 +335,11 @@
   #ob-health-dialog .ob-health-layer-degraded{
     background:rgba(230,174,68,.15);color:#f0c36d;
   }
+  #ob-health-dialog .ob-health-agent-health-healthy{background:rgba(91,211,154,.11);color:var(--ok,#79d3a5)}
+  #ob-health-dialog .ob-health-agent-health-degraded{background:rgba(230,174,68,.14);color:#f0c36d}
+  #ob-health-dialog .ob-health-agent-health-unhealthy{background:rgba(240,124,116,.14);color:#f8a59f}
+  #ob-health-dialog .ob-health-botchip-agent-degraded{color:#f0c36d}
+  #ob-health-dialog .ob-health-botchip-agent-unhealthy{color:#f8a59f}
   #ob-health-dialog .ob-health-chip-bad,
   #ob-health-dialog .ob-health-status-unhealthy,
   #ob-health-dialog .ob-health-layer-unhealthy{
@@ -639,10 +662,14 @@
 #ob-health-dialog .ob-health-modelhonest{color:var(--text-3,#686871);font-size:11px;line-height:1.4}
 #ob-health-dialog .ob-health-modelbots{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:260px}
 #ob-health-dialog .ob-health-botchip{
-  max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;border:1px solid var(--border-soft,#e0e0e5);
+  display:inline-flex;align-items:center;gap:5px;max-width:180px;overflow:hidden;padding:2px 7px;border:1px solid var(--border-soft,#e0e0e5);
   border-radius:999px;background:var(--mac-control,#fff);color:var(--text-2,#51515a);font:inherit;font-size:11px;cursor:pointer;
 }
 #ob-health-dialog .ob-health-botchip:hover{background:var(--bg-hover,#e9e9ed);color:var(--text,#222226)}
+#ob-health-dialog .ob-health-botchip-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ob-health-dialog .ob-health-botchip-agent{flex:0 0 auto;font-size:10px;color:var(--text-3,#686871)}
+#ob-health-dialog .ob-health-botchip-agent-degraded{color:#8a5a08}
+#ob-health-dialog .ob-health-botchip-agent-unhealthy{color:#9d2b25}
 #ob-health-dialog .ob-health-harnesses{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #ob-health-dialog .ob-health-harness{
   display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border:1px solid var(--border-soft,#e0e0e5);
