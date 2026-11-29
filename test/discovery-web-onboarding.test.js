@@ -134,7 +134,13 @@ test('browser previews ownership and shared roles, then retries the exact confir
   assert.equal(await railBtn('').count(), 0);
   assert.equal(await page.locator('#projects-list .agent-rail-item').count(), 4);
   assert.equal(await select('one').inputValue(), ':starter:engineering');
-  assert.match(await page.locator('#discovery-note').innerText(), /新资料库.*部分覆盖/);
+  assert.match(await page.locator('#scan-context').innerText(), /新资料库/);
+  assert.equal(await page.locator('#scan-context strong').innerText(), '部分覆盖');
+  const scanDetails = page.locator('#scan-details');
+  assert.equal(await scanDetails.evaluate(el => el.open), false);
+  await scanDetails.locator('summary').click();
+  assert.match(await scanDetails.locator('ul').innerText(), /记录于|检查|读取|扫描上限/);
+  await scanDetails.locator('summary').click();
   assert.match(await card('one').innerText(), /工程开发.*扫描会话/s);
   assert.match(await page.locator('#project-stage').innerText(), /来源 Agent × Session 矩阵（1 个活跃 Agent）/);
   assert.equal(await page.locator('#project-stage img').first().evaluate(img => img.naturalWidth > 0), true);
@@ -302,7 +308,9 @@ test('Agent view groups projects by Agent, renders logos without double-counting
   await page.goto(require('node:url').pathToFileURL(reportFile).href);
 
   assert.equal(await page.locator('#link-template-report').getAttribute('href'), './工程发现-scan-one.html');
-  assert.match(await page.locator('#discovery-note').innerText(), /MacStudio-Test.*本机实扫算法/);
+  const origin = await page.locator('#scan-context span').allInnerTexts();
+  assert.ok(origin.includes('设备 · MacStudio-Test'));
+  assert.ok(origin.includes('数据来源 · 本机实扫算法（无参考覆盖）'));
 
   await page.locator('#btn-view-agents').click();
   assert.equal(await page.locator('#view-agents').isVisible(), true);

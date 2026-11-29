@@ -919,7 +919,7 @@ function renderDiscoveryOverviewHtml({
   .bot-assign select { max-width: 100%; }
   .proj-name, .chip, .root-opt, .receipt-item { overflow-wrap: anywhere; min-width: 0; }
   .discovery-note, .import-plan { margin: 0; font-size: 12.5px; color: var(--text-2); }
-  #discovery-note:not(:empty) {
+  #discovery-note:not([hidden]) {
     display: block;
     width: 100%;
     padding: 9px 12px;
@@ -932,6 +932,12 @@ function renderDiscoveryOverviewHtml({
     line-height: 1.6;
     overflow-wrap: anywhere;
   }
+  .scan-context { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; }
+  .scan-context strong { color: var(--text); }
+  .scan-details { margin-top: 4px; }
+  .scan-details summary { width: fit-content; padding-block: 3px; color: var(--text); cursor: pointer; }
+  .scan-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .scan-details ul { display: flex; flex-wrap: wrap; gap: 3px 18px; margin: 3px 0 0; padding: 0; list-style: none; }
   .import-plan { flex: 1 1 250px; }
   .card-detail { border-top: 1px solid var(--border); padding-top: 8px; min-width: 0; max-width: 100%; }
   .card-detail summary { cursor: pointer; font-size: 13px; padding: 2px 0; }
@@ -1182,7 +1188,10 @@ function renderDiscoveryOverviewHtml({
 
   <main class="container">
     <section class="kpi-row" id="kpi-row" aria-label="扫描概览"></section>
-    <p class="discovery-note" id="discovery-note"></p>
+    <div class="discovery-note" id="discovery-note" hidden>
+      <div class="scan-context" id="scan-context"></div>
+      <details class="scan-details" id="scan-details" hidden><summary>扫描详情</summary><ul></ul></details>
+    </div>
 
     <nav class="toolbar-group" aria-label="总览视图">
       <button type="button" class="btn tab active" id="btn-view-projects" aria-controls="view-projects" aria-pressed="true">工程视角</button>
@@ -2186,20 +2195,29 @@ function renderDiscoveryOverviewHtml({
         });
         var coverage = payload.coverage || {};
         var sources = payload.agentSources || [];
+        var context = document.getElementById('scan-context');
+        var details = document.getElementById('scan-details');
+        var deviceFields = [['设备', payload.deviceName], ['数据来源', payload.dataSourceLabel], ['目标资料库', payload.vaultName]];
+        context.replaceChildren();
+        deviceFields.forEach(function (entry) {
+          if (entry[1]) context.appendChild(createEl('span', '', entry[0] + ' · ' + entry[1]));
+        });
+        var limited = coverage.complete === false || (coverage.limitsReached || []).length || coverage.exceptionCount;
+        if (limited || coverage.complete === true) {
+          context.appendChild(createEl('strong', '', limited ? '部分覆盖' : '本轮扫描完成'));
+        }
         var parts = [];
-        if (payload.deviceName) parts.push('设备 · ' + payload.deviceName);
-        if (payload.dataSourceLabel) parts.push('数据来源 · ' + payload.dataSourceLabel);
-        if (payload.vaultName) parts.push('目标资料库 · ' + payload.vaultName);
         if (payload.generatedAt) parts.push('记录于 ' + fmtDate(payload.generatedAt));
-        if (coverage.complete === false || (coverage.limitsReached || []).length || coverage.exceptionCount) parts.push('部分覆盖');
-        else if (coverage.complete === true) parts.push('本轮扫描完成');
         if (knownCount(coverage.entriesVisited)) parts.push('检查 ' + coverage.entriesVisited + ' 个目录项');
         if (knownCount(coverage.filesRead)) parts.push('读取 ' + coverage.filesRead + ' 个文件');
         if (coverage.exceptionCount) parts.push(coverage.exceptionCount + ' 项读取异常');
         if (Array.isArray(coverage.limitsReached) && coverage.limitsReached.length) parts.push('达到 ' + coverage.limitsReached.length + ' 项扫描上限');
         if (sources.length) parts.push('发现 ' + sources.length + ' 个来源配置');
-        var noteEl = document.getElementById('discovery-note');
-        if (noteEl) noteEl.textContent = parts.join(' · ');
+        var list = details.querySelector('ul');
+        list.replaceChildren();
+        parts.forEach(function (text) { list.appendChild(createEl('li', '', text)); });
+        details.hidden = !parts.length;
+        document.getElementById('discovery-note').hidden = !context.childElementCount && !parts.length;
         var graphEl = document.getElementById('project-graph');
         if (graphEl) graphEl.hidden = !projects.length;
       }
