@@ -113,6 +113,15 @@ async function run() {
     assert.equal((await count.innerText()).trim(),'直接派出 3 项');
     assert.equal(await tree().count(),0);
     check('3 directly delegated tasks with no grandchildren render exactly 直接派出 3 项; tree starts closed');
+    const recipients=rootHeader.locator('[data-ouw-delegation-child]:visible');
+    const more=rootHeader.locator('[data-ouw-delegation-children-toggle]');
+    assert.equal(await recipients.count(),2);
+    await more.click();
+    assert.equal(await recipients.count(),3);
+    assert(await rootHeader.locator('[data-ouw-delegation-child="'+notify.entity.id+'"]').isVisible());
+    await more.click();
+    assert.equal(await recipients.count(),2);
+    check('two direct recipients are visible by default; More reveals the third and closes again');
     await snap('three-direct');
     const scan=await delegate(analysis.entity,4,'配置扫描');
     const audit=await delegate(analysis.entity,5,'权限审计');
@@ -175,6 +184,8 @@ async function run() {
     assert.deepEqual(new Set(context.delegatedTo.map(child=>child.taskId)),new Set([scan.entity.id,audit.entity.id]));
     report.agentContext=context;
     check('the model request for the middle Agent contains its exact assigning task and two delegated recipients');
+    await require('./delegation-approval-ui-check')({page,win,owned,bridge,scope,root,rootHeader,sessionRow,
+      leaf:audit,botId:bots[5].id,executor:botRef(5),snap,check});
     assert.deepEqual(report.pageErrors, []);
     report.ok=true;
     console.log(JSON.stringify({stage,ok:true,checks:report.checks}));

@@ -7635,6 +7635,12 @@ function refreshChatHandoffs(){
 function renderChat(){
   var b = activeBot();
   if (!b) return;
+  var focusedApproval = document.activeElement?.matches('#messages .tool-approval-card.pending')
+    ? document.activeElement.dataset : null;
+  function restoreApprovalFocus(){
+    if (focusedApproval && document.activeElement === document.body)
+      focusWorkspaceApprovalCard(focusedApproval.approvalId, focusedApproval.approvalBot);
+  }
   if (typeof slashSkillsController !== 'undefined' && slashSkillsController) slashSkillsController.refreshSkills(false);
   var box = $('#messages');
   window.OpenBotChatLayout.beforeChatRender(b);
@@ -7677,6 +7683,7 @@ function renderChat(){
     refreshChatHandoffs();
     if (captureHistoryUi) captureHistoryUi.render(b);
     window.OpenBotChatLayout.afterChatRender(b);
+    restoreApprovalFocus();
     return;
   }
   if (pruneResolvedBotErrors(b)) save();
@@ -7832,6 +7839,7 @@ function renderChat(){
   refreshChatHandoffs();
   window.OpenBotChatLayout.afterChatRender(b);
   scrollChat();
+  restoreApprovalFocus();
 }
 
 function appendMsg(role, text){
@@ -16306,20 +16314,25 @@ function unifiedWorkspaceScope(){
   if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
   return {spaceId:id,scopeRevision:unifiedScopeRevision};
 }
-function openWorkspaceAttentionApproval(approvalId, runId){
+function openWorkspaceAttentionApproval(approvalId, runId, task){
   if (state.botMode === 'space') return false;
   var bot = activeBot();
   if (!bot) return false;
   var matches = [];
+  var aggregate = state.orgMinimal === true && state.primaryBotId === bot.id;
+  var visible = botScopeProjection().visibleBotIds || [];
   state.bots.forEach(function(owner){
-    if (owner.id !== bot.id && !(state.orgMinimal === true && state.primaryBotId === bot.id)) return;
+    if (task && owner.id !== task.botId) return;
+    if (owner.id !== bot.id && !aggregate && !(task && visible.includes(owner.id))) return;
     (toolApprovalsByBot[owner.id] || []).forEach(function(req){
-      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending') {
+      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending' &&
+          (!task || !req.taskId || req.taskId === task.taskId)) {
         matches.push(owner.id);
       }
     });
   });
   if (matches.length !== 1) return false;
+  if (matches[0] !== bot.id && !aggregate && !selectVisibleBot(matches[0])) return false;
   leaveSidebarChat();
   if (projectCollaborationOpen) setProjectCollaborationOpen(false);
   if (document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
@@ -16327,8 +16340,11 @@ function openWorkspaceAttentionApproval(approvalId, runId){
     state.view = 'chat';
     renderAll();
   } else renderChat();
+  return focusWorkspaceApprovalCard(approvalId, matches[0]);
+}
+function focusWorkspaceApprovalCard(approvalId, botId){
   var card = Array.from(document.querySelectorAll('#messages .tool-approval-card.pending')).find(function(node){
-    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === matches[0];
+    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === botId && node.getClientRects().length;
   });
   if (!card) return false;
   card.tabIndex = -1;

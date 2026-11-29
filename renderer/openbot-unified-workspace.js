@@ -10247,6 +10247,24 @@
 
     function nodeNameForReceipt(node) { return node.botName || node.botId || node.id; }
 
+    async function locateDelegationApproval(page, node) {
+      var query = delegationRequest(page);
+      if (!query || page.key !== currentPageKey || !node.approvalId || !node.runId) return;
+      try {
+        var latest = await bridge.unifiedWorkspaceDelegation(query);
+        if (page.key !== currentPageKey || !validResponse(latest, query)) return;
+        var pending = (latest.pending || []).find(function (item) {
+          return item.id === node.id && item.taskId === node.taskId && item.approvalId === node.approvalId && item.runId === node.runId;
+        });
+        if (pending) {
+          if (openWorkspaceApproval(pending.approvalId, pending.runId, { botId: pending.botId, taskId: pending.taskId })) return;
+          navigateSessionTarget({ type: 'Run', id: pending.runId, approvalId: pending.approvalId });
+        } else page.delegationHeader.refresh();
+      } catch (_) {
+        if (page.key === currentPageKey && sameScope(query, getCurrentScope())) page.delegationHeader.refresh();
+      }
+    }
+
     function mountDelegationHeader(page) {
       if (page.key !== currentPageKey || !root.OpenBotTaskDelegation || typeof bridge?.unifiedWorkspaceDelegation !== 'function') return;
       var query = delegationRequest(page);
@@ -10256,12 +10274,7 @@
           tr: tr, read: function (request) { return bridge.unifiedWorkspaceDelegation(request); },
           valid: validResponse,
           open: function (node) { openDelegationNode(page, node); },
-          locate: function (node) {
-            if (page.key !== currentPageKey) return;
-            var target = node.target || (node.approvalId && node.runId ? { ref: { type: 'Run', id: node.runId }, approvalId: node.approvalId } : null);
-            if (target) navigateSessionTarget(target, node.threadId && { type: 'Thread', id: node.threadId });
-            else openDelegationNode(page, node);
-          }
+          locate: function (node) { locateDelegationApproval(page, node); }
         });
       }
       page.delegationHeader.attach(page.body, query, String(page.epoch) + '|' + String(snapshot?.revision || ''));
