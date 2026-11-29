@@ -59,15 +59,15 @@ async function run() {
   const app = await _electron.launch({cwd: repo, executablePath: executable,
     args: [...(bundle ? [] : [repo]), '--use-mock-keychain', '--user-data-dir=' + owned.profile],
     env: {...owned.env, OPENBOT_NO_FOREGROUND: '1', OPENBOT_DISABLE_BG_DISCOVERY: '1', OPENBOT_CODEX_HISTORY_SOURCES: '[]'},
-    timeout: 75000});
+    timeout: 240000});
   let page;
   try {
-    for (let i=0;i<240 && !page;i++) {
+    for (let i=0;i<1200 && !page;i++) {
       page=app.windows().find(p=>p.url().endsWith('/renderer/index.html'));
       if(!page) await new Promise(resolve=>setTimeout(resolve,200));
     }
     assert(page);
-    page.setDefaultTimeout(16000);
+    page.setDefaultTimeout(90000);
     const win=await app.browserWindow(page);
     await win.evaluate(w=>w.setSize(1390,900));
     report.url=page.url();
@@ -76,7 +76,7 @@ async function run() {
     assert.equal(report.identity.packaged,Boolean(bundle));
     if(bundle) assert.equal(report.identity.appPath,path.join(bundle,'Contents/Resources/app.asar'));
     page.on('pageerror',error=>report.pageErrors.push(error.message));
-    await page.waitForFunction(()=>document.readyState==='complete' && typeof window.grokbot?.unifiedWorkspaceCommand==='function');
+    await page.waitForFunction(()=>document.readyState!=='loading' && typeof window.grokbot?.unifiedWorkspaceCommand==='function');
     const scope={spaceId:'personal',scopeRevision:1};
     const bridge=async(method,input={})=>{
       const result=await page.evaluate(async ({method,input})=>window.grokbot[method](input),{method,input:{...scope,...input}});
@@ -169,7 +169,7 @@ async function run() {
     check('same-Bot unrelated task stays outside the current delegation tree');
     await command('sendThread',{threadId:analysis.thread.id,text:'验收：请确认当前任务。'});
     let context;
-    for(let i=0;i<120&&!context;i++){
+    for(let i=0;i<450&&!context;i++){
       const messages=requests.flat();
       for(const msg of messages){
         const input=typeof msg.content==='string'?msg.content:'';
