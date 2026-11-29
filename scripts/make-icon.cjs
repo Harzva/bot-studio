@@ -5,6 +5,46 @@ const path = require('node:path');
 const os = require('node:os');
 const root = path.resolve(__dirname, '..');
 
+function copyApprovedIcon() {
+  const assert = require('node:assert/strict');
+  const crypto = require('node:crypto');
+  const { checkUiBaseline } = require('./check-ui-baseline');
+  const assets = path.join(root, 'renderer', 'assets');
+  assert(checkUiBaseline(root).ok);
+  const inputs = ['renderer/openbot-brand.js', 'renderer/assets/openbot-icon.svg',
+    'renderer/assets/openbot-mark.svg', 'renderer/assets/openbot-mark-white.svg',
+    'renderer/assets/openbot-mark-ink.svg', 'renderer/assets/openbot-icon.png',
+    'renderer/assets/openbot-mark.png'];
+  const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+  const files = inputs.map(file => [file, hash(fs.readFileSync(path.join(root, file)))]);
+  const electron = require('../package-lock.json').packages['node_modules/electron'].version;
+  // These outputs were reproduced byte for byte with the official Electron 44.9.0
+  // darwin-arm64 archive. Any change of renderer, vector, raster or Electron
+  // version takes the normal rendering path, even if the UI descriptor changed.
+  const approved = '49b48eea30b1e95d92de1b4a0154e24a83374e98072f570bf2f564d6f0258527';
+  if (hash(JSON.stringify([electron, ...files])) !== approved) return false;
+  const brand = require('../renderer/openbot-brand');
+  for (const variant of ['blue', 'white', 'ink']) {
+    const suffix = variant === 'blue' ? '' : '-' + variant;
+    assert.equal(fs.readFileSync(path.join(assets, 'openbot-mark' + suffix + '.svg'), 'utf8'), brand.svg(variant, false));
+  }
+  assert.equal(fs.readFileSync(path.join(assets, 'openbot-icon.svg'), 'utf8'), brand.iconSvg());
+  const build = path.join(root, 'build');
+  fs.mkdirSync(build, { recursive: true });
+  const target = path.join(build, 'icon.png');
+  const bytes = fs.readFileSync(path.join(assets, 'openbot-icon.png'));
+  assert.equal(hash(bytes), files.find(([file]) => file === 'renderer/assets/openbot-icon.png')[1]);
+  if (!fs.existsSync(target) || !bytes.equals(fs.readFileSync(target))) {
+    const stage = target + '.tmp-' + process.pid;
+    fs.writeFileSync(stage, bytes, { flag: 'wx' });
+    fs.renameSync(stage, target);
+  }
+  console.log('Verified desktop brand vectors and approved rasters for macOS icon generation.');
+  return true;
+}
+
+if (!process.versions.electron && process.argv[2] === '--use-approved-rasters' && copyApprovedIcon()) return;
+
 if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const env = { ...process.env };
