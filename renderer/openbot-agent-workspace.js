@@ -901,6 +901,18 @@
     return expose(request('refreshAgentWorkspace', {}, tr('正在刷新本机智能体状态…',"Refreshing local agent status…"), tr('已刷新本机智能体状态',"Local agent status refreshed")));
   }
 
+  // Fast discovery is intentionally read-only. It is used by the unified
+  // discovery entry before the full workspace dialog is opened, so users get
+  // an immediate Agent count without waiting for the slower onboarding path.
+  function quickScan(){
+    ensureInitialized();
+    return callBridge('agentWorkspaceSnapshot', {}).then(function(snapshot){
+      state.snapshot = snapshot || {};
+      notifyParent(state.snapshot);
+      return state.snapshot;
+    });
+  }
+
   function onboard(){
     ensureInitialized();
     return expose(request('onboardAgentWorkspace', {}, tr('正在接入智能体并读取可用状态…',"Connecting agents and checking availability…"), tr('已更新智能体工作空间',"Local agents updated")));
@@ -1103,6 +1115,370 @@
     else if (!state.bridge && window.grokbot) state.bridge = window.grokbot;
   }
 
-  var api = { init:init, open:open, close:close, refresh:refresh };
+  var api = { init:init, open:open, close:close, refresh:refresh, quickScan:quickScan };
   window.OpenBotAgentWorkspace = api;
 })();
+
+// The unified discovery hub keeps the three discovery speeds visible in one
+// place while preserving the existing Agent and project flows. It is created
+// at runtime so the legacy sidebar markup and its baseline remain stable.
+(function(root){
+  'use strict';
+  if (!root || !root.document) return;
+  var doc = root.document;
+  function tr(zh, en){
+    var i18n = root.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en) : zh;
+  }
+  function el(tag, className, text){
+    var node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function countLabel(value, zh, en){
+    var number = Number(value) || 0;
+    return root.OpenBotI18n && root.OpenBotI18n.locale === 'en'
+      ? number + ' ' + en + (number === 1 ? '' : 's')
+      : number + zh;
+  }
+
+  var hub = {
+    dialog: null,
+    opener: null,
+    status: null,
+    agentSummary: null,
+    botSummary: null,
+    botSources: null
+  };
+
+  function close(){
+    if (!hub.dialog) return;
+    if (hub.dialog.open) hub.dialog.close();
+    hub.dialog.hidden = true;
+    var opener = hub.opener;
+    hub.opener = null;
+    if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+  }
+
+  function open(){
+    ensureDialog();
+    hub.opener = doc.activeElement;
+    hub.dialog.hidden = false;
+    if (typeof hub.dialog.showModal === 'function') hub.dialog.showModal();
+    else hub.dialog.setAttribute('open', '');
+    if (hub.status) hub.status.textContent = tr('选择一种发现方式。Agent 扫描会立即返回，工程发现会在后台继续。', 'Choose a discovery path. Agent scanning returns quickly, while project discovery continues in the background.');
+    quickScanAgents();
+    loadBotCount();
+    discoverBotSources();
+    var first = hub.dialog.querySelector('[data-discovery-action]');
+    if (first) root.setTimeout(function(){ first.focus(); }, 0);
+  }
+
+  function runAction(action){
+    if (action === 'bot') {
+      loadBotCount();
+      discoverBotSources();
+      if (hub.status) hub.status.textContent = tr('正在刷新 BOT 来源和当前列表…', 'Refreshing BOT sources and the current roster…');
+      return;
+    }
+    close();
+    if (action === 'agent') {
+      var button = doc.getElementById('btn-agents');
+      if (button) button.click();
+      return;
+    }
+    if (action === 'project') {
+      if (root.OpenBotUnifiedWorkspace && typeof root.OpenBotUnifiedWorkspace.openLocalDiscovery === 'function') {
+        root.OpenBotUnifiedWorkspace.openLocalDiscovery({ discoverHistory: true });
+        return;
+      }
+      var discover = doc.getElementById('empty-discover-projects');
+      if (discover) discover.click();
+      return;
+    }
+    var newBot = doc.getElementById('btn-new-bot');
+    if (newBot) newBot.click();
+  }
+
+  function setCardSummary(node, text, tone){
+    if (!node) return;
+    node.textContent = text;
+    if (tone) node.dataset.tone = tone;
+    else delete node.dataset.tone;
+  }
+
+  function quickScanAgents(){
+    if (!hub.agentSummary || !root.OpenBotAgentWorkspace || typeof root.OpenBotAgentWorkspace.quickScan !== 'function') return;
+    setCardSummary(hub.agentSummary, tr('正在快速扫描…', 'Scanning quickly…'));
+    root.OpenBotAgentWorkspace.quickScan().then(function(snapshot){
+      var agents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents : [];
+      var installed = agents.filter(function(agent){ return agent && agent.installed === true; }).length;
+      var bound = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots.length : 0;
+      setCardSummary(hub.agentSummary, countLabel(installed, ' 个已安装 Agent', 'installed Agent') + ' · ' + countLabel(bound, ' 个已接入 Bot', 'connected Bot'), installed ? 'ok' : 'muted');
+    }).catch(function(error){
+      setCardSummary(hub.agentSummary, (error && error.message) || tr('快速扫描暂不可用', 'Quick scan unavailable'), 'error');
+    });
+  }
+
+  function loadBotCount(){
+    if (!hub.botSummary) return;
+    var bridge = root.grokbot;
+    if (!bridge || typeof bridge.loadState !== 'function') {
+      setCardSummary(hub.botSummary, tr('当前 BOT 列表将在主界面查看', 'Open the main view to see the current BOT roster'), 'muted');
+      return;
+    }
+    bridge.loadState().then(function(state){
+      var bots = state && Array.isArray(state.bots) ? state.bots : [];
+      setCardSummary(hub.botSummary, countLabel(bots.length, ' 个现有 BOT', 'existing BOT'), bots.length ? 'ok' : 'muted');
+    }).catch(function(){
+      setCardSummary(hub.botSummary, tr('BOT 列表读取失败，可继续新建', 'BOT roster unavailable. You can still create a new one.'), 'error');
+    });
+  }
+
+  function sourceStatusLabel(status){
+    switch (String(status || '')) {
+      case 'available': return tr('可导入', 'Available');
+      case 'imported': return tr('已有导入', 'Imported');
+      case 'unsupported': return tr('已找到目录，但没有可识别 manifest', 'Directory found, no supported manifest');
+      case 'not_detected': return tr('未检测到', 'Not detected');
+      default: return tr('待核验', 'Needs verification');
+    }
+  }
+
+  function sourceStatusTone(status){
+    return status === 'available' || status === 'imported' ? 'ok' : status === 'unsupported' ? 'warn' : 'muted';
+  }
+
+  function bridgeCall(method, payload){
+    var bridge = root.grokbot;
+    if (!bridge || typeof bridge[method] !== 'function') return Promise.reject(new Error(tr('桌面版尚未提供此 BOT 来源接口', 'This BOT source API is not available in the desktop app')));
+    try { return Promise.resolve(bridge[method](payload || {})); } catch (error) { return Promise.reject(error); }
+  }
+
+  function sourceRow(source){
+    var row = el('section', 'discovery-bot-source');
+    row.dataset.sourceId = String(source.id || '');
+    var head = el('div', 'discovery-bot-source-head');
+    var title = el('strong', '', source.name || source.id || tr('未命名来源', 'Unnamed source'));
+    head.appendChild(title);
+    var statusText = sourceStatusLabel(source.status);
+    if (Number(source.importedCount) > 0) statusText += ' · ' + countLabel(source.importedCount, ' 个已导入', 'imported');
+    var status = el('span', 'discovery-bot-source-status', statusText);
+    status.dataset.tone = sourceStatusTone(source.status);
+    head.appendChild(status);
+    row.appendChild(head);
+    if (source.root) row.appendChild(el('p', 'discovery-bot-source-root', String(source.root)));
+    var candidates = Array.isArray(source.candidates) ? source.candidates : [];
+    if (!candidates.length) {
+      row.appendChild(el('p', 'discovery-bot-source-empty', source.status === 'unsupported'
+        ? tr('目录存在，但没有可导入的白名单配置文件。', 'The directory exists, but no supported manifest was found.')
+        : source.status === 'not_detected'
+          ? tr('没有找到这个来源的本机目录。', 'No local directory was found for this source.')
+          : tr('当前来源没有可导入候选。', 'This source has no importable candidates yet.')));
+      return row;
+    }
+    var list = el('div', 'discovery-bot-candidates');
+    candidates.forEach(function(candidate){
+      var item = el('div', 'discovery-bot-candidate');
+      item.dataset.sourceId = String(source.id || '');
+      item.dataset.candidateId = String(candidate.id || '');
+      var copy = el('div', 'discovery-bot-candidate-copy');
+      copy.appendChild(el('strong', '', candidate.name || tr('未命名 BOT', 'Untitled BOT')));
+      var detail = [candidate.provider, candidate.version, candidate.executorId].filter(Boolean).join(' · ');
+      if (detail) copy.appendChild(el('span', '', detail));
+      if (candidate.description) copy.appendChild(el('span', '', String(candidate.description).slice(0, 180)));
+      item.appendChild(copy);
+      var actions = el('div', 'discovery-bot-candidate-actions');
+      var importButton = el('button', 'btn discovery-bot-import', tr('导入', 'Import'));
+      importButton.type = 'button';
+      importButton.dataset.externalImport = 'true';
+      importButton.dataset.sourceId = String(source.id || '');
+      importButton.dataset.candidateId = String(candidate.id || '');
+      actions.appendChild(importButton);
+      item.appendChild(actions);
+      list.appendChild(item);
+    });
+    row.appendChild(list);
+    return row;
+  }
+
+  function renderBotSources(sources){
+    if (!hub.botSources) return;
+    hub.botSources.replaceChildren();
+    if (!Array.isArray(sources) || !sources.length) {
+      hub.botSources.appendChild(el('p', 'discovery-bot-source-empty', tr('暂无外部 BOT 来源回执。', 'No external BOT source receipt yet.')));
+      return;
+    }
+    sources.forEach(function(source){ hub.botSources.appendChild(sourceRow(source || {})); });
+  }
+
+  function discoverBotSources(){
+    if (!hub.botSources) return;
+    if (!root.grokbot || typeof root.grokbot.discoverBotSources !== 'function') {
+      renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
+      return;
+    }
+    hub.botSources.replaceChildren(el('p', 'discovery-bot-source-empty', tr('正在读取 Muse、GrokBot、OpenBot 和 OpenManusBot…', 'Reading Muse, GrokBot, OpenBot and OpenManusBot…')));
+    bridgeCall('discoverBotSources').then(function(result){
+      if (!result || result.ok === false) throw new Error(result && (result.message || result.code) || tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.'));
+      renderBotSources(result && Array.isArray(result.sources) ? result.sources : []);
+    }).catch(function(error){
+      renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
+      if (hub.status) hub.status.textContent = error && error.message ? error.message : tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.');
+    });
+  }
+
+  function showImportPreview(row, preview){
+    var actions = row.querySelector('.discovery-bot-candidate-actions');
+    if (!actions) return;
+    var old = actions.querySelector('[data-external-confirm], [data-external-import]');
+    if (old) old.remove();
+    var request = preview && preview.request ? preview.request : {};
+    var previewNode = el('p', 'discovery-bot-preview', tr('将导入：', 'Will import: ') + String(request.name || tr('未命名 BOT', 'Untitled BOT')) + (request.executorId ? ' · ' + request.executorId : '') + (request.model ? ' · ' + request.model : ''));
+    row.appendChild(previewNode);
+    var confirmButton = el('button', 'btn primary', tr('确认导入', 'Confirm import'));
+    confirmButton.type = 'button';
+    confirmButton.dataset.externalConfirm = 'true';
+    confirmButton.dataset.sourceId = row.dataset.sourceId || '';
+    confirmButton.dataset.candidateId = row.dataset.candidateId || '';
+    actions.appendChild(confirmButton);
+  }
+
+  function previewExternalImport(button){
+    var row = button.closest('.discovery-bot-candidate');
+    if (!row) return;
+    button.disabled = true;
+    button.textContent = tr('正在预览…', 'Previewing…');
+    bridgeCall('importExternalBot', { sourceId:button.dataset.sourceId, candidateId:button.dataset.candidateId, confirmed:false }).then(function(result){
+      if (!result || result.ok !== true || !result.requiresConfirmation) throw new Error(result && (result.message || result.code) || tr('没有收到导入预览。', 'No import preview was returned.'));
+      showImportPreview(row, result.preview);
+    }).catch(function(error){
+      button.disabled = false;
+      button.textContent = tr('重试导入', 'Retry import');
+      var note = row.querySelector('.discovery-bot-preview');
+      if (note) note.textContent = error && error.message ? error.message : tr('导入预览失败。', 'Import preview failed.');
+    });
+  }
+
+  function confirmExternalImport(button){
+    var row = button.closest('.discovery-bot-candidate');
+    if (!row) return;
+    button.disabled = true;
+    button.textContent = tr('正在导入…', 'Importing…');
+    bridgeCall('importExternalBot', { sourceId:button.dataset.sourceId, candidateId:button.dataset.candidateId, confirmed:true }).then(function(result){
+      if (!result || result.ok !== true) throw new Error(result && (result.message || result.code) || tr('外部 BOT 导入失败。', 'External BOT import failed.'));
+      button.textContent = tr('已导入', 'Imported');
+      var note = row.querySelector('.discovery-bot-preview');
+      if (note) note.dataset.tone = 'ok';
+      if (hub.status) hub.status.textContent = tr('外部 BOT 已导入，主界面会刷新当前列表。', 'External BOT imported. The main view will refresh its roster.');
+      loadBotCount();
+      discoverBotSources();
+    }).catch(function(error){
+      button.disabled = false;
+      button.textContent = tr('确认导入', 'Confirm import');
+      if (hub.status) hub.status.textContent = error && error.message ? error.message : tr('外部 BOT 导入失败。', 'External BOT import failed.');
+    });
+  }
+
+  function card(kind, title, description, summary, actionLabel){
+    var article = el('article', 'discovery-hub-card');
+    article.dataset.discoveryKind = kind;
+    article.appendChild(el('div', 'discovery-hub-card-kicker', kind === 'bot' ? 'BOT' : kind === 'agent' ? 'AGENT' : tr('工程', 'PROJECT')));
+    article.appendChild(el('h3', '', title));
+    article.appendChild(el('p', 'discovery-hub-card-copy', description));
+    var meta = el('p', 'discovery-hub-card-summary', summary);
+    article.appendChild(meta);
+    var button = el('button', 'btn primary discovery-hub-card-action', actionLabel);
+    button.type = 'button';
+    button.dataset.discoveryAction = kind;
+    article.appendChild(button);
+    return { article: article, summary: meta };
+  }
+
+  function ensureDialog(){
+    if (hub.dialog) return hub.dialog;
+    var dialog = el('dialog', 'discovery-hub-dialog');
+    dialog.id = 'discovery-hub-dialog';
+    dialog.setAttribute('aria-labelledby', 'discovery-hub-title');
+    dialog.setAttribute('aria-describedby', 'discovery-hub-subtitle');
+    var header = el('header', 'discovery-hub-header');
+    var heading = el('div', 'discovery-hub-heading');
+    heading.appendChild(el('p', 'discovery-hub-eyebrow', tr('本机发现', 'LOCAL DISCOVERY')));
+    heading.appendChild(el('h2', '', tr('发现并接入', 'Discover and connect')));
+    heading.lastChild.id = 'discovery-hub-title';
+    heading.appendChild(el('p', 'discovery-hub-subtitle', tr('三类入口分开统计。Agent 先快扫，工程再慢扫，BOT 只导入已验证来源。', 'Three paths stay separately measured. Scan Agents first, scan projects in the background, and import BOTs only from verified sources.')));
+    heading.lastChild.id = 'discovery-hub-subtitle';
+    header.appendChild(heading);
+    var closeButton = el('button', 'discovery-hub-close', '×');
+    closeButton.type = 'button';
+    closeButton.setAttribute('aria-label', tr('关闭发现入口', 'Close discovery entry'));
+    closeButton.addEventListener('click', close);
+    header.appendChild(closeButton);
+    dialog.appendChild(header);
+    var status = el('p', 'discovery-hub-status', '');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    dialog.appendChild(status);
+    hub.status = status;
+    var grid = el('div', 'discovery-hub-grid');
+    var bot = card('bot', tr('BOT 发现', 'BOT discovery'), tr('查看当前 BOT 列表并刷新外部来源。每个来源都单独显示核验状态和导入入口。', 'Review the current BOT roster and refresh external sources. Each source shows its own verification status and import action.'), tr('正在读取 BOT 列表…', 'Reading BOT roster…'), tr('刷新 BOT 来源', 'Refresh BOT sources'));
+    var agent = card('agent', tr('Agent 发现', 'Agent discovery'), tr('先做快速本机探测，显示安装、协议和接入状态，再决定是否打开完整工作空间。', 'Run a fast local probe for installation, protocol and connection status before opening the full workspace.'), tr('等待快速扫描…', 'Waiting for quick scan…'), tr('打开 Agent 工作空间', 'Open Agent workspace'));
+    var project = card('project', tr('工程发现', 'Project discovery'), tr('工程扫描会读取目录、历史和会话边界，属于慢任务，完成后仍生成模板 HTML 报告。', 'Project discovery reads directories, history and session boundaries. It is slower and still produces the template HTML report.'), tr('慢扫描 · 后台运行', 'Slow scan · runs in background'), tr('发现工程', 'Discover projects'));
+    grid.appendChild(bot.article); grid.appendChild(agent.article); grid.appendChild(project.article);
+    dialog.appendChild(grid);
+    var sourceNote = el('p', 'discovery-hub-source-note', tr('外部 BOT 来源：Muse · GrokBot · OpenBot · OpenManusBot。只有检测到可验证 manifest 或运行时，才会出现导入按钮。', 'External BOT sources: Muse · GrokBot · OpenBot · OpenManusBot. Import appears only when a verifiable manifest or runtime is detected.'));
+    dialog.appendChild(sourceNote);
+    var sourcePanel = el('div', 'discovery-bot-sources-panel');
+    sourcePanel.appendChild(el('h3', '', tr('外部 BOT 候选', 'External BOT candidates')));
+    var sourceList = el('div', 'discovery-bot-sources');
+    sourcePanel.appendChild(sourceList);
+    dialog.appendChild(sourcePanel);
+    dialog.addEventListener('click', function(event){
+      if (event.target === dialog) close();
+      var action = event.target.closest && event.target.closest('[data-discovery-action]');
+      if (action) runAction(action.dataset.discoveryAction);
+      var importButton = event.target.closest && event.target.closest('[data-external-import]');
+      if (importButton) { event.preventDefault(); previewExternalImport(importButton); return; }
+      var confirmButton = event.target.closest && event.target.closest('[data-external-confirm]');
+      if (confirmButton) { event.preventDefault(); confirmExternalImport(confirmButton); return; }
+    });
+    dialog.addEventListener('close', function(){
+      dialog.hidden = true;
+      var opener = hub.opener;
+      hub.opener = null;
+      if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+    });
+    doc.body.appendChild(dialog);
+    hub.dialog = dialog;
+    hub.agentSummary = agent.summary;
+    hub.botSummary = bot.summary;
+    hub.botSources = sourceList;
+    return dialog;
+  }
+
+  function init(){
+    var agents = doc.getElementById('btn-agents');
+    if (!agents || doc.getElementById('btn-discovery-hub')) return;
+    var parent = agents.parentNode;
+    var button = el('button', 'side-action discovery-hub-entry', tr('发现入口', 'Discover'));
+    button.type = 'button';
+    button.id = 'btn-discovery-hub';
+    button.title = tr('BOT、Agent、工程发现', 'BOT, Agent and project discovery');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.addEventListener('click', open);
+    parent.insertBefore(button, agents);
+    ensureDialog();
+  }
+
+  root.OpenBotDiscoveryHub = { init: init, open: open, close: close, quickScanAgents: quickScanAgents };
+  function scheduleInit(){
+    var ready = root.OpenBotI18n && root.OpenBotI18n.ready;
+    Promise.resolve(ready).then(function(){
+      if (root.OpenBotI18n && typeof root.OpenBotI18n.localize === 'function') root.OpenBotI18n.localize(doc);
+      init();
+    });
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', scheduleInit, { once: true });
+  else scheduleInit();
+})(window);

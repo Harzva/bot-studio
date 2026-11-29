@@ -42,11 +42,16 @@ test('manual scan automatically saves a private dated report and restores its av
   assert.equal(state.overviewReport.status, 'saved');
   assert.equal(state.overviewReport.generatedAt, state.inventory.generatedAt);
   const file = state.overviewReport.path;
+  assert.ok(state.overviewReport.templateReportPath);
   if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   const html = await fs.readFile(file, 'utf8');
   assert.match(html, /scanner-report/);
   assert.match(html, /新资料库/);
   assert.doesNotMatch(html, /HIDDEN_README_BODY|HIDDEN_RULE_BODY/);
+  const templateHtml = await fs.readFile(state.overviewReport.templateReportPath, 'utf8');
+  assert.match(templateHtml, /template-v1-report-data\/1/);
+  assert.match(templateHtml, /scanner-report/);
+  assert.doesNotMatch(templateHtml, /HIDDEN_README_BODY|HIDDEN_RULE_BODY|PRIVATE_BOT_KEY/);
   const preview = f.host.previewProjects(scope, emptyWorkspace);
   assert.equal(preview.generatedAt, state.inventory.generatedAt);
   assert.equal(preview.coverage.filesRead, state.inventory.coverage.filesRead);
@@ -72,6 +77,21 @@ test('report write failure stays separate from scanned inventory and retries aga
   const report = f.host.persistOverviewIfReady(scope, emptyWorkspace);
   assert.equal(report.status, 'saved');
   assert.equal(report.scanId, state.inventory.id);
+});
+
+test('missing standalone template report does not stay marked as a complete overview', async t => {
+  const f = await fixture(t);
+  await f.write('package.json', '{"name":"template-state"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope, [], emptyWorkspace);
+  await f.host.job;
+  const saved = f.host.state(scope).overviewReport;
+  assert.equal(saved.status, 'saved');
+  await fs.unlink(saved.templateReportPath);
+  const reloaded = new LocalDiscoveryHost(f.deps);
+  const state = reloaded.state(scope).overviewReport;
+  assert.equal(state.available, false);
+  assert.equal(state.status, 'failed');
 });
 
 test('live overview capability is rejected after a managed Vault grant is revoked', async t => {
@@ -807,4 +827,359 @@ test('BUG-HOST-2: chooseRoots and selectAgents reset lastBackgroundAt so subsequ
   assert.equal(afterAgentSwitch.ok, true);
   assert.notEqual(afterAgentSwitch.skipped, 'throttled');
   assert.ok(afterAgentSwitch.projects.some(p => p.name === 'Proj B'));
+});
+
+function extractReportJson(html) {
+  const marker = '<script type="application/json" id="report-data">';
+  const start = html.indexOf(marker);
+  assert.ok(start >= 0, 'expected embedded #report-data script');
+  const end = html.indexOf('</script>', start + marker.length);
+  assert.ok(end > start);
+  return JSON.parse(html.slice(start + marker.length, end));
+}
+
+test('persistOverviewIfReady writes reports/工程发现-<scanId>.html with full ledger, conventions, git status, and safe bot roster', async t => {
+  const { DatabaseSync } = require('node:sqlite');
+  const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-host-codex-'));
+  const t3Home = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-host-t3-'));
+  t.after(async () => {
+    await fs.rm(codexHome, { recursive: true, force: true });
+    await fs.rm(t3Home, { recursive: true, force: true });
+  });
+
+  const bots = [{
+    id: 'bot_safe_1',
+    name: '前端工程师',
+    avatar: 'studio-t1',
+    workspace: '/tmp/ws-front',
+    apiKey: 'SECRET_API_KEY_LEAK',
+    token: 'SECRET_TOKEN_LEAK',
+    persona: 'PRIVATE_PERSONA_BODY',
+    files: [{ name: 'secret.txt' }]
+  }];
+
+  const f = await fixture(t, {
+    getBots: () => bots,
+    agentHomes: [{ runtime: 'codex', path: codexHome }],
+    t3Home: null
+  });
+
+  await f.write('alpha/.git/HEAD', 'ref: refs/heads/main\n');
+  await f.write('alpha/.git/config', '[remote "origin"]\n\turl = https://user:TOKEN_SECRET@github.com/org/alpha.git\n');
+  await f.write('alpha/package.json', '{"name":"alpha-app","scripts":{"test":"node --test"}}');
+  await f.write('alpha/README.md', '# Alpha App\n');
+  await f.write('alpha/AGENTS.md', '# Rules\n');
+  await f.write('alpha/src/index.js', 'export const ok = true;\n');
+  await f.write('alpha/.agents/skills/alpha-skill/SKILL.md', '---\nname: alpha-skill\ndescription: Alpha repo skill\n---\n');
+  await f.write('alpha/.github/workflows/ci.yml', 'name: Alpha CI\non: push\n');
+  await fs.mkdir(path.join(codexHome, 'skills', 'host-codex-skill'), { recursive: true });
+  await fs.writeFile(path.join(codexHome, 'skills', 'host-codex-skill', 'SKILL.md'), '---\nname: host-codex-skill\ndescription: Codex host skill sk-secret1234567890abcdef\n---\n');
+
+  const alphaReal = await fs.realpath(path.join(f.root, 'alpha'));
+  const db = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, title TEXT, tokens_used INTEGER, has_user_event INTEGER, source TEXT, updated_at_ms INTEGER, archived INTEGER)');
+  db.prepare('INSERT INTO threads (id, cwd, title, tokens_used, has_user_event, source, updated_at_ms, archived) VALUES (?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('thr_alpha_1', alphaReal, 'Alpha main session', 1500, 1, 'cli', 1764000000000);
+  db.close();
+
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope, ['codex'], emptyWorkspace);
+  await f.host.job;
+  const state = f.host.state(scope);
+  assert.equal(state.overviewReport.status, 'saved');
+  const expectedFilename = `工程发现-${state.inventory.id}.html`;
+  assert.equal(path.basename(state.overviewReport.templateReportPath), expectedFilename);
+
+  const html = await fs.readFile(state.overviewReport.templateReportPath, 'utf8');
+  assert.doesNotMatch(html, /SECRET_API_KEY_LEAK|SECRET_TOKEN_LEAK|PRIVATE_PERSONA_BODY|TOKEN_SECRET|sk-secret1234567890abcdef/);
+  const overviewHtml = await fs.readFile(state.overviewReport.path, 'utf8');
+  assert.doesNotMatch(overviewHtml, /SECRET_API_KEY_LEAK|SECRET_TOKEN_LEAK|PRIVATE_PERSONA_BODY|TOKEN_SECRET|sk-secret1234567890abcdef/);
+  assert.match(overviewHtml, /id="btn-view-agents"/);
+  assert.match(overviewHtml, /id="btn-view-skills"/);
+  assert.match(overviewHtml, new RegExp(expectedFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(overviewHtml, /"agentCoverage":\[/);
+  assert.match(overviewHtml, /"agentCapabilities":\{/);
+  assert.match(overviewHtml, /host-codex-skill/);
+  assert.match(overviewHtml, /alpha-skill/);
+  const report = extractReportJson(html);
+  assert.ok(report.agentCapabilities);
+  assert.ok(report.agentCapabilities.agents.some(a => a.runtime === 'codex' && a.skills.some(s => s.name === 'host-codex-skill')));
+  assert.equal(report.scanId, state.inventory.id);
+  assert.equal(report.reportKind, 'device-scan');
+  assert.equal(report.device.scanId, state.inventory.id);
+  assert.ok(report.audit.discoveredRows >= 2);
+  assert.equal(report.audit.t3Count, null, 'missing t3Home must keep t3Count null (never 0)');
+  assert.equal(report.rows.length, 1);
+  assert.equal(report.rows[0].git, true);
+  assert.equal(report.rows[0].gitStatus, '有 Git 仓库');
+  assert.ok(report.rows[0].conventions.fileCount >= 3);
+  assert.ok(report.rows[0].conventions.score > 0);
+  assert.equal(report.rows[0].main, 1);
+  assert.equal(report.rows[0].sessionTotal, 1);
+  assert.equal(report.rows[0].t3, null);
+  assert.ok(report.botLogos['studio-t1'], 'safe bot avatar must populate botLogos');
+  assert.deepEqual(f.host._safeReportBots(), [{
+    id: 'bot_safe_1',
+    name: '前端工程师',
+    avatar: 'studio-t1',
+    workspace: '/tmp/ws-front'
+  }]);
+
+  // Verify authorized t3Home is gated under managed Vault grant
+  const managedHost = new LocalDiscoveryHost({
+    ...f.deps,
+    dir: path.join(f.base, 'managed-state'),
+    t3Home,
+    agentAccess: () => ({ managed: true, revision: 1, homes: [], connections: [] })
+  });
+  managedHost.guard(scope);
+  assert.equal(managedHost._authorizedT3Home(), null, 'managed Vault grant without t3 connection must not expose t3Home');
+
+  const unmanagedHost = new LocalDiscoveryHost({
+    ...f.deps,
+    dir: path.join(f.base, 'unmanaged-state'),
+    t3Home
+  });
+  assert.equal(unmanagedHost._authorizedT3Home(), t3Home);
+});
+
+test('persistOverviewIfReady preserves explicit same-device reference receipt and rejects cross-device leakage', async t => {
+  const f = await fixture(t);
+  await f.write('proj/package.json', '{"name":"proj"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope, [], emptyWorkspace);
+  await f.host.job;
+  const state = f.host.state(scope);
+
+  const matchingDeviceId = 'device-local-match';
+  const refPayload = {
+    audit: {
+      count: 1,
+      projectSessionTotal: 42,
+      projectMain: 12,
+      projectConfirmed: 10,
+      t3Count: 3,
+      t3Imported: 2,
+      t3Native: 1,
+      usage: { tokens: 12345, userInputs: 67, agentCount: 1, count: 42, bySource: [] }
+    },
+    rows: [{
+      rank: 1,
+      name: 'Reference Project',
+      folder: '/ref/proj',
+      tier: '优先导入',
+      main: 12,
+      confirmed: 10,
+      sessionTotal: 42,
+      sourceCounts: [{ name: 'Codex', main: 12, total: 42 }],
+      t3: 3,
+      workTags: ['工程开发']
+    }],
+    t3: [{ name: 'Reference T3', folder: '/ref/proj', stage: '精确命中候选目录', imported: 2, native: 1 }]
+  };
+
+  // Same-device reference receipt is preserved
+  const savedRef = f.host.persistOverviewIfReady(scope, emptyWorkspace, {
+    deviceId: matchingDeviceId,
+    templateData: refPayload,
+    referenceBinding: { deviceId: matchingDeviceId }
+  });
+  assert.equal(savedRef.status, 'saved');
+  const refReport = extractReportJson(await fs.readFile(savedRef.templateReportPath, 'utf8'));
+  assert.equal(refReport.rows[0].name, 'Reference Project');
+  assert.equal(refReport.audit.projectSessionTotal, 42);
+  assert.equal(refReport.audit.t3Count, 3);
+
+  // Cross-device reference receipt is rejected and falls back cleanly to local generic scan
+  const crossDeviceReport = f.host.persistOverviewIfReady(scope, emptyWorkspace, {
+    deviceId: matchingDeviceId,
+    templateData: { ...refPayload, device: { id: 'macstudio-other-device' } },
+    referenceBinding: { deviceId: 'macstudio-other-device' }
+  });
+  assert.equal(crossDeviceReport.status, 'saved');
+  const fallbackReport = extractReportJson(await fs.readFile(crossDeviceReport.templateReportPath, 'utf8'));
+  assert.equal(fallbackReport.rows[0].name, 'proj');
+  assert.notEqual(fallbackReport.audit.projectSessionTotal, 42);
+  assert.equal(fallbackReport.audit.t3Count, null);
+});
+
+test('Phase 1: _fullAnalysisCache reuses ledger across persistOverviewIfReady & previewProjects and clears on invalidation', async t => {
+  const { DatabaseSync } = require('node:sqlite');
+  const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-phase1-codex-'));
+  t.after(() => fs.rm(codexHome, { recursive: true, force: true }));
+
+  const f = await fixture(t, { agentHomes: [{ runtime: 'codex', path: codexHome }] });
+  t.after(() => f.host.close());
+  await f.write('app/package.json', '{"name":"phase1-app"}');
+  const appReal = await fs.realpath(path.join(f.root, 'app'));
+  const db = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, title TEXT, tokens_used INTEGER, has_user_event INTEGER, source TEXT, updated_at_ms INTEGER, archived INTEGER)');
+  db.prepare('INSERT INTO threads (id, cwd, title, tokens_used, has_user_event, source, updated_at_ms, archived) VALUES (?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('thr_p1_1', appReal, 'Phase 1 session', 900, 1, 'cli', 1764000000000);
+  db.close();
+
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope, ['codex'], emptyWorkspace);
+  await f.host.job;
+
+  // _fullAnalysisCache populated on scan completion
+  const firstCache = f.host._fullAnalysisCache;
+  assert.ok(firstCache, 'scan completion must populate _fullAnalysisCache');
+  assert.equal(firstCache.key, f.host._fullAnalysisCacheKey(f.host.data.inventory));
+  assert.equal(firstCache.templateReportFile, `工程发现-${f.host.data.inventory.id}.html`);
+
+  // Calling persistOverviewIfReady again reuses the cached ledger object
+  f.host.persistOverviewIfReady(scope, emptyWorkspace);
+  assert.equal(f.host._fullAnalysisCache.ledger, firstCache.ledger);
+
+  // Clearing cache + calling previewProjects({ fullAnalysis: true }) recomputes & repopulates cache
+  f.host._fullAnalysisCache = null;
+  const fullPreview = f.host.previewProjects(scope, emptyWorkspace, { fullAnalysis: true });
+  assert.ok(f.host._fullAnalysisCache, 'fullAnalysis: true must populate _fullAnalysisCache');
+  assert.ok(Array.isArray(fullPreview.agentCoverage) && fullPreview.agentCoverage.length > 0);
+  assert.ok(fullPreview.agentCapabilities && Array.isArray(fullPreview.agentCapabilities.agents));
+  assert.equal(fullPreview.templateReportFile, `工程发现-${f.host.data.inventory.id}.html`);
+  assert.ok(fullPreview.deviceName);
+  assert.equal(fullPreview.dataSourceLabel, '本机实扫算法（无参考覆盖）');
+  assert.equal('agentAnalytics' in fullPreview, true);
+  assert.equal('machineSummary' in fullPreview, true);
+
+  // openOverviewWeb GET /api/preview returns full same-source data and wires resolveReport
+  const opened = await f.host.openOverviewWeb(scope, emptyWorkspace, { launch: false });
+  const previewUrl = new URL(opened.url);
+  previewUrl.pathname = '/api/preview';
+  const res = await fetch(previewUrl);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.templateReportFile, `工程发现-${opened.scanId}.html`);
+  assert.ok(Array.isArray(body.agentCoverage) && body.agentCoverage.length > 0);
+  assert.ok(body.agentCapabilities && Array.isArray(body.agentCapabilities.agents));
+  assert.equal(f.host._overviewServer.resolveReport('template'), opened.templateReportPath);
+  assert.equal(f.host._overviewServer.resolveReport('overview'), opened.reportPath);
+
+  // selectAgents and chooseRoots clear _fullAnalysisCache
+  f.host.selectAgents(scope, []);
+  assert.equal(f.host._fullAnalysisCache, null);
+  f.host._fullAnalysisCache = firstCache;
+  await f.host.chooseRoots(scope, [f.root]);
+  assert.equal(f.host._fullAnalysisCache, null);
+});
+
+test('Phase 1: openOverviewWeb /report/template & /report/overview serve standalone HTML with token check and download disposition', async t => {
+  const f = await fixture(t);
+  t.after(() => f.host.close());
+  await f.write('proj/package.json', '{"name":"report-route-proj"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  const opened = await f.host.openOverviewWeb(scope, emptyWorkspace, { launch: false });
+
+  const tplUrl = new URL(opened.url);
+  tplUrl.pathname = '/report/template';
+  const tplRes = await fetch(tplUrl);
+  assert.equal(tplRes.status, 200);
+  const tplHtml = await tplRes.text();
+  assert.match(tplHtml, /template-v1-report-data\/1/);
+  assert.match(tplHtml, /report-route-proj/);
+
+  const ovUrl = new URL(opened.url);
+  ovUrl.pathname = '/report/overview';
+  const ovRes = await fetch(ovUrl);
+  assert.equal(ovRes.status, 200);
+  const ovHtml = await ovRes.text();
+  assert.match(ovHtml, /report-route-proj/);
+
+  const dlUrl = new URL(tplUrl);
+  dlUrl.searchParams.set('download', '1');
+  const dlRes = await fetch(dlUrl);
+  assert.equal(dlRes.status, 200);
+  assert.match(dlRes.headers.get('content-disposition') || '', /attachment;\s*filename="discovery-report\.html"/);
+
+  const badUrl = new URL(tplUrl);
+  badUrl.searchParams.set('token', 'wrong-token');
+  const badRes = await fetch(badUrl);
+  assert.equal(badRes.status, 403);
+});
+
+test('blank vault with isolated botSourceHome discovers OpenBot, Bot Studio Vaults, and GrokBot safely without leaking secrets or paths', async t => {
+  const botSourceHome = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-bot-source-home-'));
+  t.after(() => fs.rm(botSourceHome, { recursive: true, force: true }));
+
+  const openbotDir = path.join(botSourceHome, 'Library', 'Application Support', 'OpenBot');
+  const opsVaultDir = path.join(botSourceHome, 'Library', 'Application Support', 'Bot Studio Vaults', 'ops');
+  const opsDataDir = path.join(opsVaultDir, 'data');
+  const grokDir = path.join(botSourceHome, 'Library', 'Application Support', 'Grok Bot');
+  await fs.mkdir(openbotDir, { recursive: true });
+  await fs.mkdir(opsDataDir, { recursive: true });
+  await fs.mkdir(grokDir, { recursive: true });
+
+  await fs.writeFile(
+    path.join(openbotDir, 'bots.json'),
+    JSON.stringify({
+      bots: [
+        {
+          id: 'main-bot-1',
+          name: 'BotStudioMain',
+          avatar: 'pal-watermelon',
+          executorId: 'codex',
+          model: 'gpt-5',
+          apiKey: 'BOT_SECRET_KEY_123',
+          skills: [{ id: 's1', name: 'git-sync' }],
+          persona: 'Coordinator sk-proj-SHOULD_NEVER_APPEAR_IN_REPORT'
+        }
+      ]
+    })
+  );
+  await fs.writeFile(path.join(opsVaultDir, 'vault.json'), JSON.stringify({ id: 'ops', name: '资料库 · 工程运维' }));
+  await fs.writeFile(
+    path.join(opsDataDir, 'bots.json'),
+    JSON.stringify({
+      bots: [
+        {
+          id: 'ops-bot-1',
+          name: 'OpsBot',
+          executorId: 'claude',
+          token: 'PRIVATE_TOKEN_XYZ',
+          description: 'Release & deploy specialist'
+        }
+      ]
+    })
+  );
+  await fs.writeFile(path.join(grokDir, 'desktop-status.json'), JSON.stringify({ appVersion: '1.3.0', signedIn: true }));
+  await fs.writeFile(path.join(grokDir, 'sand-secrets.json'), JSON.stringify({ credential: 'GROK_SECRET_NEVER_READ' }));
+
+  const f = await fixture(t, { getBots: () => [], botSourceHome });
+  t.after(() => f.host.close());
+  await f.write('demo/package.json', '{"name":"blank-vault-demo"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  f.host.scan(scope, [], emptyWorkspace);
+  await f.host.job;
+
+  const preview = f.host.previewProjects(scope, emptyWorkspace, { fullAnalysis: true });
+  assert.ok(preview.discoveredBotSources);
+  const openbot = preview.discoveredBotSources.sources.find(s => s.id === 'openbot');
+  const grokbot = preview.discoveredBotSources.sources.find(s => s.id === 'grokbot');
+  assert.ok(openbot);
+  assert.equal(openbot.status, 'available');
+  assert.ok(openbot.candidateCount >= 2);
+  assert.ok(Array.isArray(openbot.vaults) && openbot.vaults.some(v => v.name === '资料库 · 工程运维'));
+  assert.ok(openbot.candidates.some(c => c.name === 'BotStudioMain'));
+  assert.ok(openbot.candidates.some(c => c.name === 'OpsBot' && c.vaultName === '资料库 · 工程运维'));
+  assert.ok(grokbot);
+  assert.equal(grokbot.status, 'unsupported');
+  assert.equal(grokbot.appVersion, '1.3.0');
+  assert.equal(grokbot.signedIn, true);
+
+  const previewJson = JSON.stringify(preview.discoveredBotSources);
+  assert.equal(previewJson.includes('BOT_SECRET_KEY_123'), false);
+  assert.equal(previewJson.includes('PRIVATE_TOKEN_XYZ'), false);
+  assert.equal(previewJson.includes('GROK_SECRET_NEVER_READ'), false);
+  assert.equal(previewJson.includes('sk-proj-SHOULD_NEVER_APPEAR_IN_REPORT'), false);
+  assert.equal(previewJson.includes(botSourceHome), false);
+
+  const state = f.host.state(scope);
+  assert.equal(state.overviewReport.status, 'saved');
+  const html = await fs.readFile(state.overviewReport.path, 'utf8');
+  assert.match(html, /discoveredBotSources/);
+  assert.equal(html.includes('BOT_SECRET_KEY_123'), false);
+  assert.equal(html.includes('GROK_SECRET_NEVER_READ'), false);
+  assert.equal(html.includes(botSourceHome), false);
 });

@@ -460,3 +460,45 @@
 @media (prefers-reduced-motion:reduce){
   #agent-mask.aw-mask *{transition:none!important;animation:none!important}
 }
+
+/* Unified BOT / Agent / project discovery entry */
+.discovery-hub-entry{font-weight:600}
+.discovery-hub-dialog{width:min(900px,calc(100vw - 32px));max-width:900px;border:1px solid var(--border);border-radius:18px;padding:0;background:var(--panel,#17191d);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.42)}
+.discovery-hub-dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}
+.discovery-hub-dialog[open]{display:block}
+.discovery-hub-header{display:flex;gap:18px;justify-content:space-between;padding:24px 26px 14px;border-bottom:1px solid var(--border)}
+.discovery-hub-heading{min-width:0}
+.discovery-hub-eyebrow{margin:0 0 5px;font-size:11px;letter-spacing:.12em;color:var(--accent);font-weight:700}
+.discovery-hub-heading h2{margin:0;font-size:24px;line-height:1.15}
+.discovery-hub-subtitle{margin:8px 0 0;color:var(--text-2);line-height:1.5;max-width:680px}
+.discovery-hub-close{width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--text-2);font-size:22px;line-height:1;cursor:pointer;flex:0 0 auto}
+.discovery-hub-close:hover{color:var(--text);border-color:var(--accent)}
+.discovery-hub-status{min-height:20px;margin:0;padding:12px 26px 0;color:var(--text-2);font-size:13px}
+.discovery-hub-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 26px 14px}
+.discovery-hub-card{display:flex;flex-direction:column;min-height:226px;padding:18px;border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--panel-2,#20242b) 78%,transparent)}
+.discovery-hub-card-kicker{font-size:11px;letter-spacing:.11em;color:var(--accent);font-weight:700}
+.discovery-hub-card h3{margin:9px 0 8px;font-size:18px}
+.discovery-hub-card-copy{margin:0;color:var(--text-2);font-size:13px;line-height:1.55;min-height:62px}
+.discovery-hub-card-summary{margin:14px 0 16px;min-height:18px;font-size:12px;color:var(--text-2)}
+.discovery-hub-card-summary[data-tone="ok"]{color:var(--success,#52c788)}
+.discovery-hub-card-summary[data-tone="error"]{color:var(--danger,#ed7b7b)}
+.discovery-hub-card-action{margin-top:auto;width:100%}
+.discovery-hub-source-note{margin:0;padding:0 26px 22px;color:var(--text-3,var(--text-2));font-size:12px;line-height:1.5}
+.discovery-bot-sources-panel{margin:0 26px 24px;padding:16px;border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--panel-2,#20242b) 62%,transparent)}
+.discovery-bot-sources-panel h3{margin:0 0 10px;font-size:14px}
+.discovery-bot-sources{display:grid;gap:8px;max-height:360px;overflow:auto;padding-right:3px}
+.discovery-bot-source{padding:10px 11px;border:1px solid var(--border);border-radius:10px;background:var(--panel,#17191d)}
+.discovery-bot-source-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.discovery-bot-source-status{font-size:11px;color:var(--text-2)}
+.discovery-bot-source-status[data-tone="ok"]{color:var(--success,#52c788)}
+.discovery-bot-source-status[data-tone="warn"]{color:var(--warning,#d9a441)}
+.discovery-bot-source-root,.discovery-bot-source-empty{margin:5px 0 0;color:var(--text-3,var(--text-2));font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.discovery-bot-candidates{display:grid;gap:6px;margin-top:8px}
+.discovery-bot-candidate{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 9px;border:1px solid var(--border);border-radius:8px}
+.discovery-bot-candidate-copy{display:grid;gap:3px;min-width:0}
+.discovery-bot-candidate-copy span{color:var(--text-3,var(--text-2));font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+.discovery-bot-candidate-actions{display:flex;gap:6px;flex:0 0 auto}
+.discovery-bot-candidate-actions .btn{white-space:nowrap}
+.discovery-bot-preview{margin:7px 0 0;color:var(--text-2);font-size:11px;line-height:1.4}
+.discovery-bot-preview[data-tone="ok"]{color:var(--success,#52c788)}
+@media (max-width:760px){.discovery-hub-grid{grid-template-columns:1fr}.discovery-hub-card{min-height:0}.discovery-hub-dialog{max-height:calc(100vh - 24px);overflow:auto}}

@@ -18,6 +18,38 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
+const {
+  SYNC_POLICIES,
+  SYNC_STATES,
+  computeSkillContentHashes,
+  detectSecretMaterial,
+  reconcileBotSkillBinding
+} = require('./control-plane-sync');
+const {
+  EVOLUTION_STAGES,
+  normalizeEvolutionMeta,
+  deriveStage,
+  parseManagedPersonaBlock
+} = require('./evolution-core');
+
+const RAW_TEXT_SYM = Symbol('rawSkillText');
+
+function attachRawText(obj, rawText) {
+  if (obj && typeof obj === 'object' && typeof rawText === 'string') {
+    Object.defineProperty(obj, RAW_TEXT_SYM, {
+      value: rawText,
+      enumerable: false,
+      configurable: true
+    });
+  }
+  return obj;
+}
+
+function getRawText(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  if (typeof obj[RAW_TEXT_SYM] === 'string') return obj[RAW_TEXT_SYM];
+  return typeof obj.rawMarkdown === 'string' ? obj.rawMarkdown : '';
+}
 
 const MAX_SKILL_BYTES = 1024 * 1024; // 1 MiB
 const MAX_SYMLINK_DEPTH = 8;
@@ -391,6 +423,8 @@ function isPathInsideRoot(candidateRealPath, rootRealPath) {
 function resolveSymlinkSafe(targetPath, options = {}) {
   const maxDepth = Number.isInteger(options.maxDepth) && options.maxDepth >= 0 ? options.maxDepth : MAX_SYMLINK_DEPTH;
   const allowSymlinks = options.allowSymlinks !== false;
+  const requireSameUid = options.requireSameUid === true;
+  const currentUid = requireSameUid && typeof process.getuid === 'function' ? process.getuid() : null;
   let current = path.resolve(targetPath);
   const visitedPaths = new Set();
   const visitedInodes = new Set();
@@ -401,6 +435,9 @@ function resolveSymlinkSafe(targetPath, options = {}) {
       lstat = fs.lstatSync(current);
     } catch (err) {
       return { ok: false, reason: err.code || 'STAT_FAILED', path: current };
+    }
+    if (currentUid !== null && lstat.uid !== currentUid) {
+      return { ok: false, reason: 'UID_MISMATCH', path: current };
     }
 
     const inodeKey = `${lstat.dev}:${lstat.ino}`;
@@ -416,6 +453,16 @@ function resolveSymlinkSafe(targetPath, options = {}) {
         realPath = fs.realpathSync(current);
       } catch (err) {
         return { ok: false, reason: err.code || 'REALPATH_FAILED', path: current };
+      }
+      if (currentUid !== null) {
+        try {
+          const realStat = fs.statSync(realPath);
+          if (realStat.uid !== currentUid) {
+            return { ok: false, reason: 'UID_MISMATCH', path: realPath };
+          }
+        } catch (err) {
+          return { ok: false, reason: err.code || 'STAT_FAILED', path: realPath };
+        }
       }
       if (Array.isArray(options.allowedRoots) && options.allowedRoots.length) {
         const inside = options.allowedRoots.some(root => isPathInsideRoot(realPath, root));
@@ -445,13 +492,19 @@ function resolveSymlinkSafe(targetPath, options = {}) {
   return { ok: false, reason: 'SYMLINK_DEPTH_EXCEEDED', path: current };
 }
 
-function readBoundedRegularFile(filePath, maxBytes = MAX_SKILL_BYTES) {
+function readBoundedRegularFile(filePath, maxBytes = MAX_SKILL_BYTES, options = {}) {
   let fd;
   try {
-    fd = fs.openSync(filePath, fs.constants.O_RDONLY);
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+    fd = fs.openSync(filePath, flags);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) {
       return { ok: false, reason: 'NOT_REGULAR_FILE' };
+    }
+    if (options && options.requireSameUid === true && typeof process.getuid === 'function') {
+      if (stat.uid !== process.getuid()) {
+        return { ok: false, reason: 'UID_MISMATCH' };
+      }
     }
     if (stat.size > maxBytes) {
       return { ok: false, reason: 'FILE_TOO_LARGE' };
@@ -497,10 +550,12 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
     }
   }
 
+  const requireSameUid = options.requireSameUid === true;
   const baseResolved = resolveSymlinkSafe(dirPath, {
     maxDepth: options.maxSymlinkDepth ?? MAX_SYMLINK_DEPTH,
     allowSymlinks: options.allowBaseSymlink !== false,
-    allowedRoots
+    allowedRoots,
+    requireSameUid
   });
   if (!baseResolved.ok || !baseResolved.stat.isDirectory()) {
     return attachMeta([]);
@@ -532,7 +587,8 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
     const dirResolved = resolveSymlinkSafe(entryPath, {
       maxDepth: options.maxSymlinkDepth ?? MAX_SYMLINK_DEPTH,
       allowSymlinks: options.allowSymlinks !== false,
-      allowedRoots
+      allowedRoots,
+      requireSameUid
     });
     if (!dirResolved.ok || !dirResolved.stat.isDirectory()) {
       if (!dirResolved.ok) skipped.push({ entry: rawName, reason: dirResolved.reason });
@@ -543,7 +599,8 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
     const mdResolved = resolveSymlinkSafe(skillMdCandidate, {
       maxDepth: options.maxSymlinkDepth ?? MAX_SYMLINK_DEPTH,
       allowSymlinks: options.allowSymlinks !== false,
-      allowedRoots
+      allowedRoots,
+      requireSameUid
     });
     if (!mdResolved.ok || !mdResolved.stat.isFile()) {
       if (!mdResolved.ok && mdResolved.reason !== 'ENOENT') {
@@ -552,7 +609,7 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
       continue;
     }
 
-    const readRes = readBoundedRegularFile(mdResolved.realPath, MAX_SKILL_BYTES);
+    const readRes = readBoundedRegularFile(mdResolved.realPath, MAX_SKILL_BYTES, { requireSameUid });
     if (!readRes.ok) {
       skipped.push({ entry: rawName, reason: readRes.reason });
       continue;
@@ -563,11 +620,13 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
       const scriptsResolved = resolveSymlinkSafe(path.join(dirResolved.realPath, 'scripts'), {
         maxDepth: options.maxSymlinkDepth ?? MAX_SYMLINK_DEPTH,
         allowSymlinks: options.allowSymlinks !== false,
-        allowedRoots
+        allowedRoots,
+        requireSameUid
       });
       hasScriptsDir = scriptsResolved.ok && scriptsResolved.stat.isDirectory();
     } catch (_) {}
 
+    const rawUtf8 = readRes.buffer.toString('utf8');
     let parsed;
     try {
       parsed = parseSkillMarkdown(readRes.buffer, rawName, { hasScriptsDir });
@@ -585,7 +644,7 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
     const nameSlug = slugifySkill(parsed.name);
     if (nameSlug && nameSlug !== dirSlug && !aliases.includes(nameSlug)) aliases.push(nameSlug);
 
-    results.push({
+    results.push(attachRawText({
       id: dirSlug,
       slug: dirSlug,
       name: parsed.name || dirSlug,
@@ -606,7 +665,7 @@ function scanSkillDirectoryReadOnly(dirPath, sourceKind = 'local', options = {})
       dirPath: entryPath,
       realDirPath: dirResolved.realPath,
       isSymlink: entry.isSymbolicLink() || dirResolved.symlinkHops > 0 || mdResolved.symlinkHops > 0
-    });
+    }, rawUtf8));
   }
 
   return attachMeta(results);
@@ -785,6 +844,394 @@ function buildDisabledLookup(bot) {
   };
 }
 
+const RUNTIME_SKILL_REL_DIRS = Object.freeze({
+  codex: ['.codex'],
+  claude: ['.claude'],
+  kimi: ['.kimi-code', '.kimi'],
+  workbuddy: ['.workbuddy'],
+  codebuddy: ['.codebuddy'],
+  gemini: ['.gemini'],
+  opencode: ['.local/share/opencode', '.config/opencode'],
+  zcode: ['.zcode'],
+  pi: ['.pi/agent'],
+  hermes: ['.hermes'],
+  agy: ['.gemini/antigravity', '.gemini/antigravity-cli', '.antigravity'],
+  'cursor-agent': ['.cursor'],
+  grok: ['.grok'],
+  harvis: ['.harvis'],
+  goose: ['.local/share/goose'],
+  copilot: ['.copilot'],
+  amp: ['.amp'],
+  aider: ['.aider'],
+  cline: ['.cline'],
+  dsh: ['.dsh'],
+  qwen: ['.qwen'],
+  muse: ['.muse'],
+  openclaw: ['.openclaw'],
+  hermespet: ['.hermespet'],
+  t3: ['.t3/userdata']
+});
+
+function canonicalSkillRuntime(raw) {
+  const key = stripBidiAndControl(raw).trim().toLowerCase();
+  if (!key) return '';
+  if (key === 'codex cli' || key === 'codex-home' || key.startsWith('codex ·') || key.startsWith('codex ')) return 'codex';
+  if (key === 'claude code') return 'claude';
+  if (key === 'kimi code' || key === 'kimi cli') return 'kimi';
+  if (key === 'antigravity' || key === 'antigravity cli' || key === 'antigravity ide') return 'agy';
+  if (key === 'gemini cli') return 'gemini';
+  if (key === 't3 code') return 't3';
+  if (key === 'cursor') return 'cursor-agent';
+  if (key === 'shared' || key === 'local-pool' || key === 'shared-pool') return 'pool';
+  return key;
+}
+
+function normalizeInstalledRuntimeCheck(installedRuntimes) {
+  if (installedRuntimes === undefined || installedRuntimes === null) return null;
+  if (installedRuntimes instanceof Set) {
+    const lower = new Set([...installedRuntimes].map(v => canonicalSkillRuntime(v)).filter(Boolean));
+    return rt => rt === 'pool' || lower.has(rt);
+  }
+  if (Array.isArray(installedRuntimes)) {
+    const lower = new Set(installedRuntimes.map(v => canonicalSkillRuntime(v)).filter(Boolean));
+    return rt => rt === 'pool' || lower.has(rt);
+  }
+  if (typeof installedRuntimes === 'object') {
+    const map = new Map();
+    for (const [k, v] of Object.entries(installedRuntimes)) {
+      const c = canonicalSkillRuntime(k);
+      if (c) map.set(c, Boolean(v));
+    }
+    return rt => {
+      if (rt === 'pool') return true;
+      if (!map.has(rt)) return false;
+      return map.get(rt);
+    };
+  }
+  return null;
+}
+
+function safeResolveAuthorizedDir(dirPath, { allowedRoots = null } = {}) {
+  if (typeof dirPath !== 'string' || !dirPath.trim() || dirPath.includes('\0')) {
+    return { ok: false, reason: 'INVALID_PATH' };
+  }
+  return resolveSymlinkSafe(dirPath.trim(), {
+    maxDepth: MAX_SYMLINK_DEPTH,
+    allowSymlinks: true,
+    allowedRoots,
+    requireSameUid: true
+  });
+}
+
+function buildRuntimeSkillResolver({
+  personalLocal,
+  effectiveHome,
+  codexHomePath,
+  agentHomes,
+  installedRuntimes,
+  poolBySlug,
+  poolDiskSkipped
+}) {
+  const installedCheck = normalizeInstalledRuntimeCheck(installedRuntimes);
+  const authorizedRoots = [];
+  const seenAuthRoots = new Set();
+  const addAuthorizedRoot = p => {
+    const res = safeResolveAuthorizedDir(p, { allowedRoots: null });
+    if (res.ok && res.stat.isDirectory() && !seenAuthRoots.has(res.realPath)) {
+      seenAuthRoots.add(res.realPath);
+      authorizedRoots.push(res.realPath);
+    }
+  };
+  if (personalLocal) {
+    if (effectiveHome) addAuthorizedRoot(effectiveHome);
+    if (typeof codexHomePath === 'string' && codexHomePath.trim()) addAuthorizedRoot(codexHomePath);
+    if (Array.isArray(agentHomes)) {
+      for (const h of agentHomes) {
+        if (h && typeof h === 'object' && typeof h.path === 'string') addAuthorizedRoot(h.path);
+      }
+    }
+  }
+
+  const scanCache = new Map();
+  const getScannedDir = dirPath => {
+    const key = path.resolve(dirPath);
+    if (scanCache.has(key)) return scanCache.get(key);
+    const dirCheck = safeResolveAuthorizedDir(dirPath, {
+      allowedRoots: authorizedRoots.length ? authorizedRoots : null
+    });
+    if (!dirCheck.ok) {
+      const miss = { ok: false, reason: dirCheck.reason, skills: [], skipped: [] };
+      scanCache.set(key, miss);
+      return miss;
+    }
+    if (!dirCheck.stat.isDirectory()) {
+      const nonDir = { ok: false, reason: 'NOT_A_DIRECTORY', skills: [], skipped: [] };
+      scanCache.set(key, nonDir);
+      return nonDir;
+    }
+    const scanned = scanSkillDirectoryReadOnly(dirCheck.realPath, 'agent-native', {
+      allowedRoots: authorizedRoots.length ? authorizedRoots : undefined,
+      requireSameUid: true
+    });
+    const out = { ok: true, reason: null, skills: scanned, skipped: scanned.skipped || [] };
+    scanCache.set(key, out);
+    return out;
+  };
+
+  const agentHomesByRuntime = new Map();
+  if (personalLocal && Array.isArray(agentHomes)) {
+    for (const h of agentHomes) {
+      if (!h || typeof h !== 'object' || typeof h.path !== 'string') continue;
+      const rt = canonicalSkillRuntime(h.runtime);
+      if (!rt) continue;
+      if (!agentHomesByRuntime.has(rt)) agentHomesByRuntime.set(rt, []);
+      agentHomesByRuntime.get(rt).push(h.path);
+    }
+  }
+
+  const candidateHomeDirsFor = rt => {
+    const homes = [];
+    const seen = new Set();
+    const pushHome = p => {
+      if (typeof p !== 'string' || !p.trim() || p.includes('\0')) return;
+      const resolved = path.resolve(p.trim());
+      if (seen.has(resolved)) return;
+      seen.add(resolved);
+      homes.push(resolved);
+    };
+    if (rt === 'codex' && typeof codexHomePath === 'string' && codexHomePath.trim()) {
+      pushHome(codexHomePath);
+    }
+    for (const hp of (agentHomesByRuntime.get(rt) || [])) {
+      pushHome(hp);
+    }
+    if (effectiveHome) {
+      const rels = RUNTIME_SKILL_REL_DIRS[rt];
+      if (rels) {
+        for (const rel of rels) pushHome(path.join(effectiveHome, rel));
+      } else if (/^[a-z0-9][a-z0-9._-]{0,40}$/.test(rt)) {
+        pushHome(path.join(effectiveHome, '.' + rt));
+      }
+    }
+    return homes;
+  };
+
+  const toObservedPayload = skillRecord => {
+    const raw = getRawText(skillRecord);
+    const hashes = computeSkillContentHashes(raw);
+    const sec = detectSecretMaterial(raw);
+    return {
+      raw,
+      canonicalHash: hashes.canonicalHash,
+      byteLength: Number.isFinite(skillRecord.bytes) ? skillRecord.bytes : Buffer.byteLength(raw, 'utf8'),
+      unsafe: !sec.safe,
+      unsafeReasons: sec.reasons
+    };
+  };
+
+  const checkSkippedForSlug = (skippedList, slug) => {
+    for (const sk of (Array.isArray(skippedList) ? skippedList : [])) {
+      if (slugifySkill(sk.entry) !== slug) continue;
+      if (sk.reason === 'FILE_TOO_LARGE') {
+        return {
+          runtimeInstalled: true,
+          transientMissing: false,
+          skillRecord: null,
+          observed: {
+            raw: '',
+            byteLength: MAX_SKILL_BYTES + 1,
+            unsafe: true,
+            unsafeReasons: ['max_bytes_exceeded']
+          }
+        };
+      }
+      if (
+        sk.reason === 'SYMLINK_OUTSIDE_ROOT' ||
+        sk.reason === 'SYMLINK_CYCLE' ||
+        sk.reason === 'SYMLINK_DEPTH_EXCEEDED' ||
+        sk.reason === 'SYMLINK_REFUSED'
+      ) {
+        return {
+          runtimeInstalled: true,
+          transientMissing: false,
+          skillRecord: null,
+          observed: {
+            raw: '',
+            byteLength: 0,
+            unsafe: true,
+            unsafeReasons: [sk.reason]
+          }
+        };
+      }
+      if (
+        sk.reason === 'EACCES' ||
+        sk.reason === 'EPERM' ||
+        sk.reason === 'EBUSY' ||
+        sk.reason === 'EAGAIN' ||
+        sk.reason === 'UID_MISMATCH'
+      ) {
+        return {
+          runtimeInstalled: true,
+          transientMissing: true,
+          skillRecord: null,
+          observed: null
+        };
+      }
+    }
+    return null;
+  };
+
+  const resolveForPool = slug => {
+    if (!personalLocal) {
+      return { runtimeInstalled: false, transientMissing: false, skillRecord: null, observed: null };
+    }
+    const poolMatch = poolBySlug.get(slug);
+    if (poolMatch) {
+      return {
+        runtimeInstalled: true,
+        transientMissing: false,
+        skillRecord: poolMatch,
+        observed: toObservedPayload(poolMatch)
+      };
+    }
+    const skipMatch = checkSkippedForSlug(poolDiskSkipped, slug);
+    if (skipMatch) return skipMatch;
+    return { runtimeInstalled: true, transientMissing: false, skillRecord: null, observed: null };
+  };
+
+  const resolveForRuntime = (rt, slug) => {
+    if (!personalLocal) {
+      return { runtimeInstalled: false, transientMissing: false, skillRecord: null, observed: null };
+    }
+    if (!rt || rt === 'pool') return resolveForPool(slug);
+    if (installedCheck && !installedCheck(rt)) {
+      return { runtimeInstalled: false, transientMissing: false, skillRecord: null, observed: null };
+    }
+
+    const candidateHomes = candidateHomeDirsFor(rt);
+    let anyHomeValid = false;
+    let sawTransient = false;
+    let sawUnsafeEscape = null;
+
+    for (const homePath of candidateHomes) {
+      const homeCheck = safeResolveAuthorizedDir(homePath, {
+        allowedRoots: authorizedRoots.length ? authorizedRoots : null
+      });
+      if (homeCheck.ok && homeCheck.stat.isDirectory()) {
+        anyHomeValid = true;
+      } else if (!homeCheck.ok && (homeCheck.reason === 'EACCES' || homeCheck.reason === 'EPERM' || homeCheck.reason === 'UID_MISMATCH')) {
+        sawTransient = true;
+        anyHomeValid = true;
+      } else if (!homeCheck.ok && (homeCheck.reason === 'SYMLINK_OUTSIDE_ROOT' || homeCheck.reason === 'SYMLINK_CYCLE')) {
+        sawUnsafeEscape = homeCheck.reason;
+        anyHomeValid = true;
+      }
+
+      const skillsDir = path.join(homePath, 'skills');
+      const scanRes = getScannedDir(skillsDir);
+      if (scanRes.ok) {
+        anyHomeValid = true;
+        const match = scanRes.skills.find(s => s.slug === slug)
+          || scanRes.skills.find(s => Array.isArray(s.aliases) && s.aliases.includes(slug));
+        if (match) {
+          return {
+            runtimeInstalled: true,
+            transientMissing: false,
+            skillRecord: match,
+            observed: toObservedPayload(match)
+          };
+        }
+        const skipMatch = checkSkippedForSlug(scanRes.skipped, slug);
+        if (skipMatch) return skipMatch;
+      } else if (scanRes.reason === 'SYMLINK_OUTSIDE_ROOT' || scanRes.reason === 'SYMLINK_CYCLE' || scanRes.reason === 'SYMLINK_DEPTH_EXCEEDED' || scanRes.reason === 'SYMLINK_REFUSED') {
+        anyHomeValid = true;
+        sawUnsafeEscape = scanRes.reason;
+      } else if (scanRes.reason === 'EACCES' || scanRes.reason === 'EPERM' || scanRes.reason === 'UID_MISMATCH') {
+        anyHomeValid = true;
+        sawTransient = true;
+      }
+    }
+
+    if (!anyHomeValid) {
+      return { runtimeInstalled: false, transientMissing: false, skillRecord: null, observed: null };
+    }
+    if (sawUnsafeEscape) {
+      return {
+        runtimeInstalled: true,
+        transientMissing: false,
+        skillRecord: null,
+        observed: { raw: '', byteLength: 0, unsafe: true, unsafeReasons: [sawUnsafeEscape] }
+      };
+    }
+    if (sawTransient) {
+      return { runtimeInstalled: true, transientMissing: true, skillRecord: null, observed: null };
+    }
+    return { runtimeInstalled: true, transientMissing: false, skillRecord: null, observed: null };
+  };
+
+  return {
+    authorizedRoots,
+    resolve({ sourceRuntime, sourceKind, slug }) {
+      if (!personalLocal) {
+        return { runtimeInstalled: false, transientMissing: false, skillRecord: null, observed: null };
+      }
+      if (sourceRuntime) {
+        return resolveForRuntime(sourceRuntime, slug);
+      }
+      if (sourceKind === 'agent-native') {
+        for (const rt of ['codex', 'claude']) {
+          const r = resolveForRuntime(rt, slug);
+          if (r.skillRecord || (r.observed && r.observed.unsafe) || r.transientMissing) return r;
+        }
+        return { runtimeInstalled: true, transientMissing: false, skillRecord: null, observed: null };
+      }
+      return resolveForPool(slug);
+    }
+  };
+}
+
+function buildSyncReportSummary(bindings) {
+  const summary = {
+    total: bindings.length,
+    legacyCount: 0,
+    inSync: 0,
+    liveUpdated: 0,
+    upstreamAhead: 0,
+    localAhead: 0,
+    conflict: 0,
+    converged: 0,
+    upstreamNote: 0,
+    blockedUnsafeUpstream: 0,
+    sourceUnavailable: 0,
+    missingSource: 0,
+    attentionCount: 0
+  };
+  for (const b of bindings) {
+    if (b.legacy) summary.legacyCount++;
+    switch (b.state) {
+      case 'IN_SYNC': summary.inSync++; break;
+      case 'LIVE_UPDATED': summary.liveUpdated++; break;
+      case 'UPSTREAM_AHEAD': summary.upstreamAhead++; break;
+      case 'LOCAL_AHEAD': summary.localAhead++; break;
+      case 'CONFLICT': summary.conflict++; break;
+      case 'CONVERGED': summary.converged++; break;
+      case 'UPSTREAM_NOTE': summary.upstreamNote++; break;
+      case 'BLOCKED_UNSAFE_UPSTREAM': summary.blockedUnsafeUpstream++; break;
+      case 'SOURCE_UNAVAILABLE': summary.sourceUnavailable++; break;
+      case 'MISSING_SOURCE': summary.missingSource++; break;
+      default: break;
+    }
+  }
+  summary.attentionCount = summary.upstreamAhead
+    + summary.localAhead
+    + summary.conflict
+    + summary.upstreamNote
+    + summary.blockedUnsafeUpstream
+    + summary.sourceUnavailable
+    + summary.missingSource;
+  return summary;
+}
+
 /**
  * List the 3-layer skill inventory for a Bot.
  * Precedence: bot (L1) > project (L2) > pool (L2, personal-local only, manualOnly) > agent-native (L3 read-only).
@@ -796,7 +1243,9 @@ function listSkillsForBot({
   projectRoots = [],
   homeDir = undefined,
   codexHomePath = '',
-  isPersonalLocal = undefined
+  isPersonalLocal = undefined,
+  agentHomes = undefined,
+  installedRuntimes = undefined
 } = {}) {
   const safeBot = bot && typeof bot === 'object' ? bot : {};
   const botId = typeof safeBot.id === 'string' ? safeBot.id : '';
@@ -817,6 +1266,7 @@ function listSkillsForBot({
   const allBySlug = Object.create(null);
   const shadowed = [];
   const disabledSlugs = new Set();
+  const blockedUpstreamSlugs = new Set();
 
   function recordShadowed(loser, winner) {
     shadowed.push({
@@ -839,12 +1289,14 @@ function listSkillsForBot({
   // ONLY when personalLocal === true. Never expose pool when personalLocal === false.
   const poolCandidates = [];
   const poolBySlug = new Map();
+  let poolDiskSkipped = [];
   if (personalLocal) {
     if (effectiveHome) {
       const agentsDir = path.join(effectiveHome, '.agents', 'skills');
-      const diskPool = scanSkillDirectoryReadOnly(agentsDir, 'pool', {});
+      const diskPool = scanSkillDirectoryReadOnly(agentsDir, 'pool', { requireSameUid: true });
+      poolDiskSkipped = diskPool.skipped || [];
       for (const s of diskPool) {
-        const entry = {
+        const entry = attachRawText({
           ...s,
           layer: 'pool',
           sourceKind: 'pool',
@@ -854,7 +1306,7 @@ function listSkillsForBot({
           attached: false,
           disabled: false,
           overriddenByBot: false
-        };
+        }, getRawText(s));
         poolCandidates.push(entry);
         if (!poolBySlug.has(entry.slug)) poolBySlug.set(entry.slug, entry);
       }
@@ -867,12 +1319,12 @@ function listSkillsForBot({
         recordShadowed(sharedEntry, poolBySlug.get(sharedEntry.slug));
         continue;
       }
-      const entry = {
+      const entry = attachRawText({
         ...sharedEntry,
         attached: false,
         disabled: false,
         overriddenByBot: false
-      };
+      }, getRawText(sharedEntry));
       poolCandidates.push(entry);
       poolBySlug.set(entry.slug, entry);
     }
@@ -881,9 +1333,13 @@ function listSkillsForBot({
   // L1a: bot.skills
   const botSkillsRaw = Array.isArray(safeBot.skills) ? safeBot.skills : [];
   const enabledSlugs = new Set();
+  const botOverrideBySlug = new Map();
   for (let i = 0; i < botSkillsRaw.length; i++) {
     const skill = normalizeBotSkillRecord(botSkillsRaw[i], i);
     if (!skill) continue;
+    if (!botOverrideBySlug.has(skill.slug)) {
+      botOverrideBySlug.set(skill.slug, skill);
+    }
     if (disabledLookup.has(skill)) {
       disabled.push({ ...skill, disabled: true, enabled: false });
       disabledSlugs.add(skill.slug);
@@ -898,42 +1354,290 @@ function listSkillsForBot({
     enabledSlugs.add(skill.slug);
   }
 
-  // L1b: bot.attachedLocalSkills (personalLocal ONLY)
-  const attachedRaw = personalLocal && Array.isArray(safeBot.attachedLocalSkills) ? safeBot.attachedLocalSkills : [];
+  // L1b: bot.attachedLocalSkills (personalLocal ONLY; non-personalLocal never reads pool/L3)
+  const runtimeResolver = buildRuntimeSkillResolver({
+    personalLocal,
+    effectiveHome,
+    codexHomePath,
+    agentHomes,
+    installedRuntimes,
+    poolBySlug,
+    poolDiskSkipped
+  });
+  const attachedRawAll = Array.isArray(safeBot.attachedLocalSkills) ? safeBot.attachedLocalSkills : [];
   const attachedSlugs = new Set();
-  for (const item of attachedRaw) {
-    const rawSlug = typeof item === 'string' ? item : (item && typeof item === 'object' ? (item.slug || item.id || item.name || '') : '');
+  const syncBindings = [];
+
+  for (const item of attachedRawAll) {
+    const isLegacyString = typeof item === 'string';
+    const rawSlug = isLegacyString
+      ? item
+      : (item && typeof item === 'object' ? (item.slug || item.id || item.name || '') : '');
     if (!rawSlug || !String(rawSlug).trim()) continue;
     const slug = slugifySkill(rawSlug);
+    const attachmentStatus = (!isLegacyString && item && typeof item === 'object' && typeof item.status === 'string')
+      ? item.status.trim()
+      : 'active';
+    const policy = isLegacyString
+      ? 'live-ref'
+      : (item && typeof item === 'object' && SYNC_POLICIES.includes(item.syncPolicy) ? item.syncPolicy : 'live-ref');
+    const sourceRuntimeRaw = (!isLegacyString && item && typeof item === 'object' && typeof item.sourceRuntime === 'string')
+      ? item.sourceRuntime.trim()
+      : '';
+    const effectiveSourceRuntime = sourceRuntimeRaw ? canonicalSkillRuntime(sourceRuntimeRaw) : '';
+    const attachmentSourceKind = (!isLegacyString && item && typeof item === 'object' && typeof item.sourceKind === 'string')
+      ? item.sourceKind.trim()
+      : (effectiveSourceRuntime && effectiveSourceRuntime !== 'pool' ? 'agent-native' : 'pool');
+
+    // Terminal / promoted lifecycle statuses skip L1b read-time activation
+    if (attachmentStatus === 'promoted_to_manual' || attachmentStatus === 'unlinked_by_user') {
+      const reconciliation = reconcileBotSkillBinding(item, {
+        observed: null,
+        runtimeInstalled: true
+      });
+      syncBindings.push({
+        slug: reconciliation.slug || slug,
+        legacy: reconciliation.legacy,
+        policy: reconciliation.policy,
+        status: attachmentStatus,
+        state: reconciliation.state,
+        skipRuntime: true,
+        overridesManual: Boolean(item && item.overridesManual),
+        baseManualHash: (item && item.baseManualHash) || null,
+        conflict: null,
+        pendingCandidate: null,
+        sourceRuntime: effectiveSourceRuntime || null,
+        sourceKind: attachmentSourceKind,
+        baseContentHash: reconciliation.baseContentHash || null,
+        desiredHash: reconciliation.desiredHash || null,
+        observedHash: null,
+        materializedHash: reconciliation.materializedHash || null,
+        changedSections: null,
+        unsafeReasons: [],
+        summary: reconciliation.summary || '',
+        lastSyncedAt: (!isLegacyString && item && typeof item.lastSyncedAt === 'string') ? item.lastSyncedAt : null,
+        disabled: false,
+        evolutionMeta: (!isLegacyString && item && item.evolutionMeta) ? normalizeEvolutionMeta(item.evolutionMeta) : null
+      });
+      continue;
+    }
+
+    if (!personalLocal) {
+      const reconciliation = reconcileBotSkillBinding(item, {
+        observed: null,
+        runtimeInstalled: false,
+        transientMissing: false
+      });
+      syncBindings.push({
+        slug: reconciliation.slug || slug,
+        legacy: reconciliation.legacy,
+        policy: reconciliation.policy,
+        status: attachmentStatus,
+        state: reconciliation.state,
+        overridesManual: Boolean(!isLegacyString && item && item.overridesManual),
+        baseManualHash: (!isLegacyString && item && item.baseManualHash) || null,
+        conflict: reconciliation.conflict || null,
+        pendingCandidate: reconciliation.pendingCandidate || null,
+        sourceRuntime: effectiveSourceRuntime || null,
+        sourceKind: attachmentSourceKind,
+        baseContentHash: reconciliation.baseContentHash || null,
+        desiredHash: reconciliation.desiredHash || null,
+        observedHash: reconciliation.observedHash || null,
+        materializedHash: reconciliation.materializedHash || null,
+        changedSections: reconciliation.changedSections || null,
+        unsafeReasons: reconciliation.unsafeReasons || [],
+        summary: reconciliation.summary || '',
+        lastSyncedAt: (!isLegacyString && item && typeof item.lastSyncedAt === 'string') ? item.lastSyncedAt : null,
+        disabled: false,
+        evolutionMeta: (!isLegacyString && item && item.evolutionMeta) ? normalizeEvolutionMeta(item.evolutionMeta) : null
+      });
+      continue;
+    }
+
     attachedSlugs.add(slug);
 
-    const poolMatch = poolBySlug.get(slug);
-    let attachedEntry = null;
-    if (poolMatch) {
-      attachedEntry = {
-        ...poolMatch,
-        layer: 'bot',
-        sourceKind: 'attached-local',
-        attached: true,
-        manualOnly: false,
-        autoDisclose: !poolMatch.disableModelInvocation,
-        disabled: false
-      };
-    } else if (item && typeof item === 'object' && (item.body || item.desc || item.description)) {
-      const normalized = normalizeBotSkillRecord({ ...item, slug }, 0);
-      if (normalized) {
-        attachedEntry = {
-          ...normalized,
-          layer: 'bot',
-          sourceKind: 'attached-local',
-          attached: true,
-          manualOnly: false,
-          autoDisclose: !normalized.disableModelInvocation,
-          disabled: false
-        };
+    const resolvedSource = runtimeResolver.resolve({
+      sourceRuntime: effectiveSourceRuntime,
+      sourceKind: attachmentSourceKind,
+      slug
+    });
+
+    const l1Override = botOverrideBySlug.get(slug) || null;
+    let inlineForkOverride = null;
+    if (policy === 'forked-override' && !l1Override && !isLegacyString && item && typeof item === 'object') {
+      if (typeof item.pinnedRawMarkdown === 'string' || typeof item.pinnedBody === 'string' || typeof item.body === 'string' || typeof item.desc === 'string' || typeof item.description === 'string') {
+        inlineForkOverride = normalizeBotSkillRecord({
+          id: item.id || slug,
+          slug,
+          name: item.pinnedName || item.name || slug,
+          description: item.pinnedDescription ?? item.description ?? item.desc ?? '',
+          body: item.pinnedBody ?? item.body ?? '',
+          triggers: item.pinnedTriggers ?? item.triggers,
+          disableModelInvocation: item.pinnedDisableModelInvocation ?? item.disableModelInvocation,
+          requiresLocalCli: item.pinnedRequiresLocalCli ?? item.requiresLocalCli,
+          rawMarkdown: item.pinnedRawMarkdown || item.rawMarkdown || undefined
+        }, 0);
       }
     }
-    if (!attachedEntry) continue;
+
+    const effectiveOverride = l1Override || inlineForkOverride;
+    const botOverrideHash = effectiveOverride
+      ? computeSkillContentHashes(getRawText(effectiveOverride)).canonicalHash
+      : null;
+    const currentManualHash = l1Override
+      ? computeSkillContentHashes(getRawText(l1Override)).canonicalHash
+      : null;
+    const currentManualBodyHash = l1Override
+      ? computeSkillContentHashes(String(l1Override.body || l1Override.desc || '')).canonicalHash
+      : null;
+
+    let baseRawForDiff;
+    if (typeof item?.baseRaw === 'string') {
+      baseRawForDiff = item.baseRaw;
+    } else if (policy === 'pinned' && typeof item?.pinnedRawMarkdown === 'string') {
+      baseRawForDiff = item.pinnedRawMarkdown;
+    } else if (policy === 'forked-override' && effectiveOverride) {
+      baseRawForDiff = getRawText(effectiveOverride);
+    }
+
+    const reconciliation = reconcileBotSkillBinding(item, {
+      observed: resolvedSource.observed,
+      botOverrideHash,
+      currentManualHash,
+      currentManualBodyHash,
+      rsiCandidate: (!isLegacyString && item && item.pendingCandidate) ? item.pendingCandidate : null,
+      runtimeInstalled: resolvedSource.runtimeInstalled,
+      transientMissing: resolvedSource.transientMissing,
+      baseRaw: baseRawForDiff
+    });
+
+    let attachedEntry = null;
+    if (policy === 'pinned') {
+      const hasPinnedSnapshot = !isLegacyString && item && typeof item === 'object' && (
+        typeof item.pinnedRawMarkdown === 'string' ||
+        typeof item.pinnedBody === 'string' ||
+        typeof item.pinnedDescription === 'string' ||
+        typeof item.body === 'string' ||
+        typeof item.desc === 'string' ||
+        typeof item.description === 'string'
+      );
+      if (hasPinnedSnapshot) {
+        const pinnedRecord = normalizeBotSkillRecord({
+          id: item.id || slug,
+          slug,
+          name: item.pinnedName || item.name || slug,
+          description: item.pinnedDescription ?? item.description ?? item.desc ?? '',
+          body: item.pinnedBody ?? item.body ?? '',
+          triggers: item.pinnedTriggers ?? item.triggers,
+          disableModelInvocation: item.pinnedDisableModelInvocation ?? item.disableModelInvocation,
+          requiresLocalCli: item.pinnedRequiresLocalCli ?? item.requiresLocalCli,
+          rawMarkdown: item.pinnedRawMarkdown || item.rawMarkdown || undefined
+        }, 0);
+        if (pinnedRecord) {
+          const pinnedRaw = getRawText(pinnedRecord);
+          const pinnedSec = detectSecretMaterial(pinnedRaw);
+          if (pinnedSec.safe) {
+            attachedEntry = attachRawText({
+              ...pinnedRecord,
+              layer: 'bot',
+              sourceKind: 'attached-local',
+              syncPolicy: 'pinned',
+              ...(effectiveSourceRuntime ? { sourceRuntime: effectiveSourceRuntime } : {}),
+              attached: true,
+              manualOnly: false,
+              autoDisclose: !pinnedRecord.disableModelInvocation,
+              disabled: false
+            }, pinnedRaw);
+          }
+        }
+      }
+    } else if (policy === 'forked-override') {
+      if (!l1Override && inlineForkOverride) {
+        const forkRaw = getRawText(inlineForkOverride);
+        const forkSec = detectSecretMaterial(forkRaw);
+        if (forkSec.safe) {
+          attachedEntry = attachRawText({
+            ...inlineForkOverride,
+            layer: 'bot',
+            sourceKind: 'attached-local',
+            syncPolicy: 'forked-override',
+            ...(effectiveSourceRuntime ? { sourceRuntime: effectiveSourceRuntime } : {}),
+            attached: true,
+            manualOnly: false,
+            autoDisclose: !inlineForkOverride.disableModelInvocation,
+            disabled: false
+          }, forkRaw);
+        }
+      }
+    } else {
+      // live-ref (legacy string or structured live-ref)
+      if (reconciliation.state === 'BLOCKED_UNSAFE_UPSTREAM') {
+        blockedUpstreamSlugs.add(slug);
+      } else if (resolvedSource.skillRecord) {
+        const srcSkill = resolvedSource.skillRecord;
+        attachedEntry = attachRawText({
+          ...srcSkill,
+          layer: 'bot',
+          sourceKind: 'attached-local',
+          syncPolicy: 'live-ref',
+          ...(effectiveSourceRuntime ? { sourceRuntime: effectiveSourceRuntime } : {}),
+          attached: true,
+          manualOnly: false,
+          autoDisclose: !srcSkill.disableModelInvocation,
+          disabled: false
+        }, getRawText(srcSkill));
+      } else if (!isLegacyString && item && typeof item === 'object' && !effectiveSourceRuntime && (item.body || item.desc || item.description)) {
+        const normalized = normalizeBotSkillRecord({ ...item, slug }, 0);
+        if (normalized && detectSecretMaterial(getRawText(normalized)).safe) {
+          attachedEntry = attachRawText({
+            ...normalized,
+            layer: 'bot',
+            sourceKind: 'attached-local',
+            syncPolicy: 'live-ref',
+            attached: true,
+            manualOnly: false,
+            autoDisclose: !normalized.disableModelInvocation,
+            disabled: false
+          }, getRawText(normalized));
+        }
+      }
+    }
+
+    const isDisabledEntry = attachedEntry
+      ? disabledLookup.has(attachedEntry)
+      : disabledLookup.has({ id: (item && item.id) || slug, slug });
+
+    const bindingRecord = {
+      slug: reconciliation.slug || slug,
+      legacy: reconciliation.legacy,
+      policy: reconciliation.policy,
+      status: attachmentStatus,
+      state: reconciliation.state,
+      overridesManual: Boolean(!isLegacyString && item && item.overridesManual),
+      baseManualHash: (!isLegacyString && item && item.baseManualHash) || null,
+      conflict: reconciliation.conflict || null,
+      pendingCandidate: reconciliation.pendingCandidate || null,
+      sourceRuntime: effectiveSourceRuntime || null,
+      sourceKind: attachmentSourceKind,
+      baseContentHash: reconciliation.baseContentHash || null,
+      desiredHash: reconciliation.desiredHash || null,
+      observedHash: reconciliation.observedHash || null,
+      materializedHash: reconciliation.materializedHash || null,
+      changedSections: reconciliation.changedSections || null,
+      unsafeReasons: Array.isArray(reconciliation.unsafeReasons) ? reconciliation.unsafeReasons : [],
+      summary: reconciliation.summary || '',
+      lastSyncedAt: (!isLegacyString && item && typeof item.lastSyncedAt === 'string') ? item.lastSyncedAt : null,
+      disabled: isDisabledEntry,
+      evolutionMeta: (!isLegacyString && item && item.evolutionMeta) ? normalizeEvolutionMeta(item.evolutionMeta) : null
+    };
+    syncBindings.push(bindingRecord);
+
+    if (!attachedEntry) {
+      if (reconciliation.conflict === 'manual-edited' && l1Override) {
+        l1Override.conflict = 'manual-edited';
+      }
+      continue;
+    }
 
     if (disabledLookup.has(attachedEntry)) {
       if (!disabledSlugs.has(attachedEntry.slug)) {
@@ -942,8 +1646,25 @@ function listSkillsForBot({
       }
       continue;
     }
+
     if (allBySlug[attachedEntry.slug]) {
-      recordShadowed(attachedEntry, allBySlug[attachedEntry.slug]);
+      const winner = allBySlug[attachedEntry.slug];
+      if (!isLegacyString && item && item.overridesManual === true && winner === l1Override) {
+        if (reconciliation.conflict === 'manual-edited') {
+          // Drift protection: keep user's manual version active and tag conflict!
+          winner.conflict = 'manual-edited';
+          recordShadowed(attachedEntry, winner);
+          continue;
+        }
+        // Unmodified manual base: forged/evolved attachment takes precedence over L1 manual slot!
+        const enIdx = enabled.indexOf(winner);
+        if (enIdx >= 0) enabled[enIdx] = attachedEntry;
+        else enabled.push(attachedEntry);
+        allBySlug[attachedEntry.slug] = attachedEntry;
+        recordShadowed(winner, attachedEntry);
+        continue;
+      }
+      recordShadowed(attachedEntry, winner);
       continue;
     }
     allBySlug[attachedEntry.slug] = attachedEntry;
@@ -959,7 +1680,7 @@ function listSkillsForBot({
         allowedRoots: [rootPath]
       });
       for (const s of scanned) {
-        const projectEntry = {
+        const projectEntry = attachRawText({
           ...s,
           layer: 'project',
           sourceKind: 'project',
@@ -968,7 +1689,7 @@ function listSkillsForBot({
           autoDisclose: !s.disableModelInvocation,
           disabled: false,
           attached: false
-        };
+        }, getRawText(s));
         if (disabledLookup.has(projectEntry)) {
           if (!disabledSlugs.has(projectEntry.slug)) {
             disabled.push({ ...projectEntry, disabled: true, enabled: false });
@@ -991,6 +1712,7 @@ function listSkillsForBot({
   for (const candidate of poolCandidates) {
     const isAttached = attachedSlugs.has(candidate.slug);
     const isDisabled = disabledLookup.has(candidate) || disabledSlugs.has(candidate.slug);
+    const isBlocked = blockedUpstreamSlugs.has(candidate.slug);
     const winner = allBySlug[candidate.slug];
     const poolItem = {
       ...candidate,
@@ -1003,7 +1725,7 @@ function listSkillsForBot({
     pool.push(poolItem);
     if (winner) {
       if (winner !== poolItem) recordShadowed(poolItem, winner);
-    } else if (!isDisabled) {
+    } else if (!isDisabled && !isBlocked) {
       allBySlug[poolItem.slug] = poolItem;
     }
   }
@@ -1035,7 +1757,7 @@ function listSkillsForBot({
     }
 
     for (const src of nativeSources) {
-      const scanned = scanSkillDirectoryReadOnly(src.dirPath, 'agent-native', {});
+      const scanned = scanSkillDirectoryReadOnly(src.dirPath, 'agent-native', { requireSameUid: true });
       for (const s of scanned) {
         const winner = allBySlug[s.slug];
         const overriddenByBot = Boolean(winner && (winner.layer === 'bot' || winner.layer === 'project'));
@@ -1066,7 +1788,7 @@ function listSkillsForBot({
           agentNativeMap.set(s.slug, nativeItem);
           if (winner) {
             recordShadowed(nativeItem, winner);
-          } else {
+          } else if (!blockedUpstreamSlugs.has(s.slug)) {
             allBySlug[s.slug] = nativeItem;
           }
         }
@@ -1075,6 +1797,12 @@ function listSkillsForBot({
   }
 
   const agentNative = Array.from(agentNativeMap.values());
+  const syncReport = {
+    summary: buildSyncReportSummary(syncBindings),
+    bindings: syncBindings
+  };
+  const evolutionMeta = buildBotEvolutionMetaSummary({ safeBot, syncBindings });
+
   const catalogHash = sha256Hex(JSON.stringify({
     botId,
     personalLocal,
@@ -1094,7 +1822,83 @@ function listSkillsForBot({
     disabledSkillIds: disabledLookup.rawIds,
     allBySlug,
     shadowed,
+    syncReport,
+    evolutionMeta,
     catalogHash
+  };
+}
+
+function buildBotEvolutionMetaSummary({ safeBot, syncBindings }) {
+  const personaText = typeof safeBot?.persona === 'string' ? safeBot.persona : '';
+  const parsedPersona = parseManagedPersonaBlock(personaText);
+  const counts = {
+    total: 0,
+    draft: 0,
+    verified: 0,
+    managed: 0,
+    drifted: 0,
+    promotedToManual: 0,
+    unlinkedByUser: 0,
+    manualEditConflicts: 0,
+    pendingCandidates: 0
+  };
+  const conflicts = [];
+  const bySlug = {};
+
+  for (const b of Array.isArray(syncBindings) ? syncBindings : []) {
+    if (!b || !b.slug) continue;
+    counts.total++;
+    if (b.status === 'promoted_to_manual') counts.promotedToManual++;
+    if (b.status === 'unlinked_by_user') counts.unlinkedByUser++;
+    if (b.conflict === 'manual-edited') {
+      counts.manualEditConflicts++;
+      conflicts.push({
+        slug: b.slug,
+        conflict: b.conflict,
+        baseManualHash: b.baseManualHash || null
+      });
+    }
+    if (b.pendingCandidate) counts.pendingCandidates++;
+
+    const meta = b.evolutionMeta
+      ? normalizeEvolutionMeta(b.evolutionMeta)
+      : null;
+    const stage = meta
+      ? deriveStage(meta, b.conflict ? 'drifted' : b.state)
+      : (b.conflict ? EVOLUTION_STAGES.DRIFTED : EVOLUTION_STAGES.MANAGED);
+
+    if (stage === EVOLUTION_STAGES.DRAFT) counts.draft++;
+    else if (stage === EVOLUTION_STAGES.VERIFIED) counts.verified++;
+    else if (stage === EVOLUTION_STAGES.MANAGED) counts.managed++;
+    else if (stage === EVOLUTION_STAGES.DRIFTED) counts.drifted++;
+
+    bySlug[b.slug] = {
+      slug: b.slug,
+      policy: b.policy,
+      status: b.status || 'active',
+      state: b.state,
+      stage,
+      tier: meta ? meta.tier : null,
+      conflict: b.conflict || null,
+      overridesManual: Boolean(b.overridesManual),
+      hasPendingCandidate: Boolean(b.pendingCandidate)
+    };
+  }
+
+  return {
+    botId: typeof safeBot?.id === 'string' ? safeBot.id : '',
+    metaRev: Number.isInteger(safeBot?.metaRev) ? safeBot.metaRev : 0,
+    runtimeManifestHash: typeof safeBot?.runtimeManifestHash === 'string' ? safeBot.runtimeManifestHash : null,
+    managedPersona: {
+      ok: parsedPersona.ok,
+      hasBlock: Boolean(parsedPersona.hasBlock),
+      corrupted: Boolean(parsedPersona.corrupted),
+      managedHash: parsedPersona.managedHash || null,
+      txId: parsedPersona.txId || null
+    },
+    counts,
+    conflicts,
+    bySlug
   };
 }
 
@@ -1405,6 +2209,52 @@ function materializeBotSkills({ botId, userDataDir, skills = [] } = {}) {
     deduped.push({ skill, slug, contentBuf });
   }
 
+  // If `<userDataDir>/runtime-skills/<botId>` is a WAL-managed pointer symlink into `.versions/<botId>/`,
+  // serve its verified immutable contents when the manifest matches, without mutating `.versions/`.
+  try {
+    const rtRoot = path.join(realUserDataDir, 'runtime-skills');
+    const rtSt = fs.lstatSync(rtRoot);
+    if (!rtSt.isSymbolicLink() && rtSt.isDirectory()) {
+      const botPtr = path.join(rtRoot, botId);
+      const ptrSt = fs.lstatSync(botPtr);
+      if (ptrSt.isSymbolicLink()) {
+        const versionsBotRoot = path.join(rtRoot, '.versions', botId);
+        const realPtr = fs.realpathSync(botPtr);
+        const realVersionsBot = fs.realpathSync(versionsBotRoot);
+        if (isPathInsideRoot(realPtr, realVersionsBot) && realPtr !== realVersionsBot) {
+          const manifestPath = path.join(realPtr, MANIFEST_FILE);
+          const readyPath = path.join(realPtr, '.ready');
+          if (fs.existsSync(manifestPath) && fs.existsSync(readyPath)) {
+            const manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+            const entries = manifestObj && manifestObj.entries ? manifestObj.entries : {};
+            const allMatch = deduped.every(item => entries[item.slug] && entries[item.slug].sha256 === sha256Hex(item.contentBuf))
+              && Object.keys(entries).length === deduped.length;
+            if (allMatch) {
+              return {
+                ok: true,
+                rootDir: realPtr,
+                manifestPath,
+                manifestHash: manifestObj.manifestHash || path.basename(realPtr),
+                materialized: deduped.map(item => ({
+                  slug: item.slug,
+                  name: String(item.skill.name || item.slug),
+                  layer: item.skill.layer || 'bot',
+                  sourceKind: item.skill.sourceKind || 'bot',
+                  path: path.join(realPtr, item.slug, 'SKILL.md'),
+                  dirPath: path.join(realPtr, item.slug),
+                  sha256: sha256Hex(item.contentBuf),
+                  bytes: item.contentBuf.length,
+                  requiresLocalCli: Boolean(item.skill.requiresLocalCli)
+                })),
+                pruned: []
+              };
+            }
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
   const pruneDirEntries = (botRoot, { removeManifest = false } = {}) => {
     const pruned = [];
     const existingEntries = fs.readdirSync(botRoot, { withFileTypes: true });
@@ -1655,6 +2505,8 @@ function resolveTurnSkills({
   homeDir = undefined,
   codexHomePath = '',
   isPersonalLocal = undefined,
+  agentHomes = undefined,
+  installedRuntimes = undefined,
   userText = '',
   explicitSkills = [],
   botHasExecutionTools = undefined
@@ -1666,7 +2518,9 @@ function resolveTurnSkills({
     projectRoots,
     homeDir,
     codexHomePath,
-    isPersonalLocal
+    isPersonalLocal,
+    agentHomes,
+    installedRuntimes
   });
 
   // 1. Progressive-disclosure catalog excludes manualOnly (pool) & disableModelInvocation & disabled skills
@@ -1811,6 +2665,38 @@ function resolveTurnSkills({
     }))
   ];
 
+  const toMaterializeBySlug = new Map(toMaterialize.map(s => [s.slug, s]));
+  const skillSyncReceipts = (listing.syncReport?.bindings || []).map(binding => {
+    const activeSkill = toMaterializeBySlug.get(binding.slug);
+    const mat = materializedBySlug.get(binding.slug);
+    const canMaterialize = Boolean(
+      activeSkill &&
+      binding.state !== 'BLOCKED_UNSAFE_UPSTREAM' &&
+      !binding.disabled
+    );
+    const activeCanonicalHash = canMaterialize
+      ? computeSkillContentHashes(getRawText(activeSkill)).canonicalHash
+      : null;
+    const materializedHash = activeCanonicalHash || binding.materializedHash || null;
+    return {
+      slug: binding.slug,
+      legacy: Boolean(binding.legacy),
+      policy: binding.policy,
+      state: binding.state,
+      sourceRuntime: binding.sourceRuntime || null,
+      sourceKind: binding.sourceKind || null,
+      baseContentHash: binding.baseContentHash || null,
+      desiredHash: binding.desiredHash || null,
+      observedHash: binding.observedHash || null,
+      materializedHash,
+      previousMaterializedHash: binding.materializedHash || null,
+      materialized: Boolean(mat && canMaterialize),
+      changedSections: binding.changedSections || null,
+      unsafeReasons: Array.isArray(binding.unsafeReasons) ? binding.unsafeReasons : [],
+      summary: binding.summary || ''
+    };
+  });
+
   // 7. Prompt block
   const promptBlock = formatTurnPromptBlock({
     catalogForPrompt,
@@ -1832,6 +2718,9 @@ function resolveTurnSkills({
     codexSkillInputs,
     capabilityAdvisories,
     receipts,
+    skillSyncReceipts,
+    syncReport: listing.syncReport,
+    evolutionMeta: listing.evolutionMeta,
     promptBlock
   };
 }
@@ -1841,12 +2730,15 @@ module.exports = {
   MAX_SYMLINK_DEPTH,
   MAX_EXPLICIT_SKILLS,
   MAX_AUTO_MATCHED_SKILLS,
+  SYNC_POLICIES,
+  SYNC_STATES,
   slugifySkill,
   stripBidiAndControl,
   stripBidiAndNul,
   parseSkillMarkdown,
   detectRequiresLocalCli,
   scanSkillDirectoryReadOnly,
+  canonicalSkillRuntime,
   listSkillsForBot,
   parseExplicitSlashTokens,
   materializeBotSkills,

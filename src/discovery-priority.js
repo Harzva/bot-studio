@@ -194,7 +194,7 @@ function createActivityBucket(canonicalPath) {
   };
 }
 
-function addActivityRecord(buckets, rawCwd, entry = {}) {
+function addActivityRecord(buckets, rawCwd, entry = {}, options = {}) {
   const canon = normalizePathKey(rawCwd);
   if (!isUsefulProjectPath(canon)) return null;
   let bucket = buckets.get(canon);
@@ -283,9 +283,10 @@ function addActivityRecord(buckets, rawCwd, entry = {}) {
         updatedAt: ts ? new Date(ts).toISOString() : null,
         model: cleanString(entry.model || '', 64) || null
       });
-      if (bucket.recentSessions.length > 24) {
+      const recentLimit = Number.isSafeInteger(options?.maxRecentSessions) && options.maxRecentSessions > 24 ? options.maxRecentSessions : 24;
+      if (bucket.recentSessions.length > recentLimit) {
         bucket.recentSessions.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
-        bucket.recentSessions.length = 24;
+        bucket.recentSessions.length = recentLimit;
       }
     }
   }
@@ -305,12 +306,13 @@ function openSnapshotSqlite(homeDir, dbFilename, shape, snapshotRoot) {
 }
 
 function codexRolloutUserTurns(rolloutPath, homeDir, budget) {
+  const maxBytes = Number.isFinite(budget?.maxBytes) && budget.maxBytes > 0 ? budget.maxBytes : MAX_TOTAL_SCAN_BYTES;
   if (typeof rolloutPath !== 'string' || !path.isAbsolute(rolloutPath) ||
-      !rolloutPath.startsWith(homeDir + path.sep) || budget.timedOut() || budget.bytes >= MAX_TOTAL_SCAN_BYTES) return null;
+      !rolloutPath.startsWith(homeDir + path.sep) || budget.timedOut() || budget.bytes >= maxBytes) return null;
   try {
     if (fs.realpathSync(rolloutPath) !== rolloutPath) return null;
     const size = fs.lstatSync(rolloutPath).size;
-    const raw = safeReadSmallText(rolloutPath, Math.min(MAX_ROLLOUT_SAMPLE_BYTES, MAX_TOTAL_SCAN_BYTES - budget.bytes));
+    const raw = safeReadSmallText(rolloutPath, Math.min(MAX_ROLLOUT_SAMPLE_BYTES, maxBytes - budget.bytes));
     if (!raw) return null;
     const bytes = Buffer.byteLength(raw, 'utf8');
     budget.bytes += bytes;
@@ -363,6 +365,11 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
       LIMIT 400
     `).all();
 
+    const sessionsPerRoot = Number.isSafeInteger(budget?.maxSessionsPerRoot) && budget.maxSessionsPerRoot > 0
+      ? budget.maxSessionsPerRoot
+      : 5;
+    const rolloutSampleLimit = sessionsPerRoot > 5 ? sessionsPerRoot : MAX_ROLLOUT_SAMPLES_PER_ROOT;
+
     const perCwdRecentStmt = handle.db.prepare(`
       SELECT id,
              ${cols.has('name') ? 'substr(name, 1, 200) AS name,' : "'' AS name,"}
@@ -377,7 +384,7 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
       FROM threads
       WHERE ${whereArchived} cwd = ?
       ORDER BY ts DESC
-      LIMIT 5
+      LIMIT ?
     `);
 
     for (const row of groupedRows) {
@@ -385,7 +392,7 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
       const cwd = normalizePathKey(row.cwd);
       if (!isUsefulProjectPath(cwd)) continue;
       let sampleRows = [];
-      try { sampleRows = perCwdRecentStmt.all(row.cwd); } catch {}
+      try { sampleRows = perCwdRecentStmt.all(row.cwd, sessionsPerRoot); } catch {}
       let humanTurns = 0;
       let measuredSessions = 0;
       let unsampledFlags = Number(row.sessions_with_user_input) || 0;
@@ -394,7 +401,7 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
         const turnFlag = Number(sample.has_user_event) > 0;
         if (turnFlag) unsampledFlags--;
         const insightTurns = telemetryCount(insightsBySessionId.get(sample.id)?.userTurns);
-        const rollout = insightTurns === null && index < MAX_ROLLOUT_SAMPLES_PER_ROOT
+        const rollout = insightTurns === null && index < rolloutSampleLimit
           ? codexRolloutUserTurns(sample.rollout_path, homeDir, budget) : null;
         const turns = insightTurns ?? rollout?.turns ?? (turnFlag ? 1 : null);
         const measured = insightTurns !== null || rollout?.complete === true;
@@ -406,7 +413,7 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
           sessionUserTurns: turns, sessionUserTurnsPartial: !measured,
           updatedAtMs: sample.ts, gitBranch: sample.git_branch, model: sample.model,
           title: sample.name || sample.title || sample.first_user_message
-        });
+        }, { maxRecentSessions: sessionsPerRoot });
       }
 
       addActivityRecord(buckets, cwd, {
@@ -425,7 +432,7 @@ function collectCodexHomeActivity(homeDir, buckets, { insightsBySessionId, snaps
   }
 }
 
-function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
+function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot, budget } = {}) {
   const dbName = runtime === 'zcode' ? path.join('cli', 'db', 'db.sqlite') : 'opencode.db';
   const realHome = safeOwnedDir(homeDir);
   if (!realHome) return;
@@ -476,14 +483,16 @@ function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
       } catch {}
     }
 
+    const openCodeSampleLimit = Number.isSafeInteger(budget?.maxSessionsPerRoot) && budget.maxSessionsPerRoot > 5
+      ? budget.maxSessionsPerRoot : 3;
     const recentStmt = handle.db.prepare(`SELECT id, substr(title, 1, 180) AS title, time_updated,
       ${tokenExpr} AS tokens FROM session
-      WHERE directory = ? AND COALESCE(time_archived, 0) = 0 ORDER BY time_updated DESC LIMIT 3`);
+      WHERE directory = ? AND COALESCE(time_archived, 0) = 0 ORDER BY time_updated DESC LIMIT ?`);
     for (const row of rows) {
       const cwd = normalizePathKey(row.directory);
       if (!isUsefulProjectPath(cwd)) continue;
       let samples = [];
-      try { samples = recentStmt.all(row.directory); } catch {}
+      try { samples = recentStmt.all(row.directory, openCodeSampleLimit); } catch {}
       const userTurns = userCountsByDir ? userCountsByDir.get(row.directory) || 0 : undefined;
       addActivityRecord(buckets, cwd, {
         runtime,
@@ -498,7 +507,7 @@ function collectOpenCodeActivity(homeDir, runtime, buckets, { snapshotRoot }) {
         let observedTurns;
         try { observedTurns = userCountForSession?.get(s.id)?.turns; } catch (_) {}
         addActivityRecord(buckets, cwd, { runtime, sessionCount: 0, updatedAtMs: s.time_updated, title: s.title, sessionId: s.id,
-          sessionTokens: s.tokens, sessionUserTurns: observedTurns });
+          sessionTokens: s.tokens, sessionUserTurns: observedTurns }, { maxRecentSessions: openCodeSampleLimit });
       }
     }
   } finally {
@@ -531,8 +540,11 @@ function collectClaudeActivity(homeDir, buckets, { budget }) {
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-  for (const f of files.slice(0, MAX_CLAUDE_FILES)) {
-    if (budget.timedOut() || budget.bytes >= MAX_TOTAL_SCAN_BYTES) break;
+  const maxBytes = Number.isFinite(budget?.maxBytes) && budget.maxBytes > 0 ? budget.maxBytes : MAX_TOTAL_SCAN_BYTES;
+  const maxFiles = Number.isFinite(budget?.maxFiles) && budget.maxFiles > 0 ? Math.floor(budget.maxFiles) : MAX_CLAUDE_FILES;
+
+  for (const f of files.slice(0, maxFiles)) {
+    if (budget.timedOut() || budget.bytes >= maxBytes) break;
     const raw = safeReadSmallText(f.path, 64 * 1024);
     if (!raw) continue;
     budget.bytes += Buffer.byteLength(raw, 'utf8');
@@ -637,8 +649,10 @@ function collectGeminiActivity(homeDir, buckets, { budget }) {
   } catch { return; }
 
   chatFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const cf of chatFiles.slice(0, MAX_GEMINI_FILES)) {
-    if (budget.timedOut() || budget.bytes >= MAX_TOTAL_SCAN_BYTES) break;
+  const maxBytes = Number.isFinite(budget?.maxBytes) && budget.maxBytes > 0 ? budget.maxBytes : MAX_TOTAL_SCAN_BYTES;
+  const maxFiles = Number.isFinite(budget?.maxFiles) && budget.maxFiles > 0 ? Math.floor(budget.maxFiles) : MAX_GEMINI_FILES;
+  for (const cf of chatFiles.slice(0, maxFiles)) {
+    if (budget.timedOut() || budget.bytes >= maxBytes) break;
     const raw = safeReadSmallText(cf.path, 256 * 1024);
     if (!raw) continue;
     budget.bytes += Buffer.byteLength(raw, 'utf8');
@@ -752,7 +766,8 @@ function collectGrokOrKimiActivity(homeDir, runtime, buckets, { budget }) {
   if (!sessionsDir) return;
   const targetName = runtime === 'grok' ? 'summary.json' : 'state.json';
   const stack = [{ dir: sessionsDir, depth: 0 }];
-  while (stack.length && !budget.timedOut() && budget.bytes < MAX_TOTAL_SCAN_BYTES) {
+  const maxBytes = Number.isFinite(budget?.maxBytes) && budget.maxBytes > 0 ? budget.maxBytes : MAX_TOTAL_SCAN_BYTES;
+  while (stack.length && !budget.timedOut() && budget.bytes < maxBytes) {
     const { dir, depth } = stack.pop();
     let list;
     try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
@@ -826,11 +841,25 @@ function collectWorkspaceStudioActivity(workspace, buckets) {
   } catch {}
 }
 
-function collectLocalAgentActivity({ agentHomes = [], workspace = null, insightsBundle = null, snapshotRoot = null, timeBudgetMs = 600 } = {}) {
+function collectLocalAgentActivity({
+  agentHomes = [],
+  workspace = null,
+  insightsBundle = null,
+  snapshotRoot = null,
+  timeBudgetMs = 600,
+  maxBytes = MAX_TOTAL_SCAN_BYTES,
+  maxFiles = null,
+  maxSessionsPerRoot = 5
+} = {}) {
   const buckets = new Map();
   const startedAt = Date.now();
+  const resolvedMaxBytes = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_TOTAL_SCAN_BYTES;
+  const resolvedMaxSessionsPerRoot = Number.isSafeInteger(maxSessionsPerRoot) && maxSessionsPerRoot > 0 ? maxSessionsPerRoot : 5;
   const budget = {
     bytes: 0,
+    maxBytes: resolvedMaxBytes,
+    maxFiles: Number.isFinite(maxFiles) && maxFiles > 0 ? Math.floor(maxFiles) : null,
+    maxSessionsPerRoot: resolvedMaxSessionsPerRoot,
     timedOut: () => (Date.now() - startedAt) > timeBudgetMs
   };
   const insightsBySessionId = new Map();
@@ -860,7 +889,7 @@ function collectLocalAgentActivity({ agentHomes = [], workspace = null, insights
         collectCodexHomeActivity(realHome, buckets, { sourceId, accountLabel, snapshotRoot, budget,
           insightsBySessionId: insightsBundle?.sourceId === sourceId ? insightsBySessionId : new Map() });
       }
-      else if (runtime === 'opencode' || runtime === 'zcode') collectOpenCodeActivity(realHome, runtime, buckets, { snapshotRoot });
+      else if (runtime === 'opencode' || runtime === 'zcode') collectOpenCodeActivity(realHome, runtime, buckets, { snapshotRoot, budget });
       else if (runtime === 'claude') collectClaudeActivity(realHome, buckets, { budget });
       else if (runtime === 'gemini') collectGeminiActivity(realHome, buckets, { budget });
       else if (runtime === 'agy') collectAgyActivity(realHome, buckets, { snapshotRoot });
@@ -1144,6 +1173,7 @@ function enrichPreviewProjects({
   defaultBotId = '',
   activityBuckets = null,
   snapshotRoot = null,
+  maxRecentSessions = 5,
   nowMs = Date.now()
 } = {}) {
   const buckets = activityBuckets instanceof Map
@@ -1233,12 +1263,13 @@ function enrichPreviewProjects({
     recentSessions.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
     const dedupRecentSessions = [];
     const seenSessionIds = new Set();
+    const recentCap = Number.isSafeInteger(maxRecentSessions) && maxRecentSessions > 0 ? maxRecentSessions : 5;
     for (const rs of recentSessions) {
       const k = `${rs.sourceId || rs.runtime}:${rs.id}`;
       if (seenSessionIds.has(k)) continue;
       seenSessionIds.add(k);
       dedupRecentSessions.push(rs);
-      if (dedupRecentSessions.length >= 5) break;
+      if (dedupRecentSessions.length >= recentCap) break;
     }
 
     const tokenStatus = tokenKnownSessions > 0
@@ -1261,8 +1292,11 @@ function enrichPreviewProjects({
       markerAgents,
       markerCount: markerAgents.length,
       tokenTotal: tokenKnownSessions > 0 ? tokenTotal : 0,
+      tokenKnownSessions,
       tokenStatus,
       humanInterventions,
+      humanMeasuredSessions,
+      humanFloorSessions,
       humanInterventionsSource,
       recentSessions: dedupRecentSessions
     };

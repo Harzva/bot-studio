@@ -7,13 +7,16 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { sameDevInoIdentity, sameDirectoryStat } = require('./fs-identity');
 const MAX_DISCOVERY_ROOTS = 128;
-const DEFAULT_LIMITS = Object.freeze({ maxDepth: 7, maxEntries: 20000, maxBytes: 4 * 1024 * 1024, maxFileBytes: 32768, maxProjects: 500 });
+const DEFAULT_LIMITS = Object.freeze({ maxDepth: 7, maxEntries: 20000, maxBytes: 4 * 1024 * 1024, maxFileBytes: 32768, maxProjects: 500, maxPackages: 100 });
 const SKIP = /^(?:\.git|node_modules|bower_components|vendor|\.cache|caches?|cache|\.run|\.pytest_cache|pytest-of-.*|build|dist|out|target|coverage|\.next|\.nuxt|\.venv|venv|__pycache__|backups?|archives?|backup[-_].*|.*[-_]backup|archive[-_].*|\.trash|\.npm|\.yarn|\.pnpm-store|sessions?|conversations?|chats?|logs?)$/i;
 const SECRET = /(?:^\.env(?:\.|$)|credentials?|secrets?|tokens?|password|auth\.json|cookies?|keychain|id_rsa|id_ed25519|\.pem$|\.key$|\.p12$)/i;
 const MANIFESTS = new Set(['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'Package.swift', 'pubspec.yaml', 'project.config.json']);
 const RULES = /^(?:AGENTS|CLAUDE|GEMINI|MEMORY|HANDOFF|CONTINUITY|OPENBOT-CURRENT)\.md$/i;
 const CONFIGS = new Set(['.codex', '.claude', '.cursor', '.openai', '.kimi', '.kimi-code', '.codebuddy', '.pi', '.opencode', '.gemini', '.hermes', '.workbuddy', '.zcode']);
 const HOME_FILES = /^(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|MEMORY\.md|memory|memories|skills|rules|automations|projects|config\.toml|settings\.json|state.*\.sqlite(?:3)?|memory.*\.(?:sqlite(?:3)?|db))$/i;
+const PACKAGE_NAMES = new Set(['Bot-Studio-Profile.json', 'openbot-meta-profile.json', 'exported-meta-profile.json', 'workspace-profiles.json']);
+const PACKAGE_NAME = /(?:profile[-_. ]?package|bot[-_. ]?profile|(?:bot|profile)[-_ ]?export|meta[-_. ]?profile|配置包.*BOT|BOT.*配置包)/i;
+const PROFILE_PACKAGE_SCHEMAS = new Set(['botstudio.profile-package/1', 'openbot.meta-profile/1', 'openbot.meta-profile-export/1']);
 const id = (kind, text) => `${kind}_${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
 const within = (file, root) => file === root || file.startsWith(root + path.sep);
 function safeText(value, max = 160) {
@@ -23,6 +26,57 @@ function safeText(value, max = 160) {
     .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+/ig, '[redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
     .replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, max).trim();
+}
+function isProfilePackageName(name) {
+  return typeof name === 'string' && name.toLowerCase().endsWith('.json') && !SECRET.test(name) && (PACKAGE_NAMES.has(name) || PACKAGE_NAME.test(name));
+}
+function profileNameList(profiles) {
+  if (!Array.isArray(profiles)) return [];
+  const names = [];
+  for (const profile of profiles) {
+    if (!profile || typeof profile !== 'object') continue;
+    const value = safeText(profile.name || profile.title || profile.id, 160);
+    if (value) names.push(value);
+  }
+  return [...new Set(names)].slice(0, 100);
+}
+function profileIdList(profiles) {
+  if (!Array.isArray(profiles)) return [];
+  return [...new Set(profiles.map(profile => {
+    const value = profile && typeof profile === 'object' ? profile.id : null;
+    return typeof value === 'string' && value.trim() ? id('profile', value.trim()) : null;
+  }).filter(Boolean))].slice(0, 100);
+}
+function packageProjection(file, document) {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) return null;
+  const schema = typeof document.schema === 'string' ? document.schema : null;
+  if (!PROFILE_PACKAGE_SCHEMAS.has(schema)) {
+    if (document.status !== '共享角色配置草案' || !Array.isArray(document.profiles)) return null;
+  }
+  const payload = schema === 'botstudio.profile-package/1' && document.profile && typeof document.profile === 'object'
+    ? document.profile : document;
+  const profiles = Array.isArray(payload.profiles) ? payload.profiles : null;
+  const bots = Array.isArray(payload.bots) ? payload.bots : null;
+  return {
+    name: safeText(path.basename(file), 180),
+    schema: schema || '共享角色配置草案',
+    profileCount: profiles ? profiles.length : null,
+    profileNames: profileNameList(profiles),
+    profileIds: profileIdList(profiles),
+    botCount: bots ? bots.length : null
+  };
+}
+function vaultProjection(file, document) {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) return null;
+  const count = Number.isSafeInteger(document.bots) && document.bots >= 0
+    ? document.bots : Array.isArray(document.bots) ? document.bots.length : null;
+  if (count === null) return null;
+  const profiles = Array.isArray(document.profiles) ? document.profiles : null;
+  return {
+    name: safeText(document.name || path.basename(path.dirname(file)) || 'Vault', 160) || 'Vault',
+    count,
+    profileCount: profiles ? profiles.length : null
+  };
 }
 
 async function scanLocalDiscovery(options = {}) {
@@ -35,14 +89,21 @@ async function scanLocalDiscovery(options = {}) {
     limits[key] = value;
   }
   const coverage = { directoriesVisited: 0, entriesVisited: 0, filesRead: 0, bytesRead: 0, skipped: {}, exceptions: [], limitsReached: [], complete: true };
-  const inventory = { schemaVersion: 'openbot.local-discovery/1', id: '', generatedAt: new Date().toISOString(), roots: [...new Set(options.roots.map(p => path.resolve(p)))], projects: [], evidence: [], skills: [], memorySources: [], agentSources: [], coverage, status: 'complete' };
+  const inventory = { schemaVersion: 'openbot.local-discovery/1', id: '', generatedAt: new Date().toISOString(), roots: [...new Set(options.roots.map(p => path.resolve(p)))], projects: [], evidence: [], skills: [], memorySources: [], agentSources: [], packages: [], botVaults: null, rosterSnapshotCount: null, discoveredRows: 0, packageCoverage: null, coverage, status: 'complete' };
   const suppliedHistoryRoots = options.historyRoots || [];
   if (!Array.isArray(suppliedHistoryRoots) || suppliedHistoryRoots.length > MAX_DISCOVERY_ROOTS || suppliedHistoryRoots.some(root =>
     !inventory.roots.includes(root?.path) || !root.dev || !root.ino || !root.birthtime)) {
     throw new TypeError('historyRoots require explicitly authorized root paths and directory identities');
   }
   const historyRoots = new Map(suppliedHistoryRoots.map(root => [root.path, root]));
+  const suppliedMetadataSources = options.metadataSources ?? options.metadataRoots ?? [];
+  if (!Array.isArray(suppliedMetadataSources) || suppliedMetadataSources.length > 32 || suppliedMetadataSources.some(source =>
+    !source || typeof source.path !== 'string' || !path.isAbsolute(source.path))) {
+    throw new TypeError('metadataSources require an array of at most 32 explicit absolute paths');
+  }
+  const approvedMetadata = [], approvedHomes = [];
   const seen = new Set(), projectMap = new Map(), skillSet = new Set(), sourceSet = new Set(), evidenceById = new Map();
+  const packageMap = new Map(), vaultMap = new Map();
   const useIndexedEvidence = (() => {
     try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('memoryTrieTopK', options && options.algorithmLab); }
     catch (_) { return false; }
@@ -76,25 +137,68 @@ async function scanLocalDiscovery(options = {}) {
       approved.push(canonical); rootAliases.push([root, canonical]);
     } catch (error) { exception(root, error.code || 'IO_ERROR'); }
   }
-  async function readMetadata(file) {
+  async function readMetadata(file, { metadata = false, allowAgentHome = false } = {}) {
     if (aborted()) return null;
-    if (!approved.some(root => within(file, root))) { skip('outsideRoots'); return null; }
     try {
       const stat = await fs.lstat(file);
       if (!stat.isFile() || stat.isSymbolicLink()) { skip('symlinkOrNonFile'); return null; }
-      if (stat.size > limits.maxFileBytes) { limited('maxFileBytes'); return null; }
+      const maxFileBytes = metadata && approvedMetadata.some(root => within(file, root))
+        ? Math.max(limits.maxFileBytes, 4 * 1024 * 1024) : limits.maxFileBytes;
+      if (stat.size > maxFileBytes) { limited('maxFileBytes'); return null; }
       if (coverage.bytesRead + stat.size > limits.maxBytes) { limited('maxBytes'); return null; }
       const real = await fs.realpath(file);
-      if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return null; }
+      const allowedHome = allowAgentHome && approvedHomes.some(root => within(real, root));
+      if (!approved.some(root => within(real, root)) && !approvedMetadata.some(root => within(real, root)) && !allowedHome) { skip('outsideRoots'); return null; }
       const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
-        const buffer = Buffer.alloc(Math.min(limits.maxFileBytes, stat.size));
+        const buffer = Buffer.alloc(Math.min(maxFileBytes, stat.size));
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
         coverage.bytesRead += bytesRead; coverage.filesRead++;
-        if ((await handle.stat()).size !== stat.size || bytesRead > limits.maxFileBytes) { limited('fileChanged'); return null; }
+        if ((await handle.stat()).size !== stat.size || bytesRead > maxFileBytes) { limited('fileChanged'); return null; }
         return buffer.subarray(0, bytesRead).toString('utf8');
       } finally { await handle.close(); }
     } catch (error) { exception(file, error.code || 'IO_ERROR'); return null; }
+  }
+  async function readJsonMetadata(file, options = false) {
+    const readOptions = typeof options === 'boolean' ? { metadata: options } : (options || {});
+    const raw = await readMetadata(file, readOptions);
+    if (raw === null) return null;
+    try {
+      const value = JSON.parse(raw);
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch (_) { return null; }
+  }
+  async function collectPackage(file, options = false) {
+    if (packageMap.size >= limits.maxPackages || packageMap.has(file) || !isProfilePackageName(path.basename(file))) return;
+    const projected = packageProjection(file, await readJsonMetadata(file, options));
+    if (projected) packageMap.set(file, projected);
+  }
+  async function collectVault(file, label = '', options = false) {
+    if (vaultMap.has(file)) return;
+    const projected = vaultProjection(file, await readJsonMetadata(file, options));
+    if (!projected) return;
+    if (label && path.basename(file).toLowerCase() === 'bots.json') projected.name = safeText(label, 160) || projected.name;
+    vaultMap.set(file, projected);
+  }
+  async function collectMetadataSource(source) {
+    const root = path.resolve(source.path);
+    try {
+      const stat = await fs.lstat(root, { bigint: true });
+      if (stat.isSymbolicLink() || !stat.isDirectory()) { skip('metadataSourceInvalid'); exception(root, stat.isSymbolicLink() ? 'SYMLINK_METADATA_SOURCE' : 'NOT_DIRECTORY_METADATA_SOURCE'); return; }
+      if (source.identity && !sameDevInoIdentity(source.identity, stat)) { skip('metadataSourceChanged'); exception(root, 'METADATA_SOURCE_CHANGED'); return; }
+      const real = await fs.realpath(root);
+      approvedMetadata.push(real);
+      const stream = await fs.opendir(root);
+      for await (const entry of stream) {
+        if (aborted()) break;
+        if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); break; }
+        coverage.entriesVisited++;
+        if (entry.isSymbolicLink() || !entry.isFile() || SECRET.test(entry.name)) continue;
+        const file = path.join(root, entry.name);
+        if (isProfilePackageName(entry.name)) await collectPackage(file, true);
+        if (entry.name === 'vault.json' || entry.name === 'bots.json') await collectVault(file, source.label || source.name || '', true);
+      }
+    } catch (error) { exception(root, error.code || 'IO_ERROR'); }
   }
   async function gitIdentity(dir, entry) {
     const gitPath = path.join(dir, '.git');
@@ -168,7 +272,7 @@ async function scanLocalDiscovery(options = {}) {
     }
     const metaStatParts = [];
     for (const entry of entries) {
-      if (entry.isFile() && !entry.isSymbolicLink() && (MANIFESTS.has(entry.name) || /^readme(?:\.md|\.txt)?$/i.test(entry.name) || RULES.test(entry.name) || entry.name === 'SKILL.md')) {
+      if (entry.isFile() && !entry.isSymbolicLink() && (MANIFESTS.has(entry.name) || /^readme(?:\.md|\.txt)?$/i.test(entry.name) || RULES.test(entry.name) || entry.name === 'SKILL.md' || isProfilePackageName(entry.name) || entry.name === 'bots.json' || entry.name === 'vault.json')) {
         try {
           const ms = await fs.lstat(path.join(dir, entry.name), { bigint: true });
           metaStatParts.push(`${entry.name}:${ms.size}:${ms.mtimeNs || ms.mtimeMs}`);
@@ -180,7 +284,7 @@ async function scanLocalDiscovery(options = {}) {
     const cacheHit = !!(cachedDir && cachedDir.dirStatKey === dirStatKey && cachedDir.entriesSig === entriesSig && cachedDir.gitFileStatKey === gitFileStatKey && cachedDir.metaFileStatKey === metaFileStatKey && cachedDir.isApprovedRoot === approved.includes(dir));
     const evidenceRefs = [], manifests = [], markers = [];
     let name = '', title = '', commonDir = null, selectedLayoutEntries = null;
-    const dirEvidenceRecords = [], dirMemoryRecords = [], dirSkillRecords = [];
+    const dirEvidenceRecords = [], dirMemoryRecords = [], dirSkillRecords = [], dirPackageRecords = [], dirVaultRecords = [];
     if (cacheHit) {
       name = cachedDir.name || '';
       title = cachedDir.title || '';
@@ -205,6 +309,18 @@ async function scanLocalDiscovery(options = {}) {
         if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: sk.name, path: sk.locator, evidenceRefs: [ev], bodyRead: false }); }
         dirSkillRecords.push(sk);
       }
+      for (const packageRecord of (cachedDir.cachedPackageRecords || [])) {
+        if (packageRecord && packageRecord.locator && packageRecord.value) {
+          packageMap.set(packageRecord.locator, packageRecord.value);
+          dirPackageRecords.push(packageRecord);
+        }
+      }
+      for (const vaultRecord of (cachedDir.cachedVaultRecords || [])) {
+        if (vaultRecord && vaultRecord.locator && vaultRecord.value) {
+          vaultMap.set(vaultRecord.locator, vaultRecord.value);
+          dirVaultRecords.push(vaultRecord);
+        }
+      }
     } else {
       commonDir = await gitIdentity(dir, gitEntry);
       if (commonDir) {
@@ -217,6 +333,18 @@ async function scanLocalDiscovery(options = {}) {
         if (SECRET.test(entry.name)) { skip('sensitive'); continue; }
         if (entry.isSymbolicLink()) { skip('symlink'); continue; }
         const locator = path.join(dir, entry.name);
+        if (entry.isFile() && isProfilePackageName(entry.name)) {
+          const before = packageMap.get(locator);
+          await collectPackage(locator);
+          const value = packageMap.get(locator);
+          if (!before && value) dirPackageRecords.push({ locator, value });
+        }
+        if (entry.isFile() && (entry.name === 'bots.json' || entry.name === 'vault.json')) {
+          const before = vaultMap.get(locator);
+          await collectVault(locator);
+          const value = vaultMap.get(locator);
+          if (!before && value) dirVaultRecords.push({ locator, value });
+        }
         if (MANIFESTS.has(entry.name) && entry.isFile()) {
           const raw = await readMetadata(locator);
           if (raw !== null) {
@@ -276,7 +404,9 @@ async function scanLocalDiscovery(options = {}) {
         selectedLayoutEntries,
         cachedEvidence: dirEvidenceRecords,
         cachedMemorySources: dirMemoryRecords,
-        cachedSkillRecords: dirSkillRecords
+        cachedSkillRecords: dirSkillRecords,
+        cachedPackageRecords: dirPackageRecords,
+        cachedVaultRecords: dirVaultRecords
       };
     }
     const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => (useIndexedEvidence ? evidenceById.get(ref) : inventory.evidence.find(e => e.id === ref))?.kind === 'memory-entry') || contentLayout)) || selectedLayout?.length && (title || selectedLayout.length >= 2);
@@ -324,6 +454,7 @@ async function scanLocalDiscovery(options = {}) {
       pending.push({dir:path.join(dir, entry.name),depth:depth+1,parentSoftware:descendantSoftware});
     }
   }
+  for (const source of suppliedMetadataSources) await collectMetadataSource(source);
   // Breadth-first traversal visits all selected roots before a large first
   // repository can consume the shared scan budget.
   for (const dir of approved.sort((a, b) => a.length - b.length || a.localeCompare(b))) pending.push({dir,depth:0,parentSoftware:null});
@@ -396,13 +527,29 @@ async function scanLocalDiscovery(options = {}) {
       const stat = await fs.lstat(home.path, { bigint: true });
       if (!stat.isDirectory() || stat.isSymbolicLink()) { skip('symlinkOrNonDirectoryHome'); continue; }
       if (home.identity && !sameDevInoIdentity(home.identity, stat)) { skip('agentHomeChanged'); continue; }
-      const metadata = [];
+      const realHome = await fs.realpath(home.path);
+      approvedHomes.push(realHome);
+      const metadata = [], homePackages = [], homeVaults = [];
       const stream = await fs.opendir(home.path);
       for await (const entry of stream) {
         if (aborted()) break;
         if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); break; }
         coverage.entriesVisited++;
-        if (!HOME_FILES.test(entry.name) || SECRET.test(entry.name) || entry.isSymbolicLink()) continue;
+        if (entry.isSymbolicLink() || SECRET.test(entry.name)) continue;
+        const locator = path.join(home.path, entry.name);
+        if (entry.isFile() && isProfilePackageName(entry.name)) {
+          const before = packageMap.get(locator);
+          await collectPackage(locator, { allowAgentHome: true });
+          const value = packageMap.get(locator);
+          if (!before && value) { homePackages.push(value); }
+        }
+        if (entry.isFile() && (entry.name === 'bots.json' || entry.name === 'vault.json')) {
+          const before = vaultMap.get(locator);
+          await collectVault(locator, home.vaultName || home.label || '', { allowAgentHome: true });
+          const value = vaultMap.get(locator);
+          if (!before && value) homeVaults.push(value);
+        }
+        if (!HOME_FILES.test(entry.name)) continue;
         metadata.push({ filename: entry.name, kind: entry.isDirectory() ? 'directory' : 'file' });
         if (entry.name === 'skills' && entry.isDirectory()) {
           const walkSkills = async (dir, depth) => {
@@ -432,12 +579,27 @@ async function scanLocalDiscovery(options = {}) {
           if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'agent-memory-index', evidenceRefs: [ev], bodyRead: false }); }
         }
       }
-      inventory.agentSources.push({ id: id('agent', home.path), runtime: safeText(home.runtime || 'unknown'), path: home.path, metadata, historyCapabilities: { discover: true, readerAvailable: Boolean(home.reader), handoffAvailable: Boolean(home.reader), nativeResume: false }, bodyRead: false, ownership: 'unknown' });
+      const agent = { id: id('agent', home.path), runtime: safeText(home.runtime || 'unknown'), path: home.path, metadata,
+        historyCapabilities: { discover: true, readerAvailable: Boolean(home.reader), handoffAvailable: Boolean(home.reader), nativeResume: false },
+        profileCount: homePackages.length ? homePackages.reduce((sum, row) => sum + (Number.isSafeInteger(row.profileCount) ? row.profileCount : 0), 0) : null,
+        packageProfileCount: homePackages.length ? homePackages.reduce((sum, row) => sum + (Number.isSafeInteger(row.profileCount) ? row.profileCount : 0), 0) : null,
+        botCount: homeVaults.length ? homeVaults.reduce((sum, row) => sum + (Number.isSafeInteger(row.count) ? row.count : 0), 0) : null,
+        evidence: [...new Set([...homePackages.map(() => 'profile-package'), ...homeVaults.map(() => 'bot-vault')])],
+        bodyRead: false, ownership: 'unknown' };
+      inventory.agentSources.push(agent);
     } catch (error) { exception(home.path, error.code || 'IO_ERROR'); }
   }
+  inventory.packages = [...packageMap.values()];
+  inventory.botVaults = vaultMap.size || (options.agentHomes || []).length || suppliedMetadataSources.length ? [...vaultMap.values()] : null;
+  inventory.rosterSnapshotCount = vaultMap.size
+    ? [...vaultMap.values()].reduce((sum, row) => sum + (Number.isSafeInteger(row.count) ? row.count : 0), 0)
+    : null;
+  inventory.discoveredRows = coverage.directoriesVisited;
+  inventory.packageCoverage = coverage.complete && packageMap.size < limits.maxPackages ? 'complete' : 'partial';
+  inventory.metadataCoverage = suppliedMetadataSources.length ? (coverage.complete ? 'complete' : 'partial') : null;
   if (aborted()) { inventory.status = 'aborted'; coverage.complete = false; }
   else if (!coverage.complete) inventory.status = 'partial';
-  inventory.id = id('scan', JSON.stringify({ roots: inventory.roots, generatedAt: inventory.generatedAt, projects: inventory.projects.map(p => p.id) }));
+  inventory.id = id('scan', JSON.stringify({ roots: inventory.roots, generatedAt: inventory.generatedAt, projects: inventory.projects.map(p => p.id), packages: inventory.packages.map(p => p.name) }));
   if (nextCache && !aborted()) options.cacheOut.cache = nextCache;
   return inventory;
 }

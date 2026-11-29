@@ -49,7 +49,9 @@ const CHANNELS = Object.freeze({
   'cloud.status': ['cloud:choices'], 'cloud.prepare': ['cloud:prepare'], 'memory.summarize': ['llm:summarize']
 });
 const DIRECT = fixedSet(['bot.create', 'bot.remove', 'bot.hide', 'bot.restore', 'files.list', 'files.read', 'files.import',
-  'files.remove', 'files.share', 'skills.list', 'skills.add', 'skills.update', 'skills.remove', 'skills.share', 'memory.clear']);
+  'files.remove', 'files.share', 'skills.list', 'skills.add', 'skills.update', 'skills.remove', 'skills.share',
+  'control-plane.status', 'control-plane.diff', 'control-plane.propose-sync', 'control-plane.apply-sync', 'control-plane.rollback-sync',
+  'memory.clear']);
 const MAX_TEXT = 512 * 1024;
 
 // Discovery is data, not an executable router. Keep the exact argument shapes
@@ -119,7 +121,27 @@ const OWNER_ACTION_ARGUMENTS = Object.freeze({
   'vault.sync': argumentShape({ direction: { type: 'string', enum: ['push', 'pull'], description: 'push推送到节点，pull从节点拉取。' }, name: filenameArg() }, ['direction', 'name']),
   'cloud.status': argumentShape(),
   'cloud.prepare': argumentShape({ inspectionId: stringArg('现有用户界面已完成的检查标识。', 64), copyModels: { const: true, description: '明确同意复制模型连接。' },
-    botIds: { ...stringsArg('选择1至2个现有Bot。', 2, 80), minItems: 1 } }, ['inspectionId', 'copyModels', 'botIds'])
+    botIds: { ...stringsArg('选择1至2个现有Bot。', 2, 80), minItems: 1 } }, ['inspectionId', 'copyModels', 'botIds']),
+  'control-plane.status': argumentShape(),
+  'control-plane.diff': argumentShape({
+    sinceRevision: { type: 'integer', minimum: 0, description: '起始修订版本号（可选）。' }
+  }),
+  'control-plane.propose-sync': argumentShape({
+    actions: {
+      type: 'array', minItems: 1, maxItems: 50, description: '待预览的控制平面同步动作列表。',
+      items: { type: 'object', description: '单条控制平面同步动作。' }
+    },
+    allowExternalVolumeWrite: { type: 'boolean', description: '是否预检外置卷写入（只读计划，不落盘）。' }
+  }, ['actions']),
+  'control-plane.apply-sync': argumentShape({
+    plan: { type: 'object', description: '由 control-plane.propose-sync 生成的同步计划对象。' },
+    expectedPlanHash: stringArg('同步计划 SHA256 哈希。', 64),
+    operationId: stringArg('幂等操作标识（仅允许字母、数字、下划线、点、短横线）。', 120),
+    allowExternalVolumeWrite: { type: 'boolean', description: '是否显式允许写入外置卷（默认 false）。' }
+  }, ['plan', 'expectedPlanHash', 'operationId']),
+  'control-plane.rollback-sync': argumentShape({
+    operationId: stringArg('待回滚的同步操作标识。', 120)
+  }, ['operationId'])
 });
 
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
@@ -208,7 +230,7 @@ function publicResult(value, depth = 0) {
 function digest(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
 const clone = value => structuredClone(value);
 
-function createOwnerSettingsActions({ invoke, getState, commitState, config, store, getDesktopDeps, getAgentWorkspace, getCompanion, getVault } = {}) {
+function createOwnerSettingsActions({ invoke, getState, commitState, config, store, getDesktopDeps, getAgentWorkspace, getCompanion, getVault, getLocalDiscoveryHost } = {}) {
   function hasChannel(channel) {
     if (!OWNER_SETTING_CHANNELS.has(channel) || typeof invoke !== 'function') return false;
     if (typeof invoke.supports === 'function') return invoke.supports(channel) === true;
@@ -289,6 +311,79 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     if (saved?.ok === false || saved?.accessRevoked) return saved;
     return { ok: true, botId, ...result };
   }
+  function controlPlaneScope(ctx) {
+    return {
+      spaceId: ctx?.actor?.spaceId || 'personal',
+      scopeRevision: Number.isSafeInteger(ctx?.actor?.scopeRevision) && ctx.actor.scopeRevision >= 0
+        ? ctx.actor.scopeRevision
+        : 0
+    };
+  }
+  async function requireDiscoveryHost(methodName) {
+    if (typeof getLocalDiscoveryHost !== 'function') fail('SETTINGS_UNAVAILABLE', '当前宿主没有接入本地发现控制平面。');
+    const discoveryHost = await getLocalDiscoveryHost();
+    if (!discoveryHost || typeof discoveryHost[methodName] !== 'function') {
+      fail('SETTINGS_UNAVAILABLE', `当前宿主控制平面接口不可用：${methodName}`);
+    }
+    return discoveryHost;
+  }
+  function nextBotSettingsRevision(b) {
+    const revision = b.settingsRevision === undefined ? 0 : b.settingsRevision;
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) fail('SETTINGS_LIMIT', 'Bot 配置版本无效或已达上限。');
+    b.settingsRevision = revision + 1;
+  }
+  function buildPinnedSkillEntry(act, existing) {
+    const baseObj = existing && typeof existing === 'object' ? { ...existing } : {};
+    const targetHash = act.pinnedContentHash || act.targetHash || baseObj.pinnedContentHash || null;
+    return {
+      ...baseObj,
+      slug: act.slug,
+      syncPolicy: 'pinned',
+      ...(act.sourceRuntime ? { sourceRuntime: act.sourceRuntime } : {}),
+      baseContentHash: act.baseContentHash || targetHash || baseObj.baseContentHash || null,
+      pinnedContentHash: targetHash,
+      materializedHash: act.materializedHash || targetHash || baseObj.materializedHash || null,
+      ...(typeof act.pinnedBody === 'string' ? { pinnedBody: act.pinnedBody } : {}),
+      pinnedAt: new Date().toISOString()
+    };
+  }
+  function createControlPlaneBotUpdater(ctx) {
+    return async payload => {
+      guard(ctx);
+      if (payload?.type === 'upgrade-bot-pin' && payload.action) {
+        const act = payload.action;
+        return changeBot(act.botId, b => {
+          const currentList = Array.isArray(b.attachedLocalSkills) ? b.attachedLocalSkills : [];
+          const previousState = clone(currentList);
+          const slugLower = String(act.slug || '').trim().toLowerCase();
+          const sourceRt = act.sourceRuntime ? String(act.sourceRuntime).trim().toLowerCase() : '';
+          let replaced = false;
+          const nextList = currentList.map(entry => {
+            const entrySlug = (typeof entry === 'string' ? entry : (entry?.slug || entry?.name || '')).trim().toLowerCase();
+            const entryRt = typeof entry === 'object' && entry?.sourceRuntime ? String(entry.sourceRuntime).trim().toLowerCase() : '';
+            if (!replaced && entrySlug === slugLower && (!sourceRt || !entryRt || entryRt === sourceRt)) {
+              replaced = true;
+              return buildPinnedSkillEntry(act, entry);
+            }
+            return entry;
+          });
+          if (!replaced) nextList.push(buildPinnedSkillEntry(act, null));
+          b.attachedLocalSkills = nextList;
+          nextBotSettingsRevision(b);
+          return { previousState };
+        }, ctx);
+      }
+      if (payload?.type === 'rollback-bot' && payload.botId) {
+        const prevList = Array.isArray(payload.snapshot?.previousState) ? clone(payload.snapshot.previousState) : [];
+        return changeBot(payload.botId, b => {
+          b.attachedLocalSkills = prevList;
+          nextBotSettingsRevision(b);
+          return { rolledBack: true };
+        }, ctx);
+      }
+      fail('SETTINGS_INVALID', '不支持的 BOT 控制平面提交类型。');
+    };
+  }
   function item(botId, collection, args) {
     const b = bot(botId), list = Array.isArray(b[collection]) ? b[collection] : [];
     let found;
@@ -317,8 +412,10 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
     if (!DIRECT.has(actionId)) return '未知设置意图，不能直接调用 IPC。';
     if (typeof getState !== 'function') return '当前宿主没有接入 Bot 状态。';
+    if (actionId.startsWith('control-plane.') && typeof getLocalDiscoveryHost !== 'function') return '当前宿主没有接入本地发现控制平面。';
     if (['bot.create', 'bot.remove', 'files.read', 'files.import'].includes(actionId) && typeof getDesktopDeps !== 'function') return '当前宿主没有接入现有 Bot 管理器。';
-    if (!['bot.create', 'bot.remove', 'files.list', 'files.read', 'files.import', 'skills.list'].includes(actionId) && typeof commitState !== 'function') return '当前宿主没有接入受控状态提交。';
+    if (!['bot.create', 'bot.remove', 'files.list', 'files.read', 'files.import', 'skills.list',
+      'control-plane.status', 'control-plane.diff', 'control-plane.propose-sync'].includes(actionId) && typeof commitState !== 'function') return '当前宿主没有接入受控状态提交。';
     return '';
   }
   async function action(actionId, args = {}, ctx = {}) {
@@ -543,6 +640,76 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
             ...(args.includeDefinition === true && typeof selected.desc === 'string' ? { desc: selected.desc } : {}) };
           next.shared.skills.unshift(shared); return { sharedId: shared.id, definitionIncluded: Object.hasOwn(shared, 'desc') };
         }, ctx);
+      }
+      case 'control-plane.status': {
+        plain(args, []);
+        const discoveryHost = await requireDiscoveryHost('getControlPlaneStatus');
+        guard(ctx);
+        return publicResult({ ok: true, status: discoveryHost.getControlPlaneStatus() });
+      }
+      case 'control-plane.diff': {
+        plain(args, ['sinceRevision']);
+        if (args.sinceRevision !== undefined && (!Number.isSafeInteger(args.sinceRevision) || args.sinceRevision < 0)) {
+          fail('SETTINGS_INVALID', 'sinceRevision 必须是非负整数。');
+        }
+        const discoveryHost = await requireDiscoveryHost('getControlPlaneDiff');
+        guard(ctx);
+        return publicResult({ ok: true, diff: discoveryHost.getControlPlaneDiff(args.sinceRevision ?? 0) });
+      }
+      case 'control-plane.propose-sync': {
+        plain(args, ['actions', 'allowExternalVolumeWrite'], ['actions']);
+        const actions = jsonData(args.actions);
+        if (!Array.isArray(actions) || !actions.length || actions.length > 50) {
+          fail('SETTINGS_INVALID', 'actions 必须是长度为 1–50 的数组。');
+        }
+        if (args.allowExternalVolumeWrite !== undefined) bool(args.allowExternalVolumeWrite, '允许外置卷写入');
+        const discoveryHost = await requireDiscoveryHost('proposeControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const plan = await discoveryHost.proposeControlPlaneSync(scope, actions, {
+          allowExternalVolumeWrite: args.allowExternalVolumeWrite === true
+        });
+        if (plan?.blocked && Array.isArray(plan.actions)) {
+          plan.actions = plan.actions.map(item => {
+            if (!item || typeof item !== 'object') return item;
+            const scrubbed = { ...item };
+            if (typeof scrubbed.raw === 'string') scrubbed.raw = '[已阻止：包含敏感或越界内容]';
+            if (typeof scrubbed.content === 'string') scrubbed.content = '[已阻止：包含敏感或越界内容]';
+            return scrubbed;
+          });
+        }
+        guard(ctx);
+        return publicResult({ ok: true, plan });
+      }
+      case 'control-plane.apply-sync': {
+        plain(args, ['plan', 'expectedPlanHash', 'operationId', 'allowExternalVolumeWrite'], ['plan', 'expectedPlanHash', 'operationId']);
+        const plan = jsonData(args.plan);
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Array.isArray(plan.actions)) {
+          fail('SETTINGS_INVALID', 'plan 必须是包含 actions 数组的同步计划对象。');
+        }
+        text(args.expectedPlanHash, 64, '同步计划哈希');
+        text(args.operationId, 120, '操作标识');
+        if (args.allowExternalVolumeWrite !== undefined) bool(args.allowExternalVolumeWrite, '允许外置卷写入');
+        const discoveryHost = await requireDiscoveryHost('applyControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const receipt = await discoveryHost.applyControlPlaneSync(scope, {
+          plan,
+          expectedPlanHash: args.expectedPlanHash,
+          operationId: args.operationId,
+          allowExternalVolumeWrite: args.allowExternalVolumeWrite === true,
+          commitBotUpdate: createControlPlaneBotUpdater(ctx)
+        });
+        return after(ctx, receipt, true);
+      }
+      case 'control-plane.rollback-sync': {
+        plain(args, ['operationId'], ['operationId']);
+        text(args.operationId, 120, '操作标识');
+        const discoveryHost = await requireDiscoveryHost('rollbackControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const receipt = await discoveryHost.rollbackControlPlaneSync(scope, {
+          operationId: args.operationId,
+          commitBotUpdate: createControlPlaneBotUpdater(ctx)
+        });
+        return after(ctx, receipt, true);
       }
       case 'memory.clear': {
         plain(args, ['botId', 'kind'], ['botId', 'kind']);

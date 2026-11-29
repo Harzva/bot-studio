@@ -5,6 +5,24 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { parseSkillMarkdown, scanSkillDirectoryReadOnly, slugifySkill } = require('./bot-skill-registry');
+const {
+  EVOLUTION_STAGES,
+  normalizeEvolutionMeta,
+  deriveStage,
+  scanPayloadForLeaks,
+  evaluateHoldoutContract,
+  parseManagedPersonaBlock,
+  replaceManagedPersonaBlock
+} = require('./evolution-core');
+const {
+  detectSecretMaterial,
+  computeSkillContentHashes,
+  verifyPlanHash
+} = require('./control-plane-sync');
+const {
+  applyEvolutionTransaction,
+  rollbackEvolutionTransaction
+} = require('./control-plane-fs');
 
 const MAX_STAGE_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_PERSONA_CHARS = 7950;
@@ -705,6 +723,479 @@ function rollbackBotForgeSync({ botId, userDataDir } = {}) {
   };
 }
 
+/**
+ * T1 distillation & 3-second static holdout evaluation.
+ * Never accesses raw session bodies (enforces `scanPayloadForLeaks` fail-closed gate)
+ * and degrades gracefully to `no-key` / `offline` without throwing.
+ */
+async function distillAndEvaluateT1({
+  t0Draft = {},
+  holdoutEpisodes = [],
+  botContext = {},
+  llmCompiler = null,
+  offline = false
+} = {}) {
+  const draft = t0Draft && typeof t0Draft === 'object' ? t0Draft : {};
+  const leakScan = scanPayloadForLeaks({
+    t0Draft: draft,
+    holdoutEpisodes: Array.isArray(holdoutEpisodes) ? holdoutEpisodes : [],
+    botContext: botContext && typeof botContext === 'object' ? botContext : {}
+  });
+  const findings = Array.isArray(leakScan?.findings) ? [...leakScan.findings] : [];
+  if (!leakScan || leakScan.ok !== true) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'ERR_EVOLUTION_LEAK_DETECTED',
+      findings,
+      degraded: null,
+      asset: null,
+      evolutionMeta: null,
+      holdout: null
+    };
+  }
+
+  const textFields = [draft.rawMarkdown, draft.body, draft.content, draft.description, draft.personaBlock]
+    .filter(v => typeof v === 'string' && v);
+  for (const txt of textFields) {
+    const sec = detectSecretMaterial(txt);
+    if (!sec.safe) {
+      return {
+        ok: false,
+        blocked: true,
+        code: 'ERR_SECRET_MATERIAL_DETECTED',
+        findings: sec.reasons.map(r => ({ type: r })),
+        degraded: null,
+        asset: null,
+        evolutionMeta: null,
+        holdout: null
+      };
+    }
+  }
+
+  const candidateContract = draft.contract || draft.candidateContract || {
+    activationTrigger: draft.activationTrigger || null,
+    guardSignature: draft.guardSignature || null,
+    content: draft.rawMarkdown || draft.body || ''
+  };
+  const baseHoldout = evaluateHoldoutContract(candidateContract, holdoutEpisodes);
+
+  const buildAssetAndMeta = ({ assetOverride = null, tier = 'T0', holdoutResult = baseHoldout, version = 0 } = {}) => {
+    const src = assetOverride && typeof assetOverride === 'object' ? assetOverride : draft;
+    const baseMeta = {
+      ...(draft.evolutionMeta && typeof draft.evolutionMeta === 'object' ? draft.evolutionMeta : {}),
+      ...(src.evolutionMeta && typeof src.evolutionMeta === 'object' ? src.evolutionMeta : {}),
+      tier,
+      qualityTier: tier === 'T1' ? 'T1-Semantic' : 'T0-Deterministic',
+      version,
+      holdout: holdoutResult
+    };
+    const evolutionMeta = normalizeEvolutionMeta(baseMeta);
+    const asset = {
+      ...draft,
+      ...(assetOverride && typeof assetOverride === 'object' ? assetOverride : {}),
+      slug: slugifySkill(src.slug || draft.slug || src.name || draft.name || 'evolved-skill'),
+      evolutionMeta
+    };
+    return { asset, evolutionMeta };
+  };
+
+  const isOffline = offline === true || botContext?.offline === true;
+  if (isOffline || typeof llmCompiler !== 'function') {
+    const { asset, evolutionMeta } = buildAssetAndMeta({ tier: 'T0', holdoutResult: baseHoldout, version: 0 });
+    return {
+      ok: true,
+      degraded: isOffline ? 'offline' : 'no-key',
+      asset,
+      evolutionMeta,
+      holdout: baseHoldout
+    };
+  }
+
+  try {
+    const compiled = await llmCompiler({
+      t0Draft: draft,
+      structuredFeatures: draft.structuredFeatures || null,
+      botContext,
+      holdout: baseHoldout
+    });
+    const compiledLeak = scanPayloadForLeaks(compiled || {});
+    if (!compiledLeak.ok) {
+      return {
+        ok: false,
+        blocked: true,
+        code: 'ERR_COMPILER_LEAK_DETECTED',
+        findings: compiledLeak.findings || [],
+        degraded: null,
+        asset: null,
+        evolutionMeta: null,
+        holdout: baseHoldout
+      };
+    }
+    const compiledContract = compiled?.contract || compiled?.candidateContract || candidateContract;
+    const finalHoldout = compiledContract !== candidateContract
+      ? evaluateHoldoutContract(compiledContract, holdoutEpisodes)
+      : baseHoldout;
+    const { asset, evolutionMeta } = buildAssetAndMeta({
+      assetOverride: compiled,
+      tier: 'T1',
+      holdoutResult: finalHoldout,
+      version: 1
+    });
+    return {
+      ok: true,
+      degraded: null,
+      asset,
+      evolutionMeta,
+      holdout: finalHoldout
+    };
+  } catch (err) {
+    const msg = String(err?.message || err?.code || '');
+    const degradedMode = /key|auth|401|403|credential|no-key/i.test(msg) ? 'no-key' : 'offline';
+    const { asset, evolutionMeta } = buildAssetAndMeta({ tier: 'T0', holdoutResult: baseHoldout, version: 0 });
+    return {
+      ok: true,
+      degraded: degradedMode,
+      asset,
+      evolutionMeta,
+      holdout: baseHoldout,
+      reason: redactTraceText(msg, 120)
+    };
+  }
+}
+
+function previewUnifiedSync({
+  bot,
+  vaultRoot = '',
+  userDataDir = '',
+  stageDir = '',
+  roleIdOverride = '',
+  proposal = null,
+  expectedPlanHash = null
+} = {}) {
+  if (!bot || typeof bot !== 'object' || !validBotId(bot.id)) {
+    throw fail('INVALID_BOT_ID', 'Bot 无效，无法预览统一同步');
+  }
+  const effectiveVaultRoot = vaultRoot || userDataDir;
+  const managedBlock = parseManagedPersonaBlock(typeof bot.persona === 'string' ? bot.persona : '');
+
+  if (proposal && typeof proposal === 'object') {
+    const validHash = expectedPlanHash ? verifyPlanHash(proposal, expectedPlanHash) : verifyPlanHash(proposal, proposal.planHash);
+    const act = Array.isArray(proposal.actions) ? proposal.actions[0] : null;
+    const personaBlock = act?.personaBlock || null;
+    const personaPreview = typeof personaBlock === 'string'
+      ? replaceManagedPersonaBlock(bot.persona || '', {
+          expectedManagedHash: act?.expectedManagedPersonaHash ?? proposal.expectedManagedPersonaHash,
+          newContent: personaBlock,
+          txId: 'preview'
+        })
+      : { ok: true, persona: bot.persona || '', managedHash: managedBlock.managedHash || null };
+
+    return {
+      ok: Boolean(validHash && !proposal.blocked && personaPreview.ok),
+      mode: 'evolution-proposal',
+      kind: proposal.kind || act?.kind || 'import',
+      botId: bot.id,
+      planHash: proposal.planHash || null,
+      planHashValid: validHash,
+      blocked: Boolean(proposal.blocked),
+      blockReasons: Array.isArray(proposal.blockReasons) ? proposal.blockReasons : [],
+      slots: {
+        manualSkillsCount: Array.isArray(bot.skills) ? bot.skills.length : 0,
+        attachedLocalSkillsCount: Array.isArray(bot.attachedLocalSkills) ? bot.attachedLocalSkills.length : 0
+      },
+      managedBlock,
+      personaPreview
+    };
+  }
+
+  const bfPreview = previewBotForgeSync({ bot, stageDir, userDataDir: effectiveVaultRoot, roleIdOverride });
+  return {
+    ...bfPreview,
+    mode: 'bot-forge',
+    slots: {
+      manualSkillsCount: Array.isArray(bot.skills) ? bot.skills.length : 0,
+      attachedLocalSkillsCount: Array.isArray(bot.attachedLocalSkills) ? bot.attachedLocalSkills.length : 0
+    },
+    managedBlock
+  };
+}
+
+function buildManualSkillFromPayload(payload, slug) {
+  const id = ID_RE.test(payload?.id) ? payload.id : sanitizeSkillId(payload?.id || slug, 'skill');
+  const name = clipText(String(payload?.name || payload?.pinnedName || slug).trim(), 39);
+  const desc = payload?.rawMarkdown || payload?.pinnedRawMarkdown || payload?.desc || payload?.description || payload?.body || payload?.pinnedBody || name;
+  return {
+    id,
+    slug,
+    name,
+    desc: clipText(String(desc).trim(), 580)
+  };
+}
+
+function applyProposalMutationToBot(existingBot, proposal, txId) {
+  const nextBot = structuredClone(existingBot);
+  if (!Array.isArray(nextBot.skills)) nextBot.skills = [];
+  if (!Array.isArray(nextBot.attachedLocalSkills)) nextBot.attachedLocalSkills = [];
+
+  const actions = Array.isArray(proposal.actions) ? proposal.actions : [];
+  let personaBlock = null;
+  let expectedManagedPersonaHash;
+
+  for (const act of actions) {
+    const kind = act.kind || proposal.kind;
+    const sp = act.skillPayload && typeof act.skillPayload === 'object' ? act.skillPayload : {};
+    const slug = slugifySkill(sp.slug || act.assetId || sp.name || 'skill');
+
+    if (typeof act.personaBlock === 'string') {
+      personaBlock = act.personaBlock;
+    }
+    if (act.expectedManagedPersonaHash !== undefined) {
+      expectedManagedPersonaHash = act.expectedManagedPersonaHash;
+    }
+
+    if (kind === 'promote-manual') {
+      const attIdx = nextBot.attachedLocalSkills.findIndex(a => a && typeof a === 'object' && slugifySkill(a.slug || a.name || a.id) === slug);
+      const att = attIdx >= 0 ? nextBot.attachedLocalSkills[attIdx] : null;
+      const manualEntry = buildManualSkillFromPayload(att ? { ...att, ...sp } : sp, slug);
+      const existIdx = nextBot.skills.findIndex(s => s && slugifySkill(s.slug || s.id || s.name) === slug);
+      if (existIdx >= 0) nextBot.skills[existIdx] = manualEntry;
+      else nextBot.skills.push(manualEntry);
+
+      const promotedMeta = {
+        ...(att || {}),
+        slug,
+        status: 'promoted_to_manual',
+        promotedAtRev: (Number.isInteger(existingBot.metaRev) ? existingBot.metaRev : 0) + 1,
+        promotedSkillId: manualEntry.id,
+        promotedSkill: manualEntry
+      };
+      if (attIdx >= 0) nextBot.attachedLocalSkills[attIdx] = promotedMeta;
+      else nextBot.attachedLocalSkills.push(promotedMeta);
+      continue;
+    }
+
+    if (kind === 'import' || kind === 'evolution-upgrade') {
+      const rawContent = sp.rawMarkdown || sp.pinnedRawMarkdown || sp.body || sp.pinnedBody || sp.description || sp.desc || '';
+      const contentHash = rawContent ? computeSkillContentHashes(rawContent).canonicalHash : (sp.pinnedContentHash || sp.baseContentHash || null);
+      const attIdx = nextBot.attachedLocalSkills.findIndex(a => a && typeof a === 'object' && slugifySkill(a.slug || a.name || a.id) === slug);
+      const prevAtt = attIdx >= 0 ? nextBot.attachedLocalSkills[attIdx] : {};
+      const nextAtt = {
+        ...prevAtt,
+        slug,
+        sourceRuntime: sp.sourceRuntime ?? prevAtt.sourceRuntime ?? null,
+        sourceKind: sp.sourceKind ?? prevAtt.sourceKind ?? 'evolution',
+        syncPolicy: sp.syncPolicy || prevAtt.syncPolicy || 'pinned',
+        status: 'active',
+        baseContentHash: sp.baseContentHash ?? prevAtt.baseContentHash ?? contentHash,
+        pinnedContentHash: sp.pinnedContentHash ?? contentHash,
+        pinnedName: sp.pinnedName || sp.name || prevAtt.pinnedName || slug,
+        pinnedDescription: sp.pinnedDescription ?? sp.description ?? sp.desc ?? prevAtt.pinnedDescription ?? '',
+        pinnedBody: sp.pinnedBody ?? sp.body ?? prevAtt.pinnedBody ?? '',
+        ...(typeof (sp.pinnedRawMarkdown || sp.rawMarkdown) === 'string'
+          ? { pinnedRawMarkdown: sp.pinnedRawMarkdown || sp.rawMarkdown }
+          : {}),
+        ...(act.baseManualHash || sp.baseManualHash ? { overridesManual: true, baseManualHash: act.baseManualHash || sp.baseManualHash } : {}),
+        evolutionMeta: normalizeEvolutionMeta({
+          ...(prevAtt.evolutionMeta || {}),
+          ...(sp.evolutionMeta || {}),
+          stage: EVOLUTION_STAGES.MANAGED,
+          txId
+        }),
+        lastSyncedAt: new Date().toISOString()
+      };
+      if (attIdx >= 0) nextBot.attachedLocalSkills[attIdx] = nextAtt;
+      else nextBot.attachedLocalSkills.push(nextAtt);
+      continue;
+    }
+
+    if (kind === 'drift-resolve') {
+      const strategy = act.driftStrategy || proposal.driftStrategy;
+      const attIdx = nextBot.attachedLocalSkills.findIndex(a => a && typeof a === 'object' && slugifySkill(a.slug || a.name || a.id) === slug);
+      const prevAtt = attIdx >= 0 ? { ...nextBot.attachedLocalSkills[attIdx] } : { slug, syncPolicy: 'pinned' };
+      const manualIdx = nextBot.skills.findIndex(s => s && slugifySkill(s.slug || s.id || s.name) === slug);
+      const manualSkill = manualIdx >= 0 ? nextBot.skills[manualIdx] : null;
+      const curManualHash = manualSkill ? computeSkillContentHashes(String(manualSkill.rawMarkdown || manualSkill.body || manualSkill.desc || '')).canonicalHash : null;
+
+      if (strategy === 'keep-managed') {
+        if (curManualHash) prevAtt.baseManualHash = act.baseManualHash || curManualHash;
+        prevAtt.pendingCandidate = null;
+        prevAtt.lastSyncedAt = new Date().toISOString();
+      } else if (strategy === 'take-external') {
+        const rawContent = sp.rawMarkdown || sp.pinnedRawMarkdown || sp.body || sp.pinnedBody || '';
+        const newHash = rawContent ? computeSkillContentHashes(rawContent).canonicalHash : (sp.pinnedContentHash || prevAtt.pinnedContentHash || null);
+        prevAtt.syncPolicy = 'pinned';
+        prevAtt.baseContentHash = sp.baseContentHash || newHash;
+        prevAtt.pinnedContentHash = newHash;
+        if (sp.pinnedName || sp.name) prevAtt.pinnedName = sp.pinnedName || sp.name;
+        if (sp.pinnedDescription !== undefined || sp.description !== undefined) prevAtt.pinnedDescription = sp.pinnedDescription ?? sp.description;
+        if (sp.pinnedBody !== undefined || sp.body !== undefined) prevAtt.pinnedBody = sp.pinnedBody ?? sp.body;
+        if (typeof (sp.pinnedRawMarkdown || sp.rawMarkdown) === 'string') prevAtt.pinnedRawMarkdown = sp.pinnedRawMarkdown || sp.rawMarkdown;
+        if (curManualHash) prevAtt.baseManualHash = curManualHash;
+        prevAtt.pendingCandidate = null;
+        prevAtt.lastSyncedAt = new Date().toISOString();
+      } else if (strategy === 'fork-draft') {
+        prevAtt.syncPolicy = 'forked-override';
+        prevAtt.pendingCandidate = null;
+        prevAtt.lastSyncedAt = new Date().toISOString();
+      }
+      if (attIdx >= 0) nextBot.attachedLocalSkills[attIdx] = prevAtt;
+      else nextBot.attachedLocalSkills.push(prevAtt);
+    }
+  }
+
+  return {
+    bot: nextBot,
+    personaBlock,
+    expectedManagedPersonaHash
+  };
+}
+
+/**
+ * Unified WAL-backed sync application across both bot-forge stages and control-plane evolution proposals.
+ */
+async function applyUnifiedSync({
+  vaultRoot = '',
+  userDataDir = '',
+  botId = '',
+  bot = null,
+  txId = '',
+  operationId = null,
+  proposal = null,
+  expectedPlanHash = null,
+  stageDir = '',
+  roleIdOverride = '',
+  includePersona = true,
+  selectedSkillIds = null,
+  expectedManagedPersonaHash = undefined
+} = {}) {
+  const effectiveVaultRoot = vaultRoot || userDataDir;
+  const effectiveBotId = botId || bot?.id;
+  const effectiveTxId = txId || operationId || `tx-${crypto.randomBytes(6).toString('hex')}`;
+  if (!validBotId(effectiveBotId)) throw fail('INVALID_BOT_ID', 'Bot ID 无效');
+
+  if (proposal && typeof proposal === 'object') {
+    if (proposal.blocked) {
+      throw fail('PROPOSAL_BLOCKED', `提案被安全门禁拦截: ${(proposal.blockReasons || []).join(', ')}`);
+    }
+    const targetHash = expectedPlanHash || proposal.planHash;
+    if (!verifyPlanHash(proposal, targetHash)) {
+      throw fail('PLAN_HASH_MISMATCH', '提案 planHash 校验失败');
+    }
+    const firstAct = Array.isArray(proposal.actions) ? proposal.actions[0] : null;
+    const receipt = await applyEvolutionTransaction({
+      vaultRoot: effectiveVaultRoot,
+      botId: effectiveBotId,
+      txId: effectiveTxId,
+      expectedManagedPersonaHash,
+      mutateBot: currentBot => applyProposalMutationToBot(currentBot, proposal, effectiveTxId),
+      eventMeta: {
+        kind: `unified-${proposal.kind || firstAct?.kind || 'evolution'}`,
+        assetId: proposal.assetId || firstAct?.assetId || null,
+        slug: firstAct?.skillPayload?.slug || proposal.assetId || null
+      }
+    });
+    return {
+      ...receipt,
+      mode: 'evolution-proposal',
+      kind: proposal.kind || firstAct?.kind || null
+    };
+  }
+
+  // Bot-forge stage apply routed through the exact same WAL transaction engine
+  const receipt = await applyEvolutionTransaction({
+    vaultRoot: effectiveVaultRoot,
+    botId: effectiveBotId,
+    txId: effectiveTxId,
+    expectedManagedPersonaHash,
+    mutateBot: currentBot => {
+      const preview = previewBotForgeSync({
+        bot: currentBot,
+        stageDir,
+        userDataDir: effectiveVaultRoot,
+        roleIdOverride
+      });
+      if (!preview.found) {
+        throw fail(preview.reason || 'BOT_FORGE_STAGE_NOT_FOUND', '当前暂存目录未包含可应用于此 Bot 的升级补丁');
+      }
+      const selectedSet = Array.isArray(selectedSkillIds)
+        ? new Set(selectedSkillIds.map(x => sanitizeSkillId(x, 'skill')))
+        : null;
+      const incomingSkills = preview.skills.filter(sk => !selectedSet || selectedSet.has(sk.id));
+      const mergedSkills = [];
+      const byId = new Map();
+      for (const prev of Array.isArray(currentBot.skills) ? currentBot.skills : []) {
+        if (!prev || typeof prev !== 'object' || !prev.id || !prev.name) continue;
+        const entry = {
+          id: ID_RE.test(prev.id) ? prev.id : sanitizeSkillId(prev.id, 'skill'),
+          name: clipText(String(prev.name).trim(), 39),
+          desc: clipText(String(prev.desc || prev.description || '').trim(), 580)
+        };
+        if (!byId.has(entry.id) && mergedSkills.length < MAX_BOT_SKILLS) {
+          byId.set(entry.id, entry);
+          mergedSkills.push(entry);
+        }
+      }
+      for (const inc of incomingSkills) {
+        const id = ID_RE.test(inc.id) ? inc.id : sanitizeSkillId(inc.id, 'skill');
+        const name = clipText(String(inc.name).trim(), 39);
+        const desc = clipText(String(inc.desc || inc.name).trim(), 580);
+        const prev = byId.get(id);
+        if (prev) {
+          prev.name = name;
+          prev.desc = desc;
+        } else if (mergedSkills.length < MAX_BOT_SKILLS) {
+          const copy = { id, name, desc };
+          byId.set(id, copy);
+          mergedSkills.push(copy);
+        }
+      }
+      const nextBot = { ...currentBot, skills: mergedSkills };
+      const cleanBlock = includePersona === false
+        ? undefined
+        : String(preview.persona.blockPreview || '')
+            .replace(/<!--\s*BOT-FORGE:BEGIN[^>]*-->\r?\n?/g, '')
+            .replace(/\r?\n?<!--\s*BOT-FORGE:END[^>]*-->/g, '')
+            .trim();
+      return {
+        bot: nextBot,
+        personaBlock: cleanBlock,
+        expectedManagedPersonaHash
+      };
+    },
+    eventMeta: {
+      kind: 'unified-bot-forge',
+      assetId: roleIdOverride || effectiveBotId
+    }
+  });
+
+  return {
+    ...receipt,
+    mode: 'bot-forge'
+  };
+}
+
+/**
+ * Unified WAL rollback restoring both skill slots and managed persona block atomically.
+ */
+async function rollbackUnifiedSync({
+  vaultRoot = '',
+  userDataDir = '',
+  botId = '',
+  txId = '',
+  operationId = null,
+  preserveUnmanagedPersonaEdits = true
+} = {}) {
+  const effectiveVaultRoot = vaultRoot || userDataDir;
+  const targetTxId = txId || operationId;
+  return rollbackEvolutionTransaction({
+    vaultRoot: effectiveVaultRoot,
+    botId,
+    txId: targetTxId,
+    preserveUnmanagedPersonaEdits
+  });
+}
+
 module.exports = {
   MAX_PERSONA_CHARS,
   MAX_BOT_SKILLS,
@@ -716,5 +1207,9 @@ module.exports = {
   loadDistillationEvolution,
   previewBotForgeSync,
   applyBotForgeSync,
-  rollbackBotForgeSync
+  rollbackBotForgeSync,
+  distillAndEvaluateT1,
+  previewUnifiedSync,
+  applyUnifiedSync,
+  rollbackUnifiedSync
 };

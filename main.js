@@ -22,6 +22,7 @@ const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { BotCreationService } = require('./src/bot-creation-service');
+const { BotSourceDiscovery } = require('./src/bot-source-discovery');
 
 function enrichStartupPath() {
   if (process.platform === 'win32') return;
@@ -140,6 +141,48 @@ const { createSettingsCommitContext } = require('./src/agent-settings-commit-con
 const { describeSettingsApproval } = require('./src/agent-settings-approval');
 const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
+const { withBotLock, recoverEvolutionJournal, reconcileCausalRendererSave, readEvolutionTimeline } = require('./src/control-plane-fs');
+const lastServedRev = new Map();
+function markServedBotRevs(webContentsId, bots) {
+  if (!Number.isSafeInteger(webContentsId) || !Array.isArray(bots)) return;
+  for (const row of bots) {
+    if (!row || !row.id) continue;
+    const rev = Number.isFinite(Number(row.metaRev)) ? Number(row.metaRev) : 0;
+    const key = `${webContentsId}:${row.id}`;
+    const prev = lastServedRev.get(key) || 0;
+    if (rev >= prev) lastServedRev.set(key, rev);
+  }
+}
+function servedRevForBot(webContentsId, botId) {
+  if (!Number.isSafeInteger(webContentsId) || !botId) return 0;
+  return lastServedRev.get(`${webContentsId}:${botId}`) || 0;
+}
+async function withOrderedBotLocks(botIds, fn) {
+  const uniqueIds = [...new Set((Array.isArray(botIds) ? botIds : []).filter(id => typeof id === 'string' && id))].sort();
+  let run = fn;
+  for (let i = uniqueIds.length - 1; i >= 0; i--) {
+    const id = uniqueIds[i];
+    const nextRun = run;
+    run = () => withBotLock(id, nextRun);
+  }
+  return run();
+}
+function syncBotFromUnifiedReceipt(receipt) {
+  const botId = receipt?.botId;
+  const nextBot = receipt?.bot;
+  if (!botId || !nextBot || typeof nextBot !== 'object' || !currentState || !Array.isArray(currentState.bots)) return;
+  const exists = currentState.bots.some(row => row && row.id === botId);
+  const nextBots = exists
+    ? currentState.bots.map(row => (row && row.id === botId ? { ...nextBot } : row))
+    : [...currentState.bots, { ...nextBot }];
+  const nextState = {
+    ...currentState,
+    bots: nextBots,
+    ownerSettingsRevision: (Number(currentState.ownerSettingsRevision) || 0) + 1
+  };
+  replaceCurrentState(nextState);
+  try { sendWorkbench('state:changed', currentState); } catch (_) {}
+}
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { createWorkspaceInstanceSettings } = require('./src/workspace-instance-settings');
 const { createWorkspaceExperienceOwner } = require('./src/workspace-experience-owner');
@@ -3341,6 +3384,7 @@ async function checkOpenCodeRelease() {
 }
 
 let agentWorkspace = null;
+let botSourceDiscovery = null;
 let toolHistory = null;
 let botCallStats = null;
 let botActivityLedger = null, botActivityHost = null;
@@ -5058,7 +5102,12 @@ function sendWorkbench(channel, payload) {
       projectWatchDesktop.authorityChanged(); projectWatchDesktop.invalidate(payload);
     }
   }
-  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  if (win && !win.isDestroyed()) {
+    if (channel === 'state:changed' && Array.isArray(payload?.bots)) {
+      markServedBotRevs(win.webContents?.id, payload.bots);
+    }
+    win.webContents.send(channel, payload);
+  }
 }
 
 function notifyAttention(kind, botId, eventId, details = {}) {
@@ -6133,6 +6182,89 @@ async function getLocalDiscoveryHost() {
     if(!Array.isArray(homeCandidates)||homeCandidates.length>32||homeCandidates.some(row=>!row||typeof row.path!=='string'||!path.isAbsolute(row.path)||typeof row.runtime!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(row.runtime))) throw new Error('Invalid discovery agent home configuration');
   }
   const agentHomes=homeCandidates;
+  const resolveAuthorizedT3Home = () => {
+    const fromAgentHomes = (agentHomes || []).find(home =>
+      home && String(home.runtime || '').toLowerCase() === 't3' && typeof home.path === 'string' && path.isAbsolute(home.path)
+    )?.path || null;
+    if (connections.managed()) return fromAgentHomes;
+    if (fromAgentHomes) {
+      try {
+        const real = fs.realpathSync(fromAgentHomes);
+        const stat = fs.lstatSync(real);
+        if (stat.isDirectory() && (!process.getuid || stat.uid === process.getuid())) return real;
+      } catch (_) {}
+      return null;
+    }
+    if (process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined || process.env.OPENBOT_AGENT_HISTORY_SOURCES !== undefined) {
+      return null;
+    }
+    const defaultT3 = path.join(os.homedir(), '.t3', 'userdata');
+    try {
+      const lstat = fs.lstatSync(defaultT3);
+      if (lstat.isSymbolicLink() || !lstat.isDirectory()) return null;
+      const real = fs.realpathSync(defaultT3);
+      const stat = fs.lstatSync(real);
+      if (stat.isDirectory() && (!process.getuid || stat.uid === process.getuid()) && (stat.mode & 0o022) === 0) {
+        return real;
+      }
+    } catch (_) {}
+    return null;
+  };
+  const t3Home = resolveAuthorizedT3Home();
+  const discoveryMetadataSources = () => {
+    // The formal app may keep its userData path as a symlink to a dedicated
+    // physical data volume. The scanner rejects arbitrary symlink roots, so
+    // canonicalize this app-owned source after checking the target identity.
+    const sources = [];
+    const seenPaths = new Set();
+    let currentUserDataReal = '';
+    const addSource = (targetPath, label = '') => {
+      try {
+        const lstat = fs.lstatSync(targetPath);
+        if (lstat.isSymbolicLink() || !lstat.isDirectory()) return;
+        const real = fs.realpathSync(targetPath);
+        const stat = fs.lstatSync(real);
+        if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) return;
+        if (seenPaths.has(real)) return;
+        seenPaths.add(real);
+        sources.push(label ? { path: real, label } : { path: real });
+      } catch (_) {}
+    };
+    try {
+      const configured = app.getPath('userData');
+      const real = fs.realpathSync(configured);
+      const stat = fs.lstatSync(real);
+      const privateTarget = stat.isDirectory() && (!process.getuid || stat.uid === process.getuid()) && (stat.mode & 0o022) === 0;
+      if (privateTarget) {
+        currentUserDataReal = real;
+        seenPaths.add(real);
+        sources.push({ path: real, label: '当前资料库' });
+        for (const sub of ['profile-packages', 'profiles', 'local-discovery']) {
+          addSource(path.join(real, sub));
+        }
+      }
+    } catch (_) {}
+    const depot = path.join(app.getPath('appData'), 'Bot Studio Vaults');
+    try {
+      const depotLstat = fs.lstatSync(depot);
+      if (!depotLstat.isSymbolicLink() && depotLstat.isDirectory() && (!process.getuid || depotLstat.uid === process.getuid()) && (depotLstat.mode & 0o022) === 0) {
+        for (const entry of fs.readdirSync(depot, { withFileTypes: true })) {
+          if (!entry.isSymbolicLink() && entry.isDirectory() && /^[a-z0-9][a-z0-9-]{0,39}$/i.test(entry.name)) {
+            const vaultDir = path.join(depot, entry.name);
+            const vaultDataDir = path.join(vaultDir, 'data');
+            let vaultDataReal = '';
+            try { vaultDataReal = fs.realpathSync(vaultDataDir); } catch (_) {}
+            if (currentUserDataReal && vaultDataReal === currentUserDataReal) continue;
+            addSource(vaultDir);
+            if (!fs.existsSync(path.join(vaultDir, 'vault.json'))) {
+              addSource(vaultDataDir, entry.name);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return sources.slice(0, 32);
+  };
   const handoffDir = path.join(app.getPath('userData'), 'project-handoffs');
   const reportsDir = path.join(app.getPath('userData'), 'local-discovery', 'reports');
   const deliverProjectHandoff = async ({ project, scanProject = null, workspaceProject = null, forceBotId = '' } = {}) => {
@@ -6225,7 +6357,7 @@ async function getLocalDiscoveryHost() {
       return saved;
     }
   });
-  localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(userData,'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,botDiscovery,
+  localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(userData,'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,botDiscovery,t3Home,metadataSources:discoveryMetadataSources,
     handoffDir,
     reportsDir,
     vaultName: () => getStudioVaults().list().items?.find(item => item.current)?.vaultName || '',
@@ -6353,7 +6485,76 @@ async function getLocalDiscoveryHost() {
         saved.routingPolicy?.harnessMode === 'auto' && saved.routingPolicy.modelMode === 'auto';
       return { ok: true, botId: result.botId, reused: result.reused === true,
         ...(recommendedProfile ? { botProfileApplied } : {}) };
-    } });
+    },
+    importExternalBot: async ({ sourceId, candidateId, executorId, requestId, draft }) => {
+      assertExecutionOpen();
+      if (typeof botCreation?.create !== 'function') {
+        throw Object.assign(new Error('当前宿主尚未接入 BOT 创建器'), { code: 'BOT_IMPORT_UNAVAILABLE' });
+      }
+      let createReq;
+      let resolvedSourceName = sourceId === 'synthesized' ? 'Session Synthesis' : sourceId;
+      let resolvedMode = sourceId === 'synthesized' ? 'synthesized-draft' : 'portable-profile';
+      const extraSkills = sourceId === 'synthesized' && Array.isArray(draft?.skills) ? draft.skills : [];
+      const extraAttached = sourceId === 'synthesized' && Array.isArray(draft?.attachedLocalSkills) ? draft.attachedLocalSkills : [];
+      if (sourceId === 'synthesized') {
+        if (!draft || typeof draft !== 'object' || !draft.name) {
+          throw Object.assign(new Error('会话生成 BOT 草稿无效'), { code: 'BOT_SOURCE_REQUEST_INVALID' });
+        }
+        createReq = {
+          name: String(draft.name).slice(0, 40),
+          executorId: typeof draft.executorId === 'string' && draft.executorId ? draft.executorId : (executorId || 'auto'),
+          ...(typeof draft.persona === 'string' && draft.persona ? { persona: draft.persona.slice(0, 8000) } : {}),
+          ...(typeof draft.model === 'string' && draft.model ? { model: draft.model.slice(0, 120) } : {}),
+          ...(typeof draft.avatar === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(draft.avatar) ? { avatar: draft.avatar } : {}),
+          ...(requestId ? { requestId } : {})
+        };
+      } else {
+        const discoverySvc = typeof botSourceDiscovery !== 'undefined' && botSourceDiscovery
+          ? botSourceDiscovery
+          : new (require('./src/bot-source-discovery').BotSourceDiscovery)({ getState: () => currentState });
+        const preview = discoverySvc.importRequest(sourceId, candidateId, { executorId, requestId });
+        createReq = preview.request;
+        resolvedSourceName = preview.sourceName;
+        resolvedMode = preview.mode;
+      }
+      const created = await trackExecution(botCreation.create(createReq));
+      if (!created?.ok || !created.botId) {
+        return { ok: false, code: 'BOT_SOURCE_IMPORT_FAILED', message: created?.message || '外部 BOT 导入失败' };
+      }
+      const live = botById(created.botId);
+      if (!created.reused && live) {
+        const next = {
+          ...currentState,
+          bots: currentState.bots.map(row => row.id === created.botId ? {
+            ...row,
+            ...(extraSkills.length ? { skills: extraSkills } : {}),
+            ...(extraAttached.length ? { attachedLocalSkills: extraAttached } : {}),
+            externalSource: {
+              sourceId,
+              sourceName: resolvedSourceName,
+              candidateId: candidateId || created.botId,
+              importedAt: Date.now(),
+              mode: resolvedMode
+            }
+          } : row)
+        };
+        const saved = store.save(next);
+        if (!saved?.ok) throw Object.assign(new Error('外部 BOT 来源标记未保存'), { code: 'BOT_SOURCE_IMPORT_SAVE_FAILED' });
+        replaceCurrentState(next);
+        try { sendWorkbench('state:changed', currentState); } catch (_) {}
+      }
+      return { ok: true, botId: created.botId, name: live?.name || createReq.name, reused: created.reused === true };
+    },
+    importMetaProfileToVault: async ({ bundle, vaultName }) => {
+      assertExecutionOpen();
+      if (typeof importProfileIntoNewVault !== 'function') {
+        throw Object.assign(new Error('当前宿主尚未接入新建资料库导入'), { code: 'VAULT_IMPORT_UNAVAILABLE' });
+      }
+      const { validateVaultName } = require('./src/studio-vaults');
+      const cleanName = validateVaultName(vaultName);
+      return importProfileIntoNewVault(cleanName, bundle);
+    },
+    ...(typeof syncBotFromUnifiedReceipt === 'function' ? { onEvolutionCommitted: receipt => syncBotFromUnifiedReceipt(receipt) } : {}) });
   return localDiscoveryHost;
 }
 async function getProjectConversationService() {
@@ -7298,7 +7499,7 @@ function replaceCurrentState(next) {
   supervisor?.syncAuthority();
 }
 
-function saveRendererState(incoming) {
+function saveRendererState(incoming, options = {}) {
   if (!incoming || !Array.isArray(incoming.bots)) return { ok: false, message: '数据结构不对' };
   if (incoming.bots.length > 500) return { ok: false, message: '机器人数量异常' };
   if (incoming.bots.some(b => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
@@ -7332,6 +7533,18 @@ function saveRendererState(incoming) {
       if (old?.projectHandoffs) next.projectHandoffs = old.projectHandoffs;
       if (old?.attachedLocalSkills !== undefined) next.attachedLocalSkills = old.attachedLocalSkills;
       if (old?.disabledSkillIds !== undefined) next.disabledSkillIds = old.disabledSkillIds;
+      if (old && typeof reconcileCausalRendererSave === 'function' &&
+          Array.isArray(old.attachedLocalSkills) &&
+          old.attachedLocalSkills.some(att => att && att.status === 'promoted_to_manual')) {
+        const wcId = options && Number.isSafeInteger(options.webContentsId) ? options.webContentsId : null;
+        const rev = typeof servedRevForBot === 'function' && wcId !== null ? servedRevForBot(wcId, bot.id) : 0;
+        const reconciled = reconcileCausalRendererSave({ existingBot: old, incomingBot: next, lastServedRev: rev });
+        if (reconciled?.bot) {
+          next.skills = reconciled.bot.skills;
+          next.attachedLocalSkills = reconciled.bot.attachedLocalSkills;
+          next.metaRev = reconciled.bot.metaRev;
+        }
+      }
       return next;
     });
     state = protectWorkspaceBindings(state, currentState);
@@ -14412,16 +14625,24 @@ function registerIpc() {
       actionLedger.warning, executionHost.warning, quietNotifications && quietNotifications.warning, desktopSteeringWarning].filter(Boolean).join('\n')
   }));
 
-  handle('state:load', () => {
-    if (profileWriteBlocked) return currentState;
+  handle('state:load', event => {
+    if (profileWriteBlocked) {
+      markServedBotRevs(event?.sender?.id, currentState?.bots);
+      return currentState;
+    }
     let st;
     try { st = store.load(); }
     catch (error) {
       if (error.code !== 'MEMORY_RECOVERY_REQUIRED') throw error;
       profileWriteBlocked = true;
+      markServedBotRevs(event?.sender?.id, currentState?.bots);
       return currentState;
     }
-    if (store.lastError) { profileWriteBlocked = true; return currentState; }
+    if (store.lastError) {
+      profileWriteBlocked = true;
+      markServedBotRevs(event?.sender?.id, currentState?.bots);
+      return currentState;
+    }
     if (st) {
       const normalized = normalizePrimary(st);
       const ensured = withStudioPresenter(normalized);
@@ -14431,10 +14652,11 @@ function registerIpc() {
         try { store.save(st); } catch (_) {}
       }
     }
-    if (isEmptyStudioVault()) {
-      return { ...(st || currentState), studioVaultInitialization: 'empty', ...(!st ? { mayRecoverLegacyState: true } : {}) };
-    }
-    return st;
+    const result = isEmptyStudioVault()
+      ? { ...(st || currentState), studioVaultInitialization: 'empty', ...(!st ? { mayRecoverLegacyState: true } : {}) }
+      : st;
+    markServedBotRevs(event?.sender?.id, result?.bots);
+    return result;
   });
 
   function withPublicGoalRuns(value) {
@@ -14639,6 +14861,10 @@ function registerIpc() {
           defaultBotId: resolveBotParam(workspace, String(input.defaultBotId || input.botId || '')),
           assertOpen: assertExecutionOpen
         });
+      }
+      if (action === 'openTemplateReport') {
+        assertExecutionOpen();
+        return await host.openTemplateReport(scope, { assertOpen: assertExecutionOpen });
       }
       if (action === 'openHandoff') {
         const workspace = await getUnifiedWorkspaceService();
@@ -16209,12 +16435,20 @@ function registerIpc() {
     return { fileRef: preview.fileRef };
   }));
 
-  handle('state:save', (event, state) => {
-    const wasSpace = currentState.botMode === 'space';
-    const result = saveRendererState(state);
-    if (result?.ok && wasSpace && currentState.botMode !== 'space') schedulePrimaryInbox(event);
-    if (result?.ok) jarvisDeliveryReview?.wake();
-    return result;
+  handle('state:save', async (event, state) => {
+    const lockIds = [
+      ...(Array.isArray(state?.bots) ? state.bots.map(b => b?.id) : []),
+      ...(Array.isArray(currentState?.bots) ? currentState.bots.map(b => b?.id) : [])
+    ];
+    return withOrderedBotLocks(lockIds, () => {
+      const wasSpace = currentState.botMode === 'space';
+      const wcId = event?.sender?.id;
+      const result = saveRendererState(state, { webContentsId: wcId });
+      if (result?.ok) markServedBotRevs(wcId, currentState?.bots);
+      if (result?.ok && wasSpace && currentState.botMode !== 'space') schedulePrimaryInbox(event);
+      if (result?.ok) jarvisDeliveryReview?.wake();
+      return result;
+    });
   });
   handle('reply-speech:status', () => getReplySpeechHost().status());
   handle('reply-speech:speak', (_event, input) => getReplySpeechHost().speak(input));
@@ -16503,6 +16737,55 @@ function registerIpc() {
   handle('bots:creation-options', async () => {
     try { assertExecutionOpen(); return await trackExecution(botCreation.catalog()); }
     catch (error) { return { ok: false, code: error.code || 'BOT_CREATION_UNAVAILABLE', message: '执行器目录读取失败，请刷新重试' }; }
+  });
+  handle('bots:discover-sources', async () => {
+    try {
+      assertExecutionOpen();
+      return { ok: true, ...botSourceDiscovery.snapshot() };
+    } catch (error) {
+      return { ok: false, code: error.code || 'BOT_SOURCE_DISCOVERY_FAILED', message: '外部 BOT 来源读取失败，请重试', sources: [] };
+    }
+  });
+  handle('bots:import-external', async (_event, request) => {
+    try {
+      assertExecutionOpen();
+      const sourceId = typeof request?.sourceId === 'string' ? request.sourceId.trim() : '';
+      const candidateId = typeof request?.candidateId === 'string' ? request.candidateId.trim() : '';
+      if (!sourceId || !candidateId) throw Object.assign(new Error('外部 BOT 来源参数不完整'), { code: 'BOT_SOURCE_REQUEST_INVALID' });
+      const preview = botSourceDiscovery.importRequest(sourceId, candidateId, {
+        executorId: typeof request?.executorId === 'string' ? request.executorId : '',
+        requestId: typeof request?.requestId === 'string' ? request.requestId : ''
+      });
+      // The first call is an explicit review step. Nothing is persisted until
+      // the caller sends confirmed=true after showing the portable profile.
+      if (request?.confirmed !== true) return { ok: true, preview, requiresConfirmation: true };
+      const created = await trackExecution(botCreation.create(preview.request));
+      if (!created?.ok || !created.botId) return { ok: false, code: 'BOT_SOURCE_IMPORT_FAILED', preview };
+      if (!created.reused) {
+        const live = botById(created.botId);
+        if (live) {
+          const next = { ...currentState,
+            bots: currentState.bots.map(row => row.id === created.botId ? {
+              ...row,
+              externalSource: {
+                sourceId,
+                sourceName: preview.sourceName,
+                candidateId,
+                importedAt: Date.now(),
+                mode: preview.mode
+              }
+            } : row)
+          };
+          const saved = store.save(next);
+          if (!saved?.ok) throw Object.assign(new Error('外部 BOT 来源标记未保存'), { code: 'BOT_SOURCE_IMPORT_SAVE_FAILED' });
+          replaceCurrentState(next);
+          try { sendWorkbench('state:changed', currentState); } catch (_) {}
+        }
+      }
+      return { ok: true, ...created, sourceId, candidateId, mode: preview.mode };
+    } catch (error) {
+      return { ok: false, code: error.code || 'BOT_SOURCE_IMPORT_FAILED', message: error.message || '外部 BOT 导入失败' };
+    }
   });
   handle('bots:create', async (_event, request) => {
     try {
@@ -17267,11 +17550,13 @@ function registerIpc() {
         }
         stageDir = picked.filePaths[0];
       }
-      return botForgeSync.previewBotForgeSync({
+      return botForgeSync.previewUnifiedSync({
         bot,
         stageDir,
         userDataDir: app.getPath('userData'),
-        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
+        roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : '',
+        ...(payload.proposal ? { proposal: payload.proposal } : {}),
+        ...(payload.expectedPlanHash ? { expectedPlanHash: payload.expectedPlanHash } : {})
       });
     } catch (error) {
       return sanitizeSkillIpcError(error, 'BOT_FORGE_PREVIEW_FAILED', '读取 bot-forge 升级预览失败');
@@ -17294,24 +17579,29 @@ function registerIpc() {
         throw Object.assign(new Error('仅本机个人 Bot 支持应用 bot-forge 升级'), { code: 'BOT_FORGE_SCOPE_FORBIDDEN' });
       }
       const userDataDir = app.getPath('userData');
-      const applied = botForgeSync.applyBotForgeSync({
+      const applied = await botForgeSync.applyUnifiedSync({
+        vaultRoot: userDataDir,
+        botId,
         bot,
+        txId: typeof (payload.txId || payload.operationId) === 'string' ? (payload.txId || payload.operationId) : '',
+        proposal: payload.proposal && typeof payload.proposal === 'object' ? payload.proposal : null,
+        expectedPlanHash: typeof payload.expectedPlanHash === 'string' ? payload.expectedPlanHash : null,
         stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
-        userDataDir,
         roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : '',
         includePersona: payload.includePersona !== false,
-        selectedSkillIds: Array.isArray(payload.selectedSkillIds) ? payload.selectedSkillIds : null
+        selectedSkillIds: Array.isArray(payload.selectedSkillIds) ? payload.selectedSkillIds : null,
+        expectedManagedPersonaHash: payload.expectedManagedPersonaHash
       });
-      persistSkillStateMutation(botId, () => applied.patch);
+      syncBotFromUnifiedReceipt(applied);
       const updatedBot = botById(botId);
-      const preview = botForgeSync.previewBotForgeSync({
+      const preview = botForgeSync.previewUnifiedSync({
         bot: updatedBot,
         stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
         userDataDir,
         roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
       });
       const skillsSnapshot = await listBotSkillsForMain({ botId, spaceId: 'personal' });
-      return { ok: true, summary: applied.summary, preview, skillsSnapshot };
+      return { ok: true, txId: applied.txId, metaRev: applied.metaRev, summary: preview.summary || null, preview, skillsSnapshot };
     } catch (error) {
       return sanitizeSkillIpcError(error, 'BOT_FORGE_APPLY_FAILED', '合入 bot-forge 升级失败');
     }
@@ -17333,19 +17623,81 @@ function registerIpc() {
         throw Object.assign(new Error('仅本机个人 Bot 支持回退 bot-forge 升级'), { code: 'BOT_FORGE_SCOPE_FORBIDDEN' });
       }
       const userDataDir = app.getPath('userData');
-      const rolled = botForgeSync.rollbackBotForgeSync({ botId, userDataDir });
-      persistSkillStateMutation(botId, () => rolled.patch);
+      let targetTxId = typeof (payload.txId || payload.operationId) === 'string'
+        ? (payload.txId || payload.operationId).trim()
+        : '';
+      if (!targetTxId) {
+        try {
+          const events = readEvolutionTimeline(userDataDir, botId, 20);
+          const lastApply = [...events].reverse().find(ev => ev && ev.botId === botId && ev.txId && String(ev.kind || '').startsWith('unified-'));
+          if (lastApply?.txId) targetTxId = lastApply.txId;
+        } catch (_) {}
+      }
+      let rolledMeta = null;
+      if (targetTxId) {
+        rolledMeta = await botForgeSync.rollbackUnifiedSync({
+          vaultRoot: userDataDir,
+          botId,
+          txId: targetTxId
+        });
+        syncBotFromUnifiedReceipt(rolledMeta);
+      } else {
+        const rolled = botForgeSync.rollbackBotForgeSync({ botId, userDataDir });
+        persistSkillStateMutation(botId, () => rolled.patch);
+        rolledMeta = rolled;
+      }
       const updatedBot = botById(botId);
-      const preview = botForgeSync.previewBotForgeSync({
+      const preview = botForgeSync.previewUnifiedSync({
         bot: updatedBot,
         stageDir: typeof payload.stageDir === 'string' ? payload.stageDir : '',
         userDataDir,
         roleIdOverride: typeof payload.roleIdOverride === 'string' ? payload.roleIdOverride : ''
       });
       const skillsSnapshot = await listBotSkillsForMain({ botId, spaceId: 'personal' });
-      return { ok: true, capturedAt: rolled.capturedAt, preview, skillsSnapshot };
+      return { ok: true, txId: rolledMeta?.txId || null, capturedAt: rolledMeta?.capturedAt || rolledMeta?.rolledBackAt || null, preview, skillsSnapshot };
     } catch (error) {
       return sanitizeSkillIpcError(error, 'BOT_FORGE_ROLLBACK_FAILED', '回退 bot-forge 升级失败');
+    }
+  });
+
+  const evolutionIpcScope = () => ({ spaceId: 'personal', scopeRevision: 0 });
+  handle('evolution:distill', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const host = await getLocalDiscoveryHost();
+      const workspace = await getUnifiedWorkspaceService();
+      return await host.distillEvolution(evolutionIpcScope(), workspace, input || {}, assertExecutionOpen);
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'EVOLUTION_DISTILL_FAILED', '会话提炼失败');
+    }
+  });
+  handle('evolution:propose', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const host = await getLocalDiscoveryHost();
+      const workspace = await getUnifiedWorkspaceService();
+      return await host.proposeEvolution(evolutionIpcScope(), workspace, input || {}, assertExecutionOpen);
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'EVOLUTION_PROPOSE_FAILED', '生成变更提案失败');
+    }
+  });
+  handle('evolution:apply', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const host = await getLocalDiscoveryHost();
+      const workspace = await getUnifiedWorkspaceService();
+      return await host.applyEvolutionOrControlPlane(evolutionIpcScope(), workspace, input || {}, assertExecutionOpen);
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'EVOLUTION_APPLY_FAILED', '执行控制面写入失败');
+    }
+  });
+  handle('evolution:timeline', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const host = await getLocalDiscoveryHost();
+      return host.getEvolutionTimeline(evolutionIpcScope(), input || {}, assertExecutionOpen);
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'EVOLUTION_TIMELINE_FAILED', '读取进化审计时间线失败');
     }
   });
 
@@ -20198,6 +20550,10 @@ app.whenReady().then(async () => {
       if (saved.ok) replaceCurrentState(next);
       return saved;
     } });
+  // External BOT discovery is metadata-only. The source adapter never executes
+  // a discovered command and only exposes the allowlisted portable profile
+  // fields returned by BotSourceDiscovery.
+  botSourceDiscovery = new BotSourceDiscovery({ getState: () => currentState });
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   antigravityConversationImports = new (require('./src/antigravity-conversation-imports').AntigravityConversationImports)(
     path.join(app.getPath('userData'), 'antigravity-conversations'));
@@ -20257,6 +20613,9 @@ app.whenReady().then(async () => {
   });
   await botHealthScheduler.ready;
   if (botHealthScheduler.warning) console.warn(botHealthScheduler.warning);
+  if (!profileWriteBlocked && fs.existsSync(path.join(app.getPath('userData'), '.bot-studio', 'tx-journal'))) {
+    try { await recoverEvolutionJournal(app.getPath('userData')); } catch (err) { console.warn('Evolution WAL recovery:', err?.message || err); }
+  }
   let prev;
   try { prev = store.load(); }
   catch (error) {
@@ -21014,7 +21373,8 @@ app.whenReady().then(async () => {
   const ownerAction = createOwnerSettingsActions({ invoke: invokeOwnerSetting, getState: () => currentState,
     commitState: (next, ctx) => settingsCommitContext.run(ctx, () => commitAgentSettingsState(next, ctx)), config, store, getDesktopDeps: (botId, ctx) => Object.fromEntries(Object.entries(desktopTools.depsFor(botId)).map(([name, method]) => [name,
       typeof method === 'function' ? (...args) => settingsCommitContext.run(ctx, () => method(...args)) : method])),
-    getAgentWorkspace: () => agentWorkspace, getCompanion: () => desktopCompanion, getVault });
+    getAgentWorkspace: () => agentWorkspace, getCompanion: () => desktopCompanion, getVault,
+    ...(typeof getLocalDiscoveryHost === 'function' ? { getLocalDiscoveryHost } : {}) });
   agentSettings = createAgentSettingsHost({ home: app.getPath('userData'), getState: () => currentState,
     commitState: commitAgentSettingsState, getWorkspaceService: getOrgWorkspaceService,
     getOrganization: () => {

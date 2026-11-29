@@ -65,6 +65,23 @@ async function fixture(t) {
   const write = async (name, body = '') => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, body); };
   return { root, write };
 }
+test('explicit metadata sources collect safe Profile package, Vault and Agent counts', async t => {
+  const { root, write } = await fixture(t);
+  await write('project/package.json', '{"name":"metadata-project"}');
+  const metadata = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-discovery-metadata-'));
+  t.after(() => fs.rm(metadata, { recursive: true, force: true }));
+  await fs.writeFile(path.join(metadata, 'Bot-Studio-Profile.json'), JSON.stringify({
+    schema: 'botstudio.profile-package/1',
+    profile: { profiles: [{ id: 'engineering', name: '工程连接' }], bots: [{ id: 'bot-1' }] }
+  }));
+  await fs.writeFile(path.join(metadata, 'vault.json'), JSON.stringify({ schema: 'botstudio.vault/1', vaultId: 'engineering', name: '工程运维', bots: 9 }));
+  const result = await scanLocalDiscovery({ roots: [root], metadataSources: [{ path: metadata, label: '工程运维' }] });
+  assert.deepEqual(result.packages.map(row => ({ name: row.name, profileCount: row.profileCount, botCount: row.botCount })),
+    [{ name: 'Bot-Studio-Profile.json', profileCount: 1, botCount: 1 }]);
+  assert.deepEqual(result.botVaults.map(row => ({ name: row.name, count: row.count })), [{ name: '工程运维', count: 9 }]);
+  assert.equal(result.metadataCoverage, 'complete');
+  assert.doesNotMatch(JSON.stringify(result), /engineering/); // IDs are not exposed from the package projection.
+});
 test('worktrees share a common repository identity; same names in different repos stay distinct', async t => {
   const { root, write } = await fixture(t);
   await write('main/.git/HEAD', 'ref: refs/heads/main');
@@ -778,4 +795,85 @@ test('BUG-LASTERROR-1: openRecentProject failure preserves empty-detail errors a
   recentProjectsBehaviour = async () => ({ ok: true, projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }] });
   await ctx.refreshRecentProjectsCache();
   assert.equal(ctx.recentProjectsCache.lastError, null);
+});
+
+test('scanLocalDiscovery records discoveredRows and safe rosterSnapshotCount across metadataSources & agentHomes', async t => {
+  const { root, write } = await fixture(t);
+  await write('app/package.json', '{"name":"app"}');
+  await write('app/sub/index.js', 'console.log(1)');
+  const metadata = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-meta-roster-'));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-agent-roster-'));
+  t.after(async () => {
+    await fs.rm(metadata, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  await fs.writeFile(path.join(metadata, 'bots.json'), JSON.stringify({
+    bots: [{ id: 'b1', name: 'One', apiKey: 'SECRET_BOT_KEY_1' }, { id: 'b2', name: 'Two' }]
+  }));
+  await fs.writeFile(path.join(home, 'vault.json'), JSON.stringify({ name: 'HomeVault', bots: 3 }));
+  const result = await scanLocalDiscovery({
+    roots: [root],
+    metadataSources: [{ path: metadata, label: '当前资料库' }],
+    agentHomes: [{ path: home, runtime: 'codex' }]
+  });
+  assert.equal(result.discoveredRows, result.coverage.directoriesVisited);
+  assert.ok(result.discoveredRows >= 3);
+  assert.equal(result.rosterSnapshotCount, 5);
+  assert.deepEqual(result.botVaults.map(v => ({ name: v.name, count: v.count })).sort((a, b) => a.name.localeCompare(b.name)), [
+    { name: 'HomeVault', count: 3 },
+    { name: '当前资料库', count: 2 }
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET_BOT_KEY_1/);
+});
+
+test('collectLocalAgentActivity supports configurable budgets while preserving default 5-session fast path', async t => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { collectLocalAgentActivity } = require('../src/discovery-priority');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-prio-budget-'));
+  const realRoot = await fs.realpath(root);
+  t.after(() => fs.rm(realRoot, { recursive: true, force: true }));
+  const codexHome = path.join(realRoot, 'codex-home');
+  const projDir = path.join(realRoot, 'my-proj');
+  await fs.mkdir(codexHome, { recursive: true });
+  await fs.mkdir(projDir, { recursive: true });
+  const db = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, title TEXT, tokens_used INTEGER, has_user_event INTEGER, updated_at_ms INTEGER, archived INTEGER)');
+  const insert = db.prepare('INSERT INTO threads (id, cwd, title, tokens_used, has_user_event, updated_at_ms, archived) VALUES (?, ?, ?, ?, ?, ?, 0)');
+  for (let i = 1; i <= 8; i++) {
+    insert.run(`thr_${i}`, projDir, `Session ${i}`, 100 * i, 1, 1700000000000 + i * 1000);
+  }
+  db.close();
+
+  const fastBuckets = collectLocalAgentActivity({ agentHomes: [{ path: codexHome, runtime: 'codex' }] });
+  const fastBucket = fastBuckets.get(projDir);
+  assert.equal(fastBucket.sessionCount, 8);
+  assert.equal(fastBucket.recentSessions.length, 5);
+
+  const fullBuckets = collectLocalAgentActivity({
+    agentHomes: [{ path: codexHome, runtime: 'codex' }],
+    timeBudgetMs: 10000,
+    maxBytes: 32 * 1024 * 1024,
+    maxFiles: 1000,
+    maxSessionsPerRoot: 10
+  });
+  const fullBucket = fullBuckets.get(projDir);
+  assert.equal(fullBucket.sessionCount, 8);
+  assert.equal(fullBucket.recentSessions.length, 8);
+});
+
+test('reportPreview preserves scanId, templateData, reportData, originalReport, and referenceBinding', () => {
+  const { reportPreview } = require('../src/discovery-web-overview');
+  const preview = reportPreview({
+    scanId: 'scan_abc123',
+    templateData: { rows: [] },
+    reportData: { audit: {} },
+    originalReport: '/tmp/ref.html',
+    referenceBinding: { deviceId: 'dev-1' },
+    projects: []
+  }, { staticSnapshot: true });
+  assert.equal(preview.scanId, 'scan_abc123');
+  assert.deepEqual(preview.templateData, { rows: [] });
+  assert.deepEqual(preview.reportData, { audit: {} });
+  assert.equal(preview.originalReport, '/tmp/ref.html');
+  assert.deepEqual(preview.referenceBinding, { deviceId: 'dev-1' });
 });

@@ -303,7 +303,13 @@ function previewDiscoveryProjects({ workspace, scope, inventory, scanId, analysi
     }),
     bots: botOptions,
     discoveredBots: discoveredOptions,
-    agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
+    agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities, profileCount, packageProfileCount, botCount, evidence }) => ({
+      id, runtime, historyCapabilities,
+      ...(Number.isSafeInteger(profileCount) ? { profileCount } : {}),
+      ...(Number.isSafeInteger(packageProfileCount) ? { packageProfileCount } : {}),
+      ...(Number.isSafeInteger(botCount) ? { botCount } : {}),
+      ...(Array.isArray(evidence) && evidence.length ? { evidence: evidence.slice(0, 8) } : {})
+    })),
     relations: parentRelations(rows),
   };
 }
