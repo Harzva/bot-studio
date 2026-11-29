@@ -63,7 +63,7 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
 // Exact submitted prompt parts are captured by the assembler. A source ref and
 // digest describe EACH item, rather than re-labelling an entire current prompt
 // as historical context. The reader must re-authorize every source before text.
-function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null, livingBrief = null }) {
+function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null, livingBrief = null, delegationSummary = null }) {
   const scopedPersona = spaceId !== 'personal' && !bot.unifiedRoleStyleApplied ? [bot.persona, bot.role ? '本空间角色说明：' + bot.role : '', bot.style ? '本空间表达风格：' + bot.style : ''].filter(Boolean).join('\n') : bot.persona;
   const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null },
     { ...(contextOptions || {}), returnEvidence: true });
@@ -99,6 +99,12 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
     items.push({ kind: 'delegation-result', sourceRef: ref('unified-message', result.threadId, result.messageId), spaceId,
       revision: sha(text), digest: sha(text), text, truncated: message.text.length > 16000, phase: 'planned',
       evidence: 'completed-run-result-reference', returnMessageId: message.id, runId: result.runId, taskId: result.taskId });
+  }
+  if (delegationSummary) {
+    assembled.messages.push({ role: 'system', content: delegationSummary });
+    items.push({ kind: 'task-delegation', sourceRef: task ? ref('work-task', spaceId, task.id) : ref('unified-thread', spaceId, thread.id),
+      spaceId, revision: task?.revision || thread.revision, digest: sha(delegationSummary), text: delegationSummary,
+      truncated: false, phase: 'planned', evidence: 'scoped-host-context' });
   }
   if (task) {
     const text = ['工作目标：' + task.goal, '验收标准：' + String(task.acceptanceCriteria || '用户确认交付结果')].join('\n');

@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspacePauseIndex: (input) => ipcRenderer.invoke('unified-workspace:pause-index', input),
   unifiedWorkspaceStop: (input) => ipcRenderer.invoke('unified-workspace:stop', input),
   unifiedWorkspaceCommand: input => ipcRenderer.invoke('unified-workspace:command', input),
+  unifiedWorkspaceDelegation: input => ipcRenderer.invoke('unified-workspace:delegation', input),
   unifiedWorkspaceDetail: input => ipcRenderer.invoke('unified-workspace:detail', input),
   projectTaskRecovery: input => ipcRenderer.invoke('unified-workspace:project-task-recovery', input),
   recoverProjectTask: input => ipcRenderer.invoke('unified-workspace:recover-project-task', input),

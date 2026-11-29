@@ -133,7 +133,9 @@ function assertCanDelegate({ chain = [], targetNode, maxDepth = MAX_DELEGATION_D
       { depth: normalizedChain.length, maxDepth, target, chain: normalizedChain }
     );
   }
-  const exactReentry = normalizedChain.find(entry => entry.kind === target.kind && entry.id === target.id);
+  const exactReentry = normalizedChain.find(entry =>
+    (entry.kind === target.kind && entry.id === target.id) ||
+    (target.kind === 'bot' && entry.botId === target.id));
   if (exactReentry) {
     throw guardError(
       'DELEGATION_CYCLE_FORBIDDEN',

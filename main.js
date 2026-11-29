@@ -6810,6 +6810,7 @@ async function getUnifiedWorkspaceService() {
         : {}),
       codexSubagents: { list: threadId => cliBridgeHost().subagentChildren(threadId),
         activeStudio: threadIds => cliBridge?.activeStudioSubagents(threadIds) || [],
+        lineage: threadIds => cliBridgeHost().subagentLineage(threadIds),
         task: (threadId, taskId) => cliBridgeHost().subagentChild(threadId, taskId),
         cancel: taskId => cliBridgeHost().cancel(taskId, { kind: 'owner' }) },
       botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,
@@ -14338,11 +14339,15 @@ function registerIpc() {
     });
   }
   handle('cli-bridge:settings-directory', (_event, input) => {
-    if (!cliBridge?.server?.listening) return { running: false, bots: [] };
+    const bridgeFile = app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'bin', 'openbot-mcp')
+      : path.join(__dirname, 'bin', 'openbot-mcp');
+    const mcpCommand = process.platform === 'darwin' && fs.existsSync(bridgeFile) ? bridgeFile : null;
+    if (!cliBridge?.server?.listening) return { running: false, bots: [], mcpCommand };
     const bots = cliBridge.bots()
       .filter(bot => input?.all === true || bot.id === input?.botId)
       .map(({ id, name, textAvailable, workspaceAvailable }) => ({ id, name, textAvailable, workspaceAvailable }));
-    return { running: true, bots };
+    return { running: true, bots, mcpCommand };
   });
   for (const operation of ['status', 'configure', 'publish', 'setAgentPolicy', 'grant', 'revoke', 'remove', 'start', 'stop', 'setAutoStart', 'setWebPolicy']) {
     handle('bot-service:' + operation, async (_event, input) => {
@@ -16150,6 +16155,7 @@ function registerIpc() {
     assertExecutionOpen();
     return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
   }));
+  handle('unified-workspace:delegation', (_event, input) => unifiedReply(input, service => service.readTaskDelegation(input)));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:project-task-recovery', (_event, input) => unifiedReply(input, service => {
     const { ref } = input;

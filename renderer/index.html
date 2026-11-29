@@ -1636,10 +1636,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <p class="apps-intro" data-apps-group="apps" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect external AG-UI agents and multi-accounts, and integrate productivity &amp; developer apps.">双向连接：向外提供 BOT API / MCP，接入外部 AG-UI 智能体与多账号授权，并连接第三方办公与开发应用。</p>
       <p class="apps-intro" data-apps-group="plugins" hidden data-i18n-zh="扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。" data-i18n-en="Extend desktop and agent capabilities: manage desktop plugins, DSH Plugin Market, terminal and Office components, theme &amp; pet workshop, and algorithm &amp; classifier suites.">扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。</p>
       <p class="apps-intro" data-apps-group="channels" hidden data-i18n-zh="连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。" data-i18n-en="Connect phones, physical hardware, NAS hosts, and messaging channels to assign tasks and receive results anywhere.">连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。</p>
-      <section id="bot-as-settings" data-apps-group="apps" aria-labelledby="bot-as-title" data-setting="Bot as Anything" data-setting-control="bot-as-subagent-row" data-setting-keywords="Bot as Anything 子智能体 派单 Subagent API 发布 MCP 地址 工具授权 Tool permissions">
+      <section id="bot-as-settings" data-apps-group="apps" aria-labelledby="bot-as-title" data-setting="Bot as Anything" data-setting-control="bot-as-subagent-row" data-setting-keywords="Bot as Anything As For 子智能体 Subagent Codex Gemini Chat API Chatbox Cherry Studio 飞书 微信客服 ClawBot Agent API 好友订阅 工单 MCP Apps 工具直调">
         <header class="bot-as-heading"><h3 id="bot-as-title">Bot as Anything</h3><button type="button" id="bot-as-refresh" class="btn" data-i18n-zh="刷新状态" data-i18n-en="Refresh status">刷新状态</button></header>
         <details class="bot-as-item" id="bot-as-subagent" name="bot-as-mode">
-          <summary id="bot-as-subagent-row"><span class="bot-as-label"><strong data-i18n-zh="子智能体委派" data-i18n-en="Subagent delegation">子智能体委派</strong><small data-i18n-zh="查看当前 Bot 能否接收委派。" data-i18n-en="Check whether the current Bot accepts delegated tasks.">查看当前 Bot 能否接收委派。</small></span><span class="bot-as-state" id="bot-as-subagent-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <summary id="bot-as-subagent-row"><span class="bot-as-label"><strong data-i18n-zh="Subagent · 子智能体委派" data-i18n-en="Subagent delegation">Subagent · 子智能体委派</strong><small data-i18n-zh="Codex、Gemini CLI" data-i18n-en="Codex, Gemini CLI">Codex、Gemini CLI</small></span><span class="bot-as-state" id="bot-as-subagent-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
           <div class="bot-as-detail">
             <input id="bot-as-filter" type="search" hidden placeholder="搜索 Bot" aria-label="搜索 Bot" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Find a Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Find a Bot">
             <div class="bot-as-content" id="bot-as-subagent-content"></div>
@@ -1647,19 +1647,23 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </div>
         </details>
         <details class="bot-as-item" id="bot-as-api" name="bot-as-mode">
-          <summary id="bot-as-api-row"><span class="bot-as-label"><strong data-i18n-zh="API 发布" data-i18n-en="API publishing">API 发布</strong><small data-i18n-zh="向业务应用提供指定 Bot 的服务。" data-i18n-en="Expose a selected Bot to an application.">向业务应用提供指定 Bot 的服务。</small></span><span class="bot-as-state" id="bot-as-api-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <summary id="bot-as-api-row"><span class="bot-as-label"><strong data-i18n-zh="Chat API · 聊天与消息" data-i18n-en="Chat API · Chat &amp; messaging">Chat API · 聊天与消息</strong><small data-i18n-zh="Chatbox、Cherry Studio、飞书、微信" data-i18n-en="Chatbox, Cherry Studio, Feishu, WeChat">Chatbox、Cherry Studio、飞书、微信</small></span><span class="bot-as-state" id="bot-as-api-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
           <div class="bot-as-detail">
             <div class="bot-as-content" id="bot-as-api-content"></div>
           </div>
         </details>
+        <details class="bot-as-item" id="bot-as-agent-api" name="bot-as-mode">
+          <summary id="bot-as-agent-api-row"><span class="bot-as-label"><strong data-i18n-zh="Agent API · 任务与分享" data-i18n-en="Agent API · Tasks and sharing">Agent API · 任务与分享</strong><small data-i18n-zh="好友调用、朋友订阅、工单与自动化" data-i18n-en="Friend access, subscriptions, tickets and automation">好友调用、朋友订阅、工单与自动化</small></span><span class="bot-as-state" id="bot-as-agent-api-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <div class="bot-as-detail"></div>
+        </details>
         <details class="bot-as-item" id="bot-as-mcp" name="bot-as-mode">
-          <summary id="bot-as-mcp-row"><span class="bot-as-label"><strong data-i18n-zh="MCP 接入" data-i18n-en="MCP connections">MCP 接入</strong><small data-i18n-zh="将单个 Bot 的发布地址接入 MCP 客户端。" data-i18n-en="Connect a published Bot to an MCP client.">将单个 Bot 的发布地址接入 MCP 客户端。</small></span><span class="bot-as-state" id="bot-as-mcp-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <summary id="bot-as-mcp-row"><span class="bot-as-label"><strong data-i18n-zh="MCP · 客户端接入" data-i18n-en="MCP connections">MCP · 客户端接入</strong><small data-i18n-zh="MCP Apps 宿主、远程 MCP 客户端" data-i18n-en="MCP Apps hosts, remote MCP clients">MCP Apps 宿主、远程 MCP 客户端</small></span><span class="bot-as-state" id="bot-as-mcp-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
           <div class="bot-as-detail">
             <div class="bot-as-content" id="bot-as-mcp-content"></div>
           </div>
         </details>
         <details class="bot-as-item" id="bot-as-tool" name="bot-as-mode">
-          <summary id="bot-as-tool-row"><span class="bot-as-label"><strong data-i18n-zh="工具授权" data-i18n-en="Tool permissions">工具授权</strong><small data-i18n-zh="按 Bot 管理允许直接调用的工具。" data-i18n-en="Manage which tools callers can invoke directly.">按 Bot 管理允许直接调用的工具。</small></span><span class="bot-as-state" id="bot-as-tool-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <summary id="bot-as-tool-row"><span class="bot-as-label"><strong data-i18n-zh="Tool · 工具直调" data-i18n-en="Tool · Direct calls">Tool · 工具直调</strong><small data-i18n-zh="资料检索、网页阅读" data-i18n-en="Web research, web reading">资料检索、网页阅读</small></span><span class="bot-as-state" id="bot-as-tool-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
           <div class="bot-as-detail">
             <div class="bot-as-content" id="bot-as-tool-content"></div>
           </div>
@@ -2861,6 +2865,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-mobile-web.js"></script>
 <script src="openbot-native-voice.js"></script>
 <script src="openbot-hardware.js"></script>
+<script src="bot-as-scenarios.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
 <script src="../src/bot-role-labels.js"></script>
@@ -2937,6 +2942,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-sidebar-sort.js"></script>
 <script src="openbot-preference-save-queue.js"></script>
 <script src="openbot-session-execution-view.js"></script>
+<script src="openbot-task-delegation.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-dsh-capabilities.js"></script>
 <script src="openbot-dsh-hub.js"></script>
@@ -7665,6 +7671,12 @@ function refreshChatHandoffs(){
 function renderChat(){
   var b = activeBot();
   if (!b) return;
+  var focusedApproval = document.activeElement?.matches('#messages .tool-approval-card.pending')
+    ? document.activeElement.dataset : null;
+  function restoreApprovalFocus(){
+    if (focusedApproval && document.activeElement === document.body)
+      focusWorkspaceApprovalCard(focusedApproval.approvalId, focusedApproval.approvalBot);
+  }
   if (typeof slashSkillsController !== 'undefined' && slashSkillsController) slashSkillsController.refreshSkills(false);
   var box = $('#messages');
   window.OpenBotChatLayout.beforeChatRender(b);
@@ -7707,6 +7719,7 @@ function renderChat(){
     refreshChatHandoffs();
     if (captureHistoryUi) captureHistoryUi.render(b);
     window.OpenBotChatLayout.afterChatRender(b);
+    restoreApprovalFocus();
     return;
   }
   if (pruneResolvedBotErrors(b)) save();
@@ -7862,6 +7875,7 @@ function renderChat(){
   refreshChatHandoffs();
   window.OpenBotChatLayout.afterChatRender(b);
   scrollChat();
+  restoreApprovalFocus();
 }
 
 function appendMsg(role, text){
@@ -16342,20 +16356,25 @@ function unifiedWorkspaceScope(){
   if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
   return {spaceId:id,scopeRevision:unifiedScopeRevision};
 }
-function openWorkspaceAttentionApproval(approvalId, runId){
+function openWorkspaceAttentionApproval(approvalId, runId, task){
   if (state.botMode === 'space') return false;
   var bot = activeBot();
   if (!bot) return false;
   var matches = [];
+  var aggregate = state.orgMinimal === true && state.primaryBotId === bot.id;
+  var visible = botScopeProjection().visibleBotIds || [];
   state.bots.forEach(function(owner){
-    if (owner.id !== bot.id && !(state.orgMinimal === true && state.primaryBotId === bot.id)) return;
+    if (task && owner.id !== task.botId) return;
+    if (owner.id !== bot.id && !aggregate && !(task && visible.includes(owner.id))) return;
     (toolApprovalsByBot[owner.id] || []).forEach(function(req){
-      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending') {
+      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending' &&
+          (!task || !req.taskId || req.taskId === task.taskId)) {
         matches.push(owner.id);
       }
     });
   });
   if (matches.length !== 1) return false;
+  if (matches[0] !== bot.id && !aggregate && !selectVisibleBot(matches[0])) return false;
   leaveSidebarChat();
   if (projectCollaborationOpen) setProjectCollaborationOpen(false);
   if (document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
@@ -16363,8 +16382,11 @@ function openWorkspaceAttentionApproval(approvalId, runId){
     state.view = 'chat';
     renderAll();
   } else renderChat();
+  return focusWorkspaceApprovalCard(approvalId, matches[0]);
+}
+function focusWorkspaceApprovalCard(approvalId, botId){
   var card = Array.from(document.querySelectorAll('#messages .tool-approval-card.pending')).find(function(node){
-    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === matches[0];
+    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === botId && node.getClientRects().length;
   });
   if (!card) return false;
   card.tabIndex = -1;

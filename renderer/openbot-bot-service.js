@@ -1035,6 +1035,89 @@
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'center' });
   }
+  function bridgeConfig(client) {
+    var command = dispatchDirectory?.mcpCommand;
+    if (!command) return '';
+    return client === 'codex' ? '[mcp_servers.openbot]\ncommand = ' + JSON.stringify(command)
+      : JSON.stringify({ mcpServers: { openbot: { command: command } } }, null, 2);
+  }
+
+  function scenarioAction(item, detail) {
+    var action = item.action;
+    if (!action) return;
+    if (['codex', 'gemini', 'bridge'].includes(action)) {
+      var snippet = action === 'bridge' ? dispatchDirectory?.mcpCommand : bridgeConfig(action);
+      if (!snippet) return;
+      var disclosure = element('details', 'bot-as-config');
+      disclosure.appendChild(element('summary', '', tr('查看本机接入配置', 'View local configuration')));
+      disclosure.appendChild(element('pre', '', snippet));
+      var feedback = element('span', 'bot-as-feedback');
+      feedback.setAttribute('role', 'status');
+      disclosure.appendChild(listAction(tr('复制配置','Copy configuration'), function () {
+        copyText(snippet, tr('已复制','Copied'), feedback);
+      }));
+      disclosure.appendChild(feedback);
+      detail.appendChild(disclosure);
+      return;
+    }
+    var labels = {
+      chat: tr('打开聊天 API 设置', 'Open Chat API settings'),
+      feishu: tr('设置飞书连接', 'Configure Feishu'),
+      weixin: tr('设置微信 ClawBot', 'Configure WeChat ClawBot'),
+      grants: item.id === 'subscription' ? tr('管理限时访问', 'Manage timed access') : tr('管理调用凭据', 'Manage caller access'),
+      service: tr('打开发布设置', 'Open publication settings'),
+      tools: tr('配置工具权限', 'Configure tool permissions')
+    };
+    detail.appendChild(listAction(labels[action], function () {
+      if (action === 'feishu' || action === 'weixin') {
+        byId('set-tab-channels').click();
+        revealSetting(byId(action === 'feishu' ? 'feishu-interconnect-section' : 'weixin-clawbot-panel'));
+        return;
+      }
+      var article = Array.from(publicationsHost.children).find(function (node) {
+        return snapshot?.publications?.some(function (p) { return p.id === node.dataset.publicationId && p.botId === root.activeBot?.()?.id; });
+      });
+      var target = action === 'chat' ? openAIChatEnabledInput : null;
+      if (article && action === 'grants') target = article.querySelector('.bot-service-grant-form [name="name"]');
+      if (article && action === 'tools') target = article.querySelector(item.id === 'read' ? '[name="directRead"]' : '[name="directSearch"]');
+      revealSetting(target && !target.disabled ? target : serviceSection);
+    }));
+  }
+
+  function renderScenario(mode, select, detail) {
+    var item = mode.scenarios.find(function (entry) { return entry.id === select.value; });
+    detail.replaceChildren();
+    if (!item) return;
+    detail.appendChild(element('span', 'bot-as-availability', tr(item.status, item.english.status)));
+    detail.appendChild(element('p', '', tr(item.instruction, item.english.instruction)));
+    scenarioAction(item, detail);
+    var interaction = element('details', 'bot-as-config bot-as-interaction');
+    interaction.appendChild(element('summary', '', tr('宿主中的交互', 'Interaction in the host')));
+    interaction.appendChild(element('p', '', tr(mode.interaction, mode.interactionEn)));
+    detail.appendChild(interaction);
+  }
+
+  function mountScenarios() {
+    root.BotAsScenarios.forEach(function (mode) {
+      var body = byId('bot-as-' + mode.id).querySelector('.bot-as-detail');
+      var section = element('div', 'bot-as-for');
+      var label = element('label', '', tr('适用对象', 'For'));
+      var select = element('select');
+      select.id = 'bot-as-for-' + mode.id;
+      label.htmlFor = select.id;
+      mode.scenarios.forEach(function (item) {
+        var option = element('option', '', tr(item.name, item.english.name));
+        option.value = item.id;
+        select.appendChild(option);
+      });
+      var detail = element('div', 'bot-as-scenario-detail');
+      section.append(label, select, detail);
+      body.prepend(section);
+      select.addEventListener('change', function () { renderScenario(mode, select, detail); });
+      renderScenario(mode, select, detail);
+    });
+  }
+
   function listLine(container, title, detail) {
     var line = element('div', 'bot-as-line');
     line.appendChild(element('strong', '', title));
@@ -1076,7 +1159,14 @@
       if (result && typeof result.running === 'boolean' && Array.isArray(result.bots)) next = result;
     } catch (_) { /* An unavailable directory is distinct from an empty one. */ }
     if (revision !== directoryRevision) return;
+    var previousCommand = dispatchDirectory?.mcpCommand;
     dispatchDirectory = next;
+    if (previousCommand !== next?.mcpCommand) {
+      root.BotAsScenarios.filter(function (mode) { return mode.id === 'subagent' || mode.id === 'mcp'; }).forEach(function (mode) {
+        var select = byId('bot-as-for-' + mode.id);
+        if (select) renderScenario(mode, select, select.nextElementSibling);
+      });
+    }
     renderDirectory();
   }
   function renderCallingModes(data) {
@@ -1085,6 +1175,8 @@
     var endpoints = publications.filter(function (p) { return p.mcpUrl; });
     var eligible = publications.filter(function (p) { return p.shareMode !== 'constrained'; });
     var toolCount = eligible.filter(function (p) { return directToolScopes(p).length > 0; }).length;
+    byId('bot-as-agent-api-state').textContent = !data || data.error ? tr('状态未确认','Status unknown')
+      : tr('{count} 个发布','{count} published',{count:publications.length});
     ['api','mcp','tool'].forEach(function (mode) {
       var state = byId('bot-as-' + mode + '-state');
       var body = byId('bot-as-' + mode + '-content');
@@ -1660,6 +1752,7 @@
     tokenInput = byId('bot-service-token-value');
     tokenStatus = byId('bot-service-token-status');
 
+    mountScenarios();
     byId('bot-service-refresh').addEventListener('click', refreshStatus);
     var modeRefresh = byId('bot-as-refresh'), modeFilter = byId('bot-as-filter');
     if (modeRefresh) modeRefresh.addEventListener('click', refreshStatus);
