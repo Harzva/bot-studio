@@ -483,6 +483,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   feishuConnect: (input) => ipcRenderer.invoke('feishu:connect', input),
   feishuDisconnect: (input) => ipcRenderer.invoke('feishu:disconnect', input),
   feishuRemove: (input) => ipcRenderer.invoke('feishu:remove', input),
+  botDispatchDirectory: () => ipcRenderer.invoke('cli-bridge:settings-directory'),
   botServiceStatus: () => ipcRenderer.invoke('bot-service:status'),
   botServiceConfigure: (input) => ipcRenderer.invoke('bot-service:configure', input),
   botServicePublish: (input) => ipcRenderer.invoke('bot-service:publish', input),

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-  <title>Bot as Anything · Bot Studio 能力报告</title>
+  <title>Bot as Anything · Bot Studio</title>
   <style>
 :root {
   color-scheme: light;
@@ -134,12 +134,12 @@ code { font: .88em/1.6 "IBM Plex Mono", ui-monospace, monospace; color: #305447;
 </head>
 <body>
 <header class="mast wrap">
-  <a class="brand" href="#top"><span class="mark" aria-hidden="true">✳</span> Bot Studio</a>
-  <nav aria-label="报告导航"><a href="#routes">调用路径</a><a href="#records">核验记录</a><a href="#proof-plan">系列规划</a></nav>
+  <a class="brand" href="../"><span class="mark" aria-hidden="true">✳</span> Bot Studio</a>
+  <nav aria-label="产品导航"><a href="#routes">调用方式</a><a href="../">返回产品首页</a></nav>
 </header>
 <main id="top" class="wrap">
   <header class="intro">
-    <div><p class="edition">产品能力报告 <span>/</span> <time datetime="2026-11-29">2026.11.29</time></p>
+    <div>
     <h1 lang="en">Bot as <em>Anything.</em></h1></div>
     <div class="thesis"><h2>智能体之间的中转站</h2><p>主智能体可以把一项工作交给专业 Bot，业务应用也可以直接调用它。Bot Studio 负责找到获准的目标，让调用方拿回结果。</p></div>
   </header>
@@ -157,114 +157,38 @@ code { font: .88em/1.6 "IBM Plex Mono", ui-monospace, monospace; color: #305447;
       <div class="brief"><p class="route-name">Bot as Subagent</p><h3 id="sub-title">让主智能体把研究交给专业 Bot</h3>
       <p>主智能体按名称、职责或已启用技能筛选可派单的 Bot，选定目标后交办文字任务。研究 Bot 完成后，主智能体可以取回结果，继续原来的工作。</p>
       <p class="condition"><strong>调用条件</strong> 本机派单桥在线，目标支持文字派单。仅支持工程执行的 Bot 需走显式绑定工程的入口。</p>
-      <a href="#proof-subagent">查看真实委派回执</a></div>
+      </div>
       <div class="diagram-slot"></div>
-      <details class="recipe"><summary>查看派单步骤与原任务编号</summary>
-        <ol><li>用 <code>openbot_bots</code> 传入 <code>onlyDispatchable: true</code>，按职责选择 Bot。</li><li>先保存一个 UUID v4，再把它作为 <code>requestId</code> 连同 Bot 和文字传给 <code>openbot_dispatch</code>。</li><li>用 <code>openbot_task</code> 查询原请求 ID 或任务 ID。等待超时后继续查原编号。</li></ol>
-        <p>11 月 19 日真实回执 <code>clitask_080149c3-a0d3-45f9-ab6e-082b25b5c1ea</code> 从 running 变为 completed，另起 CLI 进程仍读回 <code>BOT_STUDIO_MCP_OK</code>。</p>
-      </details>
+      
     </article>
     <article id="api" class="route" data-caller="业务应用" data-caller-note="后端服务或自动化流程" data-target="已发布的 Bot" data-target-note="发布 ID 固定调用对象" data-via="HTTP + 调用方凭据" data-return="按 request.id 查询原回执" aria-labelledby="api-title">
       <div class="brief"><p class="route-name">Bot as API</p><h3 id="api-title">把指定 Bot 接进业务系统</h3>
       <p>例如让业务后端把客户的问题交给售后 Bot。应用通过 HTTP 提交、查询或取消任务。启用 Chat Completions 兼容接口后，也可以从兼容客户端发起文字对话。</p>
       <p class="condition"><strong>调用条件</strong> 在「设置 → 应用连接 → 对外提供 BOT 服务」发布合资格的 Bot，为调用方授权并启动服务。约束共享版 Codex 使用隔离工作区和独立计费配置。</p>
-      <a href="#proof-api">查看 API 调研与发布边界</a></div>
+      </div>
       <div class="diagram-slot"></div>
-      <details class="recipe"><summary>查看 HTTP 入口与调用范围</summary>
-        <ul><li>提交文字任务 <code>POST /v1/bots/&lt;publication&gt;/requests</code>，附调用方 Bearer 凭据及 <code>requestId</code>、<code>conversationId</code>、<code>text</code>。</li><li>查询原任务 <code>GET /v1/bots/&lt;publication&gt;/requests/&lt;id&gt;</code>。同一次重试保留原请求 ID、会话与内容。</li><li>兼容入口为 <code>POST /v1/chat/completions</code>，可用发布 ID 作为 <code>model</code>。外部会话与桌面私聊隔离。</li></ul>
-      </details>
+      
     </article>
     <article id="mcp" class="route" data-caller="MCP 客户端" data-caller-note="获得发布凭据的外部 Agent" data-target="已发布的 Bot" data-target-note="仅此发布和获准的操作" data-via="Streamable HTTP MCP" data-return="与发布 API 共用任务回执" aria-labelledby="mcp-title">
       <div class="brief"><p class="route-name">Bot as MCP</p><h3 id="mcp-title">让另一个 Agent 把 Bot 当工具使用</h3>
       <p>发布者把审稿 Bot 的 MCP 地址交给协作者。对方的 Agent 通过工具提交稿件、读取审稿结果。同一调用方可以通过发布 API 查到同一份回执。</p>
       <p class="condition"><strong>调用条件</strong> 客户端支持 Streamable HTTP 和 Bearer 请求头，能连到发布地址。每份凭据限定 Bot 和操作，默认地址仅在本机可达。</p>
-      <a href="#proof-checks">查看 HTTP / MCP 同回执测试</a></div>
+      </div>
       <div class="diagram-slot"></div>
-      <details class="recipe"><summary>查看 MCP 地址、工具与本机入口的区别</summary>
-        <ul><li>发布地址为 <code>/mcp/&lt;publication&gt;</code>，在客户端配置该发布的独立调用凭据。</li><li><code>openbot_submit</code> 提交任务，<code>openbot_result</code> 用返回的请求句柄取结果；状态与取消操作同样按权限开放。</li><li>本机 owner 使用 stdio MCP 的 <code>openbot_dispatch</code> 来选择可派 Bot。发布型 MCP 只寻址该发布；本机派单和发布任务各自保存回执。</li></ul>
-      </details>
+      
     </article>
     <article id="tool" class="route" data-caller="应用或 Agent" data-caller-note="只需要网页搜索或读取" data-target="网页工具" data-target-note="web_search / web_read" data-via="按工具独立授权" data-return="直接返回结构化工具结果" aria-labelledby="tool-title">
       <div class="brief"><p class="route-name">Bot as Tool</p><h3 id="tool-title">只调用研究 Bot 开放的那项功能</h3>
       <p>需要判断和综合时，可把题目交给研究 Bot。已经知道要读哪个网页时，也可以直接调用 <code>web_read</code>，得到结构化结果，省去一轮模型对话。</p>
       <p class="condition"><strong>调用条件</strong> 发布者为该发布配置网页工具后端，并明确开放相应工具。工具直调凭据只允许列出的操作。</p>
-      <a href="#proof-tools">查看真实搜索、读取与撤权记录</a></div>
+      </div>
       <div class="diagram-slot"></div>
-      <details class="recipe"><summary>查看可直调的工具与调用方式</summary>
-        <p>HTTP 使用 <code>POST /v1/bots/&lt;publication&gt;/tools/web_search</code> 或 <code>…/tools/web_read</code>；MCP 在同一发布地址暴露获准的工具。历史实测中 REST 搜索与 MCP 读取均返回结果，撤权后原凭据收到 HTTP 401。</p>
-      </details>
+      
     </article>
   </section>
 
-  <section id="records" aria-labelledby="records-title">
-    <div class="section-head"><h2 id="records-title">这些路径走到了哪一步？</h2><span>截至 2026.11.29</span></div>
-    <dl class="ledger">
-      <div><dt><b class="dot real"></b>真实委派</dt><dd>11 月 19 日，本机 Codex 调用公开网页研究 Bot，另一 CLI 进程按同一任务编号读回正确结果。<a href="#proof-subagent">原始回执</a></dd></div>
-      <div><dt><b class="dot tested"></b>1.0.35 复验</dt><dd>1.0.35 对应源码的 6 项隔离测试通过，覆盖目录筛选、异步派单、原 ID 查询、API / MCP 回执互读、网页工具权限和约束 Codex 的 OpenAI 兼容调用。<a href="#proof-checks">6 项测试输出</a></dd></div>
-      <div><dt><b class="dot pending"></b>核验当日连接状态</dt><dd>11 月 29 日，核验会话查询 Bot 目录时未连上桌面 CLI 桥，当日可派名单和新任务终态待核。可在正式桌面实例完成启动后重查目录；已有独立发布的调用方也可核对自己的服务地址和授权。<a href="#proof-version">正式安装记录</a></dd></div>
-      <div><dt><b class="dot planned"></b>系列规划</dt><dd>跨账号 A2A 互通仍待两端验收；子任务显式归入 Vault、随授权设备同步也有独立待办。<a href="#proof-plan">协议规划</a> <a href="#proof-plan">Vault 待办</a></dd></div>
-    </dl>
-  </section>
-<section aria-label="核验资料"><h2>核验资料</h2>
-<details class="proof" id="proof-subagent"><summary>本机委派 · 2026.11.19</summary><p>connect-local-agents-to-studio-bots / Live smoke。任务 clitask_080149c3-a0d3-45f9-ab6e-082b25b5c1ea 经 wait-timeout、running 到 completed，独立 CLI 进程读回 BOT_STUDIO_MCP_OK。</p></details>
-<details class="proof" id="proof-api"><summary>发布范围 · 2026.11.14 至 11.22</summary><p>《Bot Studio 的 Bot as API》核对了固定发布、按调用方隔离和共用回执。11 月 22 日正式发布记录新增每授权日配额、OpenAI Chat 兼容和约束共享版 Codex。普通原生工程 Bot 继续使用工程入口。</p></details>
-<details class="proof" id="proof-tools"><summary>研究 Bot · 网页工具验收</summary><p>authorize-published-bot-web-tools / acceptance。隔离研究 Bot 的网页读取和搜索返回 RFC Editor、IETF 来源；REST 搜索和 MCP 读取单独运行，无模型调用；撤权后使用原凭据返回 401。</p></details>
-<details class="proof" id="proof-version"><summary>本机正式安装记录 · 2026.11.29</summary><p>核验时正式版为 1.0.35，源码 c068c195，ASAR 46df2d963b7ee2ebd2a08a6b695e598934aceff1042ed036acff3dfa9701d9fa。本页记录该次核验，当前服务状态可在应用连接中查看。</p></details>
-<details class="proof" id="proof-plan"><summary>Bot as Anything · 系列规划</summary><p>11 月 7 日的 Bot as Anything 规格将跨账号 A2A 列为后续阶段；两端按授权发现、接单和取回原结果后再验收。本机委派任务表 2.2 另列子任务显式关联 Vault、索引与跨设备同步。</p></details>
-<details class="proof" id="proof-checks"><summary>1.0.35 · 六项本地测试原始输出</summary><pre>TAP version 13
-# (node:81177) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-# (Use `node --trace-warnings ...` to show where the warning was created)
-# Subtest: published research model chooses search/read; REST and MCP direct calls share the tool but not Bot authority
-ok 1 - published research model chooses search/read; REST and MCP direct calls share the tool but not Bot authority
-  ---
-  duration_ms: 1103.092625
-  type: &#x27;test&#x27;
-  ...
-# Subtest: native manager publishes a private capability once; live API/MCP share receipts and isolate callers/context
-ok 2 - native manager publishes a private capability once; live API/MCP share receipts and isolate callers/context
-  ---
-  duration_ms: 364.466375
-  type: &#x27;test&#x27;
-  ...
-# Subtest: openbot_task reads a result without re-dispatching; unknown stays honest
-ok 3 - openbot_task reads a result without re-dispatching; unknown stays honest
-  ---
-  duration_ms: 66.576042
-  type: &#x27;test&#x27;
-  ...
-# Subtest: openbot_dispatch async requestId forwards codexThreadId and returns immediate receipt without polling
-ok 4 - openbot_dispatch async requestId forwards codexThreadId and returns immediate receipt without polling
-  ---
-  duration_ms: 4.234125
-  type: &#x27;test&#x27;
-  ...
-# Subtest: openbot_bots supports optional bot, query, onlyDispatchable, limit, and compact filters while staying backward-compatible
-ok 5 - openbot_bots supports optional bot, query, onlyDispatchable, limit, and compact filters while staying backward-compatible
-  ---
-  duration_ms: 7.265417
-  type: &#x27;test&#x27;
-  ...
-# (node:81179) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-# (Use `node --trace-warnings ...` to show where the warning was created)
-# Subtest: BotServiceManager constrained Codex lifecycle: REST, OpenAI compat, concurrency, quota, revocation, billing &amp; autostart
-ok 6 - BotServiceManager constrained Codex lifecycle: REST, OpenAI compat, concurrency, quota, revocation, billing &amp; autostart
-  ---
-  duration_ms: 1075.671083
-  type: &#x27;test&#x27;
-  ...
-1..6
-# tests 6
-# suites 0
-# pass 6
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 1842.3045
-</pre></details>
-</section>
 </main>
-<footer class="foot wrap"><span>Bot Studio · 能力报告</span><a href="#proof-plan">查看系列规划</a></footer>
+<footer class="foot wrap"><span>Bot Studio</span><a href="../guide/quickstart.html">开始使用 ↗</a></footer>
 <template id="diagram">
   <figure class="map"><figcaption>调用路径</figcaption>
     <div class="stations">
@@ -311,7 +235,7 @@ for (const link of links) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const id = link.dataset.route;
-    // Route changes stay inside the sandboxed guide.
+    if (location.hash !== link.hash) history.pushState(null, "", link.hash);
     selectRoute(id);
   });
 }
@@ -319,12 +243,7 @@ window.addEventListener("hashchange", restoreSelection);
 window.addEventListener("popstate", restoreSelection);
 restoreSelection();
 
-document.addEventListener("click", event => {
-  const link = event.target.closest('a[href^="#proof-"]');
-  if (!link) return;
-  const proof = document.getElementById(link.hash.slice(1));
-  if (proof) proof.open = true;
-});
+
 </script>
 </body>
 </html>
