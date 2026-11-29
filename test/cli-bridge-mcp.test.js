@@ -241,7 +241,7 @@ test('dsh2agent strict schemas reject forbidden and malformed fields before brid
 
 test('openbot_bots lists bots with availability reasons', options, async t => {
   const { client } = await fixture(t);
-  const result = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  const result = await client.callTool({ name: 'openbot_bots', arguments: { all: true } });
   const { bots } = JSON.parse(result.content[0].text);
   assert.equal(bots.length, 2);
   assert.equal(bots.find(bot => bot.name === 'Lily').available, true);
@@ -370,7 +370,7 @@ test('createOpenBotMcpServer resolves client lazily on first call after construc
   });
   await bridge.start();
   t.after(() => bridge.close());
-  const listed = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  const listed = await client.callTool({ name: 'openbot_bots', arguments: { all: true } });
   assert.equal(listed.isError, undefined);
   assert.equal(JSON.parse(listed.content[0].text).bots[0].name, 'Lily');
 });
@@ -575,7 +575,7 @@ test('MCP Apps tools expose _meta.ui.resourceUri and resources/list + resources/
   }
 
   // Backward compatibility: plain-text JSON content[0].text + structuredContent both available
-  const botsRes = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  const botsRes = await client.callTool({ name: 'openbot_bots', arguments: { all: true } });
   assert.equal(botsRes.content[0].type, 'text');
   const parsedBots = JSON.parse(botsRes.content[0].text);
   assert.equal(parsedBots.bots.length, 2);
@@ -828,7 +828,7 @@ test('targeted UI polish: DSH PROFILE_NOT_FOUND maps to friendly Chinese copy an
   assert.ok(toastFontSizes.length > 0 && toastFontSizes.every(px => px >= 11));
 });
 
-test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and compact filters while staying backward-compatible', options, async t => {
+test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and compact filters with an explicitly expanded directory', options, async t => {
   const sampleBots = [
     {
       id: 'grok-gitopsbot',
@@ -936,13 +936,14 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
   });
   const client = await connect(t, server, 'mcp-bots-filters');
 
-  // 1. Unfiltered `{}` preserves exact legacy shape `{ bots }` + structuredContent
-  const legacyRes = await client.callTool({ name: 'openbot_bots', arguments: {} });
-  assert.equal(legacyRes.isError, undefined);
-  const legacyParsed = JSON.parse(legacyRes.content[0].text);
-  assert.deepEqual(Object.keys(legacyParsed), ['bots']);
-  assert.equal(legacyParsed.bots.length, 4);
-  assert.deepEqual(legacyRes.structuredContent, legacyParsed);
+  // No target in a text-only host must not dump the entire local directory.
+  const initial = await client.callTool({ name: 'openbot_bots', arguments: {} });
+  assert.deepEqual(initial.structuredContent.bots, []);
+  assert.equal(initial.structuredContent.total, 4);
+  assert.match(initial.structuredContent.message, /all: true/);
+  assert.deepEqual(initial.structuredContent, JSON.parse(initial.content[0].text));
+  const more = await client.callTool({ name: 'openbot_bots', arguments: { all: true } });
+  assert.equal(more.structuredContent.bots.length, 4);
 
   // 2. Exact case-insensitive match by name or id
   const byName = await client.callTool({ name: 'openbot_bots', arguments: { bot: ' gitopsbot ' } });
@@ -971,10 +972,10 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
 
   const byMiss = await client.callTool({ name: 'openbot_bots', arguments: { query: 'nonexistent-xyz' } });
   const byMissParsed = JSON.parse(byMiss.content[0].text);
-  assert.deepEqual(byMissParsed, { bots: [], total: 4, matched: 0, returned: 0 });
+  assert.deepEqual(byMissParsed, { bots: [], total: 4, matched: 0, returned: 0, lookup: { query: 'nonexistent-xyz' } });
 
   // 4. onlyDispatchable excludes workspace-only (`available: true, textAvailable: false`) and broken bots
-  const dispatchable = await client.callTool({ name: 'openbot_bots', arguments: { onlyDispatchable: true } });
+  const dispatchable = await client.callTool({ name: 'openbot_bots', arguments: { onlyDispatchable: true, all: true } });
   const dispatchableParsed = JSON.parse(dispatchable.content[0].text);
   assert.equal(dispatchableParsed.total, 4);
   assert.equal(dispatchableParsed.matched, 2);
@@ -1029,6 +1030,7 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
   const callsBeforeValidation = bridgeCalls;
   for (const badArgs of [
     { extra: 1 },
+    { all: 'yes' },
     { bot: '   ' },
     { query: '   ' },
     { limit: 0 },
@@ -1122,10 +1124,11 @@ test('bot-directory MCP App aligns isDispatchable with textAvailable and labels 
   }
 
   const fakeElements = Object.fromEntries(
-    ['bot-grid', 'summary-line', 'error-box', 'search-input', 'filter-dispatchable', 'btn-refresh']
+    ['bot-grid', 'summary-line', 'error-box', 'search-input', 'filter-dispatchable', 'btn-refresh', 'btn-more', 'directory-filters']
       .map(id => [id, makeNode()])
   );
-  const fakeParent = { postMessage() {} };
+  const sent = [];
+  const fakeParent = { postMessage(message) { sent.push(message); } };
   const sandbox = {
     window: null,
     document: {
@@ -1153,12 +1156,15 @@ test('bot-directory MCP App aligns isDispatchable with textAvailable and labels 
   vm.runInNewContext(scriptText, sandbox);
 
   assert.equal(listeners.length, 1);
+  assert.equal(fakeElements['bot-grid'].children.length, 0);
+  fakeElements['btn-more'].trigger('click');
+  assert.equal(sent.at(-1).params.arguments.all, true);
   listeners[0]({
     source: fakeParent,
     data: {
       jsonrpc: '2.0',
-      method: 'ui/notifications/tool-result',
-      params: {
+      id: sent.at(-1).id,
+      result: {
         structuredContent: {
           bots: [
             { id: 'text-ok', name: 'TextBot', available: true, textAvailable: true, workspaceAvailable: false },
@@ -1170,7 +1176,8 @@ test('bot-directory MCP App aligns isDispatchable with textAvailable and labels 
     },
   });
 
-  assert.equal(fakeElements['summary-line'].textContent, '共 3 个 Bot · 1 个可派单');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fakeElements['summary-line'].textContent, '全部 3 个 Bot · 当前显示 3 个');
   assert.equal(fakeElements['bot-grid'].children.length, 3);
   const [textCard, wsCard, brokenCard] = fakeElements['bot-grid'].children;
   assert.match(collectText(textCard), /可派单/);
@@ -1183,4 +1190,6 @@ test('bot-directory MCP App aligns isDispatchable with textAvailable and labels 
   fakeElements['filter-dispatchable'].trigger('change');
   assert.equal(fakeElements['bot-grid'].children.length, 1);
   assert.equal(fakeElements['bot-grid'].children[0].attrs['data-bot-id'], 'text-ok');
+  fakeElements['btn-more'].trigger('click');
+  assert.equal(fakeElements['bot-grid'].children.length, 0);
 });

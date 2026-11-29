@@ -1021,7 +1021,7 @@
 
   // This list projects the local owner directory and the same publication snapshot
   // used by the editor below. Opening a disclosure never starts a service.
-  var dispatchDirectory = null, directoryRevision = 0;
+  var dispatchDirectory = null, directoryRevision = 0, directoryExpanded = false;
 
   function listAction(label, action) {
     var button = element('button', 'btn', label);
@@ -1047,27 +1047,32 @@
     if (!state || !content) return;
     content.replaceChildren();
     var filter = byId('bot-as-filter');
-    filter.hidden = !dispatchDirectory || !dispatchDirectory.running;
+    var more = byId('bot-as-more');
+    more.textContent = directoryExpanded ? tr('收起','Show less') : tr('更多','More');
+    more.setAttribute('aria-expanded', String(directoryExpanded));
+    filter.hidden = !directoryExpanded || !dispatchDirectory?.running;
+    more.hidden = dispatchDirectory?.running !== true && !directoryExpanded;
     if (!dispatchDirectory || !dispatchDirectory.running) {
       state.textContent = dispatchDirectory ? tr('派单桥未运行','Bridge offline') : tr('状态未确认','Status unknown');
       content.appendChild(element('p', '', tr('检查桌面派单桥后可刷新目录。','Check the desktop dispatch bridge, then refresh the directory.')));
       return;
     }
     var bots = dispatchDirectory.bots;
-    var count = bots.filter(function (bot) { return bot.textAvailable; }).length;
-    state.textContent = tr('{count} 个可派单','{count} dispatchable',{count:count});
+    var activeId = root.activeBot?.()?.id;
+    var active = bots.find(function (bot) { return bot.id === activeId; });
+    state.textContent = active ? (active.textAvailable ? tr('当前 Bot 可派单','Current Bot available') : tr('当前 Bot 不可派文字任务','Text tasks unavailable')) : tr('按需查看','On demand');
     var query = filter.value.trim().toLocaleLowerCase();
     bots.filter(function (bot) { return bot.name.toLocaleLowerCase().includes(query); }).forEach(function (bot) {
       listLine(content, bot.name, bot.textAvailable ? tr('可派文字任务','Text tasks')
         : bot.workspaceAvailable ? tr('仅限工程','Workspace only') : tr('暂不可派单','Unavailable'));
     });
-    if (!content.children.length) content.appendChild(element('p', '', query ? tr('没有匹配的 Bot。','No matching Bots.') : tr('当前目录中还没有 Bot。','No Bots in this directory.')));
+    if (!content.children.length) content.appendChild(element('p', '', query ? tr('没有匹配的 Bot。','No matching Bots.') : directoryExpanded ? tr('当前目录中还没有 Bot。','No Bots in this directory.') : tr('当前没有选中可查看的 Bot。','No Bot selected in this directory.')));
   }
   async function refreshDirectory() {
     var revision = ++directoryRevision;
     var next = null;
     try {
-      var result = await readBridgeMethod('botDispatchDirectory')();
+      var result = await readBridgeMethod('botDispatchDirectory')(directoryExpanded ? { all: true } : { botId: root.activeBot?.()?.id });
       if (result && typeof result.running === 'boolean' && Array.isArray(result.bots)) next = result;
     } catch (_) { /* An unavailable directory is distinct from an empty one. */ }
     if (revision !== directoryRevision) return;
@@ -1659,6 +1664,20 @@
     var modeRefresh = byId('bot-as-refresh'), modeFilter = byId('bot-as-filter');
     if (modeRefresh) modeRefresh.addEventListener('click', refreshStatus);
     if (modeFilter) modeFilter.addEventListener('input', renderDirectory);
+    byId('bot-as-more')?.addEventListener('click', function () {
+      directoryExpanded = !directoryExpanded;
+      modeFilter.value = '';
+      byId('bot-as-subagent-content').replaceChildren();
+      refreshDirectory();
+    });
+    byId('bot-as-subagent')?.addEventListener('toggle', function (event) {
+      if (!event.currentTarget.open && directoryExpanded) {
+        directoryExpanded = false;
+        modeFilter.value = '';
+        byId('bot-as-subagent-content').replaceChildren();
+        refreshDirectory();
+      }
+    });
     byId('bot-service-configure').addEventListener('click', function () {
       if (!portInput.checkValidity() || !Number.isInteger(Number(portInput.value))) {
         showMessage(tr('端口必须是 1024–65535 的整数。', 'Port must be an integer from 1024 to 65535.'), 'error');
@@ -1753,6 +1772,8 @@
       var observer = new root.MutationObserver(function () {
         var visible = isAppsVisible();
         if (wasVisible && !visible) {
+          directoryExpanded = false;
+          if (modeFilter) modeFilter.value = '';
           sectionVersion++;
           requestedBotId = '';
           closeToken();

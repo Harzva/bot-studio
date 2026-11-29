@@ -1639,10 +1639,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <section id="bot-as-settings" data-apps-group="apps" aria-labelledby="bot-as-title" data-setting="Bot as Anything" data-setting-control="bot-as-subagent-row" data-setting-keywords="Bot as Anything 子智能体 派单 Subagent API 发布 MCP 地址 工具授权 Tool permissions">
         <header class="bot-as-heading"><h3 id="bot-as-title">Bot as Anything</h3><button type="button" id="bot-as-refresh" class="btn" data-i18n-zh="刷新状态" data-i18n-en="Refresh status">刷新状态</button></header>
         <details class="bot-as-item" id="bot-as-subagent" name="bot-as-mode">
-          <summary id="bot-as-subagent-row"><span class="bot-as-label"><strong data-i18n-zh="子智能体委派" data-i18n-en="Subagent delegation">子智能体委派</strong><small data-i18n-zh="查看可接收本机委派的 Bot。" data-i18n-en="See which Bots accept tasks from local agents.">查看可接收本机委派的 Bot。</small></span><span class="bot-as-state" id="bot-as-subagent-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
+          <summary id="bot-as-subagent-row"><span class="bot-as-label"><strong data-i18n-zh="子智能体委派" data-i18n-en="Subagent delegation">子智能体委派</strong><small data-i18n-zh="查看当前 Bot 能否接收委派。" data-i18n-en="Check whether the current Bot accepts delegated tasks.">查看当前 Bot 能否接收委派。</small></span><span class="bot-as-state" id="bot-as-subagent-state">…</span><span class="bot-as-chevron" aria-hidden="true"></span></summary>
           <div class="bot-as-detail">
-            <input id="bot-as-filter" type="search" placeholder="搜索 Bot" aria-label="搜索 Bot" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Find a Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Find a Bot">
+            <input id="bot-as-filter" type="search" hidden placeholder="搜索 Bot" aria-label="搜索 Bot" data-i18n-placeholder-zh="搜索 Bot" data-i18n-placeholder-en="Find a Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Find a Bot">
             <div class="bot-as-content" id="bot-as-subagent-content"></div>
+            <button type="button" class="btn" id="bot-as-more" aria-expanded="false" aria-controls="bot-as-subagent-content bot-as-filter" data-i18n-zh="更多" data-i18n-en="More">更多</button>
           </div>
         </details>
         <details class="bot-as-item" id="bot-as-api" name="bot-as-mode">

@@ -14337,11 +14337,11 @@ function registerIpc() {
         message: uiText('插件操作未成功，请检查依赖状态、网关地址和密钥。', 'Plugin operation failed. Check dependencies, gateway address and key.') }; }
     });
   }
-  handle('cli-bridge:settings-directory', () => {
+  handle('cli-bridge:settings-directory', (_event, input) => {
     if (!cliBridge?.server?.listening) return { running: false, bots: [] };
-    const bots = cliBridge.bots().map(({ name, textAvailable, workspaceAvailable }) => ({
-      name, textAvailable, workspaceAvailable
-    }));
+    const bots = cliBridge.bots()
+      .filter(bot => input?.all === true || bot.id === input?.botId)
+      .map(({ id, name, textAvailable, workspaceAvailable }) => ({ id, name, textAvailable, workspaceAvailable }));
     return { running: true, bots };
   });
   for (const operation of ['status', 'configure', 'publish', 'setAgentPolicy', 'grant', 'revoke', 'remove', 'start', 'stop', 'setAutoStart', 'setWebPolicy']) {

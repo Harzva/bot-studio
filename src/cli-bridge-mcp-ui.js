@@ -346,6 +346,7 @@ function buildBotDirectoryHtml() {
 <title>Bot Studio Bot Directory</title>
 <style>
 ${sharedStyles()}
+.filter-row[hidden], .btn[hidden] { display: none; }
 .filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -460,15 +461,16 @@ ${sharedStyles()}
 <main class="app-shell">
   <header class="header-bar">
     <div class="header-copy">
-      <h1 class="header-title">Bot Studio Bot 能力目录</h1>
+      <h1 class="header-title">Bot 目录</h1>
       <p id="summary-line" class="header-sub" role="status">等待宿主传入 Bot 目录…</p>
     </div>
     <div class="toolbar">
-      <button id="btn-refresh" type="button" class="btn primary">刷新目录</button>
+      <button id="btn-refresh" type="button" class="btn">刷新</button>
+      <button id="btn-more" type="button" class="btn" aria-expanded="false" aria-controls="bot-grid directory-filters">更多</button>
     </div>
   </header>
 
-  <section class="filter-row" aria-label="目录筛选">
+  <section class="filter-row" id="directory-filters" aria-label="目录筛选" hidden>
     <input id="search-input" type="search" class="search-input" placeholder="搜索 Bot 名称、职责、模型或技能…" aria-label="搜索 Bot">
     <label class="toggle-label">
       <input id="filter-dispatchable" type="checkbox">
@@ -485,13 +487,19 @@ ${sharedStyles()}
   ${sharedBridgeScript()}
 
   var state = {
-    bots: [],
+    focused: [],
+    directory: [],
+    lookup: {},
+    expanded: false,
+    revision: 0,
     query: '',
     dispatchableOnly: false,
     loading: false,
     error: ''
   };
 
+  var moreEl = document.getElementById('btn-more');
+  var filtersEl = document.getElementById('directory-filters');
   var gridEl = document.getElementById('bot-grid');
   var summaryEl = document.getElementById('summary-line');
   var errorEl = document.getElementById('error-box');
@@ -533,7 +541,11 @@ ${sharedStyles()}
 
   function render() {
     refreshEl.disabled = state.loading;
-    refreshEl.textContent = state.loading ? '刷新中…' : '刷新目录';
+    refreshEl.textContent = state.loading ? '读取中…' : '刷新';
+    moreEl.textContent = state.expanded ? '收起' : '更多';
+    moreEl.setAttribute('aria-expanded', String(state.expanded));
+    filtersEl.hidden = !state.expanded;
+    refreshEl.hidden = !state.expanded && !state.lookup.bot && !state.lookup.query;
 
     if (state.error) {
       errorEl.hidden = false;
@@ -543,26 +555,19 @@ ${sharedStyles()}
       errorEl.textContent = '';
     }
 
-    var allBots = Array.isArray(state.bots) ? state.bots : [];
-    var query = String(state.query || '').trim().toLowerCase();
-    var filtered = allBots.filter(function(bot) {
-      if (state.dispatchableOnly && !isDispatchable(bot)) return false;
-      return matchesQuery(bot, query);
-    });
-
-    var dispatchableCount = allBots.filter(isDispatchable).length;
-    if (!allBots.length && !state.loading) {
-      summaryEl.textContent = '暂无 Bot 数据（点击「刷新目录」读取本机列表）';
+    var bots = state.expanded ? state.directory : state.focused;
+    var query = state.query.trim().toLowerCase();
+    var filtered = state.expanded ? bots.filter(function(bot) {
+      return (!state.dispatchableOnly || isDispatchable(bot)) && matchesQuery(bot, query);
+    }) : bots;
+    if (state.expanded) {
+      summaryEl.textContent = state.loading ? '正在读取目录…' : '全部 ' + bots.length + ' 个 Bot · 当前显示 ' + filtered.length + ' 个';
+    } else if (state.lookup.bot || state.lookup.query) {
+      summaryEl.textContent = filtered.length ? (state.lookup.bot ? '本次指定的 Bot' : '与本次查询匹配的 Bot') : '没有匹配的 Bot。';
     } else {
-      summaryEl.textContent = '共 ' + allBots.length + ' 个 Bot · ' + dispatchableCount + ' 个可派单' +
-        (filtered.length !== allBots.length ? ' · 当前显示 ' + filtered.length + ' 个' : '');
+      summaryEl.textContent = filtered.length ? '本次查询结果' : '尚未指定 Bot。';
     }
-
     gridEl.replaceChildren();
-    if (!filtered.length) {
-      gridEl.appendChild(el('div', 'empty-card', allBots.length ? '没有符合当前筛选条件的 Bot。' : '尚未加载到 Bot 列表。'));
-      return;
-    }
 
     filtered.forEach(function(bot) {
       var card = el('article', 'bot-card');
@@ -588,6 +593,9 @@ ${sharedStyles()}
 
       var summaryText = bot.capabilitySummary || bot.title || '未填写能力摘要';
       card.appendChild(el('p', 'bot-summary', summaryText));
+
+      gridEl.appendChild(card);
+      if (!state.expanded) return;
 
       var metaRow = el('div', 'pill-row');
       var harnessLabel = bot.harness || (bot.agentId ? bot.agentId : 'default');
@@ -615,24 +623,74 @@ ${sharedStyles()}
         }
         card.appendChild(skillRow);
       }
-
-      gridEl.appendChild(card);
     });
   }
 
-  function applyToolResult(params) {
-    var extracted = extractToolPayload(params);
-    if (!extracted) return;
-    if (extracted.isError) {
-      state.error = extracted.rawText || '工具调用返回错误。';
-    } else if (extracted.data && Array.isArray(extracted.data.bots)) {
-      state.error = '';
-      state.bots = extracted.data.bots;
-    } else if (extracted.rawText) {
-      state.error = extracted.rawText;
+  function readBots(result) {
+    var payload = extractToolPayload(result);
+    if (!payload || payload.isError || !Array.isArray(payload.data && payload.data.bots)) {
+      throw new Error(payload && payload.rawText || '未能读取 Bot。请重试。');
     }
+    return payload.data;
+  }
+  function receiveContext(result) {
+    var data;
+    try { data = readBots(result); }
+    catch (error) {
+      state.revision++;
+      state.loading = state.expanded = false;
+      state.focused = [];
+      state.lookup = {};
+      state.error = error.message;
+      render();
+      return;
+    }
+    if (data.lookup?.all && !data.lookup.bot && !data.lookup.query) {
+      if (state.expanded) { state.directory = data.bots; render(); }
+      return;
+    }
+    state.revision++;
+    state.loading = false;
+    state.error = '';
+    state.expanded = false;
+    state.directory = [];
+    state.lookup = data.lookup || {};
+    state.focused = state.lookup.bot || state.lookup.query ? data.bots.slice(0, 3) : [];
+    // A single legacy result is useful even if its host omitted the lookup.
+    if (!data.lookup && data.bots.length === 1) state.focused = data.bots;
     render();
   }
+  async function refresh() {
+    var revision = ++state.revision;
+    var expanded = state.expanded;
+    state.loading = true;
+    state.error = '';
+    render();
+    try {
+      var result = await callHostRpc('tools/call', {
+        name: 'openbot_bots', arguments: expanded ? { all: true, compact: true } : state.lookup
+      });
+      if (revision !== state.revision) return;
+      var data = readBots(result);
+      if (expanded) state.directory = data.bots;
+      else state.focused = state.lookup.bot || state.lookup.query ? data.bots.slice(0, 3) : [];
+    } catch (error) {
+      if (revision === state.revision) state.error = String(error.message || '读取失败，请重试。');
+    } finally {
+      if (revision === state.revision) { state.loading = false; render(); }
+    }
+  }
+  moreEl.addEventListener('click', function() {
+    state.expanded = !state.expanded;
+    state.query = searchEl.value = '';
+    state.dispatchableOnly = filterEl.checked = false;
+    state.directory = [];
+    if (state.expanded) { refresh(); return; }
+    state.revision++;
+    state.loading = false;
+    state.error = '';
+    render();
+  });
 
   searchEl.addEventListener('input', function() {
     state.query = searchEl.value;
@@ -644,26 +702,8 @@ ${sharedStyles()}
     render();
   });
 
-  refreshEl.addEventListener('click', function() {
-    if (state.loading) return;
-    state.loading = true;
-    state.error = '';
-    render();
-    callHostRpc('tools/call', { name: 'openbot_bots', arguments: {} })
-      .then(function(res) {
-        state.loading = false;
-        applyToolResult(res);
-      })
-      .catch(function(err) {
-        state.loading = false;
-        state.error = String((err && err.message) || err || '刷新失败');
-        render();
-      });
-  });
-
-  installHostListener({
-    onToolResult: applyToolResult
-  });
+  refreshEl.addEventListener('click', refresh);
+  installHostListener({ onToolResult: receiveContext });
   initMcpApp('openbot-bot-directory');
   render();
 })();

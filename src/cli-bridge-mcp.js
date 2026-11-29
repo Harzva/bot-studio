@@ -89,22 +89,13 @@ function compactBotEntry(entry) {
   };
 }
 
-/**
- * Filter and optionally compact `/v1/bots` payload while keeping unfiltered `{}` backward-compatible.
- */
+// A broad directory read is explicit. Both text-only and MCP Apps clients
+// receive the same task-scoped results until the caller requests more.
 function filterBotsPayload(bots, params = {}) {
   const all = Array.isArray(bots) ? bots : [];
-  const hasOptions = Boolean(
-    params && (
-      params.bot !== undefined
-      || params.query !== undefined
-      || params.onlyDispatchable !== undefined
-      || params.compact !== undefined
-      || params.limit !== undefined
-    )
-  );
-  if (!hasOptions) return { bots: all };
-
+  if (!params.all && !params.bot && !params.query && !params.limit) {
+    return { bots: [], total: all.length, lookup: {}, message: '指定 bot 或 query 查找本次需要的 Bot；查看全部请用 More 或 all: true。' };
+  }
   let list = all;
   if (typeof params.bot === 'string' && params.bot.trim()) {
     const wanted = params.bot.trim().toLowerCase();
@@ -145,10 +136,11 @@ function filterBotsPayload(bots, params = {}) {
   }
 
   const matched = list.length;
+  const limit = params.limit ?? (params.all || params.bot ? undefined : 3);
   let truncated = false;
-  if (typeof params.limit === 'number' && Number.isInteger(params.limit) && params.limit > 0 && list.length > params.limit) {
+  if (typeof limit === 'number' && Number.isInteger(limit) && limit > 0 && list.length > limit) {
     truncated = true;
-    list = list.slice(0, params.limit);
+    list = list.slice(0, limit);
   }
   if (params.compact === true) {
     list = list.map(compactBotEntry);
@@ -158,6 +150,7 @@ function filterBotsPayload(bots, params = {}) {
     total: all.length,
     matched,
     returned: list.length,
+    lookup: params,
     ...(truncated ? { truncated: true } : {}),
   };
 }
@@ -175,7 +168,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
   };
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
     '通过本机 Bot Studio CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
-    + '先 openbot_bots 确认可用 Bot（建议传入 bot、query、onlyDispatchable=true 或 compact=true 避免目录过长被截断）；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
+    + '先用 openbot_bots 按 bot 名称或 query 职责查找本次需要的 Bot；只有明确浏览全部时才传 all:true；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
   server.registerResource(
     'openbot-bot-directory',
     BOT_DIRECTORY_URI,
@@ -212,8 +205,9 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
   );
   server.registerTool('openbot_bots', {
     title: 'Bot Studio Bot 列表',
-    description: '列出本机 Bot Studio 的 Bot、可用性（available/reason）、功能定位摘要（capabilitySummary）及已启用技能目录（skills）。支持可选筛选/压缩参数（bot、query、onlyDispatchable、compact、limit）以避免返回体积过大被截断；派发前先用它确认最匹配领域的目标 Bot。',
+    description: '按 bot 名称或 query 职责查询本次任务需要的 Bot；关键词默认最多返回 3 个匹配。无目标时只返回目录提示。明确需要全部时传 all:true。',
     inputSchema: z.object({
+      all: z.boolean().optional().describe('明确浏览完整授权目录时使用；已有筛选条件仍然生效'),
       bot: z.string().trim().min(1).max(120).optional().describe('按 Bot 名称或 ID 精确筛选（不区分大小写）'),
       query: z.string().trim().min(1).max(200).optional().describe('按名称、职责摘要、模型或已启用技能关键词筛选（空格分隔多词须同时命中）'),
       onlyDispatchable: z.boolean().optional().describe('为 true 时仅返回当前可经 openbot_dispatch 派发文字任务的 Bot（textAvailable=true）'),
