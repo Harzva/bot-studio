@@ -464,6 +464,7 @@ function createTeamAsyncCoordinator(deps) {
         }
         apply(ctx, latest, 'dispatch:' + run.id, dispatchCommands, [step(fresh.asyncAttempt.operationId, 'dispatch', 'dispatched', { runId: fresh.id, generation: fresh.asyncAttempt.generation })]);
         fault('attempt-dispatched', { rootId: root.id, runId: run.id });
+        changed(ctx, root.id);
         const content = await (ticket.run ? ticket.run(() => modelLoop(runtime)) : modelLoop(runtime));
         await finish(runtime, content);
       } catch (error) {
@@ -773,7 +774,11 @@ function createTeamAsyncCoordinator(deps) {
       status: run.status, active: active.has(run.id), unknown: run.status === 'running' && !active.has(run.id) || run.outcomeUnknown === true || run.asyncAttempt.error?.outcomeUnknown === true
     }));
   }
-  return { executionProjection, submit, submitExisting, inspect, advance, recover, amend, accept, acknowledgePartial, refreshAuthorization,
+  function hasActiveRun(spaceId, runId) {
+    const runtime = active.get(runId);
+    return runtime?.ctx.spaceId === spaceId && !runtime.controller.signal.aborted;
+  }
+  return { executionProjection, hasActiveRun, submit, submitExisting, inspect, advance, recover, amend, accept, acknowledgePartial, refreshAuthorization,
     isBusy: () => active.size > 0 || timers.size > 0,
     cancel: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'cancel'),
     takeover: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'takeover'), close,

@@ -1103,6 +1103,8 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
     openLocalDiscovery: () => {},
     openProfileAssociations: () => {},
     appendFocusedProjectActions: () => {},
+    botProjectWork: () => new Map(),
+    projectProgressText: () => '暂无运行',
     appendBotProjectRuns: () => {},
     openEntity: () => {},
     openProjectIsolatedThread: () => {},

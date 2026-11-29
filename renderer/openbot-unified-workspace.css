@@ -5372,3 +5372,38 @@ body.dark .ouw-bound-project-pill {
   outline:2px solid var(--accent,#0866d5);
   outline-offset:2px;
 }
+
+.ouw-project-logo {
+  box-sizing:border-box;
+  display:inline-flex;
+  flex:none;
+  align-items:center;
+  justify-content:center;
+  block-size:24px;
+  min-inline-size:24px;
+  max-inline-size:42px;
+  padding-inline:3px;
+  overflow:hidden;
+  border-radius:6px;
+  font-size:11px;
+  font-weight:650;
+  line-height:1;
+  white-space:nowrap;
+  unicode-bidi:isolate;
+}
+.ouw-project-logo-header { block-size:28px; min-inline-size:28px; font-size:12px; }
+.ouw-project-logo-inline { block-size:16px; min-inline-size:16px; border-radius:4px; }
+.ouw-project-logo > svg { inline-size:16px; block-size:16px; }
+.ouw-project-logo-inline > svg { inline-size:12px; block-size:12px; }
+.ouw-project-title-with-mark,
+.ouw-session-project-with-mark { display:flex; align-items:center; gap:5px; }
+.ouw-project-title-name { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ouw-project-progress { margin:0; color:var(--text-2,#555b66); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.ouw-engineering-card > .ouw-project-progress { margin:2px 4px 4px 28px; font-size:11px; }
+.ouw-project-logo-field { display:flex; align-items:flex-start; gap:8px; min-inline-size:0; }
+.ouw-project-logo-preview { display:flex; flex:none; align-items:center; padding-block-start:22px; }
+.ouw-project-logo-controls { display:flex; flex:1; flex-wrap:wrap; align-items:flex-end; gap:8px; min-inline-size:0; }
+.ouw-project-logo-controls > .ouw-field { flex:1 1 110px; min-inline-size:0; }
+.ouw-project-logo-controls > .ouw-field[hidden] { display:none; }
+.ouw-project-logo-controls > .ouw-field:has(input[type="color"]) { flex:0 0 auto; }
+.ouw-project-logo-controls input[type="color"] { box-sizing:border-box; inline-size:100%; min-block-size:32px; padding:2px 4px; cursor:pointer; }
