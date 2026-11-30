@@ -19328,6 +19328,22 @@ function restoreOrgDrawerView(body, snapshot){
   }
   body.scrollTop = snapshot.scrollTop;
 }
+
+function replaceOrgDrawerBody(body, html, keepTaskControls){
+  var current = keepTaskControls && body.querySelector('.org-task-tools');
+  if (current){
+    var fragment = document.createElement('template');
+    fragment.innerHTML = html;
+    var next = fragment.content.querySelector('.org-task-tools');
+    if (next && current.outerHTML === next.outerHTML){
+      var section = current.parentElement;
+      while (current.nextSibling) current.nextSibling.remove();
+      while (next.nextSibling) section.appendChild(next.nextSibling);
+      return;
+    }
+  }
+  body.innerHTML = html;
+}
 var officeFleetCache = { fleet:null, at:0, health:null, healthAt:0, healthStatus:'idle', attemptAt:0, status:'idle', loading:false, token:0 };
 var officeFleetRefreshMs = 60000;
 function officeFleetRequest(){
@@ -19558,7 +19574,7 @@ function renderOrgDrawer(){
   var focusAction = focused && focused.dataset.companionAction;
   var focusMode = focused && focused.dataset.companionMode;
   var focusId = focused ? focused.dataset.officeBot : null;
-  body.innerHTML = html;
+  replaceOrgDrawerBody(body, html, orgTab === 'tasks' && state.botMode !== 'space');
   if (orgTab === 'screens' && orgScreenBot) bindScreenWorkspace(orgScreenBot, { surface:'org', root:body });
   Array.prototype.forEach.call(body.querySelectorAll('[data-space-add-member]'),function(button){
     button.addEventListener('click',function(){
@@ -19573,28 +19589,6 @@ function renderOrgDrawer(){
     });
   });
   if (orgTab === 'tasks'){
-    Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-bot]'), function(btn){
-      btn.addEventListener('click', function(){
-        window.__orgTaskFilterBotId = btn.dataset.taskScopeBot || '';
-        orgGraphSelectedTaskId = '';
-        orgGraphSelection = null;
-        renderOrgDrawer();
-      });
-    });
-    Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-all]'), function(btn){
-      btn.addEventListener('click', function(){
-        window.__orgTaskFilterBotId = '';
-        orgGraphSelectedTaskId = '';
-        orgGraphSelection = null;
-        renderOrgDrawer();
-      });
-    });
-    Array.prototype.forEach.call(body.querySelectorAll('[data-task-view]'), function(tab){
-      tab.addEventListener('click', function(){
-        orgTaskView = tab.dataset.taskView === 'graph' ? 'graph' : 'list';
-        renderOrgDrawer();
-      });
-    });
     if (orgTaskView === 'graph'){
       var graphContent = $('#org-task-content');
       var projection = null;
@@ -20857,6 +20851,18 @@ function init(){
   $('#org-body').addEventListener('pointermove', onCompanionPointer);
   $('#org-body').addEventListener('pointerout', resetCompanionPointer);
   $('#org-body').addEventListener('click', function(e){
+    var taskControl = e.target.closest('[data-task-view], [data-task-scope-bot], [data-task-scope-all]');
+    if (taskControl && orgTab === 'tasks'){
+      if (taskControl.dataset.taskView){
+        orgTaskView = taskControl.dataset.taskView === 'graph' ? 'graph' : 'list';
+      } else {
+        window.__orgTaskFilterBotId = taskControl.dataset.taskScopeBot || '';
+        orgGraphSelectedTaskId = '';
+        orgGraphSelection = null;
+      }
+      renderOrgDrawer();
+      return;
+    }
     var button = e.target.closest('[data-office-bot]');
     if (!button || !botById(button.dataset.officeBot)) return;
     openOrgTaskSession(button.dataset.officeBot);
