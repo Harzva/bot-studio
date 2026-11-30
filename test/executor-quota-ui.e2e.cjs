@@ -10,6 +10,7 @@ const { Store } = require('../src/store');
 const { createIsolatedUiHome, removeOwnedUiHome } = require('./full-integration-candidate-helper');
 
 const repo = path.resolve(__dirname, '..');
+const bundle = process.argv[2] ? fs.realpathSync(process.argv[2]) : null;
 const out = process.env.OPENBOT_UI_EVIDENCE;
 assert(out && path.isAbsolute(out), 'Set OPENBOT_UI_EVIDENCE to an isolated evidence directory.');
 fs.mkdirSync(out, { recursive: true, mode: 0o700 });
@@ -50,15 +51,22 @@ const report = { ok: false, profile: 'isolated', quotaSource: liveAccount ? 'rec
 const botQuota = liveAccount || account('Bot fixture account', 47);
 
 async function run() {
-  const app = await _electron.launch({ cwd: repo, executablePath: require('electron'),
-    args: [repo, '--use-mock-keychain', '--user-data-dir=' + owned.profile], timeout: 60000,
+  const executablePath = bundle ? path.join(bundle, 'Contents/MacOS/Bot Studio') : require('electron');
+  const app = await _electron.launch({ cwd: repo, executablePath,
+    args: [...(bundle ? [] : [repo]), '--use-mock-keychain', '--user-data-dir=' + owned.profile], timeout: 60000,
     env: { ...owned.env, OPENBOT_NO_FOREGROUND: '1', OPENBOT_DISABLE_BG_DISCOVERY: '1', OPENBOT_CODEX_HISTORY_SOURCES: '[]' } });
   try {
     const page = await app.firstWindow();
     page.setDefaultTimeout(16000);
     page.on('pageerror', error => report.pageErrors.push(error.message));
     await page.waitForFunction(() => document.readyState !== 'loading' && typeof window.grokbot?.unifiedWorkspaceExecutorQuota === 'function');
-    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), owned.profile);
+    const runtime = await app.evaluate(({ app }) => ({
+      profile: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged
+    }));
+    assert.equal(runtime.profile, owned.profile);
+    assert.equal(runtime.packaged, Boolean(bundle));
+    assert.equal(runtime.appPath, bundle ? path.join(bundle, 'Contents/Resources/app.asar') : repo);
+    report.packaged = runtime.packaged;
     const win = await app.browserWindow(page);
     await win.evaluate(w => w.setSize(1440, 900));
 
