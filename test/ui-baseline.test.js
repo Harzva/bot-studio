@@ -182,6 +182,7 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-sidebar-resize.js"
 ]);
 const EXPECTED_ADDITIONS = Object.freeze([
+  "renderer/openbot-codex-quota.js",
   "renderer/bot-as-scenarios.js",
   "renderer/openbot-task-delegation.js",
   "renderer/openbot-task-recovery.css",
@@ -693,7 +694,7 @@ const EXPECTED_SCENARIO_EVIDENCE = [
 ];
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
- assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,373);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,374);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,...EXPECTED_SCENARIO_EVIDENCE,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css','renderer/openbot-session-health.css','renderer/openbot-session-health.js','renderer/openbot-mcp-activity.js','renderer/openbot-buttons.css','renderer/openbot-grokbot-sync.js'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {

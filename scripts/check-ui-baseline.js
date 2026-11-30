@@ -80,10 +80,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-client-checks-and-logos-20261130",
-  "uiSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
-  "kernelSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
-  "installedSourceSha256": "2a11f9ad1e8d7b3a5c142358492fb8130776e9446b83bec1e9e87e957f5b88b7"
+  "id": "bot-studio-1.0.35-executor-quota-20261201",
+  "uiSourceCommit": "15625667b9281546118910af005c13adb57b24d1",
+  "kernelSourceCommit": "15625667b9281546118910af005c13adb57b24d1",
+  "installedSourceSha256": "2ad151cb5d5dfc87fb9fd6e4fe9349274e82ea0829431d30e271c9edb7165745"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -116,6 +116,7 @@ const FILES = Object.freeze([
   "renderer/openbot-interconnect.js",
   "renderer/openbot-interconnect.css",
   "renderer/bot-as-scenarios.js",
+  "renderer/openbot-codex-quota.js",
   "renderer/openbot-task-delegation.js",
   "renderer/openbot-bot-service.js",
   "renderer/assets/scenario-logos/chatbox.png",
