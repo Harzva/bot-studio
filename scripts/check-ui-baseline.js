@@ -80,10 +80,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-harvis-hub-settings-20261130",
-  "uiSourceCommit": "a797b6a64a361128c164054dd149091b63e4e7e0",
-  "kernelSourceCommit": "a797b6a64a361128c164054dd149091b63e4e7e0",
-  "installedSourceSha256": "f601c48ada2a773d1e3438fa8d2dfd4293209765c1c56d838d1bd0056a96815c"
+  "id": "bot-studio-1.0.35-client-checks-20261130",
+  "uiSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
+  "kernelSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
+  "installedSourceSha256": "b2d0385675b864e11e1e5622ed6ec685ddc1ad1540adb0c6a9e1deaf684333bf"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -118,6 +118,12 @@ const FILES = Object.freeze([
   "renderer/bot-as-scenarios.js",
   "renderer/openbot-task-delegation.js",
   "renderer/openbot-bot-service.js",
+  "renderer/assets/client-checks/chatbox-chat.png",
+  "renderer/assets/client-checks/chatbox-panel.png",
+  "renderer/assets/client-checks/cherry-branch.png",
+  "renderer/assets/client-checks/cherry-chat.png",
+  "renderer/assets/client-checks/gemini-approval.png",
+  "renderer/assets/client-checks/gemini-completed.png",
   "renderer/openbot-bot-service.css",
   "src/board-layout.js",
   "src/bot-scope.js",
