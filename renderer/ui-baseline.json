@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.35-client-checks-20261130",
-  "uiSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
-  "kernelSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
-  "installedSourceSha256": "b2d0385675b864e11e1e5622ed6ec685ddc1ad1540adb0c6a9e1deaf684333bf",
+  "id": "bot-studio-1.0.35-client-checks-and-logos-20261130",
+  "uiSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
+  "kernelSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
+  "installedSourceSha256": "2a11f9ad1e8d7b3a5c142358492fb8130776e9446b83bec1e9e87e957f5b88b7",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -31,7 +31,7 @@
     "renderer/openbot-feishu.css": "10f7dc54aecbf715430dd44a1205faac3f9bed686cc9539ab53a35b04622b91a",
     "renderer/openbot-interconnect.js": "34af6292b275a4588022a9c89918fe9871c613e17b8a82028edae9a549965516",
     "renderer/openbot-interconnect.css": "6d4947ed42e8013417786c60b29722b5d27881b3cd44b5ddf226efc03996217f",
-    "renderer/openbot-bot-service.js": "ce6e564af921f391c5a7b423cd0d4e9c4f4b3d06544acdb88b916a74ef400e4e",
+    "renderer/openbot-bot-service.js": "0758de5eb97008213c016be1fc17211a865438234d6c027fd6d97f35b68a8ea7",
     "renderer/openbot-bot-service.css": "5cacaa87992a4bbd14c5e025855a0cb611fe2704f2ccbb7d46807b6d7d9882d4",
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "src/bot-scope.js": "2881ed746aeae83eac7dc0e5b4925eb2fb81e7fbd27e2c42bf0e01d43ad50617",
@@ -114,7 +114,7 @@
     "renderer/openbot-presence.js": "9279f380833b2ee879420de09d386d3604bc51a19c322b67838e532576a24397",
     "renderer/openbot-produce-characters.js": "6e723ebbd02f5b9af789a191aa45e8281864ee395eb54f3016fddbfdf5604ded",
     "renderer/openbot-quiet-ui.css": "df9dc0fd31cfe2d2d61f7f74c957dc8b19d25ff69723a7b4439b4b86043ea351",
-    "renderer/openbot-settings.css": "f6642f402ff9d1e0c87ebf934595889a4e957e69e76f022a00e9ef16b7492f29",
+    "renderer/openbot-settings.css": "c5532ed1d82601de8d78741760116ebd85a7780bbb33cf8a83bf9bee13c8ed02",
     "renderer/openbot-guest-rooms.js": "388ee68dd423f8603b23a152757f3c994d7642123c657671c6e342bc6bbb9569",
     "renderer/openbot-guest-rooms.css": "7d11a369f83930ab1fd7ebbc9c79180b2fd6cf6ee015cad417c3eba94eec0753",
     "renderer/openbot-app-catalog.js": "eb61f32b34ccc8ed4cb39277846e42a88cb5258c66a74f1d822491f9e5ce6e64",
@@ -557,7 +557,15 @@
     "renderer/assets/client-checks/cherry-branch.png": "8e352fc70e8ab2fd253fa52c52a05fa1e304a579110226533e5691e303b8ec3b",
     "renderer/assets/client-checks/cherry-chat.png": "38ecb3688b449180b19051618515de62c8db07494fd254ec528591122abd841a",
     "renderer/assets/client-checks/gemini-approval.png": "32c37841061dc2381f337affa9d8f3f46ee73aa0805b4c38b1fa418ac0e4cd08",
-    "renderer/assets/client-checks/gemini-completed.png": "11d6d76e712ea25b264a6cb65a89aec4c1646d2019fd690f6c909038af0c4acd"
+    "renderer/assets/client-checks/gemini-completed.png": "11d6d76e712ea25b264a6cb65a89aec4c1646d2019fd690f6c909038af0c4acd",
+    "renderer/assets/scenario-logos/chatbox.png": "7f32b5b73c75c491a311007865fab64f9573534b461e6b582a94806639b6fa41",
+    "renderer/assets/scenario-logos/cherry-studio.png": "b9b666bb818af341cdd6485f91b290c1d2285ce1bef0402d5e2fd8855349c370",
+    "renderer/assets/scenario-logos/codex.png": "1ecca96720bcb54a6ddb2d4f0604731f9e1633ef9da4d0f8c535d508b207a34a",
+    "renderer/assets/scenario-logos/feishu.png": "bd89340c03c7ea64beb13558ab73ad9f6feb951a793f78392d0fbf69f049c342",
+    "renderer/assets/scenario-logos/gemini.png": "dcee43643e54c19967f81023e62643c4ca9b55acad6ab5728db384464c063b1c",
+    "renderer/assets/scenario-logos/mcp.png": "6157492751a00108601a9227297fa4c2db97f6070484dd08166a0774ce84a057",
+    "renderer/assets/scenario-logos/wechat-kf.png": "5881f90b3f59aaffd3abfeadd64610d0ce31085b15954b7fdb7bd87f66595af2",
+    "renderer/assets/scenario-logos/wechat.png": "195aeb6ba6f9879922870223d4bab51e14f1dcbc40151907944c62d897a758d8"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

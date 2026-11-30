@@ -80,10 +80,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-client-checks-20261130",
-  "uiSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
-  "kernelSourceCommit": "4b8acda96be6947cc67041b761598790cc3c0235",
-  "installedSourceSha256": "b2d0385675b864e11e1e5622ed6ec685ddc1ad1540adb0c6a9e1deaf684333bf"
+  "id": "bot-studio-1.0.35-client-checks-and-logos-20261130",
+  "uiSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
+  "kernelSourceCommit": "db811ff4d6a3fc204a5559690a607500b813e868",
+  "installedSourceSha256": "2a11f9ad1e8d7b3a5c142358492fb8130776e9446b83bec1e9e87e957f5b88b7"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -118,6 +118,14 @@ const FILES = Object.freeze([
   "renderer/bot-as-scenarios.js",
   "renderer/openbot-task-delegation.js",
   "renderer/openbot-bot-service.js",
+  "renderer/assets/scenario-logos/chatbox.png",
+  "renderer/assets/scenario-logos/cherry-studio.png",
+  "renderer/assets/scenario-logos/codex.png",
+  "renderer/assets/scenario-logos/feishu.png",
+  "renderer/assets/scenario-logos/gemini.png",
+  "renderer/assets/scenario-logos/mcp.png",
+  "renderer/assets/scenario-logos/wechat-kf.png",
+  "renderer/assets/scenario-logos/wechat.png",
   "renderer/assets/client-checks/chatbox-chat.png",
   "renderer/assets/client-checks/chatbox-panel.png",
   "renderer/assets/client-checks/cherry-branch.png",
