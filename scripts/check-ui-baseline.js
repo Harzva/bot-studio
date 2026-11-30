@@ -80,10 +80,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-desktop-click-polish-20261130",
-  "uiSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
-  "kernelSourceCommit": "2dd3e7e077f019d4abfa5164c9de88d375bf6a69",
-  "installedSourceSha256": "b8a9f1a1b8e1281202f3bf91e63e6508046ff71aa4a2ece79f5732ca0061090a"
+  "id": "bot-studio-1.0.35-harvis-hub-settings-20261130",
+  "uiSourceCommit": "a797b6a64a361128c164054dd149091b63e4e7e0",
+  "kernelSourceCommit": "a797b6a64a361128c164054dd149091b63e4e7e0",
+  "installedSourceSha256": "f601c48ada2a773d1e3438fa8d2dfd4293209765c1c56d838d1bd0056a96815c"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
