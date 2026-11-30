@@ -2182,9 +2182,9 @@ function renderDiscoveryOverviewHtml({
         var dbsCounts = dbs && dbs.counts ? dbs.counts : null;
         if (dbsCounts && dbsCounts.detected > 0) {
           kpis.push([
-            '本机现有 BOT',
-            dbsCounts.candidates > 0 ? String(dbsCounts.candidates) : (dbsCounts.detected + ' 个来源'),
-            dbsCounts.detected + ' 个 BOT 应用 · ' + (dbsCounts.candidates > 0 ? dbsCounts.candidates + ' 个可导入' : '待导出清单')
+            '扫描发现的 BOT',
+            dbsCounts.detected + ' 个来源',
+            dbsCounts.candidates > 0 ? dbsCounts.candidates + ' 个可导入 BOT' : '待导出清单'
           ]);
         }
         kpis.forEach(function (pair) {
@@ -5748,20 +5748,16 @@ function renderDiscoveryOverviewHtml({
         var plannedImports = rows.filter(function (row) { return row.kind === 'discovered' && row.planned.size; }).length;
         var plannedExisting = rows.filter(function (row) { return row.kind === 'existing' && row.planned.size; }).length;
         var dbs = payload.discoveredBotSources && typeof payload.discoveredBotSources === 'object' ? payload.discoveredBotSources : null;
-        var dbsCounts = dbs && dbs.counts ? dbs.counts : null;
         var detectedSources = (dbs && Array.isArray(dbs.sources) ? dbs.sources : []).filter(function (s) {
           return s && s.status !== 'not_detected';
         });
         var sourceRows = detectedSources.map(function (s) {
           return { key: 'source:' + s.id, kind: 'discovered-source', source: s };
         });
-        var summaryText = existing + ' 个已有 BOT · ' + suggested + ' 个建议新增共享角色' +
+        var summaryText = '目标资料库已有 ' + existing + ' 个 BOT · ' + suggested + ' 个建议新增共享角色' +
           (discovered || discoveredRecords ? ' · ' + discovered + ' 份可导入配置' : '') +
           (discoveredRecords ? ' · ' + discoveredRecords + ' 条本机 BOT 名录' : '') + ' · ' + plannedNew + ' 个计划新建 · ' +
           plannedExisting + ' 个计划复用' + (plannedImports ? ' · ' + plannedImports + ' 个计划导入并复用' : '');
-        if (dbsCounts && dbsCounts.detected > 0) {
-          summaryText += ' · 本机发现 ' + dbsCounts.detected + ' 个 BOT 来源（' + dbsCounts.candidates + ' 个可导入 BOT）';
-        }
         document.getElementById('bot-directory-summary').textContent = summaryText;
         var statuses = [
           ['confirmed', '已绑定工程', '已绑定'],

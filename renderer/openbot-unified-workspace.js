@@ -2739,7 +2739,7 @@
         };
         var headRow = el('div', 'ouw-bound-projects-head');
         headRow.appendChild(el('h3', 'bot-associations-heading', tr('工程', 'Projects')));
-        if (isPersonalAssoc) {
+        if (isPersonalAssoc && items.length) {
           var headActions = el('div', 'ouw-bound-projects-head-actions');
           if (typeof openProfileAssociations === 'function' && snapshot && Array.isArray(snapshot.projects) &&
               snapshot.projects.some(function (p) { return p && !p.archivedAt && !p.deletedAt; })) {

@@ -1282,10 +1282,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <button class="org-close" id="org-close" aria-label="关闭全局总控" data-i18n-aria-label-zh="关闭全局总控" data-i18n-aria-label-en="Close Global Hub" data-i18n-zh="关闭" data-i18n-en="Close">关闭</button>
   </div>
   <div class="org-tabs" role="tablist">
-    <button class="org-tab on" data-org-tab="bots" role="tab" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</button>
+    <button class="org-tab on" data-org-tab="tasks" role="tab" aria-selected="true" data-i18n-zh="任务" data-i18n-en="Tasks">任务</button>
+    <button class="org-tab" data-org-tab="bots" role="tab" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</button>
     <button class="org-tab" data-org-tab="office" role="tab" hidden data-i18n-zh="办公室" data-i18n-en="Office">办公室</button>
     <button class="org-tab" data-org-tab="companion" role="tab" data-i18n-zh="伙伴" data-i18n-en="Companion">伙伴</button>
-    <button class="org-tab" data-org-tab="tasks" role="tab" data-i18n-zh="任务" data-i18n-en="Tasks">任务</button>
     <button class="org-tab" data-org-tab="screens" role="tab" data-i18n-zh="屏幕" data-i18n-en="Screens">屏幕</button>
     <button class="org-tab" data-org-tab="audit" role="tab" data-i18n-zh="审计" data-i18n-en="Audit">审计</button>
   </div>
@@ -3145,11 +3145,12 @@ var scr = null; // 兼容旧空间卡片函数；实际数据来自 screenFor(bo
 var screenRefreshTimer = 0;
 var screenRefreshBusy = false;
 var screenPreviewOpen = Object.create(null);
-var orgTab = 'bots';
+var orgTab = 'tasks';
 var orgTaskView = 'list';
 var orgScreenBotId = null;
 var orgGraphSelectedTaskId = '';
 var orgGraphSelection = null;
+var orgTaskLoadState = 'idle';
 // Jarvis mode is the persisted orgMinimal preference. This transient id only
 // remembers which worker the user was reading before deliberately entering
 // the primary-only view; it never changes permissions or execution settings.
@@ -7037,7 +7038,7 @@ function renderHeader(){
   });
   if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
   var organizeBtn = $('#btn-organize');
-  if (organizeBtn) organizeBtn.addEventListener('click', openOrgDrawer);
+  if (organizeBtn) organizeBtn.addEventListener('click', openOrgTaskOverview);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){
       if (state.botMode === 'space' && el.dataset.view === 'space') return;
@@ -7628,6 +7629,7 @@ function openChatHandoffTask(taskId){
   if (!(taskCache || []).some(function(task){return task.id === taskId && taskViewBelongs(task);})) return;
   chatExchangeRequest++; chatExchangeSelection = null;
   if (window.OpenBotChatHandoffs && window.OpenBotChatHandoffs.closeExchange) window.OpenBotChatHandoffs.closeExchange();
+  window.__orgTaskFilterBotId = '';
   orgTab = 'tasks'; orgTaskView = 'graph'; orgGraphSelectedTaskId = taskId; orgGraphSelection = null;
   openOrgDrawer();
 }
@@ -15811,7 +15813,7 @@ function renderSpaceModeEmptyHeader(){
   bindSpaceModeMenuKeyboard(spaceMenu);
   spaceMenu.addEventListener('click',function(event){var all=event.target.closest('[data-space-mode-all]');if(all){closeSpaceModeMenu();setBotMode('all');return;}var manage=event.target.closest('[data-space-mode-manage]');if(manage){closeSpaceModeMenu();window.OpenBotOrgWorkspaces.open({view:'chat'});return;}var option=event.target.closest('[data-space-mode-select]');if(!option)return;closeSpaceModeMenu();setBotMode('space',{spaceId:option.dataset.spaceModeSelect});});
   var emptySpaceOrgBtn=$('#btn-organize');
-  if(emptySpaceOrgBtn)emptySpaceOrgBtn.addEventListener('click',openOrgDrawer);
+  if(emptySpaceOrgBtn)emptySpaceOrgBtn.addEventListener('click',openOrgTaskOverview);
   restoreSpaceModePicker(savedSpacePicker);
   if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
@@ -15827,7 +15829,7 @@ function renderSessionModeEmptyHeader(){
   if(emptyPaneSessions)emptyPaneSessions.addEventListener('click',function(){openBotRightPane('session-bots',this.id);});
   if(emptyPaneFiles)emptyPaneFiles.addEventListener('click',function(){openBotRightPane('files',this.id);});
   var orgBtn=$('#btn-organize');
-  if(orgBtn)orgBtn.addEventListener('click',openOrgDrawer);
+  if(orgBtn)orgBtn.addEventListener('click',openOrgTaskOverview);
 }
 function syncSpaceInline(projection){
   var chatView=$('#chat-view'),spaceView=$('#space-view'),boardView=$('#board-view'),config=$('#config-panel'),panel=$('#chat-panel');
@@ -19247,6 +19249,17 @@ function applyRemoteState(next){
   if (!$('#node-mask').classList.contains('hidden')) loadLocalRuntimeInfo();
 }
 
+function openOrgTaskOverview(){
+  orgTab = 'tasks';
+  orgTaskView = 'list';
+  orgGraphSelectedTaskId = '';
+  orgGraphSelection = null;
+  window.__orgTaskFilterBotId = '';
+  var body = $('#org-body');
+  if (body) body.scrollTop = 0;
+  openOrgDrawer();
+}
+
 function openOrgDrawer(){
   var drawer = $('#org-drawer');
   if (!drawer) return;
@@ -19274,10 +19287,10 @@ function openOrgDrawer(){
   drawer.classList.remove('hidden');
   var mode = $('#org-minimal');
   if (mode) mode.checked = state.botMode === 'jarvis';
-  renderOrgDrawer();
-  loadAudit();
   jarvisOrgTasksLoaded = true;
   if (state.botMode !== 'space') loadOrgTasks();
+  renderOrgDrawer();
+  loadAudit();
 }
 function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; destroyOfficeSlot($('#org-body')); drawer.classList.add('hidden'); restoreFocus($('#btn-organize') || $('#btn-rail-jarvis') || $('#btn-more')); }
 function captureOrgDrawerView(drawer, body){
@@ -19468,6 +19481,11 @@ function renderOrgDrawer(){
         + '</div>'
       : '';
     var summaryGroups = new Set();
+    var taskNotice = orgTaskLoadState === 'unavailable'
+      ? tr('暂时无法确认最新任务。', 'The latest tasks could not be verified.')
+      : orgTaskLoadState !== 'ready' && !visibleTasks.length
+        ? tr('正在读取任务…', 'Loading tasks…')
+        : '';
     var taskList = visibleTasks.length ? visibleTasks.map(function(t){
       var summary = taskSummary(t);
       var status = taskStatusLabel(t);
@@ -19479,18 +19497,20 @@ function renderOrgDrawer(){
       var summaryButton = t.summaryEligible && t.readOnly !== true && !summaryGroups.has(summaryKey)
         ? '<button type="button" class="org-task-open" data-task-summary="'+esc(t.id)+'">'+tr('总结这轮结果','Summarize this work')+'</button>' : '';
       if (summaryButton) summaryGroups.add(summaryKey);
+      var context = [owner, taskModeLabel(t), taskCompletionLabel(t), t.agentName].filter(Boolean).join(' · ');
       return '<div class="org-row org-task-row" data-task-id="'+esc(t.id)+'">'
         + '<div class="org-row-main"><div class="org-row-title">'+esc(t.title || t.id)+'</div>'
-        + ("<div class=\"org-row-sub org-task-owner\">" + tr("所属 Bot：", "Owner Bot: "))+esc(owner)+' · '+esc(taskMetaLabel(t, ''))+'</div>'
+        + ("<div class=\"org-row-sub org-task-owner\">" + tr("所属 Bot：", "Owner Bot: "))+esc(context)+'</div>'
         + (summary ? '<div class="org-task-summary'+((t.resultError || t.status === 'failed' || t.status === 'interrupted' || t.status === 'canceled') ? ' error' : '')+'">'+esc(taskSummaryLabel(t)+summary)+'</div>' : '')
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
         + cancelButton + summaryButton + '</div></div>';
-    }).join('') : ("<div class=\"org-empty\">" + tr("当前没有任务。", "No tasks right now.") + "</div>");
+    }).join('') : taskNotice ? '' : ("<div class=\"org-empty\">" + tr("当前没有任务。", "No tasks right now.") + "</div>");
     html = '<div class="org-section">'
       + ("<div class=\"org-task-tools\"><div class=\"org-task-view-tabs\" role=\"tablist\" aria-label=\"" + tr("任务展示方式", "Task view") + "\">")
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'list' ? ' on' : '')+'" data-task-view="list" role="tab" aria-selected="'+(orgTaskView === 'list' ? 'true' : 'false')+("\">" + tr("列表", "List") + "</button>")
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'graph' ? ' on' : '')+'" data-task-view="graph" role="tab" aria-selected="'+(orgTaskView === 'graph' ? 'true' : 'false')+("\">" + tr("关系图", "Graph") + "</button>")
       + '</div>'+scopePills+'</div>'
+      + (taskNotice ? '<p class="org-empty" role="status">'+esc(taskNotice)+'</p>' : '')
       + '<div id="org-task-content">'+(orgTaskView === 'list' ? taskList : '')+'</div></div>';
   } else if (orgTab === 'screens'){
     if (!orgScreenBotId || !botById(orgScreenBotId)) orgScreenBotId = state.primaryBotId || (state.bots[0] && state.bots[0].id) || null;
@@ -19556,12 +19576,16 @@ function renderOrgDrawer(){
     Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-bot]'), function(btn){
       btn.addEventListener('click', function(){
         window.__orgTaskFilterBotId = btn.dataset.taskScopeBot || '';
+        orgGraphSelectedTaskId = '';
+        orgGraphSelection = null;
         renderOrgDrawer();
       });
     });
     Array.prototype.forEach.call(body.querySelectorAll('[data-task-scope-all]'), function(btn){
       btn.addEventListener('click', function(){
         window.__orgTaskFilterBotId = '';
+        orgGraphSelectedTaskId = '';
+        orgGraphSelection = null;
         renderOrgDrawer();
       });
     });
@@ -19576,12 +19600,12 @@ function renderOrgDrawer(){
       var projection = null;
       if (window.OpenBotDelegationGraph && typeof window.OpenBotDelegationGraph.buildBotGraph === 'function'){
         try {
-          var graphTasks = taskCache;
-          if (orgGraphSelectedTaskId){
+          var graphTasks = visibleTasks;
+          if (orgGraphSelectedTaskId && graphTasks.some(function(task){return task.id === orgGraphSelectedTaskId;})){
             // Preserve the explicit selection even when it is outside the usual recent window.
-            graphTasks = taskCache.filter(function(task){return task.id !== orgGraphSelectedTaskId;})
+            graphTasks = graphTasks.filter(function(task){return task.id !== orgGraphSelectedTaskId;})
               .sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);}).slice(0,119)
-              .concat(taskCache.filter(function(task){return task.id === orgGraphSelectedTaskId;}));
+              .concat(visibleTasks.filter(function(task){return task.id === orgGraphSelectedTaskId;}));
           }
           projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:graphTasks, runs:orgAudit.runs, maxTasks:orgGraphSelectedTaskId?120:60 });
         } catch (e) { projection = null; }
@@ -19690,16 +19714,28 @@ function loadAudit(){
 }
 
 function loadOrgTasks(){
-  if (!bridge || !bridge.listTasks) return;
+  if (!bridge || !bridge.listTasks){
+    orgTaskLoadState = 'unavailable';
+    return;
+  }
   var version = ++taskAllListVersion;
   var snapshotSeq = taskMutationSeq;
   var snapshotEpoch = taskSnapshotEpoch;
+  orgTaskLoadState = 'loading';
+  function current(){ return taskAllListVersion === version && taskSnapshotEpoch === snapshotEpoch; }
+  function unavailable(){
+    if (!current()) return;
+    orgTaskLoadState = 'unavailable';
+    renderOrgDrawer();
+  }
   var request;
   try { request = bridge.listTasks(); }
-  catch (e){ return; }
+  catch (e){ unavailable(); return; }
   Promise.resolve(request).then(function(r){
-    if (!r || !r.ok || taskAllListVersion !== version || taskSnapshotEpoch !== snapshotEpoch) return;
-    var items = Array.isArray(r.tasks) ? r.tasks : [];
+    if (!current()) return;
+    if (!r || !r.ok || !Array.isArray(r.tasks)){ unavailable(); return; }
+    orgTaskLoadState = 'ready';
+    var items = r.tasks;
     var incoming = Object.create(null);
     items.forEach(function(item){
       if (!item || !item.id) return;
@@ -19719,7 +19755,7 @@ function loadOrgTasks(){
     refreshTaskStrip();
     renderOrgDrawer();
     refreshPresence();
-  }).catch(function(){});
+  }).catch(unavailable);
 }
 
 function handleDesktopSteeringReceipt(receipt){
