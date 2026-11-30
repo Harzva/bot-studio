@@ -170,6 +170,7 @@ test('CodexBotHomeService lists default + registered + scanned homes, probes quo
   const resetCalls = [];
   const switchRequests = [];
   let currentRevision = 3;
+  let registeredUsage = 58;
 
   const multiCodexHomes = {
     bridge: {
@@ -215,7 +216,7 @@ test('CodexBotHomeService lists default + registered + scanned homes, probes quo
           rateLimits: {
             limitId: 'codex',
             planType: 'pro',
-            primary: { usedPercent: 58, windowDurationMins: 300, resetsAt: Math.floor((Date.now() + 2 * 3600 * 1000) / 1000) },
+            primary: { usedPercent: registeredUsage, windowDurationMins: 300, resetsAt: Math.floor((Date.now() + 2 * 3600 * 1000) / 1000) },
             credits: { hasCredits: true, unlimited: false, balance: '2495.87' }
           }
         };
@@ -277,6 +278,19 @@ test('CodexBotHomeService lists default + registered + scanned homes, probes quo
   assert.equal(pro.quota.primaryRemainingPercent, 42);
   assert.equal(pro.quota.creditsBalance, 2495.87);
   assert.equal(pro.configuredModel, 'gpt-5.4');
+  const boundQuota = await service.readQuota({ mode: 'bound', homeId: pro.homeId });
+  assert.deepEqual(Object.keys(boundQuota.account).sort(), ['authState', 'label', 'mode', 'planLabel', 'subscriptionQuota']);
+  assert.equal(boundQuota.account.subscriptionQuota.buckets[0].remainingPercent, 42);
+  assert.equal(boundQuota.account.subscriptionQuota.observedAt, pro.subscriptionQuota.observedAt);
+  assert.ok(Date.parse(pro.subscriptionQuota.observedAt) <= Date.parse(pro.probedAt));
+  assert.ok(boundQuota.account.subscriptionQuota.freshUntil > Date.parse(pro.subscriptionQuota.observedAt));
+  assert.equal((await service.readQuota({ mode: 'bound', homeId: pro.homeId, identity: '123:456' })).account.authState, 'missing');
+  assert.equal((await service.readQuota({ mode: 'bound', homeId: 'abcdef012345' })).account.authState, 'missing');
+  assert.equal((await service.readQuota({ mode: 'default' })).account.subscriptionQuota, null);
+  fs.writeFileSync(path.join(registeredDir, 'auth-replacement.json'), '{"tokens":{},"fixture":2}');
+  fs.renameSync(path.join(registeredDir, 'auth-replacement.json'), path.join(registeredDir, 'auth.json'));
+  registeredUsage = 70;
+  assert.equal((await service.readQuota({ mode: 'bound', homeId: pro.homeId })).account.subscriptionQuota.buckets[0].remainingPercent, 30);
 
   const rev = listed.homes.find(h => h.path === revokedDir);
   assert.equal(rev.authState, 'expired');

@@ -14978,6 +14978,36 @@ function registerIpc() {
     service.selection(input.spaceId); assertExecutionOpen();
     return result;
   }));
+  handle('unified-workspace:executor-quota', (_event, input) => unifiedReply(input, async service => {
+    const { spaceId, botRef, executionChoice } = input;
+    function resolveSelection() {
+      service.selection(spaceId);
+      if (spaceId !== 'personal') return null;
+      if (typeof executionChoice === 'string') {
+        if (/^codex-home:[a-f0-9]{12}$/.test(executionChoice)) {
+          const binding = threadExecutionProfiles().choice(executionChoice);
+          return { mode: 'bound', homeId: binding.codexHomeId, identity: binding.codexHomeIdentity };
+        }
+        return executionChoice === 'codex-appserver' ? { mode: 'unverified' } : null;
+      }
+      const botId = service.botId(spaceId, botRef);
+      const bot = service.getBot({ spaceId, botId });
+      if (!bot || bot.nodeHostId || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) return null;
+      const binding = bot.executorBinding;
+      if (binding?.executorId !== 'agent:codex' || binding.transport !== 'appserver') return null;
+      if (binding.codexHomeId && binding.codexHomeIdentity) {
+        return { mode: 'bound', homeId: binding.codexHomeId, identity: binding.codexHomeIdentity };
+      }
+      return binding.codexHomeMode === 'default' ? { mode: 'default' } : { mode: 'unverified' };
+    }
+    const target = resolveSelection();
+    if (!target) return { account: null };
+    if (target.mode === 'unverified') return { account: { authState: 'unverified' } };
+    const result = await codexBotHomes().readQuota({ ...target, force: input.force === true });
+    assertExecutionOpen();
+    if (JSON.stringify(resolveSelection()) !== JSON.stringify(target)) return { account: null };
+    return { account: result.account };
+  }));
   handle('unified-workspace:project-navigation', (_event, input) => unifiedReply(input, async service => {
     const navigation = projectNavigation(service);
     let result = await navigation.command(input);

@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspaceAgentHistory: input => ipcRenderer.invoke('unified-workspace:agent-history', input),
   unifiedWorkspaceProjectNavigation: input => ipcRenderer.invoke('unified-workspace:project-navigation', input),
   unifiedWorkspaceThreadExecutors: input => ipcRenderer.invoke('unified-workspace:thread-executors', input),
+  unifiedWorkspaceExecutorQuota: input => ipcRenderer.invoke('unified-workspace:executor-quota', input),
   unifiedWorkspaceCodexHistory: input => ipcRenderer.invoke('unified-workspace:codex-history', input),
   unifiedWorkspacePauseIndex: (input) => ipcRenderer.invoke('unified-workspace:pause-index', input),
   unifiedWorkspaceStop: (input) => ipcRenderer.invoke('unified-workspace:stop', input),

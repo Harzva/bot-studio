@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { CodexAppServerClient } = require('./codex-app-server');
 const { codexAppServerBinary } = require('./codex-app-server-runtime');
 const { homeServerEnv } = require('./codex-home-servers');
+const { filesystemIdentity, sameDevInoIdentity } = require('./fs-identity');
 const { normalizeCodexQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -88,6 +89,15 @@ function hasAuthFile(homePath) {
     return fs.existsSync(path.join(homePath, 'auth.json'));
   } catch (_) {
     return false;
+  }
+}
+
+function authFileStamp(homePath) {
+  try {
+    const stat = fs.statSync(path.join(homePath, 'auth.json'), { bigint: true });
+    return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs, stat.size].join(':');
+  } catch (_) {
+    return null;
   }
 }
 
@@ -308,11 +318,18 @@ class CodexBotHomeService {
     const entry = this.probeCache.get(realPath);
     if (!entry) return null;
     if (this.now() - entry.observedAtMs > this.probeTtlMs * 4) return null;
+    if (entry.homeIdentity && (entry.homeIdentity !== filesystemIdentity(this._homeStat(realPath)) ||
+        entry.authStamp !== authFileStamp(realPath))) return null;
     return entry;
   }
 
+  _homeStat(realPath) {
+    try { return fs.statSync(realPath, { bigint: true }); }
+    catch (_) { return null; }
+  }
+
   _isProbeFresh(realPath) {
-    const entry = this.probeCache.get(realPath);
+    const entry = this._cachedProbe(realPath);
     return Boolean(entry && this.now() - entry.observedAtMs <= this.probeTtlMs);
   }
 
@@ -338,6 +355,9 @@ class CodexBotHomeService {
       creditsUnlimited: false,
       ordinaryUsageAllowed: null
     };
+    const subscriptionQuota = available !== false && authState === 'authenticated' && cached?.subscriptionQuota
+      ? { ...cached.subscriptionQuota, freshUntil: Date.parse(cached.subscriptionQuota.observedAt) + this.probeTtlMs }
+      : null;
     const { shortQuotaText, summaryText } = buildQuotaSummary({ authState, planLabel, quota });
     const activeLogin = this.activeLogin && this.activeLogin.path === targetPath ? this.activeLogin : null;
     return {
@@ -365,6 +385,7 @@ class CodexBotHomeService {
       planType: cached?.planType || null,
       planLabel: planLabel || null,
       quota,
+      subscriptionQuota,
       shortQuotaText,
       summaryText,
       resetText: formatResetCountdown(quota.primaryResetAt, this.now()),
@@ -527,7 +548,10 @@ class CodexBotHomeService {
         }
       };
     }
-    if (!force && this._isProbeFresh(resolved)) return this.probeCache.get(resolved);
+    const homeIdentity = filesystemIdentity(this._homeStat(resolved));
+    if (!force && this._isProbeFresh(resolved)) {
+      return this.probeCache.get(resolved);
+    }
     if (this.inflightProbes.has(resolved)) return this.inflightProbes.get(resolved);
 
     const run = (async () => {
@@ -558,8 +582,11 @@ class CodexBotHomeService {
 
       let accountResult = null;
       let rateLimitsResult = null;
+      let quotaObservedAt = null;
       let rateLimitsError = null;
       let accountReadError = null;
+      let accountAuthStamp = null;
+      let observedAuthStamp = null;
       let initialized = false;
       let accountReadCompleted = false;
       let transportFailed = false;
@@ -567,6 +594,7 @@ class CodexBotHomeService {
       try {
         await client.initialize();
         initialized = true;
+        accountAuthStamp = authFileStamp(resolved);
         try {
           accountResult = await client.readAccount();
           accountReadCompleted = true;
@@ -575,6 +603,8 @@ class CodexBotHomeService {
         }
         try {
           rateLimitsResult = await client.request('account/rateLimits/read', {});
+          observedAuthStamp = authFileStamp(resolved);
+          if (observedAuthStamp === accountAuthStamp) quotaObservedAt = new Date(this.now()).toISOString();
         } catch (err) {
           rateLimitsError = err;
         }
@@ -601,11 +631,15 @@ class CodexBotHomeService {
 
       const observedAtMs = this.now();
       const observedAt = new Date(observedAtMs).toISOString();
+      const authStamp = authFileStamp(resolved);
+      const authChanged = accountAuthStamp !== authStamp;
       const account = accountResult?.account || null;
       const limitObj = rateLimitsResult?.rateLimits || rateLimitsResult?.rateLimitsByLimitId?.codex || null;
       const planType = account?.planType || limitObj?.planType || null;
       const planLabel = formatPlanLabel(planType);
-      const normalized = rateLimitsResult ? normalizeCodexQuota(rateLimitsResult, { observedAt, scopeKey: resolved }) : null;
+      const normalized = rateLimitsResult && quotaObservedAt && observedAuthStamp === authStamp
+        ? normalizeCodexQuota(rateLimitsResult, { observedAt: quotaObservedAt, scopeKey: resolved })
+        : null;
       const quotaSummary = normalized ? summarizeQuota(normalized, { now: observedAtMs }) : { state: 'unknown' };
       const primaryBucket = normalized?.buckets?.find(b => b.limitId === 'codex' && b.id.endsWith(':primary')) || normalized?.buckets?.[0] || null;
       const secondaryBucket = normalized?.buckets?.find(b => b.limitId === 'codex' && b.id.endsWith(':secondary')) || normalized?.buckets?.[1] || null;
@@ -621,7 +655,7 @@ class CodexBotHomeService {
         (!accountReadCompleted && !isAuthError(accountReadError) && !isAuthError(rateLimitsError));
 
       let authState;
-      if (probeFailed) {
+      if (probeFailed || authChanged) {
         authState = hasAuthDisk ? 'unknown' : 'unauthenticated';
       } else if (!account && !rateLimitsResult) {
         authState = hasAuthDisk ? 'expired' : 'unauthenticated';
@@ -642,6 +676,8 @@ class CodexBotHomeService {
       const record = {
         observedAtMs,
         observedAt,
+        homeIdentity,
+        authStamp,
         hasAuthDisk,
         authState,
         accountType: account?.type || null,
@@ -649,6 +685,11 @@ class CodexBotHomeService {
         planType,
         planLabel,
         models: discoveredModels,
+        subscriptionQuota: normalized?.status === 'known' ? {
+          observedAt: normalized.observedAt,
+          buckets: normalized.buckets.filter(bucket => bucket.limitId === 'codex'),
+          restricted: normalized.restrictions.some(restriction => restriction.limitId === 'codex')
+        } : null,
         quota: {
           state: quotaState,
           primaryUsedPercent: primaryBucket ? primaryBucket.usedPercent : null,
@@ -665,7 +706,7 @@ class CodexBotHomeService {
           ordinaryUsageAllowed: typeof rateLimitsResult?.ordinaryUsageAllowed === 'boolean' ? rateLimitsResult.ordinaryUsageAllowed : null
         }
       };
-      if (!probeFailed) {
+      if (!probeFailed && !authChanged) {
         this.probeCache.set(resolved, record);
       }
       return record;
@@ -705,6 +746,35 @@ class CodexBotHomeService {
     }
     const homes = probedCount > 0 ? await this._collectHomes({ refresh: false }) : initial;
     return { ok: true, homes, probedCount, timestamp: this.now() };
+  }
+
+  async readQuota({ homeId, mode, identity, force = false } = {}) {
+    const useDefault = mode === 'default' && !homeId;
+    if (!useDefault && (mode !== 'bound' || !validId(homeId))) {
+      throw fail('CODEX_HOME_INVALID', '请选择有效的 Codex 账号。');
+    }
+    const select = homes => homes.find(home => useDefault ? home.mode === 'default' : home.homeId === homeId);
+    const before = select(await this._collectHomes());
+    const stat = before?.available ? this._homeStat(before.path) : null;
+    if (!stat?.isDirectory() || (identity && !sameDevInoIdentity(identity, stat))) {
+      return { ok: true, account: { authState: 'missing' } };
+    }
+    const checked = await this._probePath(before.path, { force: force === true });
+    const home = select(await this._collectHomes());
+    if (!home?.available || home.path !== before.path ||
+        filesystemIdentity(this._homeStat(home.path)) !== filesystemIdentity(stat)) {
+      return { ok: true, account: { authState: 'missing' } };
+    }
+    const quota = home.subscriptionQuota;
+    return { ok: true, account: {
+      mode: home.mode,
+      label: home.label,
+      planLabel: home.planLabel,
+      authState: home.authState,
+      subscriptionQuota: quota && checked?.subscriptionQuota?.observedAt !== quota.observedAt
+        ? { ...quota, freshUntil: 0 }
+        : quota
+    } };
   }
 
   async probeAndList({ path: targetPath, homeId, mode, force = true } = {}) {

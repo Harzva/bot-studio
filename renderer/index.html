@@ -2952,6 +2952,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-preference-save-queue.js"></script>
 <script src="openbot-session-execution-view.js"></script>
 <script src="openbot-task-delegation.js"></script>
+<script src="openbot-codex-quota.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-dsh-capabilities.js"></script>
 <script src="openbot-dsh-hub.js"></script>
@@ -4040,8 +4041,7 @@ function describeBotCodexHome(bot){
   var tipLines = [];
   tipLines.push('Codex Home: ' + ((home && (home.label || home.alias)) || homeDisplay));
   if (home && (home.path || home.rawPath)) tipLines.push(tr("路径: ", "Path: ") + (home.path || home.rawPath));
-  if (home && home.summaryText) tipLines.push(tr("账号与额度: ", "Account & quota: ") + home.summaryText);
-  if (home && home.resetText) tipLines.push(home.resetText);
+  if (home) tipLines.push(...window.OpenBotCodexQuota.format(home, tr));
   if (!home && !codexBotHomesCache.loaded) tipLines.push(tr("正在读取 Codex Home 与额度信息…", "Loading Codex Home and quota info…"));
 
   return {
@@ -17137,24 +17137,15 @@ function renderCreationCodexHomeRow(executor){
   topRow.appendChild(badges);
 
   var children = [topRow];
-  var q = selectedItem.quota || {};
-  if (typeof q.primaryRemainingPercent === 'number'){
-    var remain = Math.max(0, Math.min(100, Math.round(q.primaryRemainingPercent)));
-    var used = Math.max(0, Math.min(100, Math.round(typeof q.primaryUsedPercent === 'number' ? q.primaryUsedPercent : (100 - remain))));
-    var quotaRow = makeNode('div', 'ob-codex-home-quota-row');
-    var quotaMetaText = tr("主窗口剩余 ", "Primary quota: ") + remain + '% ' + tr("（已用 ", "(") + used + '%' + tr("）", " used)") +
-      (selectedItem.resetText ? ' · ' + selectedItem.resetText : '') +
-      (q.creditsHasCredits && !q.creditsUnlimited && typeof q.creditsBalance === 'number' && q.creditsBalance > 0
-        ? ' · Credits ' + (q.creditsBalance >= 100 ? Math.round(q.creditsBalance) : q.creditsBalance.toFixed(1)) : '');
-    var track = makeNode('div', 'ob-codex-home-quota-track');
-    var fill = makeNode('div', 'ob-codex-home-quota-fill');
-    fill.style.width = remain + '%';
-    fill.dataset.state = remain <= 0 ? 'exhausted' : remain <= 20 ? 'low' : 'available';
-    track.appendChild(fill);
-    quotaRow.appendChild(makeNode('div', 'ob-codex-home-quota-meta', quotaMetaText));
-    quotaRow.appendChild(track);
+  if (authState !== 'unauthenticated' && authState !== 'expired'){
+    var quotaRow = makeNode('div', 'ob-codex-home-quota-meta');
+    window.OpenBotCodexQuota.render(quotaRow, selectedItem, tr);
     children.push(quotaRow);
-  } else if (authState === 'unauthenticated' || authState === 'expired'){
+    var credits = selectedItem.quota || {};
+    if (credits.creditsHasCredits && !credits.creditsUnlimited && Number.isFinite(credits.creditsBalance) && credits.creditsBalance > 0) {
+      children.push(makeNode('div', 'ob-codex-home-quota-meta', 'Credits · ' + credits.creditsBalance.toLocaleString()));
+    }
+  } else {
     var loginPending = !!(selectedItem.login && (selectedItem.login.status === 'starting' || selectedItem.login.status === 'pending'));
     var warnBox = makeNode('div', 'ob-codex-home-warn');
     warnBox.appendChild(makeNode('div', '', loginPending

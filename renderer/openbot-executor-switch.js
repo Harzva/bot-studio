@@ -2322,7 +2322,8 @@
       }
       syncModelsFromScan();
       var hasPending = !forceProbe && codexHomesList.some(function (item) {
-        return item && item.available && (item.hasAuth || item.mode === 'default') && item.probeStatus === 'pending';
+        return item && item.available && (item.hasAuth || item.mode === 'default') &&
+          (item.probeStatus === 'pending' || item.subscriptionQuota?.freshUntil < Date.now());
       });
       if (!hasPending) codexHomesLoading = false;
       render();
@@ -3690,25 +3691,15 @@
     topRow.appendChild(badges);
 
     var children = [topRow];
-    var q = selectedItem.quota || {};
-    if (typeof q.primaryRemainingPercent === 'number') {
-      var remain = Math.max(0, Math.min(100, Math.round(q.primaryRemainingPercent)));
-      var used = Math.max(0, Math.min(100, Math.round(typeof q.primaryUsedPercent === 'number' ? q.primaryUsedPercent : (100 - remain))));
-      var quotaRow = make('div', 'ob-codex-home-quota-row');
-      var quotaMeta = make('div', 'ob-codex-home-quota-meta',
-        t('主窗口剩余 {remain}%（已用 {used}%）', 'Primary quota: {remain}% left ({used}% used)', { remain: remain, used: used }) +
-        (selectedItem.resetText ? ' · ' + selectedItem.resetText : '') +
-        (q.creditsHasCredits && !q.creditsUnlimited && typeof q.creditsBalance === 'number' && q.creditsBalance > 0
-          ? ' · Credits ' + (q.creditsBalance >= 100 ? Math.round(q.creditsBalance) : q.creditsBalance.toFixed(1)) : ''));
-      var track = make('div', 'ob-codex-home-quota-track');
-      var fill = make('div', 'ob-codex-home-quota-fill');
-      fill.style.width = remain + '%';
-      fill.dataset.state = remain <= 0 ? 'exhausted' : remain <= 20 ? 'low' : 'available';
-      track.appendChild(fill);
-      quotaRow.appendChild(quotaMeta);
-      quotaRow.appendChild(track);
+    if (authState !== 'unauthenticated' && authState !== 'expired'){
+      var quotaRow = make('div', 'ob-codex-home-quota-meta');
+      window.OpenBotCodexQuota.render(quotaRow, selectedItem, t);
       children.push(quotaRow);
-    } else if (authState === 'unauthenticated' || authState === 'expired') {
+      var credits = selectedItem.quota || {};
+      if (credits.creditsHasCredits && !credits.creditsUnlimited && Number.isFinite(credits.creditsBalance) && credits.creditsBalance > 0) {
+        children.push(make('div', 'ob-codex-home-quota-meta', 'Credits · ' + credits.creditsBalance.toLocaleString()));
+      }
+    } else {
       var loginPending = !!(selectedItem.login && (selectedItem.login.status === 'starting' || selectedItem.login.status === 'pending'));
       var warnBox = make('div', 'ob-codex-home-warn');
       warnBox.appendChild(make('div', '', loginPending

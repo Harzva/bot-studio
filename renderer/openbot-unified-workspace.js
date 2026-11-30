@@ -16710,6 +16710,20 @@
         tr('当前 Bot 保留任务归属。打开子任务会话并发送消息后才开始执行。', 'The current Bot keeps task ownership. Open the subtask session and send a message to start execution.'));
       var executorStatus = el('div', 'ouw-form-status');
       executorStatus.hidden = true;
+      var quotaRow = el('div', 'ouw-source-note');
+      quotaRow.hidden = true;
+      quotaRow.dataset.ouwDelegateQuota = '';
+      var quotaStatus = el('div');
+      quotaStatus.id = botField.input.id + '-quota';
+      quotaStatus.setAttribute('role', 'status');
+      botField.input.setAttribute('aria-describedby', quotaStatus.id);
+      executorField.input.setAttribute('aria-describedby', quotaStatus.id);
+      var quotaRefresh = button(tr('刷新额度', 'Refresh quota'), 'ouw-inline-action', function () {
+        if (quotaRefresh.getAttribute('aria-disabled') !== 'true') readSelectedQuota(true);
+      });
+      quotaRefresh.hidden = true;
+      quotaRow.append(quotaStatus, quotaRefresh);
+      var quotaRequest = 0;
       var retryExecutors = button(tr('重新读取执行器', 'Reload executors'), 'ouw-inline-action', function () {
         executorLoaded = false;
         loadExecutors();
@@ -16746,9 +16760,45 @@
       var goalField = field(tr('委派目标', 'Delegation goal'), 'textarea', safeName(task));
       labelFormControl(goalField.wrap, goalField.input, 'delegate-goal');
       goalField.input.required = true;
-      form.append(botField.wrap, rootField.wrap, executorField.wrap, historyField.wrap, directHint, executorStatus, retryExecutors, goalField.wrap);
+      form.append(botField.wrap, rootField.wrap, executorField.wrap, quotaRow, historyField.wrap, directHint, executorStatus, retryExecutors, goalField.wrap);
       if (selectedMessage) form.appendChild(el('p', 'ouw-source-note',
         tr('选中的消息会带到子任务，执行结果会回到当前会话。', 'The selected message is included. The subtask result returns to this session.')));
+
+      async function readSelectedQuota(force) {
+        var ticket = ++quotaRequest;
+        var direct = modeField.input.value === 'direct';
+        var choice = direct ? executorField.input.value : botField.input.value;
+        quotaRow.hidden = !force;
+        quotaRefresh.hidden = !force;
+        quotaRefresh.setAttribute('aria-disabled', String(!!force));
+        window.OpenBotCodexQuota.clear(quotaStatus);
+        if (!choice || originScope.spaceId !== 'personal' || !bridge?.unifiedWorkspaceExecutorQuota ||
+            (direct && !/^codex-(?:appserver$|home:)/.test(choice))) return;
+        if (force || direct) {
+          quotaRow.hidden = false;
+          quotaStatus.textContent = tr('正在核对订阅额度…', 'Checking subscription quota…');
+        }
+        var target = direct ? { executionChoice: choice } : { botRef: { type: 'BotInstanceRef', id: choice } };
+        function isCurrent() {
+          return ticket === quotaRequest && form.isConnected && currentPage() === origin && sameScope(originScope, getCurrentScope());
+        }
+        try {
+          var result = await bridge.unifiedWorkspaceExecutorQuota(Object.assign({}, originScope, target, { force: !!force }));
+          if (!isCurrent()) return;
+          if (!validResponse(result, originScope)) throw commandError(result);
+          quotaRow.hidden = !result.account;
+          if (!result.account) return;
+          quotaRefresh.hidden = result.account.authState === 'unverified';
+          window.OpenBotCodexQuota.render(quotaStatus, result.account, tr, { showAccount: true });
+        } catch (_) {
+          if (!isCurrent()) return;
+          quotaRow.hidden = false;
+          quotaStatus.textContent = tr('暂时无法核对订阅额度', 'Could not check subscription quota');
+          quotaRefresh.hidden = false;
+        } finally {
+          if (isCurrent()) quotaRefresh.removeAttribute('aria-disabled');
+        }
+      }
 
       function resetHistory(label) {
         historyChoices.clear();
@@ -16809,6 +16859,7 @@
           if (!validResponse(result, originScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
           var choices = availableExecutorChoices(result);
           populateAvailableExecutorChoices(executorField.input, choices, executorField.input.value);
+          if (modeField.input.value === 'direct') readSelectedQuota();
           executorLoaded = true;
           executorField.input.disabled = !choices.length;
           showStatus(executorStatus, choices.length ? '' : tr('没有可用的执行器。', 'No executors are available.'), 'muted');
@@ -16874,9 +16925,12 @@
         submit.textContent = direct ? tr('创建子任务会话', 'Create subtask session') : tr('确认委派', 'Delegate');
         if (direct && folders.length) loadExecutors();
         loadHistory();
+        readSelectedQuota();
       }
       modeField.input.addEventListener('change', updateMode);
       rootField.input.addEventListener('change', loadHistory);
+      botField.input.addEventListener('change', function () { readSelectedQuota(); });
+      executorField.input.addEventListener('change', function () { readSelectedQuota(); });
       updateMode();
       if (selectedMessage) (bots.length ? botField.input : modeField.input).focus();
     }
