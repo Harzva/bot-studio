@@ -1255,3 +1255,11 @@ button.studio-vault-row:disabled { cursor:default; opacity:.65; }
   color: var(--text-2);
   text-align: start;
 }
+
+#set-mask #bot-as-settings .bot-as-for-logo {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+#set-mask #bot-as-settings .bot-as-for-logo[hidden] { display: none; }

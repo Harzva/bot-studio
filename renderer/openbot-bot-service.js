@@ -1124,6 +1124,18 @@
     }));
   }
 
+  const scenarioLogos = {
+    codex: 'codex.png',
+    gemini: 'gemini.png',
+    chatbox: 'chatbox.png',
+    'cherry-studio': 'cherry-studio.png',
+    feishu: 'feishu.png',
+    clawbot: 'wechat.png',
+    'wechat-kf': 'wechat-kf.png',
+    apps: 'mcp.png',
+    remote: 'mcp.png'
+  };
+
   const clientChecks = {
     gemini: {
       version: '0.71.1',
@@ -1225,6 +1237,11 @@
 
   function renderScenario(mode, select, detail) {
     var item = mode.scenarios.find(function (entry) { return entry.id === select.value; });
+    const logo = select.parentElement.querySelector('.bot-as-for-logo');
+    const asset = scenarioLogos[item?.id];
+    logo.hidden = !asset;
+    if (asset) logo.src = 'assets/scenario-logos/' + asset;
+    else logo.removeAttribute('src');
     detail.replaceChildren();
     if (!item) return;
     const check = clientChecks[item.id];
@@ -1260,7 +1277,10 @@
         select.appendChild(option);
       });
       var detail = element('div', 'bot-as-scenario-detail');
-      section.append(label, select, detail);
+      const logo = element('img', 'bot-as-for-logo');
+      logo.alt = '';
+      logo.hidden = true;
+      section.append(label, logo, select, detail);
       body.prepend(section);
       select.addEventListener('change', function () { renderScenario(mode, select, detail); });
       renderScenario(mode, select, detail);
