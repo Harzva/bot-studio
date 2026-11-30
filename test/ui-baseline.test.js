@@ -658,7 +658,7 @@ for (const target of ['descriptor', 'file', 'directory']) {
     const f = fixture(t); const outside = path.join(f.dir, 'owned-outside');
     if (target === 'directory') {
       fs.renameSync(f.file('renderer/assets'), outside); fs.symlinkSync(outside, f.file('renderer/assets'), 'dir');
-      rejected(f.source, 'renderer/assets/openbot-icon.png');
+      rejected(f.source, 'renderer/assets/scenario-logos/chatbox.png');
     } else {
       const name = target === 'descriptor' ? descriptorPath : 'src/board-layout.js';
       fs.renameSync(f.file(name), outside); fs.symlinkSync(outside, f.file(name)); rejected(f.source, name);
@@ -675,10 +675,26 @@ test('CLI fails closed with a relative filename and no source contents when the 
   assert(!result.stderr.includes('OWNED_PRIVATE_FIXTURE')); assert(!result.stderr.includes(f.dir));
 });
 
+const EXPECTED_SCENARIO_EVIDENCE = [
+  'renderer/assets/client-checks/chatbox-chat.png',
+  'renderer/assets/client-checks/chatbox-panel.png',
+  'renderer/assets/client-checks/cherry-branch.png',
+  'renderer/assets/client-checks/cherry-chat.png',
+  'renderer/assets/client-checks/gemini-approval.png',
+  'renderer/assets/client-checks/gemini-completed.png',
+  'renderer/assets/scenario-logos/chatbox.png',
+  'renderer/assets/scenario-logos/cherry-studio.png',
+  'renderer/assets/scenario-logos/codex.png',
+  'renderer/assets/scenario-logos/feishu.png',
+  'renderer/assets/scenario-logos/gemini.png',
+  'renderer/assets/scenario-logos/mcp.png',
+  'renderer/assets/scenario-logos/wechat-kf.png',
+  'renderer/assets/scenario-logos/wechat.png',
+];
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
  assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,373);assert.equal(EXPECTED_FOOTER.length,4);
- assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css','renderer/openbot-session-health.css','renderer/openbot-session-health.js','renderer/openbot-mcp-activity.js','renderer/openbot-buttons.css','renderer/openbot-grokbot-sync.js'].sort());
+ assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,...EXPECTED_SCENARIO_EVIDENCE,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css','renderer/openbot-session-health.css','renderer/openbot-session-health.js','renderer/openbot-mcp-activity.js','renderer/openbot-buttons.css','renderer/openbot-grokbot-sync.js'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
   const f = fixture(t); fs.appendFileSync(f.file(file), '\nchanged');
