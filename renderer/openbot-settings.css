@@ -1228,3 +1228,30 @@ button.studio-vault-row:disabled { cursor:default; opacity:.65; }
 @media(max-width:380px) {
   #set-mask #set-panel-apps .apps-pathways { grid-template-columns:minmax(0,1fr); }
 }
+
+.bot-as-check-observations {
+  margin: 6px 0 12px;
+  padding-inline-start: 1.3em;
+  line-height: 1.6;
+}
+.bot-as-check-version { color: var(--text-2); }
+.bot-as-check-thumbnail {
+  display: block;
+  width: min(100%, 32rem);
+  margin-block: 0 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: transparent;
+  cursor: zoom-in;
+}
+.bot-as-check-thumbnail:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.bot-as-check-thumbnail img { display: block; width: 100%; height: auto; }
+.bot-as-check-dialog .app-observation-dialog-close { width: auto; padding-inline: 8px; }
+.bot-as-check-caption {
+  display: block;
+  padding-block: 6px 2px;
+  color: var(--text-2);
+  text-align: start;
+}

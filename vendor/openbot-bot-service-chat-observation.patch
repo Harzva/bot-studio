@@ -1,0 +1,45 @@
+--- a/src/service.mjs
++++ b/src/service.mjs
+@@ -27,6 +27,7 @@
+   const webDelivery=new WeakMap();
+   const metrics={requests:0,failures:0,inFlight:0,lastAccessAt:null};
+   let current=config,closed=false,reloadSequence=0;
++  const internalObservation=Symbol('accepted result observation');
+   const service={
+     get config(){return current;},get configPath(){return current.configPath;},
+     metrics(){return Object.freeze({...metrics});},
+@@ -45,7 +46,14 @@
+       if(!grant || !publication) fail(401,'UNAUTHORIZED','A valid service credential is required.');
+       return freeze({publication,grant});
+     },
+-    async invoke(ctx,operation,args={}) {
++    async observeAcceptedResult(ctx, requestId) {
++      const generation=current;
++      service.assertCurrent(ctx,generation);
++      const result=await service.invoke(ctx,'result',{requestId},internalObservation);
++      service.assertCurrent(ctx,generation);
++      return result;
++    },
++    async invoke(ctx,operation,args={},source) {
+       metrics.requests++;metrics.inFlight++;metrics.lastAccessAt=Date.now();
+       try {
+       if(closed) fail(503,'SERVICE_CLOSED','Service is closed.');
+@@ -55,10 +63,14 @@
+       if(!Object.hasOwn(schemas,operation) || !grant.scopes.includes(scopes[operation])) fail(403,'FORBIDDEN','This credential does not allow the operation.');
+       const result=schemas[operation].safeParse(args);
+       if(!result.success) fail(400,'INVALID_ARGUMENT','Request fields are invalid or contain unsupported parameters.');
+-      const now=Date.now(); let bucket=limits.get(grant.id);
+-      if(!bucket || now-bucket.start>=60000) {bucket={start:now,count:0};limits.set(grant.id,bucket);}
+-      if(bucket.count>=grant.requestsPerMinute) fail(429,'RATE_LIMITED','Caller request limit reached; retry after one minute.');
+-      bucket.count++;
++      // Result observations inside one accepted Chat Completions request
++      // retain all result authorization checks and do not count as caller HTTP requests.
++      if(source!==internalObservation) {
++        const now=Date.now(); let bucket=limits.get(grant.id);
++        if(!bucket || now-bucket.start>=60000) {bucket={start:now,count:0};limits.set(grant.id,bucket);}
++        if(bucket.count>=grant.requestsPerMinute) fail(429,'RATE_LIMITED','Caller request limit reached; retry after one minute.');
++        bucket.count++;
++      }
+       const generation=current;
+       const assertAuthorized=()=>{if(closed || current!==generation) fail(401,'UNAUTHORIZED','Configuration changed during this operation. Recheck access and the original request.');};
+       const active=freeze({publication,grant,assertAuthorized});

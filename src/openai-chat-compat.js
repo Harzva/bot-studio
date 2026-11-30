@@ -490,7 +490,7 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig, isDai
           if (observation.signal.aborted) return;
           throw error;
         }
-        const polled = await service.invoke(ctx, 'result', { requestId: job.id });
+        const polled = await service.observeAcceptedResult(ctx, job.id);
         current = polled.request;
       }
 
@@ -500,6 +500,7 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig, isDai
         : Math.floor(Date.now() / 1000);
       const replyText = current.text;
 
+      service.assertCurrent(ctx, service.config);
       if (!parsed.stream) {
         if (res.destroyed) return;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });

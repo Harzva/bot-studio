@@ -1124,16 +1124,125 @@
     }));
   }
 
+  const clientChecks = {
+    gemini: {
+      version: '0.71.1',
+      date: '2026-11-30',
+      status: ['子智能体派单已实测', 'Subagent dispatch verified'],
+      observations: [
+        ['派发前，Gemini CLI 会请求工具运行许可。实测选择了「仅本次允许」。',
+          'Gemini CLI asked for permission to run the dispatch tool. We selected Allow once.'],
+        ['终端显示 MCP 调用和受理状态。用同一个请求 ID 查询，能看到完成状态与 Bot 原回复。',
+          'The terminal showed the MCP call and accepted task. Looking up the same request ID returned the completed status and Bot reply.'],
+        ['Gemini CLI 列出了 MCP Apps 资源，本次任务的状态和回复以终端文本显示。',
+          'Gemini CLI listed MCP Apps resources and displayed the task status and reply as terminal text.']
+      ],
+      screenshots: [
+        { file: 'gemini-completed.png', caption: ['同一任务的受理与完成回执', 'Accepted and completed receipts for the same task'] },
+        { file: 'gemini-approval.png', caption: ['工具运行许可', 'Tool permission prompt'] }
+      ]
+    },
+    chatbox: {
+      version: '1.24.4',
+      date: '2026-11-30',
+      status: ['Chat API 直连已实测', 'Direct Chat API verified'],
+      observations: [
+        ['对话窗口把 Bot 回复排成 Markdown 编号清单，追问以普通消息显示，可在输入框继续回答。',
+          'The chat rendered a numbered Markdown list and a plain-text follow-up you can answer in the composer.'],
+        ['回复下方有复制等操作，实测可以展开右侧会话设置，查看流式输出开关。',
+          'Copy is available below the reply. Opening the conversation settings showed the streaming toggle.'],
+        ['本次接收了 SSE 数据。Bot 先完成回复，服务再把全文分段发给 Chatbox。',
+          'The client received SSE. Bot Studio sent the completed reply in separate events.']
+      ],
+      screenshots: [
+        { file: 'chatbox-chat.png', caption: ['原生聊天中的清单与追问', 'Numbered list and follow-up in the chat'] },
+        { file: 'chatbox-panel.png', caption: ['会话设置中的流式输出开关', 'Streaming toggle in conversation settings'] }
+      ]
+    },
+    'cherry-studio': {
+      version: '2.2.5',
+      date: '2026-11-30',
+      status: ['Chat API 对话已实测', 'Chat API conversation verified'],
+      observations: [
+        ['从左栏「对话」使用发布模型。进入「工作」时，助手附带的工具参数会被文字接口拒绝。',
+          'Use the published model from Conversations. The Work assistant sends tool parameters that the text endpoint rejects.'],
+        ['原生聊天显示 Markdown 编号清单和普通文本追问，回复下方有复制、朗读、重新生成和更多信息。',
+          'The chat rendered a numbered Markdown list and a plain-text follow-up, with copy, read-aloud, regenerate and message details below it.'],
+        ['实测可展开消息的分支管理，再收起并回到同一条回复。',
+          'We opened and closed the message branch controls and returned to the same reply.'],
+        ['回复通过 SSE 分段到达。自动生成会话名另行请求模型，本次该请求返回模型不可用。',
+          'The reply arrived over SSE. The separate request to auto-name the conversation returned model unavailable.']
+      ],
+      screenshots: [
+        { file: 'cherry-chat.png', caption: ['对话入口的回复与消息操作', 'Conversation reply and message actions'] },
+        { file: 'cherry-branch.png', caption: ['消息的分支管理', 'Message branch controls'] }
+      ]
+    }
+  };
+
+  function showClientScreenshot(item, check, thumbnail, image) {
+    const dialog = element('dialog', 'app-observation-dialog bot-as-check-dialog');
+    dialog.setAttribute('aria-label', image.alt);
+    const header = element('div', 'app-observation-dialog-header');
+    const close = element('button', 'app-observation-dialog-close', tr('关闭', 'Close'));
+    close.type = 'button';
+    close.addEventListener('click', () => dialog.close());
+    header.append(element('strong', '', item.name + ' ' + check.version), close);
+    const full = element('img');
+    full.src = image.src;
+    full.alt = image.alt;
+    dialog.append(header, full);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (thumbnail.isConnected) thumbnail.focus();
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  function appendClientCheck(disclosure, item, check) {
+    disclosure.appendChild(element('p', 'bot-as-check-version', item.name + ' ' + check.version + ' · ' + check.date));
+    const observations = element('ul', 'bot-as-check-observations');
+    for (const [zh, en] of check.observations) {
+      observations.appendChild(element('li', '', tr(zh, en)));
+    }
+    disclosure.appendChild(observations);
+    for (const resource of check.screenshots) {
+      const caption = tr(...resource.caption);
+      const thumbnail = element('button', 'bot-as-check-thumbnail');
+      thumbnail.type = 'button';
+      thumbnail.setAttribute('aria-label', tr('放大截图', 'Enlarge screenshot') + ' · ' + caption);
+      thumbnail.setAttribute('aria-haspopup', 'dialog');
+      const image = element('img');
+      image.alt = caption;
+      image.loading = 'lazy';
+      image.src = 'assets/client-checks/' + resource.file;
+      thumbnail.append(image, element('span', 'bot-as-check-caption', caption));
+      thumbnail.addEventListener('click', () => showClientScreenshot(item, check, thumbnail, image));
+      disclosure.appendChild(thumbnail);
+    }
+  }
+
   function renderScenario(mode, select, detail) {
     var item = mode.scenarios.find(function (entry) { return entry.id === select.value; });
     detail.replaceChildren();
     if (!item) return;
-    detail.appendChild(element('span', 'bot-as-availability', tr(item.status, item.english.status)));
-    detail.appendChild(element('p', '', tr(item.instruction, item.english.instruction)));
+    const check = clientChecks[item.id];
+    detail.appendChild(element('span', 'bot-as-availability', check ? tr(...check.status) : tr(item.status, item.english.status)));
+    const instruction = item.id === 'cherry-studio'
+      ? tr('在模型服务商添加 OpenAI 兼容服务，填写地址和调用密钥，同步或手动添加发布 ID，再到左栏「对话」选择发布模型。',
+        'Add an OpenAI-compatible provider with the service URL and caller key. Sync or add the publication ID and choose it in Conversations.')
+      : tr(item.instruction, item.english.instruction);
+    detail.appendChild(element('p', '', instruction));
     scenarioAction(mode, item, detail);
     var interaction = element('details', 'bot-as-config bot-as-interaction');
-    interaction.appendChild(element('summary', '', tr('宿主中的交互', 'Interaction in the host')));
-    interaction.appendChild(element('p', '', tr(mode.interaction, mode.interactionEn)));
+    if (check) {
+      interaction.appendChild(element('summary', '', tr('客户端实测与截图', 'Client test and screenshot')));
+      appendClientCheck(interaction, item, check);
+    } else {
+      interaction.appendChild(element('summary', '', tr('宿主中的交互', 'Interaction in the host')));
+      interaction.appendChild(element('p', '', tr(mode.interaction, mode.interactionEn)));
+    }
     detail.appendChild(interaction);
   }
 

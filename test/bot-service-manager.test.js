@@ -888,3 +888,40 @@ test('Step 1 dailyRequestLimit persists in settings/status, excludes service.jso
   assert.equal(relGrant.todayRequests, 2);
   await reloaded.close();
 });
+
+test('a published Chat API request observes the accepted job without spending the caller limit', options, async t => {
+  const f = await fixture(t);
+  await f.manager.configure({ openAIChatEnabled: true });
+  const model = await f.publish('support');
+  const grant = await f.manager.grant({ publicationId: model, name:'Low quota client', readOnly:false, requestsPerMinute:10, dailyRequestLimit:1 });
+  await f.manager.start();
+  const completion = fetch(f.manager.status().url + '/v1/chat/completions', {
+    method:'POST',
+    headers:{ authorization:'Bearer ' + grant.token, 'content-type':'application/json' },
+    body:JSON.stringify({ model, stream:true, messages:[{role:'user',content:'SLOW_CHAT_OBSERVATION'}] }),
+    signal:AbortSignal.timeout(10000)
+  });
+  for (let attempt=0; !f.slow.length && attempt<200; attempt+=1) {
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.equal(f.slow.length,1);
+  // A held job spans more polls than the caller's minute quota.
+  await new Promise(resolve => setTimeout(resolve, 750));
+  f.slow[0].respond();
+  const response = await completion;
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/^text\/event-stream/);
+  const body = await response.text();
+  assert.match(body,/SLOW_CHAT_OBSERVATION/);
+  assert.match(body,/data: \[DONE\]/);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.manager.getTodayRequests(grant.grantId),1);
+  for (let remaining=9; remaining>0; remaining-=1) {
+    const list = await fetch(f.manager.status().url + '/v1/models', {headers:{ authorization:'Bearer '+grant.token }});
+    assert.equal(list.status,200);
+    await list.text();
+  }
+  const limited = await fetch(f.manager.status().url + '/v1/models', {headers:{ authorization:'Bearer '+grant.token }});
+  assert.equal(limited.status,429);
+  await limited.text();
+});
