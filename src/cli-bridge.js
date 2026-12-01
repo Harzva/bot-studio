@@ -1236,6 +1236,28 @@ class CliBridge {
           enabled: body.enabled,
         }));
       }
+      if (route === 'POST /v1/mika/callback') {
+        if (typeof this.mikaMcp.receiveCallback !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 Mika 完成回传通道。');
+        const body = await this.readBody(req);
+        if (!plain(body)) fail('INVALID_ARGUMENT', '回调体必须是对象。');
+        return this.respond(res, 200, await this.mikaMcp.receiveCallback(body));
+      }
+      if (route === 'GET /v1/mika/feedback') {
+        if (typeof this.mikaMcp.feedback !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 Mika 反馈记录接口。');
+        const limitRaw = url.searchParams.get('limit');
+        const items = await this.mikaMcp.feedback({
+          ...(limitRaw !== null ? { limit: Number(limitRaw) } : {}),
+        });
+        return this.respond(res, 200, { ok: true, items });
+      }
+      if (route === 'POST /v1/mika/run-tool') {
+        if (typeof this.mikaMcp.runTool !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 Mika 工具调用通道。');
+        const body = await this.readBody(req);
+        if (!plain(body) || typeof body.goal !== 'string' || !body.goal.trim()) {
+          fail('INVALID_ARGUMENT', 'run-tool 需要有效的 goal。');
+        }
+        return this.respond(res, 200, await this.mikaMcp.runTool(body));
+      }
       fail('INVALID_ROUTE', '无效 Mika 手机桥路由。');
     } catch (error) {
       const code = typeof error?.code === 'string' ? error.code : 'MIKA_ERROR';

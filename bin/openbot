@@ -33,6 +33,7 @@ const USAGE = `Bot Studio CLI（命令: botstudio / openbot）— 把任务真�
   botstudio mika crm [--query Q] [--analyze] 读取手机端 WeMika CRM 概览
   botstudio mika moments [联系人]         查看手机端 WeMika 朋友圈档案
   botstudio mika events [--since N] [--wait S] 读取/长轮询 WeMika 实时事件流
+  botstudio mika feedback [--limit N]     查看手机端 Mika 自动回传的完成反馈记录
   botstudio mika reset [--bot ID]         重置与手机端 Mika 的多轮对话上下文
   botstudio workbench doctor              检查本机 DSH 工作台入口
   botstudio workbench list <botId>        读取指定 Bot 的工作台面板与动作
@@ -668,6 +669,17 @@ async function main() {
       const res = await api('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
       return emit(res);
     }
+    if (action === 'feedback') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/feedback' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const items = res.items || [];
+      return emit(items.map(f => `[${f.status}] task=${f.taskId} -> bot=${f.callerBotId} (${f.source}): ${String(f.answer || f.reason || f.question || '').slice(0, 100)}`).join('\n') || '（暂无手机反馈记录）');
+    }
     if (action === 'reset') {
       const body = {};
       for (let i = 0; i < cleanRest.length; i += 1) {
@@ -677,7 +689,7 @@ async function main() {
       const res = await api('POST', '/v1/mika/reset-conversation', body);
       return emit(JSON_OUT ? res : `conversation reset: ${res.botId}`);
     }
-    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / crm / moments / events / reset。`);
+    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / crm / moments / events / feedback / reset。`);
   }
   if (command === 'status' || command === 'whoami') {
     const status = await api('GET', '/v1/status');

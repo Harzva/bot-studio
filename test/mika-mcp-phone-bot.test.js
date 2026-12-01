@@ -20,6 +20,8 @@ const { MIKA_PHONE_BOT_ID, isMikaMcpBot, createDefaultMikaBot } = require('../sr
 const { CliBridge } = require('../src/cli-bridge');
 const { BotServiceManager } = require('../src/bot-service-manager');
 const { createOpenBotMcpServer } = require('../src/cli-bridge-mcp');
+const { createToolPolicy } = require('../src/tools');
+const { MIKA_PHONE_TOOL_NAMES, formatMikaFeedbackMessage } = require('../src/mika-phone-tools');
 
 function makeTempDir(prefix = 'mika-mcp-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -519,4 +521,178 @@ test('Phase 2: auto Magpie relay, coexistence port 8766, WeMika CRM summary and 
   assert.equal(polled2.count, 0);
   assert.equal(polled2.since_seq, 1);
   await host.close();
+});
+
+test('Closed-loop Tool mode: any Bot invokes mika_phone_run (sync + async) and receives deduplicated completion feedback via watcher or callback', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const mock = await startMockMikaServer({
+    serverTitle: 'WeMika',
+    extraTools: ['wemika_set_callback'],
+    handlers: {
+      wemika_set_callback: async args => ({ ok: true, configured: Boolean(args.url), url: args.url || null }),
+      mika_wait_task: async (args, { tasks }) => {
+        const task = tasks.get(args.task_id);
+        await new Promise(r => setTimeout(r, 35));
+        task.status = 'done';
+        task.answer = `手机执行结果：${task.goal}`;
+        task.verified = true;
+        return { ...task, changed: true };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  const deliveredFeedback = [];
+  const host = createMikaMcpHost({
+    home,
+    waitSliceSeconds: 1,
+    onFeedback: fb => deliveredFeedback.push(fb),
+  });
+  t.after(() => host.close());
+  host.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  // 1. Sync tool call through Bot Studio's real createToolPolicy (e.g. from HarvisBrain)
+  const policy = createToolPolicy({
+    allowedTools: MIKA_PHONE_TOOL_NAMES,
+    context: { botId: 'wave_brain', runId: 'run_sync_1' },
+    deps: {
+      mikaPhoneInvoke: (kind, args, ctx) => host.invokeAsTool(kind, args, { botId: 'wave_brain', runId: ctx?.runId }),
+    },
+    approve: async () => ({ ok: true }),
+    callModel: async () => ({}),
+  });
+  assert.deepEqual(policy.schemas.map(s => s.function.name), ['mika_phone_run', 'mika_phone_manage']);
+
+  const [syncCall] = policy.acceptReply({
+    content: '',
+    tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'mika_phone_run', arguments: JSON.stringify({ goal: '查今日快递', wait: true }) } }],
+  });
+  const syncRes = await policy.executeCall(syncCall);
+  assert.equal(syncRes.outcome.ok, true);
+  assert.equal(syncRes.outcome.data.mode, 'sync');
+  assert.equal(syncRes.outcome.data.answer, '手机执行结果：查今日快递');
+  // Sync inline result records feedback history without double-posting an async chat bubble
+  assert.equal(host.recentFeedback(5).length, 1);
+  assert.equal(deliveredFeedback.length, 0);
+
+  // 2. Async tool call (wait=false): returns immediately AND automatically feeds back to callerBotId on completion
+  const [asyncCall] = policy.acceptReply({
+    content: '',
+    tool_calls: [{ id: 'tc2', type: 'function', function: { name: 'mika_phone_run', arguments: JSON.stringify({ goal: '整理小红书最新评论', wait: false }) } }],
+  });
+  const asyncRes = await policy.executeCall(asyncCall);
+  assert.equal(asyncRes.outcome.ok, true);
+  assert.equal(asyncRes.outcome.data.mode, 'async');
+  assert.equal(asyncRes.outcome.data.feedbackTargetBotId, 'wave_brain');
+  const asyncTaskId = asyncRes.outcome.data.taskId;
+
+  for (let i = 0; i < 30 && deliveredFeedback.length === 0; i += 1) {
+    await new Promise(r => setTimeout(r, 20));
+  }
+  assert.equal(deliveredFeedback.length, 1);
+  assert.equal(deliveredFeedback[0].taskId, asyncTaskId);
+  assert.equal(deliveredFeedback[0].callerBotId, 'wave_brain');
+  assert.equal(deliveredFeedback[0].status, 'done');
+  assert.match(formatMikaFeedbackMessage(deliveredFeedback[0]), /手机端米卡已完成.*整理小红书最新评论/);
+
+  // 3. Duplicate active callback for the same taskId:status is cleanly deduplicated
+  const dup = host.receiveCallback({ task_id: asyncTaskId, status: 'done', answer: 'duplicate' });
+  assert.equal(dup.duplicate, true);
+  assert.equal(deliveredFeedback.length, 1);
+
+  // 4. Fresh active phone callback for a new task immediately delivers to Bot Studio
+  const pushed = host.receiveCallback({
+    task_id: 'phone-push-task-1',
+    status: 'done',
+    caller_bot_id: 'grok-wemediabot',
+    goal: '发布一条测试笔记',
+    answer: '已发布草稿并截屏留档',
+  });
+  assert.equal(pushed.duplicate, false);
+  assert.equal(deliveredFeedback.length, 2);
+  assert.equal(deliveredFeedback[1].callerBotId, 'grok-wemediabot');
+  assert.equal(deliveredFeedback[1].source, 'phone_callback');
+});
+
+test('Closed-loop Tool mode: waiting_for_answer hands off as needs_input, answers without taskId, and still delivers final completion feedback', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  let answeredText = null;
+  let waitRound = 0;
+  const mock = await startMockMikaServer({
+    handlers: {
+      mika_wait_task: async (args, { tasks }) => {
+        const task = tasks.get(args.task_id);
+        waitRound += 1;
+        await new Promise(r => setTimeout(r, 20));
+        if (!answeredText) {
+          task.status = 'waiting_for_answer';
+          task.question = '有两个张三，发给哪一个？';
+          task.options = ['同事张三', '客户张三'];
+          return { ...task, changed: waitRound === 1 };
+        }
+        task.status = 'done';
+        task.question = null;
+        task.options = null;
+        task.answer = `已发送给 ${answeredText}`;
+        return { ...task, changed: true };
+      },
+      mika_answer: async (args, { tasks }) => {
+        answeredText = args.text;
+        const task = tasks.get(args.task_id);
+        if (task) task.status = 'running';
+        return { ok: true, task_id: args.task_id };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  const delivered = [];
+  const host = createMikaMcpHost({
+    home,
+    waitSliceSeconds: 1,
+    onFeedback: fb => delivered.push(fb),
+  });
+  t.after(() => host.close());
+  host.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  const policy = createToolPolicy({
+    allowedTools: MIKA_PHONE_TOOL_NAMES,
+    context: { botId: 'wave_brain', runId: 'run_interactive_1' },
+    deps: {
+      mikaPhoneInvoke: (kind, args, ctx) => host.invokeAsTool(kind, args, { botId: 'wave_brain', runId: ctx?.runId }),
+    },
+    approve: async () => ({ ok: true }),
+    callModel: async () => ({}),
+  });
+
+  const [runCall] = policy.acceptReply({
+    content: '',
+    tool_calls: [{ id: 'tc_int_1', type: 'function', function: { name: 'mika_phone_run', arguments: JSON.stringify({ goal: '给张三发微信问进展', wait: true, waitSeconds: 30 }) } }],
+  });
+  const runRes = await policy.executeCall(runCall);
+  assert.equal(runRes.outcome.ok, true);
+  assert.equal(runRes.outcome.data.mode, 'needs_input');
+  assert.equal(runRes.outcome.data.question, '有两个张三，发给哪一个？');
+  assert.deepEqual(runRes.outcome.data.options, ['同事张三', '客户张三']);
+
+  // Answer via mika_phone_manage without specifying taskId — resolves tracked task automatically
+  const [ansCall] = policy.acceptReply({
+    content: '',
+    tool_calls: [{ id: 'tc_int_2', type: 'function', function: { name: 'mika_phone_manage', arguments: JSON.stringify({ action: 'answer', text: '同事张三' }) } }],
+  });
+  const ansRes = await policy.executeCall(ansCall);
+  assert.equal(ansRes.outcome.ok, true);
+  assert.equal(answeredText, '同事张三');
+
+  for (let i = 0; i < 40 && !delivered.some(fb => fb.status === 'done'); i += 1) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+  const doneFb = delivered.find(fb => fb.status === 'done');
+  assert.ok(doneFb, 'final completion feedback must be delivered back to Bot Studio');
+  assert.equal(doneFb.callerBotId, 'wave_brain');
+  assert.equal(doneFb.answer, '已发送给 同事张三');
 });
