@@ -382,7 +382,7 @@ async function main() {
   // Validate the command name before touching the bridge, so an unknown
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
-  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow']);
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow', 'mika']);
   if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
   const rest = argv.slice(index + 1);
   if (command === 'workflow') {
@@ -553,12 +553,18 @@ async function main() {
     return;
   }
   if (command === 'mika') {
-    const action = rest.shift() || fail('请提供 mika 动作：status / connect / answer / steer / tool / reset。');
+    const cleanRest = [];
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === '--json') continue;
+      if (rest[i] === '--home') { i += 1; continue; }
+      cleanRest.push(rest[i]);
+    }
+    const action = cleanRest.shift() || fail('请提供 mika 动作：status / connect / answer / steer / tool / crm / moments / events / reset。');
     if (action === 'status') {
       let botId;
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') botId = rest[++i] ?? fail('--bot 需要值。');
-        else fail(`未知参数 ${rest[i]}`);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
       }
       const res = await api('GET', '/v1/mika/status' + (botId ? `?botId=${encodeURIComponent(botId)}` : ''));
       if (JSON_OUT) return emit(res);
@@ -575,16 +581,16 @@ async function main() {
     }
     if (action === 'connect') {
       const body = {};
-      for (let i = 0; i < rest.length; i += 1) {
-        const arg = rest[i];
-        if (arg === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
-        else if (arg === '--name') body.name = rest[++i] ?? fail('--name 需要值。');
-        else if (arg === '--serial') body.serial = rest[++i] ?? fail('--serial 需要值。');
-        else if (arg === '--package') body.packageName = rest[++i] ?? fail('--package 需要值。');
-        else if (arg === '--port') body.localPort = Number(rest[++i] ?? fail('--port 需要值。'));
-        else if (arg === '--magpie-port') body.magpieRelayPort = Number(rest[++i] ?? fail('--magpie-port 需要值。'));
-        else if (arg === '--url') { body.transport = 'http'; body.url = rest[++i] ?? fail('--url 需要值。'); }
-        else if (arg === '--token') body.token = rest[++i] ?? fail('--token 需要值。');
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (arg === '--name') body.name = cleanRest[++i] ?? fail('--name 需要值。');
+        else if (arg === '--serial') body.serial = cleanRest[++i] ?? fail('--serial 需要值。');
+        else if (arg === '--package') body.packageName = cleanRest[++i] ?? fail('--package 需要值。');
+        else if (arg === '--port') body.localPort = Number(cleanRest[++i] ?? fail('--port 需要值。'));
+        else if (arg === '--magpie-port') body.magpieRelayPort = Number(cleanRest[++i] ?? fail('--magpie-port 需要值。'));
+        else if (arg === '--url') { body.transport = 'http'; body.url = cleanRest[++i] ?? fail('--url 需要值。'); }
+        else if (arg === '--token') body.token = cleanRest[++i] ?? fail('--token 需要值。');
         else if (arg === '--auto-unlock') body.autoUnlock = true;
         else if (arg === '--usb') body.transport = 'usb';
         else fail(`未知参数 ${arg}`);
@@ -596,10 +602,10 @@ async function main() {
     if (action === 'answer' || action === 'steer') {
       const body = {};
       const parts = [];
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
-        else if (rest[i] === '--task') body.taskId = rest[++i] ?? fail('--task 需要值。');
-        else parts.push(rest[i]);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--task') body.taskId = cleanRest[++i] ?? fail('--task 需要值。');
+        else parts.push(cleanRest[i]);
       }
       body.text = parts.join(' ').trim();
       if (!body.text) fail(`mika ${action} 需要内容。`);
@@ -608,25 +614,25 @@ async function main() {
       return emit(`${action} accepted: task=${res.taskId}`);
     }
     if (action === 'tool') {
-      const name = rest.shift() || fail('mika tool 需要工具名称。');
+      const name = cleanRest.shift() || fail('mika tool 需要工具名称。');
       const body = { name, arguments: {} };
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
-        else if (rest[i] === '--args') {
-          try { body.arguments = JSON.parse(rest[++i] ?? ''); } catch { fail('--args 必须是合法 JSON 对象。'); }
-        } else fail(`未知参数 ${rest[i]}`);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--args') {
+          try { body.arguments = JSON.parse(cleanRest[++i] ?? ''); } catch { fail('--args 必须是合法 JSON 对象。'); }
+        } else fail(`未知参数 ${cleanRest[i]}`);
       }
       const res = await api('POST', '/v1/mika/tool', body);
       return emit(res);
     }
     if (action === 'crm') {
       const qs = new URLSearchParams();
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') qs.set('botId', rest[++i] ?? fail('--bot 需要值。'));
-        else if (rest[i] === '--query') qs.set('query', rest[++i] ?? fail('--query 需要值。'));
-        else if (rest[i] === '--limit') qs.set('limit', rest[++i] ?? fail('--limit 需要值。'));
-        else if (rest[i] === '--analyze') qs.set('includeAnalysis', '1');
-        else fail(`未知参数 ${rest[i]}`);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--query') qs.set('query', cleanRest[++i] ?? fail('--query 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--analyze') qs.set('includeAnalysis', '1');
+        else fail(`未知参数 ${cleanRest[i]}`);
       }
       const res = await api('GET', '/v1/mika/wemika/summary' + (qs.toString() ? `?${qs}` : ''));
       if (JSON_OUT) return emit(res);
@@ -642,9 +648,9 @@ async function main() {
     if (action === 'moments') {
       const body = { name: 'wemika_moments_review', arguments: {} };
       const names = [];
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
-        else names.push(rest[i]);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else names.push(cleanRest[i]);
       }
       if (names.length) body.arguments.contact = names.join(' ');
       const res = await api('POST', '/v1/mika/tool', body);
@@ -652,21 +658,21 @@ async function main() {
     }
     if (action === 'events') {
       const qs = new URLSearchParams();
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') qs.set('botId', rest[++i] ?? fail('--bot 需要值。'));
-        else if (rest[i] === '--since') qs.set('sinceSeq', rest[++i] ?? fail('--since 需要值。'));
-        else if (rest[i] === '--limit') qs.set('limit', rest[++i] ?? fail('--limit 需要值。'));
-        else if (rest[i] === '--wait') qs.set('waitSeconds', rest[++i] ?? fail('--wait 需要值。'));
-        else fail(`未知参数 ${rest[i]}`);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--since') qs.set('sinceSeq', cleanRest[++i] ?? fail('--since 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--wait') qs.set('waitSeconds', cleanRest[++i] ?? fail('--wait 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
       }
       const res = await api('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
       return emit(res);
     }
     if (action === 'reset') {
       const body = {};
-      for (let i = 0; i < rest.length; i += 1) {
-        if (rest[i] === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
-        else fail(`未知参数 ${rest[i]}`);
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
       }
       const res = await api('POST', '/v1/mika/reset-conversation', body);
       return emit(JSON_OUT ? res : `conversation reset: ${res.botId}`);
