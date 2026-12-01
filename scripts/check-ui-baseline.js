@@ -80,11 +80,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
 // Deep Antigravity ACP/continuation/MCP adaptation and Bot as Anything Antigravity UI at 26976cb67ffecedf6780806a1b15791bff8e48bd.
+// Unified 1.0.36 merge with hardened Mika/WeMika MCP phone closed-loop (7a67138..623e15c) at 29c44d175e3922143cdb0431be1570d9dfa114c4.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.36-agy-20261201",
-  "uiSourceCommit": "26976cb67ffecedf6780806a1b15791bff8e48bd",
-  "kernelSourceCommit": "26976cb67ffecedf6780806a1b15791bff8e48bd",
-  "installedSourceSha256": "dfe641f41b0abcf308268ba7c8ce336168453c3869f25db6ef6d0830afb806d7"
+  "id": "bot-studio-1.0.36-agy-mika-20261201",
+  "uiSourceCommit": "29c44d175e3922143cdb0431be1570d9dfa114c4",
+  "kernelSourceCommit": "29c44d175e3922143cdb0431be1570d9dfa114c4",
+  "installedSourceSha256": "bf7d6e5c740b8b88f42b4dffd5ddd249be33f1f65012312c51cc1273c93932bb"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
