@@ -928,6 +928,9 @@ class UnifiedWorkspaceService {
   async claudeHistoryExecutionSource(input) {
     return this.agentHistoryService(input.spaceId).claudeExecutionSource(input);
   }
+  async agyHistoryExecutionSource(input) {
+    return this.agentHistoryService(input.spaceId).agyExecutionSource(input);
+  }
   codexHistoryService(spaceId) {
     return this.historyService(spaceId, 'codexHistory', 'CODEX_HISTORY_SCOPE_DENIED', () => this.codexHistoryOptions);
   }
@@ -2100,7 +2103,8 @@ class UnifiedWorkspaceService {
     const isStatefulNative = Boolean(
       (descriptor.transport === 'appserver' && previousNativeLink) ||
       (descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi') ||
-      (descriptor.adapterId === 'claude' && (thread.nativeContinuation?.adapterId === 'claude' || previousNativeLink))
+      (descriptor.adapterId === 'claude' && (thread.nativeContinuation?.adapterId === 'claude' || previousNativeLink)) ||
+      (descriptor.adapterId === 'agy' && thread.nativeContinuation?.adapterId === 'agy')
     );
     if (isStatefulNative && lastThreadRun && lastThreadRun.adapterId === descriptor.adapterId) {
       const targetSourceId = `${brief.id}:rev:${brief.revision}`;
@@ -3898,6 +3902,11 @@ class UnifiedWorkspaceService {
         root.canonicalPath !== claudeSource.cwd || root.locatorRevision !== claudeSource.locatorRevision)) {
       fail('UW_NATIVE_SOURCE_CHANGED', '原 Claude Code 会话的执行器或授权目录已变化');
     }
+    const agySource = descriptor.adapterId === 'agy' && thread.nativeContinuation?.adapterId === 'agy' ? thread.nativeContinuation : null;
+    if (agySource && (descriptor.transport !== 'acp' || !root || root.hostId !== 'local' ||
+        root.canonicalPath !== agySource.cwd || root.locatorRevision !== agySource.locatorRevision)) {
+      fail('UW_NATIVE_SOURCE_CHANGED', '原 Antigravity 会话的执行器或授权目录已变化');
+    }
     this.assertVaultContinuation(thread, root);
     if (root?.hostId !== undefined && root.hostId !== 'local') fail('UW_REMOTE_UNSUPPORTED', '当前执行入口不支持远端目录');
     // No directory mutation occurs here. A private thread working directory is
@@ -3964,7 +3973,7 @@ class UnifiedWorkspaceService {
       runtimeKind: descriptor.transport || descriptor.adapterId,
       cwdIdentity,
       bindingSource: binding ? 'workspace-thread-fixed-binding' : 'workspace-thread-bot',
-      resumePolicy: descriptor.transport === 'appserver' || thread.nativeContinuation?.adapterId === 'kimi' || thread.nativeContinuation?.adapterId === 'claude'
+      resumePolicy: descriptor.transport === 'appserver' || thread.nativeContinuation?.adapterId === 'kimi' || thread.nativeContinuation?.adapterId === 'claude' || thread.nativeContinuation?.adapterId === 'agy'
         ? 'require-native-resume' : 'explicit-new',
       contextPolicyRevision: 'unified-workspace-thread/1',
       authorityRevision,
@@ -4692,8 +4701,9 @@ class UnifiedWorkspaceService {
       // explicit input/context only, and record exactly that submitted manifest.
       const kimiSource = descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
       const claudeSource = descriptor.adapterId === 'claude' && thread.nativeContinuation?.adapterId === 'claude' ? thread.nativeContinuation : null;
+      const agySource = descriptor.adapterId === 'agy' && thread.nativeContinuation?.adapterId === 'agy' ? thread.nativeContinuation : null;
       const claudeStatefulResume = Boolean(claudeSource || (descriptor.adapterId === 'claude' && descriptor.transport === 'cli' && previousNativeLink?.canResume === true));
-      const messages = descriptor.transport === 'appserver' || kimiSource || claudeStatefulResume
+      const messages = descriptor.transport === 'appserver' || kimiSource || claudeStatefulResume || agySource
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
           (message.kind === 'history-handoff' && message.id === historySnapshotId) ||
           (message.kind === 'session-handoff' && !previousNativeLink)) : allMessages;
@@ -4871,6 +4881,10 @@ class UnifiedWorkspaceService {
             result.cwd !== runtime.cwd || result.resumed !== true || !['loaded', 'reused'].includes(result.sessionMode))) {
           fail('UW_RECEIPT_IDENTITY_MISMATCH', 'Claude Code 没有确认原会话或工作目录，未发送任务');
         }
+        if (agySource && (result.sessionId !== agySource.nativeThreadId ||
+            result.cwd !== runtime.cwd || result.resumed !== true || !['loaded', 'reused'].includes(result.sessionMode))) {
+          fail('UW_RECEIPT_IDENTITY_MISMATCH', 'Antigravity 没有确认原会话或工作目录，未发送任务');
+        }
         if (!result.sessionId) {
           this.guard(runtime);
           this.updateRun(runtime, { nativeSessionId: null, nativeSessionMode: result.sessionMode,
@@ -4901,18 +4915,18 @@ class UnifiedWorkspaceService {
           ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity || null, sourceNativeThreadId: result.sourceThreadId || null } : {}),
           ...(kimiSource ? { sourceNativeThreadId: kimiSource.nativeThreadId, sessionScopeId: kimiSource.sourceId } : {}),
           ...(claudeSource ? { sourceNativeThreadId: claudeSource.nativeThreadId, sessionScopeId: claudeSource.sourceId } : {}),
+          ...(agySource ? { sourceNativeThreadId: agySource.nativeThreadId, sessionScopeId: agySource.sourceId } : {}),
           continuedFromLinkId: previousLink?.id || null,
           continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode
-            : (kimiSource || (descriptor.adapterId === 'claude' && result.resumed === true)) ? 'native-resume'
+            : (kimiSource || agySource || (descriptor.adapterId === 'claude' && result.resumed === true)) ? 'native-resume'
             : previousLink ? 'openbot-submitted-context' : 'new',
-          evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });
+          evidence: { kind: result.sessionEvidence || (agySource ? 'antigravity-acp-session-load' : (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response')), observedAt: new Date().toISOString() } });
         this.updateRun(runtime, { nativeSessionLinkId: link.id, nativeSessionId: result.sessionId || null,
           nativeSessionMode: result.sessionMode, modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-known');
-        if (kimiSource || claudeSource) runtime.nativeSourceConfirmed = true;
+        if (kimiSource || claudeSource || agySource) runtime.nativeSourceConfirmed = true;
       };
       const onDispatch = evidence => {
         this.guard(runtime);
-        if (kimiSource && !runtime.nativeSourceConfirmed) fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Kimi 会话的恢复回执，未发送任务');
         if (evidence !== undefined) {
           if (!evidence || evidence.trusted !== true ||
               evidence.adapterId !== descriptor.adapterId || typeof evidence.evidenceRef !== 'string' || !evidence.evidenceRef) {
@@ -4922,6 +4936,8 @@ class UnifiedWorkspaceService {
           this.updateRun(runtime, { dispatchEvidence: clone(evidence) }, 'dispatch-evidence');
           if (classified.state === 'not-sent') throw fail('UW_TRUSTED_NOT_SENT', '执行通道机械边界证明未发送');
         }
+        if (kimiSource && !runtime.nativeSourceConfirmed) fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Kimi 会话的恢复回执，未发送任务');
+        if (agySource && !runtime.nativeSourceConfirmed) fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Antigravity 会话的恢复回执，未发送任务');
         if (!runtime.sent) {
           this.repository.recordOperationStep({ spaceId, operationId, stepId: 'dispatch', status: 'dispatched', receipt: { runId, at: new Date().toISOString() } });
           this.snapshot(runtime, manifest, 'submitted'); runtime.sent = true;

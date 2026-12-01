@@ -239,6 +239,7 @@ const CATALOG = [
     site: 'https://github.com/google-antigravity/antigravity-cli',
     cli: { args: ['--output-format', 'stream-json', '--print', '{prompt}'], stdin: false },
     acp: { args: ['acp'] },
+    defaultTransport: 'acp',
     acpNote: '需安装支持 ACP 的 Antigravity。登录、会话恢复及其他能力以本机协议协商为准。'
   },
   {

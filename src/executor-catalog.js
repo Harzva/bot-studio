@@ -22,7 +22,7 @@ function freeze(value) {
   return value;
 }
 const initialTransport = spec => spec.id === 'codex' && spec.appserver ? 'appserver' : spec.acp ? 'acp' : 'cli';
-const oldTransport = spec => spec?.id === 'codex' ? 'appserver' : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+const oldTransport = spec => spec?.id === 'codex' ? 'appserver' : spec?.id === 'agy' && spec?.cli ? 'cli' : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
 const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
 function nativeCapabilities(spec, transport) {
   if (spec.id === 'codex' && transport === 'appserver') return {

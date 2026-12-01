@@ -233,6 +233,7 @@ test('Antigravity uses ACP on new bindings and retains older CLI bindings', asyn
   assert.deepEqual(descriptor.transports, { cli: true, acp: true });
   assert.equal(descriptor.capabilities.resume, 'acp-load-if-negotiated');
   assert.equal(descriptor.capabilities.protocolVerification, 'unprobed');
+  assert.equal(agents.getSpec('agy').defaultTransport, 'acp');
   assert.deepEqual(agents.getSpec('agy').acp.args, ['acp']);
   const prepared = await catalog.preflight({ executorId });
   assert.equal(prepared.agent.transport, 'acp');
@@ -247,6 +248,10 @@ test('Antigravity uses ACP on new bindings and retains older CLI bindings', asyn
     assert.equal(current.transport, 'cli');
     await assert.rejects(catalog.preflight({ executorId, transport: 'acp' }, { purpose: 'run', bot }), { code: 'EXECUTOR_BINDING_CHANGED' });
   }
+  const explicitAcpBot = { ...olderBot, agent: { ...olderBot.agent, transport: 'acp' },
+    executorBinding: { schema: 1, executorId, transport: 'acp', model: '', revision: 0, generation: 0 } };
+  assert.equal(executorBindingFromBot(explicitAcpBot).transport, 'acp');
+  assert.equal((await catalog.preflight({ executorId }, { purpose: 'run', bot: explicitAcpBot })).transport, 'acp');
 });
 
 test('fresh executable validation rejects stale discovery, wrong IDs and directories', async t => {

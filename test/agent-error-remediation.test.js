@@ -637,3 +637,32 @@ rl.on('line', line => {
   await launchBtn.click();
   assert.deepEqual(JSON.parse(JSON.stringify(launched)), [{ agentId: 'claude' }]);
 });
+
+test('diagnoseAgentFailure classifies ACP_AUTH_REQUIRED and Antigravity ACP auth messages as auth_401 with relogin and agy loginCommand', () => {
+  const cases = [
+    { error: 'Authentication required', errorCode: 'ACP_AUTH_REQUIRED', agentId: 'agy', transport: 'acp' },
+    { error: 'Authentication required：请在执行器设置中完成官方登录', errorCode: 'ACP_AUTH_REQUIRED', agentId: 'agy', transport: 'acp' },
+    { error: 'Authentication required', agentId: 'agy', transport: 'acp' },
+    { error: 'RPC error -32000: unauthenticated session', agentId: 'agy', transport: 'acp' },
+    { error: 'Antigravity 当前需要登录后继续', agentId: 'agy', transport: 'acp' },
+    { error: 'not signed in', agentId: 'agy', transport: 'acp' }
+  ];
+  for (const input of cases) {
+    const diag = diagnoseAgentFailure(input);
+    assert.equal(diag.category, 'auth_401', `expected auth_401 for ${JSON.stringify(input)}`);
+    assert.equal(diag.code, 'AGENT_AUTH_REQUIRED');
+    assert.equal(diag.options[0]?.id, 'relogin');
+    assert.equal(diag.loginCommand, 'agy');
+    assert.equal(diag.agentId, 'agy');
+    assert.equal(diag.transport, 'acp');
+  }
+
+  // Negative check: ACP_AUTH_NOT_REQUIRED ("当前会话没有报告需要登录") must not be misclassified as auth_401.
+  const notReq = diagnoseAgentFailure({
+    error: '当前会话没有报告需要登录，请先检查连接',
+    errorCode: 'ACP_AUTH_NOT_REQUIRED',
+    agentId: 'agy',
+    transport: 'acp'
+  });
+  assert.notEqual(notReq.category, 'auth_401');
+});

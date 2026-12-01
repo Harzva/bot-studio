@@ -1056,7 +1056,7 @@
   function scenarioAction(mode,item,detail) {
     var action = item.action;
     if (!action) return;
-    if (['codex', 'gemini', 'bridge'].includes(action)) {
+    if (['codex', 'gemini', 'antigravity', 'bridge'].includes(action)) {
       var snippet = action === 'bridge' ? dispatchDirectory?.mcpCommand : bridgeConfig(action);
       if (!snippet) return;
       var disclosure = element('details', 'bot-as-config');
@@ -1127,6 +1127,7 @@
   const scenarioLogos = {
     codex: 'codex.png',
     gemini: 'gemini.png',
+    antigravity: 'antigravity.png',
     chatbox: 'chatbox.png',
     'cherry-studio': 'cherry-studio.png',
     feishu: 'feishu.png',
@@ -1152,6 +1153,23 @@
       screenshots: [
         { file: 'gemini-completed.png', caption: ['同一任务的受理与完成回执', 'Accepted and completed receipts for the same task'] },
         { file: 'gemini-approval.png', caption: ['工具运行许可', 'Tool permission prompt'] }
+      ]
+    },
+    antigravity: {
+      version: '1.5.20',
+      date: '2026-12-01',
+      status: ['子智能体派单已实测', 'Subagent dispatch verified'],
+      observations: [
+        ['将「查看本机接入配置」JSON 原样写入 ~/.gemini/config/mcp_config.json 后，agy mcp list 直接识别为启用的 openbot stdio 服务。',
+          'Copying the local configuration JSON into ~/.gemini/config/mcp_config.json registers openbot as an enabled stdio server in agy mcp list.'],
+        ['调用 openbot/openbot_dispatch 等 MCP 工具前，Antigravity CLI 会弹出工具运行许可；实测选择「1. Yes, allow tool call」单次放行。',
+          'Antigravity CLI prompted for permission before running openbot/openbot_dispatch. We selected "1. Yes, allow tool call" for a single-run approval.'],
+        ['终端支持按 Ctrl+O 展开 openbot_bots、openbot_dispatch 与 openbot_task 调用记录；凭同一请求 ID 查询返回完成状态与 Bot 原回复（以终端文本呈现）。',
+          'Pressing Ctrl+O expanded the openbot_bots, openbot_dispatch and openbot_task tool calls. Querying the same request ID returned the completed status and Bot reply as terminal text.']
+      ],
+      screenshots: [
+        { file: 'antigravity-completed.png', caption: ['同一任务的 MCP 调用记录与完成回执', 'MCP tool call trace and completed receipt for the same task'] },
+        { file: 'antigravity-approval.png', caption: ['工具运行许可', 'Tool permission prompt'] }
       ]
     },
     chatbox: {

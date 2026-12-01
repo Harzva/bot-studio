@@ -17,7 +17,7 @@ const ENGLISH_BUILTIN_DESCRIPTIONS = Object.freeze({
   'agent:kimi': 'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration',
   'agent:qwen': 'Qwen agent; new bindings default to ACP, with the original CLI entry point retained; permissions follow the CLI configuration',
   'agent:grok': 'Grok coding CLI; output parsing supports some JSON events, and ACP is not declared; permissions follow the CLI configuration',
-  'agent:agy': 'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration',
+  'agent:agy': 'Google Antigravity agent; new bindings connect over ACP; tool permissions follow Antigravity settings and Bot Studio approval',
   'agent:pi': 'pi-coding-agent with noninteractive -p and JSON output; permissions follow the CLI configuration',
   'agent:opencode': 'Open-source coding agent with ACP server support; permissions follow the CLI configuration',
   'agent:cursor-agent': 'Cursor command-line agent; permissions follow the CLI configuration',

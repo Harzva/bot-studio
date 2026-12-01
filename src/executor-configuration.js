@@ -2,6 +2,26 @@
 const { validBotId } = require('./persistence');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const sessionKey = (id, binding) => 'desktop:' + id + ':executor:' + binding.executorId + ':' + binding.generation;
+const CONFIGURE_RUNTIME_OPTION_KEYS = Object.freeze([
+  'sessionKey',
+  'cwd',
+  'antigravityResume',
+  'assertAntigravityAvailable'
+]);
+
+function pickConfigureRuntimeOptions(runtimeOptions) {
+  if (!runtimeOptions || typeof runtimeOptions !== 'object' || Array.isArray(runtimeOptions)) return null;
+  let picked = null;
+  for (const key of CONFIGURE_RUNTIME_OPTION_KEYS) {
+    if (!Object.hasOwn(runtimeOptions, key)) continue;
+    const value = runtimeOptions[key];
+    if (value === undefined || value === null) continue;
+    if ((key === 'sessionKey' || key === 'cwd') && value === '') continue;
+    if (!picked) picked = {};
+    picked[key] = value;
+  }
+  return picked;
+}
 
 // Configuration discovery uses the desktop runtime's existing session index.
 // Only explicit initialize starts an agent; snapshot never starts a process.
@@ -111,7 +131,11 @@ class ExecutorConfiguration {
         spec: this.getSpec(lease.prepared.agent.id), transport: 'acp', model: lease.binding.model,
         cwd: this.ensureSpace(botId), signal: lease.signal, beforeExecute: guard, timeoutMs: login ? 180000 : 30000 });
       try {
-        const configured = action === 'configure' ? options : { ...options, ...this.runtimeOptions(botId, lease.binding, options.sessionKey) };
+        const runtimeExtra = this.runtimeOptions(botId, lease.binding, options.sessionKey);
+        const configureExtra = action === 'configure' ? pickConfigureRuntimeOptions(runtimeExtra) : null;
+        const configured = action === 'configure'
+          ? (configureExtra ? { ...options, ...configureExtra } : options)
+          : { ...options, ...runtimeExtra };
         const result = login
           ? await this.runtime.authenticate({ ...configured, authMethodId: input.methodId })
           : action === 'configure'
@@ -127,4 +151,4 @@ class ExecutorConfiguration {
     return this.snapshot(botId);
   }
 }
-module.exports = { ExecutorConfiguration };
+module.exports = { ExecutorConfiguration, pickConfigureRuntimeOptions };

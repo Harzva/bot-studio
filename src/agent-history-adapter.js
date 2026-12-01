@@ -9,6 +9,7 @@ const { fileURLToPath } = require('node:url');
 const { CATALOG } = require('./agent-history-catalog');
 const { effectiveKimiCodeHome, locateKimiNativeSource } = require('./kimi-native-session');
 const { effectiveClaudeConfigDir, locateClaudeNativeSource } = require('./claude-native-session');
+const { isAllowedAntigravityHome, locateAntigravityNativeSource } = require('./antigravity-native-session');
 const { createCodexHistoryAdapter, collectProjectDirectories, limitProjectDirectories,
   readOnlyFiles: { safeRead, ownedFile, stamp, openDb } } = require('./codex-history/index.cjs');
 const { redactSecrets } = require('./secret-redactor');
@@ -407,7 +408,8 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       browse: Boolean(s.reader),
       handoff: Boolean(s.reader),
       resume: ((s.reader === 'kimi' && s.home === effectiveKimiCodeHome()) ||
-        (s.reader === 'claude' && s.home === effectiveClaudeConfigDir())) && ['available', 'partial'].includes(extra.status)
+        (s.reader === 'claude' && s.home === effectiveClaudeConfigDir()) ||
+        (s.reader === 'agy' && isAllowedAntigravityHome(s.home))) && ['available', 'partial'].includes(extra.status)
     },
     ...extra
   });
@@ -417,6 +419,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const source = sourceFor(id);
     if (source.reader === 'kimi') return { readOnly: true, nativeSource: locateKimiNativeSource({ home: source.home, sourceId: id, threadId }) };
     if (source.reader === 'claude') return { readOnly: true, nativeSource: locateClaudeNativeSource({ home: source.home, sourceId: id, threadId }) };
+    if (source.reader === 'agy') return { readOnly: true, nativeSource: locateAntigravityNativeSource({ home: source.home, sourceId: id, threadId, snapshotRoot }) };
     fail('AGENT_HISTORY_UNSUPPORTED_FORMAT');
   }
 

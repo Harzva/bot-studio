@@ -399,8 +399,10 @@ function diagnoseAgentFailure({
 
   // 1. Authentication / 401 / 403 / expired session
   if (
-    /^(?:AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED)$/.test(code) ||
-    /\b(?:401|403)\b|unauthorized|missing bearer|basic authentication|invalid[_ ]api[_ ]key|authentication_error|login_required|token[_ ]?expired|refresh[_ ]?token|re-?authenticate|not logged in|please run\s+\/login|need to log in|sign in required|subscription required|未登录|登录已失效|授权已失效|授权失效|凭据失效|凭据被拒绝|AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED/i.test(combined)
+    code !== 'ACP_AUTH_NOT_REQUIRED' && (
+      /^(?:AGENT_AUTH_REQUIRED|ACP_AUTH_REQUIRED|AUTH_UNAUTHORIZED)$/.test(code) ||
+      /\b(?:401|403)\b|unauthorized|unauthenticated|missing bearer|basic authentication|invalid[_ ]api[_ ]key|authentication_error|auth(?:entication|orization)?\s*(?:is\s+)?required|login_required|token[_ ]?expired|refresh[_ ]?token|re-?authenticate|not\s+(?:logged|signed)\s+in|please run\s+\/login|need to log in|sign in required|subscription required|未登录|需要登录|登录已失效|授权已失效|授权失效|凭据失效|凭据被拒绝|AGENT_AUTH_REQUIRED|ACP_AUTH_REQUIRED|AUTH_UNAUTHORIZED/i.test(combined)
+    )
   ) {
     if (normalizedAgentId === 'codex') {
       const loginCommand = buildCodexLoginCommand(codexHomePath);

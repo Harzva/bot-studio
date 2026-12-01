@@ -203,7 +203,7 @@ test('Antigravity dual sources read WAL-only rows and preview fallback with zero
   dbIde.close();
 
   const homes = defaultAgentHomes({}, root).filter(h => h.runtime === 'agy');
-  assert.equal(homes.length, 2);
+  assert.equal(homes.length, 3);
   const adapter = createAgentHistoryAdapter({ homes, snapshotRoot: snapRoot });
   const sources = adapter.discoverSources();
   assert.equal(sources.length, 2);

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { effectiveKimiCodeHome } = require('./kimi-native-session');
 const { effectiveClaudeConfigDir } = require('./claude-native-session');
+const { antigravitySourceDescriptors } = require('./antigravity-conversation-imports');
 // Execution support and readable local history are separate capabilities.
 const CATALOG = Object.freeze([
   ['codex', 'Codex', '.codex', 'codex'],
@@ -42,7 +43,16 @@ function defaultAgentHomes(env = process.env, home = os.homedir(), platform = pr
     if (!Array.isArray(rows) || rows.length > 32 || rows.some(r => !r || !CATALOG.some(c => c.runtime === r.runtime) || typeof r.path !== 'string' || !path.isAbsolute(r.path) || r.path.includes('\0'))) throw Object.assign(new Error('智能体历史来源配置无效'), {code:'AGENT_HISTORY_INVALID_SOURCES'});
     return rows.map(r => ({...CATALOG.find(c => c.runtime === r.runtime), path:r.path, label:typeof r.label==='string'?r.label.slice(0,128):CATALOG.find(c=>c.runtime===r.runtime).label}));
   }
-  const rows = CATALOG.map(c => {
+  const rows = [];
+  let agyInserted = false;
+  for (const c of CATALOG) {
+    if (c.runtime === 'agy') {
+      if (!agyInserted) {
+        agyInserted = true;
+        rows.push(...antigravitySourceDescriptors(env, home, platform));
+      }
+      continue;
+    }
     let resolved;
     if (c.reader === 'kimi') {
       resolved = effectiveKimiCodeHome(env, home) || path.join(home, c.directory);
@@ -57,25 +67,56 @@ function defaultAgentHomes(env = process.env, home = os.homedir(), platform = pr
     } else {
       resolved = path.join(home, c.directory);
     }
-    return { ...c, path: resolved };
-  });
+    rows.push({ ...c, path: resolved });
+  }
   for (const [runtime,key] of [['workbuddy','WORKBUDDY_CONFIG_DIR'],['codebuddy','CODEBUDDY_CONFIG_DIR']]) if (env[key] && path.isAbsolute(env[key])) rows.unshift({...CATALOG.find(c=>c.runtime===runtime),path:env[key]});
-  const unique = rows.filter((r,i) => rows.findIndex(x=>x.path===r.path && x.runtime===r.runtime)===i);
+  const unique = [];
+  const seenKeys = new Set();
+  const seenRealByRuntime = new Map();
+  const seenDevInoByRuntime = new Map();
+  for (const r of rows) {
+    const pathKey = r.runtime + '\0' + r.path;
+    if (seenKeys.has(pathKey)) continue;
+    let real = null;
+    let devIno = null;
+    try {
+      const st = fs.statSync(r.path, { bigint: true });
+      if (st.isDirectory()) {
+        real = fs.realpathSync(r.path);
+        devIno = `${st.dev}:${st.ino}`;
+      }
+    } catch {}
+    if (real) {
+      let realSet = seenRealByRuntime.get(r.runtime);
+      if (!realSet) { realSet = new Set(); seenRealByRuntime.set(r.runtime, realSet); }
+      if (realSet.has(real)) continue;
+      let devInoSet = seenDevInoByRuntime.get(r.runtime);
+      if (!devInoSet) { devInoSet = new Set(); seenDevInoByRuntime.set(r.runtime, devInoSet); }
+      if (devIno && devInoSet.has(devIno)) continue;
+      realSet.add(real);
+      if (devIno) devInoSet.add(devIno);
+    }
+    seenKeys.add(pathKey);
+    unique.push(r);
+  }
   const managed = require('./codex-homes').localCodexHomes(env, home)
     .filter(source => !unique.some(row => row.runtime === 'codex' && row.path === source.path))
     .slice(0, 32).map(source => ({ ...CATALOG[0], ...source }));
   if (!managed.length) return unique;
   const remaining = Math.max(0, 32 - managed.length);
   if (unique.length <= remaining) return [...managed, ...unique];
-  // Prioritize existing on-disk homes ahead of absent catalog entries under the 32-source cap.
-  const existing = [];
-  const absent = [];
+  // Prioritize existing on-disk homes (readable adapters first) ahead of absent catalog entries under the 32-source cap.
+  const existingReadable = [];
+  const existingOther = [];
+  const absentReadable = [];
+  const absentOther = [];
   for (const row of unique) {
     let exists = false;
     try { exists = fs.existsSync(row.path); } catch {}
-    (exists ? existing : absent).push(row);
+    if (exists) (row.reader ? existingReadable : existingOther).push(row);
+    else (row.reader ? absentReadable : absentOther).push(row);
   }
-  const selected = [...existing, ...absent].slice(0, remaining);
+  const selected = [...existingReadable, ...existingOther, ...absentReadable, ...absentOther].slice(0, remaining);
   return [...managed, ...selected];
 }
 module.exports = { CATALOG, defaultAgentHomes };

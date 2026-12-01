@@ -79,3 +79,48 @@ test('multiple homes of one runtime have distinct human-readable source labels',
  const dir=root(t),a=makeAgentFixture(path.join(dir,'one'),'workbuddy'),b=makeAgentFixture(path.join(dir,'two'),'workbuddy');
  const sources=createAgentHistoryAdapter({homes:[a.source,b.source]}).discoverSources();assert.equal(sources.length,2);assert.notEqual(sources[0].label,sources[1].label);assert(sources[0].label.endsWith('#1'));assert(sources[1].label.endsWith('#2'));
 });
+
+test('defaultAgentHomes includes all three Antigravity SSOT sources, deduplicates by realpath/dev/ino, and handles space-containing desktop path', t => {
+ const dir = root(t);
+ const prevHome = process.env.HOME;
+ process.env.HOME = dir;
+ t.after(() => {
+  if (prevHome === undefined) delete process.env.HOME;
+  else process.env.HOME = prevHome;
+ });
+ const desktopHome = path.join(dir, 'Library', 'Application Support', 'Antigravity Google', 'home', '.gemini', 'antigravity');
+ const geminiHome = path.join(dir, '.gemini', 'antigravity');
+ const cliHome = path.join(dir, '.gemini', 'antigravity-cli');
+ const proj = path.join(dir, 'repo');
+ fs.mkdirSync(proj, { recursive: true, mode: 0o700 });
+ const sid = '11111111-2222-3333-4444-555555555555';
+ const seedAgy = (targetHome, title) => {
+  fs.mkdirSync(path.join(targetHome, 'conversations'), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(path.join(targetHome, 'conversation_summaries.db'));
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,title TEXT,preview TEXT,step_count INTEGER,last_modified_time TEXT,workspace_uris TEXT,status TEXT,source TEXT,project_id TEXT,agent_name TEXT,last_user_input_time TEXT); CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED,chunk_index UNINDEXED,chunk_first_step UNINDEXED,chunk_last_step UNINDEXED,last_modified_time UNINDEXED,step_count UNINDEXED,last_step_created_at UNINDEXED,archived UNINDEXED,title,workspace,project,user_body,agent_body);');
+  db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(sid, title, 'preview', 2, '2026-12-01T00:00:00Z', JSON.stringify(['file://' + proj]), 'COMPLETED', 'IDE', 'p', 'antigravity', '2026-12-01T00:00:00Z');
+  db.prepare('INSERT INTO conversations_fts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(sid, 0, 0, 1, '2026-12-01T00:00:00Z', 2, '2026-12-01T00:00:00Z', 0, title, proj, 'p', 'hi', 'hello');
+  db.close();
+  const cdb = new DatabaseSync(path.join(targetHome, 'conversations', sid + '.db'));
+  cdb.exec('CREATE TABLE trajectory_meta(cascade_id TEXT);');
+  cdb.prepare('INSERT INTO trajectory_meta VALUES(?)').run(sid);
+  cdb.close();
+ };
+ seedAgy(desktopHome, 'Desktop Conv');
+ seedAgy(cliHome, 'CLI Conv');
+ fs.mkdirSync(path.dirname(geminiHome), { recursive: true, mode: 0o700 });
+ fs.symlinkSync(desktopHome, geminiHome, 'dir');
+
+ const rows = defaultAgentHomes({}, dir, 'darwin').filter(r => r.runtime === 'agy');
+ assert.deepEqual(rows.map(r => r.path), [desktopHome, cliHome]);
+ const adapter = createAgentHistoryAdapter({ homes: rows });
+ const sources = adapter.discoverSources();
+ assert.equal(sources.length, 2);
+ assert.ok(sources.every(s => s.capabilities.resume === true));
+ const deskSource = sources.find(s => s.label === 'Antigravity Desktop');
+ const inspected = adapter.inspectThread(deskSource.id, deskSource.id + ':thread:' + sid);
+ assert.equal(inspected.readOnly, true);
+ assert.equal(inspected.nativeSource.nativeThreadId, sid);
+ assert.equal(inspected.nativeSource.appDataLeaf, 'antigravity');
+ assert.equal(inspected.nativeSource.cwd, proj);
+});

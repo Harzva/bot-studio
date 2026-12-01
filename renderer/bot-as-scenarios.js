@@ -11,7 +11,9 @@
       scenario('codex', 'Codex', '把专项任务交给指定 Bot，在 Codex 里接着工作。', '本机派单桥', '将 openbot-mcp 添加到 Codex。按名称查找 Bot，派单后按原请求 ID 查看进度和结果。', 'codex',
         ['Codex', 'Delegate a task to a specialist Bot from Codex.', 'Local dispatch bridge', 'Add openbot-mcp to Codex. Look up the Bot by name, submit a task, then use its original request ID to follow the result.']),
       scenario('gemini', 'Gemini CLI', '让 Gemini 在需要时请桌面 Bot 协作。', '协议兼容 · 待联测', '将本机 openbot-mcp 注册为 stdio MCP 服务，再从 Gemini CLI 查找并调用指定 Bot。', 'gemini',
-        ['Gemini CLI', 'Bring a desktop Bot into a Gemini CLI task.', 'Compatible · client test pending', 'Register openbot-mcp as a local stdio MCP server in Gemini CLI, then find and call a Bot by name.'])
+        ['Gemini CLI', 'Bring a desktop Bot into a Gemini CLI task.', 'Compatible · client test pending', 'Register openbot-mcp as a local stdio MCP server in Gemini CLI, then find and call a Bot by name.']),
+      scenario('antigravity', 'Antigravity', '让 Antigravity 在需要时请桌面 Bot 协作。', '协议兼容 · 待联测', '将本机 openbot-mcp 配置写入 ~/.gemini/config/mcp_config.json，或运行 agy mcp add 注册，再从 Antigravity 按名称查找并调用指定 Bot。', 'antigravity',
+        ['Antigravity', 'Bring a desktop Bot into an Antigravity task.', 'Compatible · client test pending', 'Add local openbot-mcp to ~/.gemini/config/mcp_config.json or register it with agy mcp add, then find and call a Bot by name from Antigravity.'])
     ] },
     { id: 'api', label: 'Chat API', zh: '聊天与消息', en: 'Chat & messaging', interaction: '聊天窗口和消息控件由客户端提供。使用 Chat Completions 时，客户端负责显示 Bot 的文字回复。',
       interactionEn: 'The client supplies the chat interface. With Chat Completions, it displays the text reply from the Bot.', scenarios: [

@@ -473,7 +473,7 @@ test('rendered dialog shows Pi CLI model placeholder + effort and Grok dont-ask 
   assert.deepEqual(agyLines.map(line => line.trim()), [
     "grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg', muse: 'muse.svg',",
     "grok: 'Grok', agy: 'Antigravity', opencode: 'OpenCode',",
-    "'agent:agy': ['Google Antigravity 命令行智能体，使用 agy 启动；权限由该 CLI 自身配置管理',",
-    "'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration'],"
+    "'agent:agy': ['Google Antigravity 智能体，新绑定通过 ACP 接入；工具权限遵循 Antigravity 配置与 Bot Studio 审批',"
   ]);
+  assert.ok(source.includes("'Google Antigravity agent; new bindings connect over ACP; tool permissions follow Antigravity settings and Bot Studio approval'],"));
 });

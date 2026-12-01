@@ -13,13 +13,15 @@ test('desktop and public guide share stable links, translations and supported ac
   vm.runInNewContext(desktop, context);
   const modes = context.BotAsScenarios;
   assert.deepEqual(Array.from(modes, mode => mode.id), ['subagent', 'api', 'agent-api', 'mcp', 'tool']);
+  assert.deepEqual(Array.from(modes[0].scenarios, item => item.id), ['codex', 'gemini', 'antigravity']);
+  assert.equal(modes.reduce((sum, mode) => sum + mode.scenarios.length, 0), 15);
   for (const mode of modes) {
     assert.ok(mode.interaction && mode.interactionEn);
     assert.equal(new Set(mode.scenarios.map(item => item.id)).size, mode.scenarios.length);
     for (const item of mode.scenarios) {
       assert.match(item.id, /^[a-z0-9-]+$/);
       assert.ok(item.description && item.instruction && item.status && item.english.instruction);
-      assert.ok(['', 'codex', 'gemini', 'chat', 'feishu', 'weixin', 'grants', 'service', 'bridge', 'tools'].includes(item.action));
+      assert.ok(['', 'codex', 'gemini', 'antigravity', 'chat', 'feishu', 'weixin', 'grants', 'service', 'bridge', 'tools'].includes(item.action));
     }
   }
 });

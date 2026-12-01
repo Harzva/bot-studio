@@ -4731,7 +4731,7 @@ async function importAntigravityConversation() {
     const binding = executorService.binding(target.id);
     const source = await dialog.showOpenDialog(parent, {
       title: uiText('选择 Antigravity 会话的 .db 文件', 'Choose the Antigravity conversation database'),
-      defaultPath: path.join(os.homedir(), '.gemini', 'antigravity', 'conversations'),
+      defaultPath: require('./src/antigravity-conversation-imports').defaultAntigravityConversationsDir(),
       filters: [{ name: 'Antigravity conversation', extensions: ['db'] }],
       properties: ['openFile', 'showHiddenFiles']
     });
@@ -4752,7 +4752,7 @@ async function importAntigravityConversation() {
       }
     };
     const adopted = await antigravityConversationImports.import({
-      botId: target.id, binding, source: source.filePaths[0], cwd: workspace.filePaths[0], guard
+      botId: target.id, binding, source: source.filePaths[0], cwd: workspace.filePaths[0], guard, reuseSameSource: true
     });
     const opened = await executorConfiguration.initialize({ botId: target.id, expectedRevision: binding.revision });
     if (!parent.isDestroyed()) await message({
@@ -7061,10 +7061,38 @@ async function getUnifiedWorkspaceService() {
             }
             const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
             const claudeSource = descriptor.adapterId === 'claude' && options.thread.nativeContinuation?.adapterId === 'claude' ? options.thread.nativeContinuation : null;
+            const agySource = descriptor.adapterId === 'agy' && options.thread.nativeContinuation?.adapterId === 'agy' ? options.thread.nativeContinuation : null;
             const claudePreviousSessionId = !claudeSource && descriptor.adapterId === 'claude' && descriptor.transport === 'cli' &&
               options.previousNativeLink?.adapterId === 'claude' && options.previousNativeLink?.canResume === true &&
               typeof options.previousNativeLink?.nativeSessionId === 'string'
               ? options.previousNativeLink.nativeSessionId : null;
+            let agyContinuation = null;
+            let agyDispatched = false;
+            const recordAgyNotSent = error => {
+              require('./src/antigravity-conversation-imports').recordPromptNotSent(
+                { onDispatch: options.onDispatch, runId: options.runId, adapterId: descriptor.adapterId },
+                error
+              );
+            };
+            if (agySource) {
+              try {
+                beforeThreadNative();
+                if (!antigravityConversationImports || descriptor.transport !== 'acp') {
+                  throw Object.assign(new Error('Antigravity 原生会话仅支持通过 ACP 接续。'), { code: 'AGY_IMPORT_UNAVAILABLE' });
+                }
+                const verified = require('./src/antigravity-native-session').resolveAntigravitySourceDb(agySource, { cwd: options.cwd });
+                agyContinuation = await antigravityConversationImports.continuationOptions({
+                  source: verified.dbPath,
+                  cwd: verified.source.cwd,
+                  sessionId: verified.source.nativeThreadId,
+                  originalKey: nativeOptions.sessionKey,
+                  guard: beforeThreadNative
+                });
+              } catch (error) {
+                recordAgyNotSent(error);
+                throw error;
+              }
+            }
             const nativeResume = kimiSource ? {
               nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
               verifyNativeResume: ({ cwd }) => {
@@ -7077,15 +7105,41 @@ async function getUnifiedWorkspaceService() {
                 beforeThreadNative();
                 require('./src/claude-native-session').assertClaudeNativeSource(claudeSource, { cwd });
               },
+            } : agyContinuation ? {
+              sessionKey: agyContinuation.sessionKey,
+              cwd: agyContinuation.cwd,
+              antigravityResume: agyContinuation.antigravityResume,
+              assertAntigravityAvailable: () => {
+                beforeThreadNative();
+                agyContinuation.assertAntigravityAvailable();
+              },
+              onSession: async receipt => {
+                const enriched = receipt && receipt.sessionId === agySource.nativeThreadId &&
+                  receipt.resumed === true && ['loaded', 'reused'].includes(receipt.sessionMode)
+                  ? { ...receipt, sessionEvidence: 'antigravity-acp-session-load' }
+                  : receipt;
+                if (typeof nativeOptions.onSession === 'function') return nativeOptions.onSession(enriched);
+              },
+              onDispatch: async (...dispatchArgs) => {
+                agyDispatched = true;
+                if (typeof nativeOptions.onDispatch === 'function') return nativeOptions.onDispatch(...dispatchArgs);
+              }
             } : claudePreviousSessionId ? {
               nativeResume: { sessionId: claudePreviousSessionId, cwd: options.cwd },
               verifyNativeResume: () => {
                 beforeThreadNative();
               },
             } : {};
-            const nonCodexResult = await nativeDispatch(agentRuntime.run({ ...nativeOptions, prompt: buildNativePrompt(true), ...nativeResume, bin: prepared.executableIdentity.path,
+            const nonCodexPromise = agentRuntime.run({ ...nativeOptions, prompt: buildNativePrompt(true), ...nativeResume, bin: prepared.executableIdentity.path,
               ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
-              beforeExecute: beforeThreadNative }));
+              beforeExecute: beforeThreadNative });
+            const guardedNonCodexPromise = agyContinuation
+              ? nonCodexPromise.catch(error => {
+                if (!agyDispatched) recordAgyNotSent(error);
+                throw error;
+              })
+              : nonCodexPromise;
+            const nonCodexResult = await nativeDispatch(guardedNonCodexPromise);
             return finalizeNativeSkillResult(nonCodexResult, false, defaultCodexKey, true);
           }
           // Personal bindings retain their existing credential/adapter policy.

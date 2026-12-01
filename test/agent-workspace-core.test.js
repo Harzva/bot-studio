@@ -172,3 +172,48 @@ test('completed task remains successful if optional run-count persistence conten
     assert.ok(result.recordingWarning.includes('不要'));
   } finally { release?.(); }
 });
+
+test('Antigravity defaults to ACP in catalog, new workspace onboarding, and AgentRuntime while preserving stored CLI bindings', async t => {
+  const { catalog, describe } = require('../src/agent-workspace/catalog.cjs');
+  const { AgentRuntime } = require('../src/agent-runtime');
+  const agySpec = native.getSpec('agy');
+  assert.equal(agySpec.defaultTransport, 'acp');
+
+  const catalogRow = catalog.find(item => item.id === 'agy');
+  assert.equal(catalogRow.features.cli, true);
+  assert.equal(catalogRow.features.acp, true);
+  assert.equal(catalogRow.features.session, 'acp-negotiated');
+  assert.equal(describe(agySpec).features.session, 'acp-negotiated');
+
+  const x = setup(t, { agentId: 'agy' });
+  await x.workspace.onboard();
+  const onboarded = x.workspace.snapshot().bots[0];
+  assert.equal(onboarded.binding.agentId, 'agy');
+  assert.equal(onboarded.binding.transport, 'acp');
+  assert.equal(onboarded.features.session, 'acp-negotiated');
+
+  // Existing stored CLI workspace bindings are never silently rewritten to ACP on re-onboard.
+  x.workspace.store.update(state => { state.bots[0].binding.transport = 'cli'; return state; });
+  await x.workspace.onboard();
+  const retained = x.workspace.snapshot().bots[0];
+  assert.equal(retained.binding.transport, 'cli');
+  assert.equal(retained.features.session, 'oneshot');
+
+  // AgentRuntime defaults to ACP when transport is omitted for agy.
+  const startedArgs = [];
+  class StubAcpClient {
+    constructor(opts) { this.opts = opts; this.onUpdate = opts.onUpdate; startedArgs.push(opts.args); }
+    async start() { this.started = true; }
+    async initialize() { return { agentCapabilities: { loadSession: false } }; }
+    async newSession() { return 'agy-stub-sess'; }
+    async prompt() { this.onUpdate({ text: 'agy acp default ok' }); return { stopReason: 'end_turn' }; }
+    async close() { this.closed = true; }
+    cancel() {}
+  }
+  const rt = new AgentRuntime({ dir: path.join(x.dir, 'agy-rt'), AcpClient: StubAcpClient });
+  t.after(() => rt.closeAll());
+  const out = await rt.run({ sessionKey: 'agy:default-transport', spec: agySpec, bin: x.bin, cwd: x.dir, prompt: 'ping' });
+  assert.equal(out.transport, 'acp');
+  assert.equal(out.text, 'agy acp default ok');
+  assert.deepEqual(startedArgs, [['acp']]);
+});
