@@ -79,11 +79,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Project import and recommended Bot Profile reviewed in hidden source Electron and light/dark Chromium.
 // Vault switching and receipt-backed task recovery reviewed in Chromium and isolated Electron.
 // Merged Bot as Anything guide + Bot as Settings native calling UI (c068c19..475ddd5) at 66f174c11d060e1581182fd9bbd74c98d2ddeba0.
+// Deep Antigravity ACP/continuation/MCP adaptation and Bot as Anything Antigravity UI at 26976cb67ffecedf6780806a1b15791bff8e48bd.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.35-executor-quota-20261201",
-  "uiSourceCommit": "15625667b9281546118910af005c13adb57b24d1",
-  "kernelSourceCommit": "15625667b9281546118910af005c13adb57b24d1",
-  "installedSourceSha256": "2ad151cb5d5dfc87fb9fd6e4fe9349274e82ea0829431d30e271c9edb7165745"
+  "id": "bot-studio-1.0.36-agy-20261201",
+  "uiSourceCommit": "26976cb67ffecedf6780806a1b15791bff8e48bd",
+  "kernelSourceCommit": "26976cb67ffecedf6780806a1b15791bff8e48bd",
+  "installedSourceSha256": "dfe641f41b0abcf308268ba7c8ce336168453c3869f25db6ef6d0830afb806d7"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -124,6 +125,7 @@ const FILES = Object.freeze([
   "renderer/assets/scenario-logos/codex.png",
   "renderer/assets/scenario-logos/feishu.png",
   "renderer/assets/scenario-logos/gemini.png",
+  "renderer/assets/scenario-logos/antigravity.png",
   "renderer/assets/scenario-logos/mcp.png",
   "renderer/assets/scenario-logos/wechat-kf.png",
   "renderer/assets/scenario-logos/wechat.png",
@@ -133,6 +135,8 @@ const FILES = Object.freeze([
   "renderer/assets/client-checks/cherry-chat.png",
   "renderer/assets/client-checks/gemini-approval.png",
   "renderer/assets/client-checks/gemini-completed.png",
+  "renderer/assets/client-checks/antigravity-approval.png",
+  "renderer/assets/client-checks/antigravity-completed.png",
   "renderer/openbot-bot-service.css",
   "src/board-layout.js",
   "src/bot-scope.js",

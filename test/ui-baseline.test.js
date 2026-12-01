@@ -579,11 +579,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.35-executor-quota-20261201");
-  assert.equal(result.uiSourceCommit, "15625667b9281546118910af005c13adb57b24d1");
+  assert.equal(result.id, "bot-studio-1.0.36-agy-20261201");
+  assert.equal(result.uiSourceCommit, "26976cb67ffecedf6780806a1b15791bff8e48bd");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "2ad151cb5d5dfc87fb9fd6e4fe9349274e82ea0829431d30e271c9edb7165745");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 562); assert.equal(result.externalResourceTags, 202);
+  assert.equal(result.installedSourceSha256, "dfe641f41b0abcf308268ba7c8ce336168453c3869f25db6ef6d0830afb806d7");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 565); assert.equal(result.externalResourceTags, 202);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -677,12 +677,15 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 const EXPECTED_SCENARIO_EVIDENCE = [
+  'renderer/assets/client-checks/antigravity-approval.png',
+  'renderer/assets/client-checks/antigravity-completed.png',
   'renderer/assets/client-checks/chatbox-chat.png',
   'renderer/assets/client-checks/chatbox-panel.png',
   'renderer/assets/client-checks/cherry-branch.png',
   'renderer/assets/client-checks/cherry-chat.png',
   'renderer/assets/client-checks/gemini-approval.png',
   'renderer/assets/client-checks/gemini-completed.png',
+  'renderer/assets/scenario-logos/antigravity.png',
   'renderer/assets/scenario-logos/chatbox.png',
   'renderer/assets/scenario-logos/cherry-studio.png',
   'renderer/assets/scenario-logos/codex.png',
