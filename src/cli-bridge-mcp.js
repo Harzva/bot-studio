@@ -155,8 +155,9 @@ function filterBotsPayload(bots, params = {}) {
   };
 }
 
-function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = process.env.CODEX_THREAD_ID, delegationToken = process.env.OPENBOT_DELEGATION_TOKEN } = {}) {
+function createOpenBotMcpServer({ client, dsh2agent = false, mika = false, codexThreadId = process.env.CODEX_THREAD_ID, delegationToken = process.env.OPENBOT_DELEGATION_TOKEN } = {}) {
   if (dsh2agent) return createDshWorkbenchMcpServer(client);
+  if (mika) return createMikaPhoneMcpServer(client);
   const resolved = client || { call: (...args) => resolveClient().call(...args) };
   const resolvedDelegationToken = typeof delegationToken === 'string' && delegationToken.trim() ? delegationToken.trim() : '';
   const resolvedCodexThreadId = typeof codexThreadId === 'string' && codexThreadId.trim() ? codexThreadId.trim() : '';
@@ -348,6 +349,87 @@ function createDshWorkbenchMcpServer(client) {
   return server;
 }
 
+function createMikaPhoneMcpServer(client) {
+  const call = (...args) => (client || resolveClient()).call(...args);
+  const server = new McpServer({ name: 'openbot-mika-phone', version: '0.1.0' }, {
+    instructions:
+      '通过本机 Bot Studio 桥接控制手机端 Mika / WeMika。先用 openbot_mika_connect 或 openbot_mika_status 核对手机连接，'
+      + '再用 openbot_dispatch（目标 Bot「米卡」/ mika-phone）派发手机任务；遇到手机追问用 openbot_mika_answer，运行中追加指令用 openbot_mika_steer。',
+  });
+  server.registerTool('openbot_mika_status', {
+    title: 'Mika 手机连接状态',
+    description: '探测手机端 Mika / WeMika 连接状态、暴露工具、设备亮屏解锁状态与当前活跃任务（只读）。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional().describe('可选，默认 mika-phone'),
+    }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ botId } = {}) => {
+    const query = botId ? `?botId=${encodeURIComponent(botId)}` : '';
+    const status = await call('GET', `/v1/mika/status${query}`);
+    return textPayload(status, { structured: true });
+  });
+  server.registerTool('openbot_mika_connect', {
+    title: '连接并绑定 Mika 手机 Bot',
+    description: '通过 USB（自动拉起 Mika/WeMika MCP 并建立端口转发）或 Wi-Fi/Relay 地址连接手机，并确保 Bot Studio 中存在「米卡」手机 Bot。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional().describe('可选，默认 mika-phone'),
+      name: z.string().trim().min(1).max(60).optional().describe('可选 Bot 名称，默认「米卡」'),
+      transport: z.enum(['usb', 'http', 'wifi', 'relay']).optional().describe('连接方式，默认 usb'),
+      serial: z.string().trim().min(1).max(128).optional().describe('USB 设备序列号（多台设备时必填）'),
+      packageName: z.string().trim().min(3).max(128).optional().describe('可选目标包名（如 com.wangzan101.mika 或 com.botstudio.wemika）'),
+      localPort: z.number().int().min(1024).max(65535).optional().describe('USB 本地转发端口，默认 8765'),
+      magpieRelayPort: z.number().int().min(1024).max(65535).optional().describe('可选，通过 adb reverse 共享本机 Magpie 模型端口（如 3425）'),
+      url: z.string().url().optional().describe('Wi-Fi / VPN / 自托管 Relay 的 /mcp 地址'),
+      token: z.string().min(8).max(512).optional().describe('Wi-Fi / Relay 方式的 Bearer 令牌'),
+      autoUnlock: z.boolean().optional().describe('锁屏时是否尝试调用 mika_unlock_device（需手机端已显式授权）'),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async (args = {}) => {
+    const result = await call('POST', '/v1/mika/connect', args);
+    return textPayload(result, { structured: true });
+  });
+  server.registerTool('openbot_mika_answer', {
+    title: '回复手机端 Mika 追问',
+    description: '当手机端 Mika 任务进入 waiting_for_answer 时发送回复。不能代替用户在手机上批准付款或敏感确认。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional(),
+      taskId: z.string().min(1).max(160).optional(),
+      text: z.string().trim().min(1).max(4000).describe('回答内容'),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, async (args) => {
+    const result = await call('POST', '/v1/mika/answer', args);
+    return textPayload(result, { structured: true });
+  });
+  server.registerTool('openbot_mika_steer', {
+    title: '向运行中 Mika 任务追加要求',
+    description: '在手机端 Mika 任务 running 期间追加补充要求，保持原任务上下文。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional(),
+      taskId: z.string().min(1).max(160).optional(),
+      text: z.string().trim().min(1).max(4000).describe('补充指令'),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, async (args) => {
+    const result = await call('POST', '/v1/mika/steer', args);
+    return textPayload(result, { structured: true });
+  });
+  server.registerTool('openbot_mika_tool', {
+    title: '调用手机端 Mika/WeMika 扩展工具',
+    description: '直接调用手机端 Mika / WeMika 暴露的指定 MCP 工具（如 mika_device_state、mika_list_tasks 或 WeMika 微信/CRM 工具）。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional(),
+      name: z.string().trim().min(1).max(120).describe('手机端 MCP 工具名'),
+      arguments: z.record(z.string(), z.unknown()).optional().describe('工具参数 JSON 对象'),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, async (args) => {
+    const result = await call('POST', '/v1/mika/tool', args);
+    return textPayload(result, { structured: true });
+  });
+  return server;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
@@ -358,15 +440,16 @@ MCP 客户端配置示例（Kimi/codex/ZCode 等通用）：
 
 环境变量 OPENBOT_USER_DATA 可覆盖 Bot Studio 数据目录（默认 ~/Library/Application Support/openbot）。
 默认工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel / openbot_knowledge_search / openbot_knowledge_read。
-工作台模式：--dsh2agent 提供 dsh_workbench_list / dsh_workbench_invoke / dsh_workbench_status。\n`);
+工作台模式：--dsh2agent 提供 dsh_workbench_list / dsh_workbench_invoke / dsh_workbench_status。
+手机控制模式：--mika 提供 openbot_mika_status / openbot_mika_connect / openbot_mika_answer / openbot_mika_steer / openbot_mika_tool。\n`);
     process.exit(0);
   }
-  const server = createOpenBotMcpServer({ dsh2agent: args.includes('--dsh2agent') });
+  const server = createOpenBotMcpServer({ dsh2agent: args.includes('--dsh2agent'), mika: args.includes('--mika') });
   await server.connect(new StdioServerTransport());
   // Keep the process alive until the client closes stdio; errors surface on stderr.
 }
 
-module.exports = { createOpenBotMcpServer, waitForTerminal, main, compactBotEntry, filterBotsPayload };
+module.exports = { createOpenBotMcpServer, createMikaPhoneMcpServer, waitForTerminal, main, compactBotEntry, filterBotsPayload };
 
 if (require.main === module) {
   main().catch(error => {

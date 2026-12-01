@@ -195,6 +195,8 @@ class CliBridge {
     this.benchmarkAction = options.benchmarkAction || null;
     this.workbench = options.workbench || null;
     this.feedbackProposals = options.feedbackProposals || null;
+    this.mikaMcp = options.mikaMcp || null;
+    this.mikaTaskProgress = new Map();
     this.knowledge = options.knowledge;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.delegatedReadHost = options.delegatedReadHost || null;
@@ -223,29 +225,40 @@ class CliBridge {
     catch (_) { return 'MODEL_UNCONFIGURED'; }
   }
 
+  isMikaBot(bot) {
+    try { return Boolean(bot && this.mikaMcp && typeof this.mikaMcp.isBot === 'function' && this.mikaMcp.isBot(bot)); }
+    catch (_) { return false; }
+  }
+
   bots(principal = { kind: 'owner' }) {
-    return (this.getState().bots || []).map(bot => {
+    return (this.getState().bots || []).flatMap(bot => {
+      const mika = this.isMikaBot(bot);
+      if (mika && principal.kind !== 'owner') return [];
       const caps = summarizeBotCapabilities(bot);
-      return {
+      const reason = mika ? null : (this.availabilityOf(bot) || null);
+      const textAvailable = mika ? true : !reason;
+      const workspaceAvailable = !mika && principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true;
+      return [{
         id: bot.id,
         name: bot.name || bot.id,
         title: caps.title,
         capabilitySummary: caps.capabilitySummary,
         skillCount: caps.skillCount,
         skills: caps.skills,
-        harness: bot.harness || '',
+        harness: mika ? 'mika-mcp' : (bot.harness || ''),
         model: bot.model || '',
         providerId: bot.providerId || '',
         agentId: bot.agent?.id || null,
         nativeModel: bot.agent?.model || '',
         executionLocation: bot.executionLocation || 'local',
-        textAvailable: !this.availabilityOf(bot),
-        workspaceAvailable: principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
-        available: !this.availabilityOf(bot) || principal.kind === 'owner' && this.nativeAdapter?.available(bot) === true,
-        reason: this.availabilityOf(bot) || null,
+        ...(mika ? { phoneMode: 'mika-mcp' } : {}),
+        textAvailable,
+        workspaceAvailable,
+        available: textAvailable || workspaceAvailable,
+        reason,
         workspacePolicy: principal.kind === 'owner' ? 'owner-only; existing directory; saved native model; preflight required' : 'text-only; native workspace unavailable',
         workspaceSessionMode: principal.kind === 'owner' && bot.agent?.id ? (bot.workspaceBinding ? 'existing-workspace-lane' : 'oneshot') : null
-      };
+      }];
     });
   }
 
@@ -262,10 +275,14 @@ class CliBridge {
     fail('BOT_NOT_FOUND', `没有找到 Bot “${wanted}”。用 openbot bots 查看可用列表。`);
   }
 
-  requireBot(reference) {
+  requireBot(reference, principal = { kind: 'owner' }) {
     const entry = this.resolveBot(reference);
     const live = this.getState().bots?.find(bot => bot.id === entry.id);
     if (!live) fail('BOT_NOT_FOUND', 'Bot 已不存在，请重新选择。');
+    if (this.isMikaBot(live)) {
+      if (principal.kind !== 'owner') fail('CLI_SCOPE_DENIED', '手机控制 Bot 仅允许本机 owner 调用。');
+      return live;
+    }
     const reason = this.availabilityOf(live);
     if (reason) fail(reason, `该 Bot 当前不能经 CLI 执行（${reason}）。`);
     return live;
@@ -485,7 +502,7 @@ class CliBridge {
       this.beforeMutation();
       return this.nativeAdapter.submit({ botId: entry.id, text, workspace }, principal);
     }
-    const live = this.requireBot(bot);
+    const live = this.requireBot(bot, principal);
     if (typeof text !== 'string' || !text.trim()) fail('INVALID_ARGUMENT', '任务内容不能为空。');
     if (text.length > TEXT_LIMIT) fail('INVALID_ARGUMENT', `任务内容最长 ${TEXT_LIMIT} 字符。`);
     const nextChain = assertCanDelegate({
@@ -511,6 +528,7 @@ class CliBridge {
     const job = { id, botId: live.id, botName: live.name || live.id, status: 'running', createdAt: Date.now(), updatedAt: Date.now(),
       authKind: principal.kind, grantId: principal.grantId || null,
       delegationChain: nextChain, delegationDepth: nextChain.length,
+      ...(this.isMikaBot(live) ? { phoneMode: 'mika-mcp' } : {}),
       controller: new AbortController() };
     this.jobs.set(id, job);
     this.journal(job);
@@ -528,13 +546,27 @@ class CliBridge {
       this.ready();
       const current = this.getState().bots?.find(bot2 => bot2.id === live.id);
       if (!current) fail('BOT_NOT_FOUND', 'Bot 已在执行期间被删除。');
+      if (this.isMikaBot(current)) return;
       const reason = this.availabilityOf(current);
       if (reason) fail(reason, 'Bot 的执行配置已改变。');
     };
-    const execute = () => runWithDelegationContext(syncCtx, () => this.executor.execute({
-      id, botId: live.id, messages: [{ role: 'user', text }],
-      signal: job.controller.signal, origin: { channel: 'cli' }, guard, delegationContext: syncCtx,
-    }));
+    const execute = () => this.isMikaBot(live)
+      ? this.observeExecution({ id, botId: live.id, signal: job.controller.signal }, () =>
+          this.mikaMcp.run({
+            botId: live.id,
+            text,
+            signal: job.controller.signal,
+            guard,
+            onProgress: progress => {
+              job.mika = progress;
+              job.updatedAt = Date.now();
+            },
+          })
+        )
+      : runWithDelegationContext(syncCtx, () => this.executor.execute({
+          id, botId: live.id, messages: [{ role: 'user', text }],
+          signal: job.controller.signal, origin: { channel: 'cli' }, guard, delegationContext: syncCtx,
+        }));
     let timer = null;
     let resolveEntry;
     const done = new Promise(resolve => { resolveEntry = resolve; });
@@ -560,7 +592,15 @@ class CliBridge {
         return;
       }
       Promise.resolve().then(() => execute())
-        .then(result => finish('completed', { result: { text: String(result.text || ''), usage: result.usage || null } }))
+        .then(result => finish('completed', {
+          result: {
+            text: String(result.text || ''),
+            usage: result.usage || null,
+            ...(result.mikaTaskId ? { mikaTaskId: result.mikaTaskId } : {}),
+            ...(result.mikaConversationId ? { mikaConversationId: result.mikaConversationId } : {}),
+            ...(result.verified !== undefined && result.verified !== null ? { verified: result.verified } : {}),
+          },
+        }))
         .catch(error => {
           const status = (error?.outcomeUnknown === true || error?.completionStatus === 'unknown')
             ? 'unknown'
@@ -668,6 +708,7 @@ class CliBridge {
       ? task.acceptedCommand.delegationDepth
       : (Number.isInteger(task.delegationDepth) ? task.delegationDepth : chain.length);
     const studioThreadId = task.studioThreadId || task.acceptedCommand?.studioThreadId || null;
+    const mikaProgress = this.mikaTaskProgress.get(task.id) || null;
     return { id: task.id, requestId: task.requestId, botId: task.botId, botName: task.botName,
       status: task.resultPending ? 'unknown' : SUBAGENT_STATUS[task.status] || task.status,
       createdAt: task.createdAt, updatedAt: task.endedAt || task.startedAt || task.createdAt,
@@ -675,6 +716,7 @@ class CliBridge {
       ...(studioThreadId ? { studioThreadId } : {}),
       delegationChain: chain,
       delegationDepth: depth,
+      ...(mikaProgress ? { mika: mikaProgress } : {}),
       ...(!task.resultPending && task.status === 'done' ? { result: { text: task.output } } : {}),
       ...(task.errorCode ? { errorCode: task.errorCode } : {}),
     };
@@ -858,8 +900,27 @@ class CliBridge {
         }
       },
       runOwnerText: (task, { signal }) => {
-        const guard = () => { owner.ready(); owner.requireBot(task.botId); };
-        guard();
+        const guard = () => { owner.ready(); return owner.requireBot(task.botId); };
+        const liveBot = guard();
+        if (owner.isMikaBot(liveBot)) {
+          return owner.observeExecution({ id: task.id, botId: task.botId, signal }, () =>
+            owner.mikaMcp.run({
+              botId: task.botId,
+              text: task.prompt,
+              requestId: task.requestId,
+              signal,
+              guard,
+              onProgress: progress => {
+                owner.mikaTaskProgress.set(task.id, progress);
+                if (owner.mikaTaskProgress.size > MAX_JOBS * 2) {
+                  const oldest = owner.mikaTaskProgress.keys().next().value;
+                  if (oldest !== undefined) owner.mikaTaskProgress.delete(oldest);
+                }
+                owner.emitSubagentChanged(task);
+              },
+            })
+          );
+        }
         const chain = task.acceptedCommand?.delegationChain || task.delegationChain || [{ kind: 'bot', id: task.botId }];
         const delegationContext = {
           spaceId: 'personal',
@@ -965,6 +1026,9 @@ class CliBridge {
     if (!principal) return this.respond(res, 401, { ok: false, code: 'UNAUTHENTICATED', message: 'CLI token 缺失或不匹配。' });
     const url = new URL(req.url, 'http://127.0.0.1');
     const route = `${req.method} ${url.pathname}`;
+    if (url.pathname.startsWith('/v1/mika/')) {
+      return this.routeMika(req, res, principal, url, route);
+    }
     if (url.pathname.startsWith('/v1/workbench/')) {
       return this.routeWorkbench(req, res, principal, url, route);
     }
@@ -1075,6 +1139,75 @@ class CliBridge {
       return this.respond(res, 200, result);
     }
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');
+  }
+
+  async routeMika(req, res, principal, url, route) {
+    if (principal.kind !== 'owner') {
+      return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: 'Mika 手机控制通道仅允许本机 owner 访问。' });
+    }
+    if (!this.mikaMcp) {
+      return this.respond(res, 404, { ok: false, code: 'MIKA_UNAVAILABLE', message: '宿主未启用 Mika MCP 手机桥接。' });
+    }
+    this.ready();
+    try {
+      if (route === 'GET /v1/mika/status') {
+        const botId = url.searchParams.get('botId') || undefined;
+        return this.respond(res, 200, await this.mikaMcp.status({ botId }));
+      }
+      if (route === 'POST /v1/mika/connect') {
+        const body = await this.readBody(req);
+        if (!plain(body)) fail('INVALID_ARGUMENT', '请求体必须是对象。');
+        this.beforeMutation();
+        return this.respond(res, 200, await this.mikaMcp.connect(body));
+      }
+      if (route === 'POST /v1/mika/answer') {
+        const body = await this.readBody(req);
+        if (!plain(body) || typeof body.text !== 'string' || !body.text.trim()) {
+          fail('INVALID_ARGUMENT', 'answer 需要有效的 text 回复内容。');
+        }
+        return this.respond(res, 200, await this.mikaMcp.answer({
+          botId: typeof body.botId === 'string' ? body.botId : undefined,
+          taskId: typeof body.taskId === 'string' ? body.taskId : undefined,
+          text: body.text,
+        }));
+      }
+      if (route === 'POST /v1/mika/steer') {
+        const body = await this.readBody(req);
+        if (!plain(body) || typeof body.text !== 'string' || !body.text.trim()) {
+          fail('INVALID_ARGUMENT', 'steer 需要有效的 text 补充指令。');
+        }
+        return this.respond(res, 200, await this.mikaMcp.steer({
+          botId: typeof body.botId === 'string' ? body.botId : undefined,
+          taskId: typeof body.taskId === 'string' ? body.taskId : undefined,
+          text: body.text,
+        }));
+      }
+      if (route === 'POST /v1/mika/tool') {
+        const body = await this.readBody(req);
+        if (!plain(body) || typeof body.name !== 'string' || !body.name.trim()) {
+          fail('INVALID_ARGUMENT', 'tool 需要有效的 name。');
+        }
+        return this.respond(res, 200, await this.mikaMcp.callTool({
+          botId: typeof body.botId === 'string' ? body.botId : undefined,
+          name: body.name,
+          arguments: plain(body.arguments) ? body.arguments : {},
+        }));
+      }
+      if (route === 'POST /v1/mika/reset-conversation') {
+        const body = await this.readBody(req);
+        return this.respond(res, 200, await this.mikaMcp.resetConversation({
+          botId: plain(body) && typeof body.botId === 'string' ? body.botId : undefined,
+        }));
+      }
+      fail('INVALID_ROUTE', '无效 Mika 手机桥路由。');
+    } catch (error) {
+      const code = typeof error?.code === 'string' ? error.code : 'MIKA_ERROR';
+      const status = code === 'INVALID_ARGUMENT' || code.startsWith('MIKA_INVALID_') ? 400
+        : code === 'MIKA_AUTH_FAILED' ? 401
+        : code === 'MIKA_UNAVAILABLE' ? 404
+        : 409;
+      return this.respond(res, status, { ok: false, code, message: String(error?.message || code) });
+    }
   }
 
   async routeProposals(req, res, principal, url, route) {
