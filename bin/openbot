@@ -24,6 +24,17 @@ const USAGE = `Bot Studio CLI（命令: botstudio / openbot）— 把任务真�
   botstudio wait <ID> [--timeout 秒]      等待任务结束
   botstudio cancel <ID>                   取消任务
   botstudio status                        CLI 桥与桌面端状态
+  botstudio mika status [--bot ID]        查看手机端 Mika / WeMika MCP 连接状态与暴露工具
+  botstudio mika connect [选项]           连接并绑定手机端 Mika / WeMika（默认 USB，或 --url/--token）
+      [--serial S] [--package PKG] [--port P] [--magpie-port P] [--url URL --token T] [--auto-unlock]
+  botstudio mika answer <回复> [--task ID] 回复手机端 Mika 的追问
+  botstudio mika steer <补充> [--task ID]  向运行中的手机端 Mika 任务追加要求
+  botstudio mika tool <名称> [--args JSON] 调用手机端 Mika / WeMika MCP 工具
+  botstudio mika crm [--query Q] [--analyze] 读取手机端 WeMika CRM 概览
+  botstudio mika moments [联系人]         查看手机端 WeMika 朋友圈档案
+  botstudio mika events [--since N] [--wait S] 读取/长轮询 WeMika 实时事件流
+  botstudio mika feedback [--limit N]     查看手机端 Mika 自动回传的完成反馈记录
+  botstudio mika reset [--bot ID]         重置与手机端 Mika 的多轮对话上下文
   botstudio workbench doctor              检查本机 DSH 工作台入口
   botstudio workbench list <botId>        读取指定 Bot 的工作台面板与动作
   botstudio workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
@@ -372,7 +383,7 @@ async function main() {
   // Validate the command name before touching the bridge, so an unknown
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
-  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow']);
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow', 'mika']);
   if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
   const rest = argv.slice(index + 1);
   if (command === 'workflow') {
@@ -541,6 +552,144 @@ async function main() {
       process.stdout.write(`challenge dispatched: ${result.round.id}\n  bot: ${result.round.solverBotId}\n  difficulty: ${result.round.difficulty}\n  taskId: ${result.round.taskId || 'pending'}\n`);
     } else process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return;
+  }
+  if (command === 'mika') {
+    const cleanRest = [];
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === '--json') continue;
+      if (rest[i] === '--home') { i += 1; continue; }
+      cleanRest.push(rest[i]);
+    }
+    const action = cleanRest.shift() || fail('请提供 mika 动作：status / connect / answer / steer / tool / crm / moments / events / reset。');
+    if (action === 'status') {
+      let botId;
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/status' + (botId ? `?botId=${encodeURIComponent(botId)}` : ''));
+      if (JSON_OUT) return emit(res);
+      return emit([
+        `bot:       ${res.botId}`,
+        `flavor:    ${res.flavor || 'mika'} (${res.serverInfo?.version || 'unknown'})`,
+        `transport: ${res.transport} (${res.url})`,
+        ...(res.model ? [`device:    ${res.model} (${res.serial || ''})`] : []),
+        ...(res.packageName ? [`package:   ${res.packageName}`] : []),
+        ...(res.magpieRelayPort ? [`magpie:    reverse tcp:${res.magpieRelayPort}`] : []),
+        `tools:     ${(res.tools || []).join(', ')}`,
+        `ready:     ${res.deviceState?.device?.ready ?? 'unknown'}`,
+      ].join('\n'));
+    }
+    if (action === 'connect') {
+      const body = {};
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (arg === '--name') body.name = cleanRest[++i] ?? fail('--name 需要值。');
+        else if (arg === '--serial') body.serial = cleanRest[++i] ?? fail('--serial 需要值。');
+        else if (arg === '--package') body.packageName = cleanRest[++i] ?? fail('--package 需要值。');
+        else if (arg === '--port') body.localPort = Number(cleanRest[++i] ?? fail('--port 需要值。'));
+        else if (arg === '--magpie-port') body.magpieRelayPort = Number(cleanRest[++i] ?? fail('--magpie-port 需要值。'));
+        else if (arg === '--url') { body.transport = 'http'; body.url = cleanRest[++i] ?? fail('--url 需要值。'); }
+        else if (arg === '--token') body.token = cleanRest[++i] ?? fail('--token 需要值。');
+        else if (arg === '--auto-unlock') body.autoUnlock = true;
+        else if (arg === '--usb') body.transport = 'usb';
+        else fail(`未知参数 ${arg}`);
+      }
+      const res = await api('POST', '/v1/mika/connect', body);
+      if (JSON_OUT) return emit(res);
+      return emit(`connected: ${res.botId} (${res.flavor || 'mika'} · ${res.transport} · ${res.url})`);
+    }
+    if (action === 'answer' || action === 'steer') {
+      const body = {};
+      const parts = [];
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--task') body.taskId = cleanRest[++i] ?? fail('--task 需要值。');
+        else parts.push(cleanRest[i]);
+      }
+      body.text = parts.join(' ').trim();
+      if (!body.text) fail(`mika ${action} 需要内容。`);
+      const res = await api('POST', `/v1/mika/${action}`, body);
+      if (JSON_OUT) return emit(res);
+      return emit(`${action} accepted: task=${res.taskId}`);
+    }
+    if (action === 'tool') {
+      const name = cleanRest.shift() || fail('mika tool 需要工具名称。');
+      const body = { name, arguments: {} };
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--args') {
+          try { body.arguments = JSON.parse(cleanRest[++i] ?? ''); } catch { fail('--args 必须是合法 JSON 对象。'); }
+        } else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/mika/tool', body);
+      return emit(res);
+    }
+    if (action === 'crm') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--query') qs.set('query', cleanRest[++i] ?? fail('--query 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--analyze') qs.set('includeAnalysis', '1');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/wemika/summary' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const lines = [
+        `package:  ${res.status?.package_name || 'wemika'} (events seq=${res.status?.latest_event_seq ?? 0})`,
+        `contacts: ${res.crm?.total ?? 0}`,
+      ];
+      for (const c of res.crm?.contacts || []) {
+        lines.push(`  - ${c.display_name} [${c.stage}]${c.taken_over ? ' (已人工接管)' : ''}${c.note ? ` · ${c.note.slice(0, 60)}` : ''}`);
+      }
+      return emit(lines.join('\n'));
+    }
+    if (action === 'moments') {
+      const body = { name: 'wemika_moments_review', arguments: {} };
+      const names = [];
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else names.push(cleanRest[i]);
+      }
+      if (names.length) body.arguments.contact = names.join(' ');
+      const res = await api('POST', '/v1/mika/tool', body);
+      return emit(res);
+    }
+    if (action === 'events') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--since') qs.set('sinceSeq', cleanRest[++i] ?? fail('--since 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--wait') qs.set('waitSeconds', cleanRest[++i] ?? fail('--wait 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
+      return emit(res);
+    }
+    if (action === 'feedback') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/feedback' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const items = res.items || [];
+      return emit(items.map(f => `[${f.status}] task=${f.taskId} -> bot=${f.callerBotId} (${f.source}): ${String(f.answer || f.reason || f.question || '').slice(0, 100)}`).join('\n') || '（暂无手机反馈记录）');
+    }
+    if (action === 'reset') {
+      const body = {};
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/mika/reset-conversation', body);
+      return emit(JSON_OUT ? res : `conversation reset: ${res.botId}`);
+    }
+    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / crm / moments / events / feedback / reset。`);
   }
   if (command === 'status' || command === 'whoami') {
     const status = await api('GET', '/v1/status');

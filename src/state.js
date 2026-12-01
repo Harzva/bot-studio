@@ -46,12 +46,12 @@ function mergeTaskResults(incoming, current) {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
-      if (prior && (['steering-user', 'mobile-user', 'queued-chat-user', 'primary-inbox-user', 'executor-result', 'tool-run'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
+      if (prior && (['steering-user', 'mobile-user', 'queued-chat-user', 'primary-inbox-user', 'executor-result', 'tool-run', 'mika-tool-feedback'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });
     const ids = new Set(messages.map((m) => m.id));
-    const taskMessages = (old.messages || []).filter((m) => (['task', 'tool-run', 'steering-user', 'executor-result'].includes(m.kind) ||
+    const taskMessages = (old.messages || []).filter((m) => (['task', 'tool-run', 'steering-user', 'executor-result', 'mika-tool-feedback'].includes(m.kind) ||
       (m.kind === 'file-card' && m.browserDeliveryId)) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
     // Host-authored users were committed before a stale renderer composed its next

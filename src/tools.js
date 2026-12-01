@@ -101,6 +101,7 @@ const TOOLS = [
   require('./cua-computer-tools').createCuaComputerTool(),
   require('./app-use-tools').createAppUseTool(),
   ...require('./android-device-tools').createAndroidDeviceTools(),
+  ...require('./mika-phone-tools').createMikaPhoneTools(),
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
   ...createDshHubTools({ RISK, failure }),
@@ -1844,6 +1845,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       return typeof o.context?.outboundDelivery?.[method] === 'function';
     }
     if (tool.name === 'phone_observe' || tool.name === 'phone_act') return typeof deps.phoneInvoke === 'function';
+    if (tool.name === 'mika_phone_run' || tool.name === 'mika_phone_manage') return typeof deps.mikaPhoneInvoke === 'function';
     if (tool.name === 'app_demo_prepare') return typeof deps.appDemoPrepare === 'function';
     if (tool.name === 'app_demo_run') return typeof deps.appDemoRun === 'function';
     if (RSI_TOOL_NAMES.includes(tool.name) && typeof deps.rsiInvoke !== 'function') return false;

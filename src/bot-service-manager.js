@@ -116,11 +116,12 @@ const {
 } = require('./constrained-codex-runner');
 
 class BotServiceManager {
-  constructor({ home, getState, config, bindingForBot, webFetch, constrainedRunner = null, findCodexBin = null, desktopEnv = null, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, isPhoneBot = () => false, webFetch, constrainedRunner = null, findCodexBin = null, desktopEnv = null, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
     if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
     this.bindingForBot = bindingForBot;
+    this.isPhoneBot = typeof isPhoneBot === 'function' ? isPhoneBot : () => false;
     this.webFetch = webFetch;
     this.webActive = new Set();
     this.observeExecution = observeExecution;
@@ -379,6 +380,7 @@ class BotServiceManager {
     }
   }
   availability(bot) {
+    if (this.isPhoneBot(bot)) return 'PHONE_BOT_OWNER_ONLY';
     if (bot.agent?.id || hasWorkspaceBinding(bot) || bot.executionLocation === 'agent') return 'CLI_ACP_UNSUPPORTED';
     if (bot.executionLocation === 'node') return 'REMOTE_BOT_UNSUPPORTED';
     if (!['', 'legacy', 'pi', 'dsh'].includes(bot.harness || '')) return 'HARNESS_UNSUPPORTED';
@@ -617,7 +619,8 @@ class BotServiceManager {
   // Hashes only — raw tokens live in the credentials directory, never here.
   grantAuthorizations() {
     const now = Date.now();
-    return this.data.publications.flatMap(p => p.grants.filter(g => !isGrantExpired(g, now)).map(g => ({
+    const phoneBotIds = new Set((this.getState().bots || []).filter(bot => this.isPhoneBot(bot)).map(bot => bot.id));
+    return this.data.publications.filter(p => !phoneBotIds.has(p.botId)).flatMap(p => p.grants.filter(g => !isGrantExpired(g, now)).map(g => ({
       grantId: g.id, botId: p.botId, scopes: g.scopes, tokenHash: g.tokenHash })));
   }
   commit(next) {

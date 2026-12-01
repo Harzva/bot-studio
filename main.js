@@ -23,6 +23,9 @@ const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { BotCreationService } = require('./src/bot-creation-service');
 const { BotSourceDiscovery } = require('./src/bot-source-discovery');
+const { MIKA_PHONE_BOT_ID, isMikaMcpBot, createDefaultMikaBot } = require('./src/mika-phone-bot');
+const { createMikaMcpHost } = require('./src/mika-mcp-host');
+const { MIKA_PHONE_TOOL_NAMES, formatMikaFeedbackMessage, buildMikaFeedbackMessageId } = require('./src/mika-phone-tools');
 
 function enrichStartupPath() {
   if (process.platform === 'win32') return;
@@ -1023,6 +1026,7 @@ let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
     getState: () => currentState, config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
+    isPhoneBot: isMikaMcpBot,
     bindingForBot: bot => executorCatalog.bindingForBot(bot),
     desktopEnv: desktopEnvironment(process.env),
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'external-service',
@@ -1356,6 +1360,7 @@ function cliBridgeHost() {
     benchmarkAction,
     workbench: ownerDshWorkbenchBridge(),
     feedbackProposals: feedbackProposalsHost(),
+    mikaMcp: mikaMcpCliAdapter(),
     knowledge: async input => {
       const scope = await loadActiveKnowledgeScope({
         spaceId: currentState.botMode === 'space' ? currentState.activeSpaceId : 'personal', botId: currentState.activeId,
@@ -4063,6 +4068,164 @@ function androidPhoneService() {
     botExists: id => !!botById(id), onEvent: event => sendWorkbench('android-phone:changed', event)
   });
   return androidPhoneHost;
+}
+let mikaMcpHostInstance;
+function deliverMikaTaskFeedback(feedback) {
+  if (!feedback || typeof feedback !== 'object') return;
+  try { sendWorkbench('mika-mcp:feedback', feedback); } catch (_) {}
+  const text = formatMikaFeedbackMessage(feedback);
+  if (!text) return;
+  try {
+    if (!currentState || !Array.isArray(currentState.bots)) return;
+    const targetBot = botById(feedback.callerBotId) || botById(MIKA_PHONE_BOT_ID);
+    if (!targetBot) return;
+    const messageId = buildMikaFeedbackMessageId(feedback);
+    if ((targetBot.messages || []).some(row => row.id === messageId)) return;
+    const message = {
+      id: messageId,
+      role: 'bot',
+      text,
+      ts: feedback.ts || Date.now(),
+      model: 'mika-mcp',
+      kind: 'mika-tool-feedback',
+      mikaTaskId: feedback.taskId,
+      mikaStatus: feedback.status,
+      mikaSource: feedback.source || 'watcher',
+    };
+    const next = {
+      ...currentState,
+      bots: currentState.bots.map(row => row.id === targetBot.id
+        ? { ...row, messages: [...(row.messages || []), message] }
+        : row),
+    };
+    const saved = store.save(next);
+    if (saved.ok) {
+      replaceCurrentState(next);
+      sendWorkbench('state:changed', currentState);
+    }
+  } catch (err) {
+    console.warn('Mika feedback delivery failed:', err?.message || err);
+  }
+}
+function mikaMcpService() {
+  if (!mikaMcpHostInstance) {
+    mikaMcpHostInstance = createMikaMcpHost({
+      home: app.getPath('userData'),
+      getCallbackConfig: () => {
+        const port = cliBridge?.server?.address?.()?.port;
+        const token = cliBridge?.mikaCallbackToken;
+        return Number.isInteger(port) && port > 0 && token ? { port, token } : null;
+      },
+      onEvent: event => sendWorkbench('mika-mcp:event', event),
+      onFeedback: feedback => deliverMikaTaskFeedback(feedback),
+    });
+  }
+  return mikaMcpHostInstance;
+}
+function isMikaPhoneConfigured() {
+  try {
+    return Boolean(mikaMcpService().isConfigured());
+  } catch (_) {
+    return false;
+  }
+}
+function mikaPhoneAllowedTools() {
+  return isMikaPhoneConfigured() ? [...MIKA_PHONE_TOOL_NAMES] : [];
+}
+function mikaPhoneDeps(botId, { runId, signal, guard = () => {} } = {}) {
+  if (!isMikaPhoneConfigured()) return {};
+  return {
+    mikaPhoneInvoke: (kind, args, ctx) => {
+      guard();
+      return mikaMcpService().invokeAsTool(kind, args, {
+        botId,
+        runId: ctx?.runId || runId || null,
+        signal: ctx?.signal || signal,
+      });
+    },
+  };
+}
+async function connectMikaMcpPhone(request = {}) {
+  assertExecutionOpen();
+  settingsCommitContext.assertCurrent();
+  const botId = typeof request.botId === 'string' && validBotId(request.botId) ? request.botId : MIKA_PHONE_BOT_ID;
+  const host = mikaMcpService();
+  const profile = host.configure({ botId, ...request });
+  const probed = await host.probe({ botId });
+  const existing = botById(botId);
+  const desiredName = typeof request.name === 'string' && request.name.trim() ? request.name.trim().slice(0, 60) : (existing?.name || '米卡');
+  const mikaMeta = {
+    enabled: true,
+    transport: probed.transport,
+    ...(probed.packageName ? { packageName: probed.packageName } : {}),
+    ...(probed.serial ? { serial: probed.serial } : {}),
+    ...(probed.model ? { model: probed.model } : {}),
+    flavor: probed.flavor || 'mika',
+  };
+  let next;
+  if (!existing) {
+    if (currentState.bots.length >= 500) throw Object.assign(new Error('已达到 Bot 数量上限。'), { code: 'BOT_LIMIT_REACHED' });
+    const bot = createDefaultMikaBot({
+      id: botId,
+      name: desiredName,
+      transport: probed.transport,
+      modelLabel: probed.model || '',
+      packageName: probed.packageName || '',
+    });
+    bot.mikaMcp = mikaMeta;
+    store.ensureSpace(bot.id);
+    next = {
+      ...currentState,
+      bots: [...currentState.bots, bot],
+      ownerSettingsRevision: (currentState.ownerSettingsRevision || 0) + 1,
+    };
+  } else {
+    next = {
+      ...currentState,
+      bots: currentState.bots.map(row => row.id === botId ? { ...row, name: desiredName, mikaMcp: mikaMeta } : row),
+      ownerSettingsRevision: (currentState.ownerSettingsRevision || 0) + 1,
+    };
+  }
+  const saved = store.save(next);
+  if (!saved.ok) throw Object.assign(new Error(saved.message || '米卡 Bot 配置保存失败。'), { code: 'MIKA_SAVE_FAILED' });
+  replaceCurrentState(next);
+  sendWorkbench('state:changed', currentState);
+  let callbackRegistered = probed.callbackRegistered === true;
+  if (!callbackRegistered && cliBridge?.server && cliBridge?.mikaCallbackToken) {
+    const port = cliBridge.server.address()?.port;
+    if (Number.isInteger(port) && port > 0) {
+      try {
+        const cb = await host.registerCallbackOnPhone({
+          botId,
+          callbackPort: port,
+          callbackToken: cliBridge.mikaCallbackToken,
+        });
+        callbackRegistered = cb?.ok === true;
+      } catch (_) {}
+    }
+  }
+  return { ...probed, botId, botName: desiredName, profile, callbackRegistered };
+}
+function mikaMcpCliAdapter() {
+  return {
+    isBot: isMikaMcpBot,
+    status: ({ botId } = {}) => mikaMcpService().probe({ botId: botId || MIKA_PHONE_BOT_ID }),
+    connect: request => connectMikaMcpPhone(request),
+    run: options => mikaMcpService().runBotTurn(options),
+    runTool: options => mikaMcpService().runAsTool(options),
+    receiveCallback: payload => mikaMcpService().receiveCallback(payload),
+    feedback: ({ limit } = {}) => mikaMcpService().recentFeedback(limit),
+    answer: options => mikaMcpService().answerActive(options),
+    steer: options => mikaMcpService().steerActive(options),
+    cancel: options => mikaMcpService().cancelActive(options),
+    callTool: options => mikaMcpService().callMikaTool(options),
+    resetConversation: ({ botId } = {}) => mikaMcpService().resetConversation(botId || MIKA_PHONE_BOT_ID),
+    wemikaSummary: options => mikaMcpService().getWemikaSummary(options),
+    pollEvents: options => mikaMcpService().pollWemikaEvents(options),
+    watchEvents: ({ botId, enabled } = {}) => enabled
+      ? mikaMcpService().startWemikaEventWatch({ botId: botId || MIKA_PHONE_BOT_ID })
+      : mikaMcpService().stopWemikaEventWatch({ botId: botId || MIKA_PHONE_BOT_ID }),
+  };
 }
 function bindAndroidPhoneTurn(botId, { runId, signal, guard = () => {} }) {
   const bot = botById(botId);
@@ -8598,8 +8761,8 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'),...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
-    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard, delegationContext: run.delegationContext || require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: run.botId }], depth: 1, parentRunId: run.id, originBotId: run.botId } }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'),...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...(typeof mikaPhoneAllowedTools === 'function' ? mikaPhoneAllowedTools() : []),...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)&&(!tool.name.startsWith('mika_phone_') || (typeof mikaPhoneAllowedTools === 'function' && mikaPhoneAllowedTools().length > 0))).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...(typeof mikaPhoneDeps === 'function' ? mikaPhoneDeps(run.botId, { runId: run.id, signal, guard }) : {}), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard, delegationContext: run.delegationContext || require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: run.botId }], depth: 1, parentRunId: run.id, originBotId: run.botId } }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_') || request.name.startsWith('browser_')) assertScope(request.args.botId);
@@ -10561,6 +10724,39 @@ function desktopNativeSessionKey(botId, mode, bot) {
     (localImportRevision ? ':import:' + localImportRevision : '');
 }
 
+function launchMikaMcpDesktopChat(event, r, bot, turn) {
+  if (!turn) throw Object.assign(new Error('手机端米卡需要宿主桌面对话通道。'), { code: 'MIKA_ENTRY_UNSUPPORTED' });
+  const controller = turn.controller, streamId = r.streamId;
+  const text = typeof r.mikaText === 'string' && r.mikaText.trim()
+    ? r.mikaText.trim()
+    : (bot.messages || []).findLast(m => m.role === 'user' && typeof m.text === 'string')?.text?.trim() || '';
+  if (!text) throw Object.assign(new Error('发送给手机端米卡的消息不能为空。'), { code: 'MIKA_INVALID_GOAL' });
+  controller.isCurrent = turn.isCurrent; controller.botId = bot.id; controller.mikaMcpManaged = true; streams.set(streamId, controller);
+  controller.execution = trackExecution((async () => {
+    const result = await mikaMcpService().runBotTurn({
+      botId: bot.id,
+      text,
+      requestId: r.requestId,
+      signal: controller.signal,
+      guard: () => { assertDesktopTurn(controller); assertHardwareAdmission(r); },
+      onDelta: delta => publishHardwareDelta(event, controller, streamId, delta),
+      onProgress: progress => sendWorkbench('mika-mcp:progress', { streamId, botId: bot.id, ...progress }),
+      onQuestion: info => sendWorkbench('mika-mcp:question', { streamId, botId: bot.id, ...info }),
+      onTakeover: info => sendWorkbench('mika-mcp:takeover', { streamId, botId: bot.id, ...info }),
+    });
+    assertDesktopTurn(controller); assertHardwareAdmission(r);
+    stageDesktopTerminal(event, controller, 'llm:done', {
+      streamId,
+      text: result.text,
+      model: result.model || 'mika-mcp',
+      mikaTaskId: result.mikaTaskId,
+      mikaConversationId: result.mikaConversationId,
+    }, 'completed');
+    return result;
+  })());
+  return { ok: true, streamId };
+}
+
 function launchDesktopChat(event, r, bot, turn) {
     assertHardwareAdmission(r);
     if (r.explicitSkills !== undefined && typeof validateExplicitSkillsInput === 'function') {
@@ -10568,6 +10764,7 @@ function launchDesktopChat(event, r, bot, turn) {
     }
     hardwareRuntime?.chat?.markExecution(r.streamId);
     if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) return launchAguiDesktopChat(event, r, bot, turn);
+    if (typeof isMikaMcpBot === 'function' && isMikaMcpBot(bot)) return launchMikaMcpDesktopChat(event, r, bot, turn);
     if (!bot.agent?.id && r.appRecordingHistory?.length) {
       r = { ...r, messages: r.messages.slice() };
       for (const ref of r.appRecordingHistory) {
@@ -10740,10 +10937,10 @@ function launchDesktopChat(event, r, bot, turn) {
         const toolRemediations = [];
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}), ...(typeof humanEscalationForBot === 'function' ? { humanEscalation: humanEscalationForBot(bot.id) } : {}) },
-          allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...(typeof mikaPhoneAllowedTools === 'function' ? mikaPhoneAllowedTools() : []), ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...(typeof mikaPhoneDeps === 'function' ? mikaPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }) : {}), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
           ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: ev => {
@@ -10948,6 +11145,23 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   }
   hardwareRuntime?.chat?.admit(r, source);
   assertHardwareAdmission(r);
+  if (typeof isMikaMcpBot === 'function' && isMikaMcpBot(bot)) {
+    const mikaHost = mikaMcpService();
+    const active = mikaHost.getActiveTask(bot.id);
+    if (active && active.status === 'waiting_for_answer') {
+      await mikaHost.answerActive({ botId: bot.id, taskId: active.taskId, text: source.text });
+      const note = '已将你的回复传给手机端米卡，任务继续执行中。';
+      event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, note, text: '' });
+      return { ok: true, passthrough: true, taskId: active.taskId, note };
+    }
+    if (active && active.status === 'running') {
+      await mikaHost.steerActive({ botId: bot.id, taskId: active.taskId, text: source.text });
+      const note = '已将补充要求传给运行中的手机端米卡。';
+      event?.sender?.send?.('llm:done', { streamId, botId: r.botId, passthrough: true, note, text: '' });
+      return { ok: true, passthrough: true, taskId: active.taskId, note };
+    }
+    r.mikaText = botPageAdoptionPrompt || source.text;
+  }
   const agui = /^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
   if (agui) {
     if (isNodeBot(bot.id) || r.computerUse !== undefined || source.appObservation || source.appRecording ||
@@ -11169,7 +11383,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         taskText: source?.text || ''
       });
       const diag = decision.diag;
-      if (!r.botPageAdoption && !controller.antigravityImportedConversation &&
+      if (!r.botPageAdoption && !controller.antigravityImportedConversation && !(typeof isMikaMcpBot === 'function' && isMikaMcpBot(latestBot)) &&
           !/^AGY_(IMPORT|RESUME)_/.test(error.code || '') && decision.eligible) {
         try {
           const fallbackSkillPlan = typeof resolveMainTurnSkills === 'function' && latestBot
@@ -16921,6 +17135,18 @@ function registerIpc() {
     catch (error) { return { ok: false, code: error.code || 'AGENT_WORKSPACE_ERROR', message: error.message || '智能体工作空间暂不可用，请重试' }; }
   };
   handle('agui-connections:status', () => workspaceRequest(() => ({ ok: true, connections: aguiConnections.list(), disclosure: AGUI_DISCLOSURE })));
+  handle('mika-mcp:status', (_event, request) => workspaceRequest(() => mikaMcpService().probe({ botId: request?.botId || MIKA_PHONE_BOT_ID })));
+  handle('mika-mcp:connect', (_event, request) => workspaceRequest(() => connectMikaMcpPhone(request || {})));
+  handle('mika-mcp:answer', (_event, request) => workspaceRequest(() => mikaMcpService().answerActive(request || {})));
+  handle('mika-mcp:steer', (_event, request) => workspaceRequest(() => mikaMcpService().steerActive(request || {})));
+  handle('mika-mcp:tool', (_event, request) => workspaceRequest(() => mikaMcpService().callMikaTool(request || {})));
+  handle('mika-mcp:reset-conversation', (_event, request) => workspaceRequest(() => mikaMcpService().resetConversation(request?.botId || MIKA_PHONE_BOT_ID)));
+  handle('mika-mcp:wemika-summary', (_event, request) => workspaceRequest(() => mikaMcpService().getWemikaSummary(request || {})));
+  handle('mika-mcp:events', (_event, request) => workspaceRequest(() => mikaMcpService().pollWemikaEvents(request || {})));
+  handle('mika-mcp:feedback', (_event, request) => workspaceRequest(() => ({ ok: true, items: mikaMcpService().recentFeedback(request?.limit) })));
+  handle('mika-mcp:watch-events', (_event, request) => workspaceRequest(() => request?.enabled
+    ? mikaMcpService().startWemikaEventWatch({ botId: request?.botId || MIKA_PHONE_BOT_ID })
+    : mikaMcpService().stopWemikaEventWatch({ botId: request?.botId || MIKA_PHONE_BOT_ID })));
   handle('agui-connections:action', (_event, request) => workspaceRequest(async () => {
     assertExecutionOpen(); settingsCommitContext.assertCurrent();
     const result = request?.action === 'save' ? aguiConnections.save(request) : request?.action === 'disable' ? aguiConnections.disable(request) : null;
@@ -21619,6 +21845,7 @@ app.on('before-quit', (event) => {
       nasNavigation?.close();
       await appUseManagement?.close();
       await appUseService?.close();
+      await mikaMcpHostInstance?.close();
       await cuaComputerHost?.close();
       if (cuaIpcRoot) { require('node:fs').rmdirSync(cuaIpcRoot); cuaIpcRoot = undefined; }
       try { mcpAppHost?.close?.(); } catch (_) {}
