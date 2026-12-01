@@ -16,6 +16,7 @@ const {
   validateToken,
   validateMcpUrl,
   ensureUsbConnection,
+  execAdb,
   generateRequestId,
 } = require('./mika-mcp-client');
 const {
@@ -23,6 +24,10 @@ const {
   formatMikaProgressLine,
   formatMikaFinalReply,
 } = require('./mika-phone-bot');
+const {
+  mikaFeedbackDedupeKey,
+  mikaFeedbackContentFingerprint,
+} = require('./mika-phone-tools');
 
 const TERMINAL_STATUSES = new Set(['done', 'failed', 'cancelled']);
 const DEFAULT_WAIT_SLICE_SECONDS = 25;
@@ -112,15 +117,36 @@ function detectFlavor({ serverInfo, tools = [], packageName = '' } = {}) {
   return 'mika';
 }
 
+function isLoopbackHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '0:0:0:0:0:0:0:1' || h === '0.0.0.0') return true;
+  if (/^127\./.test(h)) return true;
+  if (/^::ffff:127\./.test(h)) return true;
+  if (/^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(h)) return true;
+  return false;
+}
+
+function callbackRegistrationKey({ transport, serial, port, url, token, remoteToken, boot }) {
+  const tokenDigest = crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 16);
+  const remoteDigest = remoteToken
+    ? crypto.createHash('sha256').update(String(remoteToken)).digest('hex').slice(0, 16)
+    : '';
+  return JSON.stringify([transport || '', serial || '', port || '', url || '', tokenDigest, remoteDigest, boot || '']);
+}
+
 function createMikaMcpHost({
   home,
   adbPath,
   ensureUsb = ensureUsbConnection,
+  execAdbImpl = execAdb,
   createClient = opts => new MikaMcpClient(opts),
+  getCallbackConfig = null,
   onEvent = () => {},
   onFeedback = () => {},
   waitSliceSeconds = DEFAULT_WAIT_SLICE_SECONDS,
   maxRunMs = DEFAULT_MAX_RUN_MS,
+  minWaitSeconds = 5,
 } = {}) {
   if (typeof home !== 'string' || !path.isAbsolute(home)) {
     throw mikaError('MIKA_INVALID_HOST', 'Mika 宿主需要绝对路径配置目录。');
@@ -128,11 +154,12 @@ function createMikaMcpHost({
   const dir = path.join(home, 'mika-mcp');
   const configFile = path.join(dir, 'config.json');
   const activeTasks = new Map(); // botId -> active record
-  const trackedTasks = new Map(); // taskId -> { taskId, callerBotId, callerRunId, profileBotId, goal, conversationId, status, watcher, donePromise, resolveDone, ... }
-  const deliveredFeedbackKeys = new Set(); // `${taskId}:${status}` deduplication
+  const trackedTasks = new Map(); // taskId / requestId -> tracked record
+  const deliveredFeedbackKeys = new Set(); // dedupe keys (terminal: taskId:status; prompt: taskId:status:fp)
   const feedbackLog = [];
   const eventCursors = new Map(); // botId -> latest seq
   const eventWatchers = new Map(); // botId -> { controller, promise }
+  const registeredCallbackKeys = new Map(); // botId -> registration signature
 
   function loadState() {
     try {
@@ -163,18 +190,16 @@ function createMikaMcpHost({
 
   function isConfigured(botId = MIKA_PHONE_BOT_ID) {
     const state = loadState();
-    return Boolean(state.profiles[botId] || state.profiles[MIKA_PHONE_BOT_ID]);
+    return Boolean(
+      state.profiles[botId] ||
+      state.profiles[MIKA_PHONE_BOT_ID] ||
+      (botId === MIKA_PHONE_BOT_ID && Object.values(state.profiles).some(Boolean))
+    );
   }
 
   function emitFeedback(rawFeedback, { suppressDelivery = false } = {}) {
     if (!rawFeedback || typeof rawFeedback !== 'object' || !rawFeedback.taskId || !rawFeedback.status) return null;
-    const dedupeKey = `${rawFeedback.taskId}:${rawFeedback.status}`;
-    if (deliveredFeedbackKeys.has(dedupeKey)) return null;
-    deliveredFeedbackKeys.add(dedupeKey);
-    if (deliveredFeedbackKeys.size > 500) {
-      const oldest = deliveredFeedbackKeys.values().next().value;
-      if (oldest !== undefined) deliveredFeedbackKeys.delete(oldest);
-    }
+    const waitingFor = rawFeedback.waitingFor ?? rawFeedback.waiting_for ?? null;
     const feedback = {
       id: `mikafb_${crypto.randomUUID().slice(0, 12)}`,
       ts: Date.now(),
@@ -189,12 +214,22 @@ function createMikaMcpHost({
       reason: rawFeedback.reason ? String(rawFeedback.reason) : null,
       question: rawFeedback.question ? String(rawFeedback.question) : null,
       options: Array.isArray(rawFeedback.options) ? rawFeedback.options : null,
+      waitingFor: waitingFor ? String(waitingFor) : null,
       app: rawFeedback.app || null,
       message: rawFeedback.message || null,
       verified: rawFeedback.verified ?? null,
       source: rawFeedback.source || 'watcher',
       inlineDelivered: suppressDelivery === true,
     };
+    const dedupeKey = mikaFeedbackDedupeKey(feedback);
+    if (deliveredFeedbackKeys.has(dedupeKey)) return null;
+    deliveredFeedbackKeys.add(dedupeKey);
+    if (deliveredFeedbackKeys.size > 500) {
+      const oldest = deliveredFeedbackKeys.values().next().value;
+      if (oldest !== undefined) deliveredFeedbackKeys.delete(oldest);
+    }
+    const fp = mikaFeedbackContentFingerprint(feedback);
+    if (fp) feedback.contentFingerprint = fp;
     feedbackLog.unshift(feedback);
     if (feedbackLog.length > 100) feedbackLog.length = 100;
     try { onEvent({ type: 'mika:feedback', ...feedback }); } catch (_) {}
@@ -214,6 +249,7 @@ function createMikaMcpHost({
     const state = loadState();
     state.profiles[botId] = clean;
     saveState(state);
+    registeredCallbackKeys.delete(botId);
     return redactProfileForView(clean);
   }
 
@@ -265,14 +301,25 @@ function createMikaMcpHost({
       url: conn.url,
       token: conn.token,
       onReconnect: profile.transport === 'usb'
-        ? async ({ signal: reconnectSignal } = {}) => ensureUsb({
-          serial: conn.serial || profile.serial,
-          packageName: conn.packageName || profile.packageName,
-          localPort: conn.localPort ?? profile.localPort ?? null,
-          magpieRelayPort: profile.magpieRelayPort ?? 'auto',
-          adbPath,
-          signal: reconnectSignal || signal,
-        })
+        ? async ({ signal: reconnectSignal } = {}) => {
+          const reconnected = await ensureUsb({
+            serial: conn.serial || profile.serial,
+            packageName: conn.packageName || profile.packageName,
+            localPort: conn.localPort ?? profile.localPort ?? null,
+            magpieRelayPort: profile.magpieRelayPort ?? 'auto',
+            adbPath,
+            signal: reconnectSignal || signal,
+          });
+          registeredCallbackKeys.delete(botId);
+          const cfg = typeof getCallbackConfig === 'function' ? (getCallbackConfig() || null) : null;
+          if (reconnected?.transport === 'usb' && reconnected?.serial && cfg && Number.isInteger(cfg.port) && cfg.port > 0 && cfg.token) {
+            void execAdbImpl(
+              ['-s', reconnected.serial, 'reverse', `tcp:${cfg.port}`, `tcp:${cfg.port}`],
+              { adbPath, signal: reconnectSignal || signal }
+            ).catch(() => {});
+          }
+          return reconnected;
+        }
         : null,
     });
     return { client, connection: conn, profile };
@@ -283,6 +330,7 @@ function createMikaMcpHost({
     const init = await client.initialize({ signal });
     const tools = await client.listTools({ signal });
     const toolNames = tools.map(t => t.name);
+    const callbackSync = await maybeEnsureCallbackRegistered({ botId, client, connection, tools, signal, force: true });
     let deviceState = null;
     if (toolNames.includes('mika_device_state')) {
       try { deviceState = await client.deviceState({ signal }); } catch (_) {}
@@ -306,6 +354,7 @@ function createMikaMcpHost({
       supportsSteer: toolNames.includes('mika_steer_task'),
       supportsUnlock: toolNames.includes('mika_unlock_device'),
       supportsWemikaTools: toolNames.some(n => n.startsWith('wemika_')),
+      callbackRegistered: callbackSync?.ok === true,
       deviceState,
       conversationId: getConversation(botId),
       activeTask: active ? snapshotActive(active) : null,
@@ -341,12 +390,12 @@ function createMikaMcpHost({
       for (const rec of activeTasks.values()) {
         if (rec.taskId === taskId || rec.requestId === taskId) return rec;
       }
-      for (const tracked of trackedTasks.values()) {
+      for (const tracked of new Set(trackedTasks.values())) {
         if (tracked.taskId === taskId || tracked.requestId === taskId) return tracked;
       }
     }
     if (botId && activeTasks.has(botId)) return activeTasks.get(botId);
-    const liveTracked = [...trackedTasks.values()].filter(t => !TERMINAL_STATUSES.has(t.status));
+    const liveTracked = [...new Set(trackedTasks.values())].filter(t => !TERMINAL_STATUSES.has(t.status));
     if (botId) {
       const match = liveTracked.findLast(t => t.callerBotId === botId || t.profileBotId === botId);
       if (match) return match;
@@ -471,22 +520,139 @@ function createMikaMcpHost({
     return { ok: true, botId, watching: false };
   }
 
-  async function registerCallbackOnPhone({ botId = MIKA_PHONE_BOT_ID, callbackPort, callbackToken, signal } = {}) {
-    if (!Number.isInteger(callbackPort) || callbackPort <= 0 || !callbackToken) return { ok: false, skipped: true };
-    const { client, connection } = await resolveClient({ botId, signal });
-    const tools = await client.listTools({ signal });
-    if (!tools.some(t => t.name === 'wemika_set_callback')) {
+  async function maybeEnsureCallbackRegistered({
+    botId = MIKA_PHONE_BOT_ID,
+    client,
+    connection,
+    tools,
+    signal,
+    force = false,
+  } = {}) {
+    const cfg = typeof getCallbackConfig === 'function' ? (getCallbackConfig() || null) : null;
+    if (!cfg || !cfg.token) return { ok: false, skipped: true, reason: 'no_callback_config' };
+    const toolList = Array.isArray(tools) ? tools : await client.listTools({ signal });
+    if (!toolList.some(t => (typeof t === 'string' ? t : t?.name) === 'wemika_set_callback')) {
       return { ok: false, unsupported: true };
     }
-    if (connection.transport === 'usb' && connection.serial) {
-      const { execAdb } = require('./mika-mcp-client');
-      await execAdb(['-s', connection.serial, 'reverse', `tcp:${callbackPort}`, `tcp:${callbackPort}`], { adbPath, signal });
+    let callbackPort = null;
+    let targetUrl = null;
+    if (connection?.transport === 'usb') {
+      if (!Number.isInteger(cfg.port) || cfg.port <= 0 || cfg.port > 65535) {
+        return { ok: false, skipped: true, reason: 'invalid_callback_port' };
+      }
+      callbackPort = cfg.port;
+      targetUrl = `http://127.0.0.1:${callbackPort}/v1/mika/callback`;
+    } else {
+      const explicitUrl = typeof cfg.url === 'string' ? cfg.url.trim() : '';
+      if (!explicitUrl) return { ok: false, skipped: true, reason: 'http_loopback_unsupported' };
+      let parsed;
+      try {
+        parsed = new URL(explicitUrl);
+      } catch (_) {
+        return { ok: false, skipped: true, reason: 'invalid_callback_url' };
+      }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || isLoopbackHost(parsed.hostname)) {
+        return { ok: false, skipped: true, reason: 'http_loopback_unsupported' };
+      }
+      targetUrl = parsed.toString();
+    }
+    const key = callbackRegistrationKey({
+      transport: connection?.transport,
+      serial: connection?.serial,
+      port: callbackPort,
+      url: targetUrl,
+      token: cfg.token,
+      remoteToken: connection?.token,
+      boot: connection?.boot,
+    });
+    if (!force && registeredCallbackKeys.get(botId) === key) {
+      return { ok: true, cached: true, ...(callbackPort ? { callbackPort } : {}), callbackUrl: targetUrl };
+    }
+    try {
+      const res = await registerCallbackOnPhone({
+        botId,
+        callbackPort,
+        callbackToken: cfg.token,
+        callbackUrl: connection?.transport === 'usb' ? undefined : targetUrl,
+        client,
+        connection,
+        tools: toolList,
+        signal,
+      });
+      if (res?.ok) registeredCallbackKeys.set(botId, key);
+      return res;
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  }
+
+  async function registerCallbackOnPhone({
+    botId = MIKA_PHONE_BOT_ID,
+    callbackPort,
+    callbackToken,
+    callbackUrl,
+    client: existingClient,
+    connection: existingConnection,
+    tools: existingTools,
+    signal,
+  } = {}) {
+    if (!callbackToken) return { ok: false, skipped: true, reason: 'missing_token' };
+    const resolved = (existingClient && existingConnection)
+      ? { client: existingClient, connection: existingConnection }
+      : await resolveClient({ botId, signal });
+    const { client, connection } = resolved;
+    const tools = Array.isArray(existingTools) ? existingTools : await client.listTools({ signal });
+    if (!tools.some(t => (typeof t === 'string' ? t : t?.name) === 'wemika_set_callback')) {
+      return { ok: false, unsupported: true };
+    }
+    let targetUrl = null;
+    if (connection.transport === 'usb') {
+      if (!Number.isInteger(callbackPort) || callbackPort <= 0 || callbackPort > 65535) {
+        return { ok: false, skipped: true, reason: 'invalid_callback_port' };
+      }
+      if (connection.serial) {
+        await execAdbImpl(['-s', connection.serial, 'reverse', `tcp:${callbackPort}`, `tcp:${callbackPort}`], { adbPath, signal });
+      }
+      targetUrl = `http://127.0.0.1:${callbackPort}/v1/mika/callback`;
+    } else {
+      const rawUrl = typeof callbackUrl === 'string' ? callbackUrl.trim() : '';
+      if (!rawUrl) {
+        return { ok: false, skipped: true, reason: 'http_loopback_unsupported' };
+      }
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch (_) {
+        return { ok: false, skipped: true, reason: 'invalid_callback_url' };
+      }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || isLoopbackHost(parsed.hostname)) {
+        return { ok: false, skipped: true, reason: 'http_loopback_unsupported' };
+      }
+      targetUrl = parsed.toString();
     }
     const res = await client.callTool('wemika_set_callback', {
-      url: `http://127.0.0.1:${callbackPort}/v1/mika/callback`,
+      url: targetUrl,
       token: String(callbackToken),
     }, { signal, allowReconnect: true });
-    return { ok: true, callbackPort, ...res };
+    const key = callbackRegistrationKey({
+      transport: connection.transport,
+      serial: connection.serial,
+      port: connection.transport === 'usb' ? callbackPort : null,
+      url: targetUrl,
+      token: String(callbackToken),
+      remoteToken: connection.token,
+      boot: connection.boot,
+    });
+    registeredCallbackKeys.set(botId, key);
+    return { ok: true, ...(connection.transport === 'usb' ? { callbackPort } : {}), callbackUrl: targetUrl, ...res };
+  }
+
+  function findActiveDirectTask(taskId) {
+    if (!taskId) return null;
+    for (const rec of activeTasks.values()) {
+      if (rec.taskId === taskId || rec.requestId === taskId) return rec;
+    }
+    return null;
   }
 
   function receiveCallback(payload = {}) {
@@ -495,34 +661,68 @@ function createMikaMcpHost({
     if (!taskId || !status) {
       throw mikaError('MIKA_INVALID_CALLBACK', '回调缺少 task_id 或 status。');
     }
-    const tracked = trackedTasks.get(taskId);
-    const conversationId = payload.conversation || payload.conversationId || tracked?.conversationId || null;
-    const profileBotId = tracked?.profileBotId || MIKA_PHONE_BOT_ID;
-    if (conversationId) saveConversation(profileBotId, conversationId, taskId);
-    const feedback = emitFeedback({
-      taskId,
+    const tracked = trackedTasks.get(taskId) || null;
+    const activeDirect = tracked ? null : findActiveDirectTask(taskId);
+    const conversationId = payload.conversation || payload.conversationId || tracked?.conversationId || activeDirect?.conversationId || null;
+    const profileBotId = tracked?.profileBotId || activeDirect?.botId || MIKA_PHONE_BOT_ID;
+    // C7: Never trust payload.caller_bot_id for unknown/untracked tasks.
+    const callerBotId = tracked?.callerBotId || activeDirect?.botId || MIKA_PHONE_BOT_ID;
+    if (conversationId) saveConversation(profileBotId, conversationId, tracked?.taskId || taskId);
+
+    const rawFeedback = {
+      taskId: tracked?.taskId || taskId,
       status,
-      callerBotId: tracked?.callerBotId || payload.caller_bot_id || profileBotId,
+      callerBotId,
       callerRunId: tracked?.callerRunId || null,
       profileBotId,
-      goal: payload.goal || tracked?.goal || '',
+      goal: payload.goal || tracked?.goal || activeDirect?.goal || '',
       conversationId,
       answer: payload.answer || null,
       reason: payload.reason || null,
       question: payload.question || null,
-      options: payload.options || null,
+      options: Array.isArray(payload.options) ? payload.options : null,
+      waitingFor: payload.waiting_for ?? payload.waitingFor ?? null,
       app: payload.app || null,
       message: payload.message || null,
       verified: payload.verified ?? null,
       source: 'phone_callback',
-    }, { suppressDelivery: tracked?.awaitingInline === true });
+    };
 
-    if (tracked && TERMINAL_STATUSES.has(status)) {
-      tracked.status = status;
-      tracked.terminalState = payload;
-      tracked.watcherController?.abort();
-      tracked.resolveDone?.(payload);
+    // C3: Direct chat with Mika Bot already renders progress & final reply inline.
+    if (activeDirect) {
+      const feedback = emitFeedback(rawFeedback, { suppressDelivery: true });
+      return { ok: true, accepted: true, duplicate: !feedback, suppressed: true, taskId, status, feedback };
     }
+
+    // C5: Defer feedback emission while runAsTool(wait=true) is still settling Promise.race.
+    if (tracked) {
+      if (TERMINAL_STATUSES.has(status)) {
+        tracked.status = status;
+        if (!tracked.terminalState) tracked.terminalState = payload;
+        if (!tracked.terminalFeedback) tracked.terminalFeedback = rawFeedback;
+        tracked.watcherController?.abort();
+        if (tracked.awaitingInline) {
+          tracked.resolveDone?.(payload);
+          return { ok: true, accepted: true, duplicate: false, deferred: true, taskId, status, feedback: null };
+        }
+        const feedback = emitFeedback(rawFeedback, { suppressDelivery: false });
+        tracked.resolveDone?.(payload);
+        return { ok: true, accepted: true, duplicate: !feedback, taskId, status, feedback };
+      }
+      if (status === 'waiting_for_answer' || status === 'waiting_on_phone') {
+        tracked.status = status;
+        if (tracked.awaitingInline) {
+          if (!tracked.pendingPromptFeedback) {
+            tracked.pendingPromptFeedback = rawFeedback;
+            tracked.pendingPromptState = payload;
+            tracked.resolveNeedsInput?.(payload);
+          }
+          return { ok: true, accepted: true, duplicate: false, deferred: true, taskId, status, feedback: null };
+        }
+      }
+    }
+
+    const feedback = emitFeedback(rawFeedback, { suppressDelivery: false });
     return { ok: true, accepted: true, duplicate: !feedback, taskId, status, feedback };
   }
 
@@ -542,50 +742,81 @@ function createMikaMcpHost({
     const targetCaller = String(callerBotId || profileBotId || MIKA_PHONE_BOT_ID);
     const { client, connection } = await resolveClient({ botId: profileBotId, signal });
     await client.initialize({ signal });
-    await client.listTools({ signal });
+    const tools = await client.listTools({ signal });
+    await maybeEnsureCallbackRegistered({ botId: profileBotId, client, connection, tools, signal });
 
     const effectiveRequestId = (requestId && /^[0-9a-f-]{36}$/i.test(requestId) ? requestId.toLowerCase() : generateRequestId());
     const useConversation = newConversation ? undefined : (getConversation(profileBotId) || undefined);
-    let state;
-    try {
-      state = await client.runTask({ goal: cleanGoal, conversation: useConversation, requestId: effectiveRequestId }, { signal });
-    } catch (err) {
-      if (err?.code === 'MIKA_NETWORK_ERROR' || err?.code === 'MIKA_HTTP_TIMEOUT') {
-        state = await client.taskStatus(effectiveRequestId, { signal });
-      } else if (err?.code === 'MIKA_TOOL_ERROR' && /conversation/i.test(err.message) && useConversation) {
-        resetConversation(profileBotId);
-        state = await client.runTask({ goal: cleanGoal, requestId: effectiveRequestId }, { signal });
-      } else {
-        throw err;
-      }
-    }
 
-    const taskId = state.task_id || effectiveRequestId;
-    const conversationId = state.conversation || useConversation || null;
-    if (conversationId) saveConversation(profileBotId, conversationId, taskId);
-
+    // C5: Pre-register tracked task BEFORE client.runTask so an instantaneous phone callback
+    // arriving before runTask resolves is attributed to targetCaller and never misrouted.
     const watcherController = new AbortController();
     let resolveDone;
     const donePromise = new Promise(resolve => { resolveDone = resolve; });
     let resolveNeedsInput;
     const needsInputPromise = new Promise(resolve => { resolveNeedsInput = resolve; });
     const tracked = {
-      taskId,
+      taskId: effectiveRequestId,
       requestId: effectiveRequestId,
       callerBotId: targetCaller,
       callerRunId,
       profileBotId,
       goal: cleanGoal,
-      conversationId,
-      status: state.status || 'starting',
+      conversationId: useConversation || null,
+      status: 'starting',
       awaitingInline: wait === true,
       watcherController,
       donePromise,
       resolveDone,
-      terminalState: TERMINAL_STATUSES.has(state.status) ? state : null,
+      needsInputPromise,
+      resolveNeedsInput,
+      terminalState: null,
+      terminalFeedback: null,
+      pendingPromptState: null,
+      pendingPromptFeedback: null,
       client,
     };
-    trackedTasks.set(taskId, tracked);
+    trackedTasks.set(effectiveRequestId, tracked);
+
+    let state;
+    try {
+      state = await client.runTask({ goal: cleanGoal, conversation: useConversation, requestId: effectiveRequestId }, { signal });
+    } catch (err) {
+      if (err?.code === 'MIKA_NETWORK_ERROR' || err?.code === 'MIKA_HTTP_TIMEOUT') {
+        try {
+          state = await client.taskStatus(effectiveRequestId, { signal });
+        } catch (statusErr) {
+          if (trackedTasks.get(effectiveRequestId) === tracked) trackedTasks.delete(effectiveRequestId);
+          throw err;
+        }
+      } else if (err?.code === 'MIKA_TOOL_ERROR' && /conversation/i.test(err.message) && useConversation) {
+        resetConversation(profileBotId);
+        try {
+          state = await client.runTask({ goal: cleanGoal, requestId: effectiveRequestId }, { signal });
+        } catch (retryErr) {
+          if (trackedTasks.get(effectiveRequestId) === tracked) trackedTasks.delete(effectiveRequestId);
+          throw retryErr;
+        }
+      } else {
+        if (trackedTasks.get(effectiveRequestId) === tracked) trackedTasks.delete(effectiveRequestId);
+        throw err;
+      }
+    }
+
+    const taskId = state.task_id || effectiveRequestId;
+    const conversationId = state.conversation || tracked.conversationId || useConversation || null;
+    tracked.taskId = taskId;
+    tracked.conversationId = conversationId;
+    if (!TERMINAL_STATUSES.has(tracked.status)) {
+      tracked.status = state.status || tracked.status || 'starting';
+    }
+    if (TERMINAL_STATUSES.has(state.status) && !tracked.terminalState) {
+      tracked.terminalState = state;
+    }
+    if (taskId !== effectiveRequestId) {
+      trackedTasks.set(taskId, tracked);
+    }
+    if (conversationId) saveConversation(profileBotId, conversationId, taskId);
 
     const buildFeedbackFromState = cur => ({
       taskId,
@@ -598,7 +829,8 @@ function createMikaMcpHost({
       answer: cur.status === 'done' ? formatMikaFinalReply(cur) : (cur.answer || null),
       reason: cur.reason || null,
       question: cur.question || null,
-      options: cur.options || null,
+      options: Array.isArray(cur.options) ? cur.options : null,
+      waitingFor: cur.waiting_for ?? cur.waitingFor ?? null,
       app: cur.app || null,
       message: cur.message || null,
       verified: cur.verified ?? null,
@@ -608,9 +840,8 @@ function createMikaMcpHost({
     // Resilient background watcher: guarantees completion feedback back to Bot Studio
     // for BOTH official Mika (no push callback) and WeMika (dual-path with callback).
     const watcherPromise = (async () => {
-      let cur = state;
+      let cur = tracked.terminalState || state;
       const deadline = Date.now() + maxRunMs;
-      let inputPromptSent = false;
       try {
         while (!TERMINAL_STATUSES.has(cur.status) && !watcherController.signal.aborted) {
           if (Date.now() > deadline) {
@@ -618,14 +849,23 @@ function createMikaMcpHost({
             break;
           }
           if (cur.status === 'waiting_for_answer' || cur.status === 'waiting_on_phone') {
-            emitFeedback(buildFeedbackFromState(cur), { suppressDelivery: tracked.awaitingInline });
-            if (tracked.awaitingInline && !inputPromptSent) {
-              inputPromptSent = true;
-              resolveNeedsInput(cur);
+            const promptFb = buildFeedbackFromState(cur);
+            if (tracked.awaitingInline) {
+              if (!tracked.pendingPromptFeedback) {
+                tracked.pendingPromptFeedback = promptFb;
+                tracked.pendingPromptState = cur;
+                resolveNeedsInput(cur);
+              }
+            } else {
+              emitFeedback(promptFb, { suppressDelivery: false });
             }
           }
           const slice = Math.min(waitSliceSeconds, Math.max(1, Math.ceil((deadline - Date.now()) / 1000)));
           cur = await client.waitTask(taskId, { timeoutSeconds: slice, signal: watcherController.signal });
+          if (tracked.terminalState) {
+            cur = tracked.terminalState;
+            break;
+          }
           tracked.status = cur.status || tracked.status;
           if (cur.conversation) {
             tracked.conversationId = cur.conversation;
@@ -634,21 +874,36 @@ function createMikaMcpHost({
         }
         if (TERMINAL_STATUSES.has(cur.status)) {
           tracked.status = cur.status;
-          tracked.terminalState = cur;
-          emitFeedback(buildFeedbackFromState(cur), { suppressDelivery: tracked.awaitingInline });
-          resolveDone(cur);
+          if (!tracked.terminalState) tracked.terminalState = cur;
+          const terminalFb = tracked.terminalFeedback || buildFeedbackFromState(cur);
+          tracked.terminalFeedback = terminalFb;
+          if (tracked.awaitingInline) {
+            resolveDone(cur);
+          } else {
+            emitFeedback(terminalFb, { suppressDelivery: false });
+            resolveDone(cur);
+          }
         }
       } catch (err) {
         if (!watcherController.signal.aborted && !tracked.terminalState) {
           const failedState = { task_id: taskId, status: 'failed', reason: err?.message || '手机连接中断', conversation: tracked.conversationId };
           tracked.status = 'failed';
           tracked.terminalState = failedState;
-          emitFeedback(buildFeedbackFromState(failedState), { suppressDelivery: tracked.awaitingInline });
-          resolveDone(failedState);
+          const failedFb = buildFeedbackFromState(failedState);
+          tracked.terminalFeedback = failedFb;
+          if (tracked.awaitingInline) {
+            resolveDone(failedState);
+          } else {
+            emitFeedback(failedFb, { suppressDelivery: false });
+            resolveDone(failedState);
+          }
         }
       } finally {
         if (TERMINAL_STATUSES.has(tracked.status)) {
-          setTimeout(() => { if (trackedTasks.get(taskId) === tracked) trackedTasks.delete(taskId); }, 60_000).unref?.();
+          setTimeout(() => {
+            if (trackedTasks.get(tracked.taskId) === tracked) trackedTasks.delete(tracked.taskId);
+            if (trackedTasks.get(tracked.requestId) === tracked) trackedTasks.delete(tracked.requestId);
+          }, 60_000).unref?.();
         }
       }
     })();
@@ -658,7 +913,7 @@ function createMikaMcpHost({
       return {
         ok: true,
         mode: 'async',
-        status: state.status || 'starting',
+        status: tracked.status || state.status || 'starting',
         taskId,
         conversationId,
         feedbackTargetBotId: targetCaller,
@@ -670,7 +925,9 @@ function createMikaMcpHost({
     // Synchronous tool mode: wait up to waitSeconds; if Mika needs human input or
     // exceeds waitSeconds, hand off cleanly to the background watcher so completion
     // message STILL feeds back into Bot Studio.
-    const clampedWaitMs = Math.max(5, Math.min(600, Number(waitSeconds) || 180)) * 1000;
+    const requestedWaitSec = Number(waitSeconds);
+    const effectiveWaitSec = Number.isFinite(requestedWaitSec) && requestedWaitSec > 0 ? requestedWaitSec : 180;
+    const clampedWaitMs = Math.max(minWaitSeconds, Math.min(600, effectiveWaitSec)) * 1000;
     let timer;
     const settled = await Promise.race([
       donePromise.then(finalState => ({ done: true, state: finalState })),
@@ -683,28 +940,19 @@ function createMikaMcpHost({
     clearTimeout(timer);
     tracked.awaitingInline = false;
 
-    if (settled.needsInput && settled.state) {
-      const prompt = settled.state;
-      return {
-        ok: true,
-        mode: 'needs_input',
-        status: prompt.status,
-        taskId,
-        conversationId: prompt.conversation || tracked.conversationId,
-        question: prompt.question || null,
-        options: Array.isArray(prompt.options) ? prompt.options : null,
-        waitingFor: prompt.waiting_for || null,
-        app: prompt.app || null,
-        backgroundWatching: true,
-        feedbackTargetBotId: targetCaller,
-        message: prompt.status === 'waiting_for_answer'
-          ? '手机端 Mika 需要补充确认，可调用 mika_phone_manage(action="answer") 回复；完成后会自动反馈结果到 Bot Studio。'
-          : '手机端任务需要用户在手机上操作（如登录/验证码/支付）；操作完成后 Mika 会自动反馈结果到 Bot Studio。',
-      };
+    if (settled.aborted) {
+      watcherController.abort();
+      void client.cancelTask(taskId).catch(() => {});
+      throw mikaError('MIKA_ABORTED', '手机任务已取消。');
     }
 
-    if (settled.done && settled.state) {
-      const fin = settled.state;
+    // C5: Prefer an already-settled terminal state over a concurrent timeout/needsInput tick
+    // so terminal feedback is never lost in the Promise.race transition.
+    const finalTerminalState = tracked.terminalState || (settled.done ? settled.state : null);
+    if (finalTerminalState && TERMINAL_STATUSES.has(finalTerminalState.status)) {
+      const fin = finalTerminalState;
+      const terminalFb = tracked.terminalFeedback || buildFeedbackFromState(fin);
+      emitFeedback(terminalFb, { suppressDelivery: true });
       if (fin.status === 'done') {
         return {
           ok: true,
@@ -728,12 +976,32 @@ function createMikaMcpHost({
       };
     }
 
-    if (settled.aborted) {
-      watcherController.abort();
-      void client.cancelTask(taskId).catch(() => {});
-      throw mikaError('MIKA_ABORTED', '手机任务已取消。');
+    if (settled.needsInput && settled.state) {
+      const prompt = settled.state;
+      if (tracked.pendingPromptFeedback) {
+        emitFeedback(tracked.pendingPromptFeedback, { suppressDelivery: true });
+      }
+      return {
+        ok: true,
+        mode: 'needs_input',
+        status: prompt.status,
+        taskId,
+        conversationId: prompt.conversation || tracked.conversationId,
+        question: prompt.question || null,
+        options: Array.isArray(prompt.options) ? prompt.options : null,
+        waitingFor: prompt.waiting_for || prompt.waitingFor || null,
+        app: prompt.app || null,
+        backgroundWatching: true,
+        feedbackTargetBotId: targetCaller,
+        message: prompt.status === 'waiting_for_answer'
+          ? '手机端 Mika 需要补充确认，可调用 mika_phone_manage(action="answer") 回复；完成后会自动反馈结果到 Bot Studio。'
+          : '手机端任务需要用户在手机上操作（如登录/验证码/支付）；操作完成后 Mika 会自动反馈结果到 Bot Studio。',
+      };
     }
 
+    if (tracked.pendingPromptFeedback) {
+      emitFeedback(tracked.pendingPromptFeedback, { suppressDelivery: false });
+    }
     return {
       ok: true,
       mode: 'handoff',
@@ -839,10 +1107,29 @@ function createMikaMcpHost({
     checkGuard();
     await client.initialize({ signal });
     const tools = await client.listTools({ signal });
+    await maybeEnsureCallbackRegistered({ botId, client, connection, tools, signal });
     checkGuard();
 
     const effectiveRequestId = (requestId && /^[0-9a-f-]{36}$/i.test(requestId) ? requestId.toLowerCase() : generateRequestId());
     const useConversation = newConversation ? undefined : (conversation || getConversation(botId) || undefined);
+
+    const activeRecord = {
+      botId,
+      taskId: effectiveRequestId,
+      requestId: effectiveRequestId,
+      goal,
+      conversationId: useConversation || null,
+      status: 'starting',
+      step: null,
+      progress: '',
+      question: null,
+      options: null,
+      waitingFor: null,
+      app: null,
+      client,
+      updatedAt: Date.now(),
+    };
+    activeTasks.set(botId, activeRecord);
 
     let state;
     try {
@@ -858,34 +1145,35 @@ function createMikaMcpHost({
         try {
           state = await client.taskStatus(effectiveRequestId, { signal });
         } catch (_) {
+          activeTasks.delete(botId);
           throw err;
         }
       } else if (err?.code === 'MIKA_TOOL_ERROR' && /conversation/i.test(err.message) && useConversation) {
         // Stored conversation expired on phone (e.g. app reinstalled/cleared); retry fresh.
         resetConversation(botId);
-        state = await client.runTask({ goal, requestId: effectiveRequestId }, { signal });
+        try {
+          state = await client.runTask({ goal, requestId: effectiveRequestId }, { signal });
+        } catch (retryErr) {
+          activeTasks.delete(botId);
+          throw retryErr;
+        }
       } else {
+        activeTasks.delete(botId);
         throw err;
       }
     }
 
     const taskId = state.task_id || effectiveRequestId;
-    const activeRecord = {
-      botId,
-      taskId,
-      requestId: effectiveRequestId,
-      conversationId: state.conversation || useConversation || null,
-      status: state.status || 'starting',
-      step: state.step ?? null,
-      progress: state.progress || '',
-      question: state.question || null,
-      options: state.options || null,
-      waitingFor: state.waiting_for || null,
-      app: state.app || null,
-      client,
-      updatedAt: Date.now(),
-    };
-    activeTasks.set(botId, activeRecord);
+    activeRecord.taskId = taskId;
+    activeRecord.conversationId = state.conversation || useConversation || null;
+    activeRecord.status = state.status || 'starting';
+    activeRecord.step = state.step ?? null;
+    activeRecord.progress = state.progress || '';
+    activeRecord.question = state.question || null;
+    activeRecord.options = state.options || null;
+    activeRecord.waitingFor = state.waiting_for || null;
+    activeRecord.app = state.app || null;
+    activeRecord.updatedAt = Date.now();
     if (activeRecord.conversationId) {
       saveConversation(botId, activeRecord.conversationId, taskId);
     }

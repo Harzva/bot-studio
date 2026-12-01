@@ -36,7 +36,7 @@ function sanitizeExternalPreview(raw) {
   if (typeof raw !== 'string') return '';
   let cleaned = raw
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
-    .replace(/\b(?:obcli|obdel|sk|ghp|gho|glpat)_[A-Za-z0-9_-]{6,}\b/gi, '[REDACTED]')
+    .replace(/\b(?:obcli|obdel|obmcb|sk|ghp|gho|glpat)_[A-Za-z0-9_-]{6,}\b/gi, '[REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]{10,}\b/gi, '[REDACTED]')
     .replace(/\bAIza[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
     .replace(/\b(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
@@ -197,6 +197,7 @@ class CliBridge {
     this.feedbackProposals = options.feedbackProposals || null;
     this.mikaMcp = options.mikaMcp || null;
     this.mikaTaskProgress = new Map();
+    this._mikaCallbackToken = null;
     this.knowledge = options.knowledge;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.delegatedReadHost = options.delegatedReadHost || null;
@@ -213,6 +214,10 @@ class CliBridge {
       if (ACTIVE.has(job.status)) this.jobs.set(job.id, { ...job, status: 'unknown', errorCode: 'CLI_RESTART_UNKNOWN', updatedAt: Date.now() });
       else this.jobs.set(job.id, job);
     }
+  }
+
+  get mikaCallbackToken() {
+    return this._mikaCallbackToken;
   }
 
   ready() {
@@ -956,6 +961,9 @@ class CliBridge {
     if (this.token && timingSafeEqual(crypto.createHash('sha256').update(this.token).digest(), digest)) {
       return { kind: 'owner' };
     }
+    if (this._mikaCallbackToken && timingSafeEqual(crypto.createHash('sha256').update(this._mikaCallbackToken).digest(), digest)) {
+      return { kind: 'mika-callback', scopes: ['mika:callback'] };
+    }
     for (const grant of this.grantAuthorizations()) {
       const expected = Buffer.from(grant.tokenHash, 'hex');
       if (expected.length === digest.length && timingSafeEqual(expected, digest)) {
@@ -997,6 +1005,7 @@ class CliBridge {
     if (this.server) return this.status();
     this.ready();
     this.token = await this.ensureToken();
+    this._mikaCallbackToken = 'obmcb_' + crypto.randomBytes(32).toString('base64url');
     this.ensureExecutor();
     const owner = this;
     const server = http.createServer((req, res) => {
@@ -1026,6 +1035,9 @@ class CliBridge {
     if (!principal) return this.respond(res, 401, { ok: false, code: 'UNAUTHENTICATED', message: 'CLI token 缺失或不匹配。' });
     const url = new URL(req.url, 'http://127.0.0.1');
     const route = `${req.method} ${url.pathname}`;
+    if (principal.kind === 'mika-callback' && route !== 'POST /v1/mika/callback') {
+      return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: 'Mika 回调凭据仅允许访问 POST /v1/mika/callback。' });
+    }
     if (url.pathname.startsWith('/v1/mika/')) {
       return this.routeMika(req, res, principal, url, route);
     }
@@ -1142,7 +1154,12 @@ class CliBridge {
   }
 
   async routeMika(req, res, principal, url, route) {
-    if (principal.kind !== 'owner') {
+    const isCallbackRoute = route === 'POST /v1/mika/callback';
+    if (isCallbackRoute) {
+      if (principal.kind !== 'owner' && principal.kind !== 'mika-callback') {
+        return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: 'Mika 回调通道仅允许本机 owner 或专用回调凭据访问。' });
+      }
+    } else if (principal.kind !== 'owner') {
       return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: 'Mika 手机控制通道仅允许本机 owner 访问。' });
     }
     if (!this.mikaMcp) {
@@ -1362,6 +1379,7 @@ class CliBridge {
 
   async close() {
     this.closing = true;
+    this._mikaCallbackToken = null;
     const server = this.server;
     this.server = null;
     const workbenchClose = Promise.resolve().then(() => this.workbench?.close?.());

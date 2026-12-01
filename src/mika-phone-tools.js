@@ -3,7 +3,39 @@
 // Native Bot Studio Tool wrapper for Mika / WeMika: treats Mika purely as a
 // phone execution tool callable by ANY local Bot in Bot Studio, with built-in
 // closed-loop completion feedback back into Bot Studio.
+const crypto = require('node:crypto');
+
 const MIKA_PHONE_TOOL_NAMES = Object.freeze(['mika_phone_run', 'mika_phone_manage']);
+const NON_TERMINAL_PROMPT_STATUSES = new Set(['waiting_for_answer', 'waiting_on_phone']);
+
+function mikaFeedbackContentFingerprint(feedback) {
+  if (!feedback || typeof feedback !== 'object') return '';
+  const status = String(feedback.status || '').trim();
+  if (!NON_TERMINAL_PROMPT_STATUSES.has(status)) return '';
+  const parts = [
+    String(feedback.question || '').trim(),
+    Array.isArray(feedback.options) ? feedback.options.map(v => String(v || '').trim()).join('\u001f') : '',
+    String(feedback.waitingFor || feedback.waiting_for || '').trim(),
+    String(feedback.app || '').trim(),
+    String(feedback.reason || '').trim(),
+    String(feedback.message || '').trim(),
+  ];
+  return crypto.createHash('sha256').update(parts.join('\u001e')).digest('hex').slice(0, 12);
+}
+
+function mikaFeedbackDedupeKey(feedback) {
+  const taskId = String(feedback?.taskId || feedback?.task_id || '').trim();
+  const status = String(feedback?.status || '').trim();
+  const fp = mikaFeedbackContentFingerprint(feedback);
+  return fp ? `${taskId}:${status}:${fp}` : `${taskId}:${status}`;
+}
+
+function buildMikaFeedbackMessageId(feedback) {
+  const safeTask = String(feedback?.taskId || feedback?.task_id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  const safeStatus = String(feedback?.status || 'done').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  const fp = mikaFeedbackContentFingerprint(feedback);
+  return fp ? `msg_mika_fb_${safeTask}_${safeStatus}_${fp}` : `msg_mika_fb_${safeTask}_${safeStatus}`;
+}
 
 function fail(code, message) {
   throw Object.assign(new Error(message || code), { code });
@@ -125,7 +157,7 @@ function formatMikaFeedbackMessage(feedback) {
       return `【手机端米卡追问】${goalHeader}\n${feedback.question || '需要你的补充说明，请直接回复。'}${opts}`;
     }
     case 'waiting_on_phone': {
-      const detail = feedback.message || feedback.reason || (feedback.app ? `应用：${feedback.app}` : '');
+      const detail = feedback.message || feedback.reason || (feedback.app ? `应用：${feedback.app}` : '') || (feedback.waitingFor ? `等待：${feedback.waitingFor}` : '');
       return `【请到手机上确认】${goalHeader}\n${detail ? `${detail} — ` : ''}此步骤涉及付款、登录或敏感操作，请直接在手机上处理，完成后会自动把结果回传到 Bot Studio。`;
     }
     default:
@@ -139,4 +171,7 @@ module.exports = {
   validateRunArgs,
   validateManageArgs,
   formatMikaFeedbackMessage,
+  mikaFeedbackContentFingerprint,
+  mikaFeedbackDedupeKey,
+  buildMikaFeedbackMessageId,
 };

@@ -21,7 +21,13 @@ const { CliBridge } = require('../src/cli-bridge');
 const { BotServiceManager } = require('../src/bot-service-manager');
 const { createOpenBotMcpServer } = require('../src/cli-bridge-mcp');
 const { createToolPolicy } = require('../src/tools');
-const { MIKA_PHONE_TOOL_NAMES, formatMikaFeedbackMessage } = require('../src/mika-phone-tools');
+const {
+  MIKA_PHONE_TOOL_NAMES,
+  formatMikaFeedbackMessage,
+  mikaFeedbackDedupeKey,
+  buildMikaFeedbackMessageId,
+} = require('../src/mika-phone-tools');
+const { mergeTaskResults } = require('../src/state');
 
 function makeTempDir(prefix = 'mika-mcp-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -602,7 +608,7 @@ test('Closed-loop Tool mode: any Bot invokes mika_phone_run (sync + async) and r
   assert.equal(dup.duplicate, true);
   assert.equal(deliveredFeedback.length, 1);
 
-  // 4. Fresh active phone callback for a new task immediately delivers to Bot Studio
+  // 4. Fresh active phone callback for an unknown task delivers safely to MIKA_PHONE_BOT_ID (ignoring spoofed caller_bot_id)
   const pushed = host.receiveCallback({
     task_id: 'phone-push-task-1',
     status: 'done',
@@ -612,7 +618,7 @@ test('Closed-loop Tool mode: any Bot invokes mika_phone_run (sync + async) and r
   });
   assert.equal(pushed.duplicate, false);
   assert.equal(deliveredFeedback.length, 2);
-  assert.equal(deliveredFeedback[1].callerBotId, 'grok-wemediabot');
+  assert.equal(deliveredFeedback[1].callerBotId, MIKA_PHONE_BOT_ID);
   assert.equal(deliveredFeedback[1].source, 'phone_callback');
 });
 
@@ -695,4 +701,381 @@ test('Closed-loop Tool mode: waiting_for_answer hands off as needs_input, answer
   assert.ok(doneFb, 'final completion feedback must be delivered back to Bot Studio');
   assert.equal(doneFb.callerBotId, 'wave_brain');
   assert.equal(doneFb.answer, '已发送给 同事张三');
+});
+
+test('C1: cold-start host reads disk config.json immediately and main.js wires lazy cold-start & scoped callback token', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const host1 = createMikaMcpHost({ home });
+  assert.equal(host1.isConfigured(), false);
+  host1.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'usb', packageName: 'com.botstudio.wemika' });
+
+  // Simulate desktop cold restart: brand-new host instance with zero in-memory calls
+  const host2 = createMikaMcpHost({ home });
+  assert.equal(host2.isConfigured(), true);
+  assert.equal(host2.getProfile().packageName, 'com.botstudio.wemika');
+
+  // Verify main.js cold-start & C2/C4/C6 wiring contracts
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(mainSrc, /function isMikaPhoneConfigured\(\)\s*\{\s*try\s*\{\s*return Boolean\(mikaMcpService\(\)\.isConfigured\(\)\);/s);
+  assert.match(mainSrc, /getCallbackConfig:\s*\(\)\s*=>/);
+  assert.match(mainSrc, /callbackToken:\s*cliBridge\.mikaCallbackToken/);
+  assert.doesNotMatch(mainSrc, /registerCallbackOnPhone\([^)]*cliBridge\.token\b/);
+  assert.match(mainSrc, /const messageId = buildMikaFeedbackMessageId\(feedback\);/);
+});
+
+test('C2: CliBridge dedicated mikaCallbackToken allows ONLY POST /v1/mika/callback and rejects all other routes with 403', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const received = [];
+  const state = {
+    version: 1,
+    bots: [{ id: 'lily', name: 'Lily', harness: 'dsh', model: 'deepseek-chat', providerId: 'p1', executionLocation: 'local' }],
+  };
+  const config = { effective: () => ({ apiKey: 'sk-test', baseUrl: 'http://127.0.0.1:9', model: 'deepseek-chat' }) };
+  const grantToken = 'grant_secret_token_for_lily_c2_check_12345';
+  const grantHash = crypto.createHash('sha256').update(grantToken).digest('hex');
+
+  const bridge = new CliBridge({
+    home,
+    getState: () => state,
+    config,
+    grantAuthorizations: () => [{ grantId: 'g1', botId: 'lily', scopes: ['bot:read', 'bot:invoke'], tokenHash: grantHash }],
+    mikaMcp: {
+      isBot: isMikaMcpBot,
+      status: async () => ({ ok: true }),
+      connect: async () => ({ ok: true }),
+      receiveCallback: payload => {
+        received.push(payload);
+        return { ok: true, accepted: true, taskId: payload.task_id, status: payload.status };
+      },
+    },
+  });
+  const started = await bridge.start();
+  t.after(() => bridge.close());
+
+  assert.ok(bridge.mikaCallbackToken && bridge.mikaCallbackToken.startsWith('obmcb_'));
+  assert.notEqual(bridge.mikaCallbackToken, bridge.token);
+
+  const callWith = async (token, method, route, body) => {
+    const res = await fetch(`http://127.0.0.1:${started.port}${route}`, {
+      method,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, json: await res.json() };
+  };
+
+  // Dedicated callback token succeeds on POST /v1/mika/callback
+  const okCb = await callWith(bridge.mikaCallbackToken, 'POST', '/v1/mika/callback', { task_id: 'cb-1', status: 'done', answer: 'ok' });
+  assert.equal(okCb.status, 200);
+  assert.equal(okCb.json.accepted, true);
+  assert.equal(received.length, 1);
+
+  // Dedicated callback token gets 403 CLI_SCOPE_DENIED on every other endpoint
+  for (const [method, route, body] of [
+    ['GET', '/v1/bots', undefined],
+    ['GET', '/v1/status', undefined],
+    ['POST', '/v1/tasks', { bot: 'lily', text: 'hi' }],
+    ['GET', '/v1/mika/status', undefined],
+    ['POST', '/v1/mika/connect', { transport: 'usb' }],
+    ['POST', '/v1/mika/tool', { name: 'wemika_status' }],
+    ['GET', '/v1/knowledge/search?q=test', undefined],
+    ['GET', '/v1/mika/callback', undefined],
+  ]) {
+    const denied = await callWith(bridge.mikaCallbackToken, method, route, body);
+    assert.equal(denied.status, 403, `${method} ${route} must reject mikaCallbackToken with 403`);
+    assert.equal(denied.json.code, 'CLI_SCOPE_DENIED');
+  }
+
+  // Single-Bot grant cannot invoke POST /v1/mika/callback; missing token returns 401
+  const grantCb = await callWith(grantToken, 'POST', '/v1/mika/callback', { task_id: 'cb-2', status: 'done' });
+  assert.equal(grantCb.status, 403);
+  const unauthCb = await callWith(null, 'POST', '/v1/mika/callback', { task_id: 'cb-3', status: 'done' });
+  assert.equal(unauthCb.status, 401);
+});
+
+test('C3: direct Mika Bot chat (runBotTurn) suppresses active phone callbacks both in-flight and after completion', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const delivered = [];
+  let hostRef = null;
+  let capturedTaskId = null;
+  const mock = await startMockMikaServer({
+    handlers: {
+      mika_run_task: async (args, { tasks }) => {
+        const taskId = args.request_id || crypto.randomUUID();
+        capturedTaskId = taskId;
+        const task = { task_id: taskId, status: 'running', conversation: 'conv-c3', goal: args.goal };
+        tasks.set(taskId, task);
+        // Simulate instant phone callback arriving BEFORE mika_run_task response returns
+        const cb1 = hostRef.receiveCallback({ task_id: taskId, status: 'waiting_for_answer', question: '确认？' });
+        assert.equal(cb1.suppressed, true);
+        return task;
+      },
+      mika_wait_task: async (args, { tasks }) => {
+        const task = tasks.get(args.task_id);
+        // Simulate terminal callback arriving while runBotTurn is still active
+        const cb2 = hostRef.receiveCallback({ task_id: task.task_id, status: 'done', answer: '直接聊天已完成' });
+        assert.equal(cb2.suppressed, true);
+        task.status = 'done';
+        task.answer = '直接聊天已完成';
+        return { ...task, changed: true };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  const host = createMikaMcpHost({
+    home,
+    waitSliceSeconds: 1,
+    onFeedback: fb => delivered.push(fb),
+  });
+  hostRef = host;
+  t.after(() => host.close());
+  host.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  const turn = await host.runBotTurn({ botId: MIKA_PHONE_BOT_ID, text: '帮我查天气' });
+  assert.equal(turn.text, '直接聊天已完成');
+  // Delayed callback arriving after runBotTurn returned must still be deduplicated
+  const late = host.receiveCallback({ task_id: capturedTaskId, status: 'done', answer: '直接聊天已完成' });
+  assert.equal(late.duplicate, true);
+  assert.equal(delivered.length, 0);
+});
+
+test('C4: HTTP transport refuses 127.0.0.1 callback registration; USB auto-registers and re-registers on restart/reboot', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const callbackRegistrations = [];
+  const mock = await startMockMikaServer({
+    serverTitle: 'WeMika',
+    extraTools: ['wemika_set_callback'],
+    handlers: {
+      wemika_set_callback: async args => {
+        callbackRegistrations.push(args);
+        return { ok: true, configured: true, url: args.url };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  // 1. HTTP transport MUST skip 127.0.0.1 loopback registration
+  const httpHost = createMikaMcpHost({
+    home,
+    getCallbackConfig: () => ({ port: 54321, token: 'obmcb_http_loopback_test_token' }),
+  });
+  t.after(() => httpHost.close());
+  httpHost.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  const httpProbe = await httpHost.probe({ botId: MIKA_PHONE_BOT_ID });
+  assert.equal(httpProbe.callbackRegistered, false);
+  const directSkip = await httpHost.registerCallbackOnPhone({
+    botId: MIKA_PHONE_BOT_ID,
+    callbackPort: 54321,
+    callbackToken: 'obmcb_http_loopback_test_token',
+  });
+  assert.equal(directSkip.ok, false);
+  assert.equal(directSkip.reason, 'http_loopback_unsupported');
+  const explicitLoopback = await httpHost.registerCallbackOnPhone({
+    botId: MIKA_PHONE_BOT_ID,
+    callbackUrl: 'http://localhost:54321/v1/mika/callback',
+    callbackToken: 'obmcb_http_loopback_test_token',
+  });
+  assert.equal(explicitLoopback.ok, false);
+  assert.equal(explicitLoopback.reason, 'http_loopback_unsupported');
+  assert.equal(callbackRegistrations.length, 0);
+
+  // Explicit non-loopback LAN callbackUrl IS allowed on HTTP transport
+  const explicitLan = await httpHost.registerCallbackOnPhone({
+    botId: MIKA_PHONE_BOT_ID,
+    callbackUrl: 'http://192.168.1.88:54321/v1/mika/callback',
+    callbackToken: 'obmcb_lan_test_token',
+  });
+  assert.equal(explicitLan.ok, true);
+  assert.equal(callbackRegistrations.length, 1);
+  assert.equal(callbackRegistrations[0].url, 'http://192.168.1.88:54321/v1/mika/callback');
+
+  // 2. USB transport auto-registers on first runAsTool, caches within session, and re-registers when port/token or phone boot changes
+  const usbHome = makeTempDir();
+  t.after(() => fs.rmSync(usbHome, { recursive: true, force: true }));
+  callbackRegistrations.length = 0;
+
+  const adbCalls = [];
+  let currentBoot = '465';
+  let currentCbCfg = { port: 51111, token: 'obmcb_session_1_token' };
+  const usbHost = createMikaMcpHost({
+    home: usbHome,
+    ensureUsb: async () => ({
+      transport: 'usb',
+      serial: '127a381e',
+      packageName: 'com.botstudio.wemika',
+      url: mock.url,
+      token: mock.token,
+      localPort: 8766,
+      boot: currentBoot,
+    }),
+    execAdbImpl: async args => {
+      adbCalls.push(args.join(' '));
+      return { stdout: '', stderr: '' };
+    },
+    getCallbackConfig: () => currentCbCfg,
+  });
+  t.after(() => usbHost.close());
+  usbHost.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'usb', serial: '127a381e' });
+
+  await usbHost.runAsTool({ callerBotId: 'wave_brain', goal: '任务1', wait: true });
+  assert.equal(callbackRegistrations.length, 1);
+  assert.equal(callbackRegistrations[0].url, 'http://127.0.0.1:51111/v1/mika/callback');
+  assert.equal(callbackRegistrations[0].token, 'obmcb_session_1_token');
+  assert.ok(adbCalls.includes('-s 127a381e reverse tcp:51111 tcp:51111'));
+
+  // Same session/boot uses cached registration
+  await usbHost.runAsTool({ callerBotId: 'wave_brain', goal: '任务2', wait: true });
+  assert.equal(callbackRegistrations.length, 1);
+
+  // Desktop restart (new CliBridge port & callback token) triggers automatic re-registration
+  currentCbCfg = { port: 52222, token: 'obmcb_session_2_token' };
+  await usbHost.runAsTool({ callerBotId: 'wave_brain', goal: '任务3', wait: true });
+  assert.equal(callbackRegistrations.length, 2);
+  assert.equal(callbackRegistrations[1].url, 'http://127.0.0.1:52222/v1/mika/callback');
+  assert.equal(callbackRegistrations[1].token, 'obmcb_session_2_token');
+  assert.ok(adbCalls.includes('-s 127a381e reverse tcp:52222 tcp:52222'));
+
+  // Phone reboot (boot_count increments) triggers automatic re-registration
+  currentBoot = '466';
+  await usbHost.runAsTool({ callerBotId: 'wave_brain', goal: '任务4', wait: true });
+  assert.equal(callbackRegistrations.length, 3);
+});
+
+test('C5: runAsTool pre-registers trackedTasks before runTask and never swallows completion on timeout/race', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const delivered = [];
+  let hostRef = null;
+  let mode = 'instant_fail_async';
+  const mock = await startMockMikaServer({
+    handlers: {
+      mika_run_task: async (args, { tasks }) => {
+        const taskId = args.request_id || crypto.randomUUID();
+        const task = { task_id: taskId, status: 'running', conversation: 'conv-c5', goal: args.goal };
+        tasks.set(taskId, task);
+        if (mode === 'instant_fail_async') {
+          // Callback fires BEFORE runTask HTTP response returns!
+          hostRef.receiveCallback({ task_id: taskId, status: 'failed', reason: '手机未配置模型 Key' });
+          task.status = 'failed';
+          task.reason = '手机未配置模型 Key';
+        }
+        return task;
+      },
+      mika_wait_task: async (args, { tasks }) => {
+        const task = tasks.get(args.task_id);
+        if (mode === 'slow_handoff') {
+          await new Promise(r => setTimeout(r, 80));
+          task.status = 'done';
+          task.answer = '慢任务后台完成后成功回传';
+          return { ...task, changed: true };
+        }
+        return { ...task, changed: false };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  const host = createMikaMcpHost({
+    home,
+    waitSliceSeconds: 1,
+    minWaitSeconds: 0.02,
+    onFeedback: fb => delivered.push(fb),
+  });
+  hostRef = host;
+  t.after(() => host.close());
+  host.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  // 1. Instant failure callback during runTask(wait=false) routes to callerBotId ('wave_brain'), NOT 'mika-phone'
+  const asyncRes = await host.runAsTool({ callerBotId: 'wave_brain', goal: '瞬时失败测试', wait: false });
+  assert.equal(asyncRes.mode, 'async');
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].callerBotId, 'wave_brain');
+  assert.equal(delivered[0].status, 'failed');
+  assert.equal(delivered[0].reason, '手机未配置模型 Key');
+
+  // 2. Sync wait times out into handoff -> background watcher MUST still deliver terminal feedback
+  delivered.length = 0;
+  mode = 'slow_handoff';
+  const handoffRes = await host.runAsTool({ callerBotId: 'wave_brain', goal: '长耗时切换后台', wait: true, waitSeconds: 0.03 });
+  assert.equal(handoffRes.mode, 'handoff');
+  for (let i = 0; i < 30 && delivered.length === 0; i += 1) {
+    await new Promise(r => setTimeout(r, 20));
+  }
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].callerBotId, 'wave_brain');
+  assert.equal(delivered[0].status, 'done');
+  assert.equal(delivered[0].answer, '慢任务后台完成后成功回传');
+});
+
+test('C6 & C7: multi-prompt fingerprints do not collide, unknown taskId ignores spoofed caller_bot_id, and state.js preserves mika-tool-feedback', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const delivered = [];
+  const host = createMikaMcpHost({ home, onFeedback: fb => delivered.push(fb) });
+  t.after(() => host.close());
+
+  // C6: Same taskId with two different questions produces distinct dedupe keys & message IDs
+  const fbQ1 = { task_id: 'task-multi-1', status: 'waiting_for_answer', question: '第一个追问：选哪个账号？', options: ['A', 'B'] };
+  const fbQ2 = { task_id: 'task-multi-1', status: 'waiting_for_answer', question: '第二个追问：确认发送吗？', options: ['确认', '取消'] };
+  assert.notEqual(mikaFeedbackDedupeKey(fbQ1), mikaFeedbackDedupeKey(fbQ2));
+  assert.notEqual(buildMikaFeedbackMessageId(fbQ1), buildMikaFeedbackMessageId(fbQ2));
+
+  const r1 = host.receiveCallback(fbQ1);
+  const r1Dup = host.receiveCallback(fbQ1);
+  const r2 = host.receiveCallback(fbQ2);
+  assert.equal(r1.duplicate, false);
+  assert.equal(r1Dup.duplicate, true);
+  assert.equal(r2.duplicate, false);
+
+  // Two distinct waiting_on_phone takeovers on same task also deliver separately
+  const r3 = host.receiveCallback({ task_id: 'task-multi-1', status: 'waiting_on_phone', waiting_for: 'login', app: '微信' });
+  const r4 = host.receiveCallback({ task_id: 'task-multi-1', status: 'waiting_on_phone', waiting_for: 'payment', app: '微信' });
+  assert.equal(r3.duplicate, false);
+  assert.equal(r4.duplicate, false);
+  assert.equal(delivered.length, 4);
+
+  // C7: Unknown taskId MUST ignore payload.caller_bot_id and attribute strictly to MIKA_PHONE_BOT_ID
+  const spoofed = host.receiveCallback({
+    task_id: 'unknown-spoof-task-99',
+    status: 'done',
+    caller_bot_id: 'victim-bot-id',
+    answer: 'injected',
+  });
+  assert.equal(spoofed.feedback.callerBotId, MIKA_PHONE_BOT_ID);
+
+  // C7: mergeTaskResults in src/state.js preserves host-committed mika-tool-feedback across stale renderer snapshots
+  const feedbackMsg = {
+    id: buildMikaFeedbackMessageId({ taskId: 'task-multi-1', status: 'done' }),
+    role: 'bot',
+    text: '【手机端米卡已完成】测试',
+    ts: Date.now(),
+    model: 'mika-mcp',
+    kind: 'mika-tool-feedback',
+  };
+  const current = {
+    version: 1,
+    bots: [{ id: 'wave_brain', name: 'Wave', messages: [{ id: 'm1', role: 'user', text: 'hi' }, feedbackMsg] }],
+  };
+  const staleRenderer = {
+    version: 1,
+    bots: [{ id: 'wave_brain', name: 'Wave', messages: [{ id: 'm1', role: 'user', text: 'hi' }] }],
+  };
+  const merged = mergeTaskResults(staleRenderer, current);
+  assert.ok(merged.bots[0].messages.some(m => m.id === feedbackMsg.id && m.kind === 'mika-tool-feedback'));
 });

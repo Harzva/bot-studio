@@ -25,7 +25,7 @@ const { BotCreationService } = require('./src/bot-creation-service');
 const { BotSourceDiscovery } = require('./src/bot-source-discovery');
 const { MIKA_PHONE_BOT_ID, isMikaMcpBot, createDefaultMikaBot } = require('./src/mika-phone-bot');
 const { createMikaMcpHost } = require('./src/mika-mcp-host');
-const { MIKA_PHONE_TOOL_NAMES, formatMikaFeedbackMessage } = require('./src/mika-phone-tools');
+const { MIKA_PHONE_TOOL_NAMES, formatMikaFeedbackMessage, buildMikaFeedbackMessageId } = require('./src/mika-phone-tools');
 
 function enrichStartupPath() {
   if (process.platform === 'win32') return;
@@ -4076,9 +4076,10 @@ function deliverMikaTaskFeedback(feedback) {
   const text = formatMikaFeedbackMessage(feedback);
   if (!text) return;
   try {
+    if (!currentState || !Array.isArray(currentState.bots)) return;
     const targetBot = botById(feedback.callerBotId) || botById(MIKA_PHONE_BOT_ID);
     if (!targetBot) return;
-    const messageId = `msg_mika_fb_${String(feedback.taskId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32)}_${String(feedback.status || 'done')}`;
+    const messageId = buildMikaFeedbackMessageId(feedback);
     if ((targetBot.messages || []).some(row => row.id === messageId)) return;
     const message = {
       id: messageId,
@@ -4110,21 +4111,29 @@ function mikaMcpService() {
   if (!mikaMcpHostInstance) {
     mikaMcpHostInstance = createMikaMcpHost({
       home: app.getPath('userData'),
+      getCallbackConfig: () => {
+        const port = cliBridge?.server?.address?.()?.port;
+        const token = cliBridge?.mikaCallbackToken;
+        return Number.isInteger(port) && port > 0 && token ? { port, token } : null;
+      },
       onEvent: event => sendWorkbench('mika-mcp:event', event),
       onFeedback: feedback => deliverMikaTaskFeedback(feedback),
     });
   }
   return mikaMcpHostInstance;
 }
-function mikaPhoneAllowedTools() {
+function isMikaPhoneConfigured() {
   try {
-    return mikaMcpHostInstance && mikaMcpHostInstance.isConfigured() ? [...MIKA_PHONE_TOOL_NAMES] : [];
+    return Boolean(mikaMcpService().isConfigured());
   } catch (_) {
-    return [];
+    return false;
   }
 }
+function mikaPhoneAllowedTools() {
+  return isMikaPhoneConfigured() ? [...MIKA_PHONE_TOOL_NAMES] : [];
+}
 function mikaPhoneDeps(botId, { runId, signal, guard = () => {} } = {}) {
-  if (!mikaMcpHostInstance || !mikaMcpHostInstance.isConfigured()) return {};
+  if (!isMikaPhoneConfigured()) return {};
   return {
     mikaPhoneInvoke: (kind, args, ctx) => {
       guard();
@@ -4181,12 +4190,16 @@ async function connectMikaMcpPhone(request = {}) {
   if (!saved.ok) throw Object.assign(new Error(saved.message || '米卡 Bot 配置保存失败。'), { code: 'MIKA_SAVE_FAILED' });
   replaceCurrentState(next);
   sendWorkbench('state:changed', currentState);
-  let callbackRegistered = false;
-  if (cliBridge?.server && cliBridge?.token) {
+  let callbackRegistered = probed.callbackRegistered === true;
+  if (!callbackRegistered && cliBridge?.server && cliBridge?.mikaCallbackToken) {
     const port = cliBridge.server.address()?.port;
     if (Number.isInteger(port) && port > 0) {
       try {
-        const cb = await host.registerCallbackOnPhone({ botId, callbackPort: port, callbackToken: cliBridge.token });
+        const cb = await host.registerCallbackOnPhone({
+          botId,
+          callbackPort: port,
+          callbackToken: cliBridge.mikaCallbackToken,
+        });
         callbackRegistered = cb?.ok === true;
       } catch (_) {}
     }
