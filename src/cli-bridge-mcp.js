@@ -427,6 +427,44 @@ function createMikaPhoneMcpServer(client) {
     const result = await call('POST', '/v1/mika/tool', args);
     return textPayload(result, { structured: true });
   });
+  server.registerTool('openbot_mika_wemika_summary', {
+    title: 'WeMika 微信与 CRM 概览',
+    description: '读取手机端 WeMika 运行状态、已登记联系人、阶段、接管状态及可选 15 维分析（仅 WeMika 可用）。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional(),
+      query: z.string().trim().min(1).max(120).optional().describe('可选联系人筛选词'),
+      limit: z.number().int().min(1).max(100).optional(),
+      includeAnalysis: z.boolean().optional(),
+    }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ botId, query, limit, includeAnalysis } = {}) => {
+    const qs = new URLSearchParams();
+    if (botId) qs.set('botId', botId);
+    if (query) qs.set('query', query);
+    if (limit !== undefined) qs.set('limit', String(limit));
+    if (includeAnalysis) qs.set('includeAnalysis', '1');
+    const result = await call('GET', '/v1/mika/wemika/summary' + (qs.toString() ? `?${qs}` : ''));
+    return textPayload(result, { structured: true });
+  });
+  server.registerTool('openbot_mika_events', {
+    title: '拉取 WeMika 实时事件流',
+    description: '按序号游标读取或长轮询手机端 WeMika 的实时 CRM、微信草稿、接管与朋友圈归档事件。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).optional(),
+      sinceSeq: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      waitSeconds: z.number().int().min(0).max(25).optional(),
+    }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ botId, sinceSeq, limit, waitSeconds } = {}) => {
+    const qs = new URLSearchParams();
+    if (botId) qs.set('botId', botId);
+    if (sinceSeq !== undefined) qs.set('sinceSeq', String(sinceSeq));
+    if (limit !== undefined) qs.set('limit', String(limit));
+    if (waitSeconds !== undefined) qs.set('waitSeconds', String(waitSeconds));
+    const result = await call('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
+    return textPayload(result, { structured: true });
+  });
   return server;
 }
 

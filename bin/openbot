@@ -30,6 +30,9 @@ const USAGE = `Bot Studio CLI（命令: botstudio / openbot）— 把任务真�
   botstudio mika answer <回复> [--task ID] 回复手机端 Mika 的追问
   botstudio mika steer <补充> [--task ID]  向运行中的手机端 Mika 任务追加要求
   botstudio mika tool <名称> [--args JSON] 调用手机端 Mika / WeMika MCP 工具
+  botstudio mika crm [--query Q] [--analyze] 读取手机端 WeMika CRM 概览
+  botstudio mika moments [联系人]         查看手机端 WeMika 朋友圈档案
+  botstudio mika events [--since N] [--wait S] 读取/长轮询 WeMika 实时事件流
   botstudio mika reset [--bot ID]         重置与手机端 Mika 的多轮对话上下文
   botstudio workbench doctor              检查本机 DSH 工作台入口
   botstudio workbench list <botId>        读取指定 Bot 的工作台面板与动作
@@ -616,6 +619,49 @@ async function main() {
       const res = await api('POST', '/v1/mika/tool', body);
       return emit(res);
     }
+    if (action === 'crm') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === '--bot') qs.set('botId', rest[++i] ?? fail('--bot 需要值。'));
+        else if (rest[i] === '--query') qs.set('query', rest[++i] ?? fail('--query 需要值。'));
+        else if (rest[i] === '--limit') qs.set('limit', rest[++i] ?? fail('--limit 需要值。'));
+        else if (rest[i] === '--analyze') qs.set('includeAnalysis', '1');
+        else fail(`未知参数 ${rest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/wemika/summary' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const lines = [
+        `package:  ${res.status?.package_name || 'wemika'} (events seq=${res.status?.latest_event_seq ?? 0})`,
+        `contacts: ${res.crm?.total ?? 0}`,
+      ];
+      for (const c of res.crm?.contacts || []) {
+        lines.push(`  - ${c.display_name} [${c.stage}]${c.taken_over ? ' (已人工接管)' : ''}${c.note ? ` · ${c.note.slice(0, 60)}` : ''}`);
+      }
+      return emit(lines.join('\n'));
+    }
+    if (action === 'moments') {
+      const body = { name: 'wemika_moments_review', arguments: {} };
+      const names = [];
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === '--bot') body.botId = rest[++i] ?? fail('--bot 需要值。');
+        else names.push(rest[i]);
+      }
+      if (names.length) body.arguments.contact = names.join(' ');
+      const res = await api('POST', '/v1/mika/tool', body);
+      return emit(res);
+    }
+    if (action === 'events') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === '--bot') qs.set('botId', rest[++i] ?? fail('--bot 需要值。'));
+        else if (rest[i] === '--since') qs.set('sinceSeq', rest[++i] ?? fail('--since 需要值。'));
+        else if (rest[i] === '--limit') qs.set('limit', rest[++i] ?? fail('--limit 需要值。'));
+        else if (rest[i] === '--wait') qs.set('waitSeconds', rest[++i] ?? fail('--wait 需要值。'));
+        else fail(`未知参数 ${rest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
+      return emit(res);
+    }
     if (action === 'reset') {
       const body = {};
       for (let i = 0; i < rest.length; i += 1) {
@@ -625,7 +671,7 @@ async function main() {
       const res = await api('POST', '/v1/mika/reset-conversation', body);
       return emit(JSON_OUT ? res : `conversation reset: ${res.botId}`);
     }
-    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / reset。`);
+    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / crm / moments / events / reset。`);
   }
   if (command === 'status' || command === 'whoami') {
     const status = await api('GET', '/v1/status');

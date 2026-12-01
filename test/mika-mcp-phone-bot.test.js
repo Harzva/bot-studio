@@ -425,7 +425,98 @@ test('CliBridge + BotServiceManager + Mika MCP server expose owner-only Mika Pho
   assert.equal(finalTask.result.text, '已完成：查看手机电池电量');
   assert.ok(finalTask.mika?.taskId);
 
-  // 4. Dedicated Mika MCP server mode registers all 5 Mika tools without disturbing default 6 tools
+  // 4. Dedicated Mika MCP server mode registers Mika & WeMika tools without disturbing default 6 tools
   const mikaMcpServer = createOpenBotMcpServer({ client: { call: ownerCall }, mika: true });
   assert.ok(mikaMcpServer);
+});
+
+test('Phase 2: auto Magpie relay, coexistence port 8766, WeMika CRM summary and live event polling', async t => {
+  const home = makeTempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const events = [
+    { seq: 1, ts_ms: Date.now(), type: 'crm_enrolled', target: '林总', payload: { stage: '沟通中' } },
+  ];
+  const receivedEvents = [];
+  const mock = await startMockMikaServer({
+    serverTitle: 'WeMika',
+    extraTools: ['wemika_status', 'wemika_crm_summary', 'wemika_crm_enroll', 'wemika_crm_control', 'wemika_moments_review', 'wemika_events_poll'],
+    handlers: {
+      wemika_status: async () => ({
+        ok: true,
+        flavor: 'wemika',
+        package_name: 'com.botstudio.wemika',
+        crm_contact_count: 1,
+        latest_event_seq: events.length,
+      }),
+      wemika_crm_summary: async args => ({
+        ok: true,
+        total: 1,
+        returned: 1,
+        contacts: [{ display_name: args.query || '林总', stage: '沟通中', taken_over: false }],
+      }),
+      wemika_events_poll: async args => {
+        const since = Number(args.since_seq || 0);
+        const items = events.filter(e => e.seq > since);
+        return {
+          ok: true,
+          since_seq: since,
+          latest_seq: events.length,
+          next_seq: items.length ? items[items.length - 1].seq : Math.max(since, events.length),
+          count: items.length,
+          events: items,
+        };
+      },
+    },
+  });
+  t.after(() => mock.close());
+
+  // Verify default localPort follows info.port (8766 for com.botstudio.wemika) and auto-probes Magpie
+  const adbLog = [];
+  const conn = await ensureUsbConnection({
+    adbPath: '/fake/adb',
+    probeMagpie: async port => port === 3425,
+    execFileImpl: (_bin, args, _opts, cb) => {
+      const joined = args.join(' ');
+      adbLog.push(joined);
+      if (joined === 'devices -l') return cb(null, 'List of devices attached\n127a381e device usb:1 model:Redmi_Note_8\n', '');
+      if (joined.includes('pm list packages')) return cb(null, 'package:com.wangzan101.mika\npackage:com.botstudio.wemika\n', '');
+      if (joined.includes('boot_count')) return cb(null, '465\n', '');
+      if (joined.includes('cat /sdcard/Android/data/com.botstudio.wemika/files/mcp-usb.json')) {
+        return cb(null, JSON.stringify({ url: 'http://127.0.0.1:8766/mcp', token: mock.token, port: 8766, boot: '465' }), '');
+      }
+      if (joined.includes('forward tcp:8766 tcp:8766')) return cb(null, '8766\n', '');
+      if (joined.includes('reverse tcp:3425 tcp:3425')) return cb(null, '3425\n', '');
+      return cb(new Error(`Unexpected adb: ${joined}`), '', '');
+    },
+  });
+  assert.equal(conn.packageName, 'com.botstudio.wemika');
+  assert.equal(conn.localPort, 8766);
+  assert.equal(conn.remotePort, 8766);
+  assert.equal(conn.magpieRelayPort, 3425);
+  assert.ok(adbLog.some(c => c.includes('forward tcp:8766 tcp:8766')));
+
+  const host = createMikaMcpHost({
+    home,
+    onEvent: ev => {
+      if (ev.type === 'mika:wemika-event') receivedEvents.push(ev.event);
+    },
+  });
+  host.configure({ botId: MIKA_PHONE_BOT_ID, transport: 'http', url: mock.url, token: mock.token });
+
+  const summary = await host.getWemikaSummary({ botId: MIKA_PHONE_BOT_ID, query: '林总' });
+  assert.equal(summary.status.package_name, 'com.botstudio.wemika');
+  assert.equal(summary.crm.contacts[0].display_name, '林总');
+
+  const polled1 = await host.pollWemikaEvents({ botId: MIKA_PHONE_BOT_ID, sinceSeq: 0 });
+  assert.equal(polled1.count, 1);
+  assert.equal(polled1.next_seq, 1);
+  assert.equal(receivedEvents.length, 1);
+  assert.equal(receivedEvents[0].target, '林总');
+
+  // Subsequent poll without explicit sinceSeq advances automatically from cursor 1
+  const polled2 = await host.pollWemikaEvents({ botId: MIKA_PHONE_BOT_ID });
+  assert.equal(polled2.count, 0);
+  assert.equal(polled2.since_seq, 1);
+  await host.close();
 });

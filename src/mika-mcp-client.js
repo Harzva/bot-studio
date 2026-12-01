@@ -209,14 +209,34 @@ function sleep(ms, signal) {
   });
 }
 
+function probeLocalMagpiePort(port = 3425, { timeoutMs = 800, transportImpl = http } = {}) {
+  return new Promise(resolve => {
+    const req = transportImpl.request({
+      hostname: '127.0.0.1',
+      port,
+      path: '/v1/models',
+      method: 'GET',
+      agent: false,
+      timeout: timeoutMs,
+    }, res => {
+      res.resume();
+      resolve(res.statusCode >= 200 && res.statusCode < 500);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+    req.end();
+  });
+}
+
 async function ensureUsbConnection({
   serial,
   packageName,
-  localPort = DEFAULT_LOCAL_PORT,
-  magpieRelayPort = null,
+  localPort = null,
+  magpieRelayPort = 'auto',
   adbPath,
   signal,
   execFileImpl = execFile,
+  probeMagpie = probeLocalMagpiePort,
   preferredPackages,
 } = {}) {
   const adbOpts = { adbPath, signal, execFileImpl };
@@ -334,8 +354,15 @@ async function ensureUsbConnection({
   await execAdb(['-s', targetDevice.serial, 'forward', `tcp:${bindPort}`, `tcp:${info.port}`], adbOpts);
 
   let magpieRelayActive = false;
-  if (Number.isInteger(magpieRelayPort) && magpieRelayPort > 0 && magpieRelayPort <= 65535) {
-    await execAdb(['-s', targetDevice.serial, 'reverse', `tcp:${magpieRelayPort}`, `tcp:${magpieRelayPort}`], adbOpts);
+  let resolvedMagpiePort = null;
+  if (magpieRelayPort === 'auto') {
+    const autoPort = 3425;
+    if (await probeMagpie(autoPort)) resolvedMagpiePort = autoPort;
+  } else if (Number.isInteger(magpieRelayPort) && magpieRelayPort > 0 && magpieRelayPort <= 65535) {
+    resolvedMagpiePort = magpieRelayPort;
+  }
+  if (resolvedMagpiePort) {
+    await execAdb(['-s', targetDevice.serial, 'reverse', `tcp:${resolvedMagpiePort}`, `tcp:${resolvedMagpiePort}`], adbOpts);
     magpieRelayActive = true;
   }
 
@@ -350,7 +377,7 @@ async function ensureUsbConnection({
     localPort: bindPort,
     remotePort: info.port,
     boot: info.boot,
-    magpieRelayPort: magpieRelayActive ? magpieRelayPort : null,
+    magpieRelayPort: magpieRelayActive ? resolvedMagpiePort : null,
   };
 }
 
@@ -633,6 +660,7 @@ module.exports = {
   detectMikaPackages,
   parseUsbConnectionInfo,
   ensureUsbConnection,
+  probeLocalMagpiePort,
   directHttpPost,
   generateRequestId,
 };

@@ -4136,6 +4136,11 @@ function mikaMcpCliAdapter() {
     cancel: options => mikaMcpService().cancelActive(options),
     callTool: options => mikaMcpService().callMikaTool(options),
     resetConversation: ({ botId } = {}) => mikaMcpService().resetConversation(botId || MIKA_PHONE_BOT_ID),
+    wemikaSummary: options => mikaMcpService().getWemikaSummary(options),
+    pollEvents: options => mikaMcpService().pollWemikaEvents(options),
+    watchEvents: ({ botId, enabled } = {}) => enabled
+      ? mikaMcpService().startWemikaEventWatch({ botId: botId || MIKA_PHONE_BOT_ID })
+      : mikaMcpService().stopWemikaEventWatch({ botId: botId || MIKA_PHONE_BOT_ID }),
   };
 }
 function bindAndroidPhoneTurn(botId, { runId, signal, guard = () => {} }) {
@@ -16998,6 +17003,11 @@ function registerIpc() {
   handle('mika-mcp:steer', (_event, request) => workspaceRequest(() => mikaMcpService().steerActive(request || {})));
   handle('mika-mcp:tool', (_event, request) => workspaceRequest(() => mikaMcpService().callMikaTool(request || {})));
   handle('mika-mcp:reset-conversation', (_event, request) => workspaceRequest(() => mikaMcpService().resetConversation(request?.botId || MIKA_PHONE_BOT_ID)));
+  handle('mika-mcp:wemika-summary', (_event, request) => workspaceRequest(() => mikaMcpService().getWemikaSummary(request || {})));
+  handle('mika-mcp:events', (_event, request) => workspaceRequest(() => mikaMcpService().pollWemikaEvents(request || {})));
+  handle('mika-mcp:watch-events', (_event, request) => workspaceRequest(() => request?.enabled
+    ? mikaMcpService().startWemikaEventWatch({ botId: request?.botId || MIKA_PHONE_BOT_ID })
+    : mikaMcpService().stopWemikaEventWatch({ botId: request?.botId || MIKA_PHONE_BOT_ID })));
   handle('agui-connections:action', (_event, request) => workspaceRequest(async () => {
     assertExecutionOpen(); settingsCommitContext.assertCurrent();
     const result = request?.action === 'save' ? aguiConnections.save(request) : request?.action === 'disable' ? aguiConnections.disable(request) : null;
@@ -21696,6 +21706,7 @@ app.on('before-quit', (event) => {
       nasNavigation?.close();
       await appUseManagement?.close();
       await appUseService?.close();
+      await mikaMcpHostInstance?.close();
       await cuaComputerHost?.close();
       if (cuaIpcRoot) { require('node:fs').rmdirSync(cuaIpcRoot); cuaIpcRoot = undefined; }
       try { mcpAppHost?.close?.(); } catch (_) {}

@@ -1199,6 +1199,43 @@ class CliBridge {
           botId: plain(body) && typeof body.botId === 'string' ? body.botId : undefined,
         }));
       }
+      if (route === 'GET /v1/mika/wemika/summary') {
+        if (typeof this.mikaMcp.wemikaSummary !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 WeMika 摘要接口。');
+        const botId = url.searchParams.get('botId') || undefined;
+        const query = url.searchParams.get('query') || undefined;
+        const limitRaw = url.searchParams.get('limit');
+        const includeAnalysis = ['1', 'true', 'yes'].includes(String(url.searchParams.get('includeAnalysis') || '').toLowerCase());
+        return this.respond(res, 200, await this.mikaMcp.wemikaSummary({
+          botId,
+          query,
+          ...(limitRaw !== null ? { limit: Number(limitRaw) } : {}),
+          includeAnalysis,
+        }));
+      }
+      if (route === 'GET /v1/mika/events') {
+        if (typeof this.mikaMcp.pollEvents !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 WeMika 事件流接口。');
+        const botId = url.searchParams.get('botId') || undefined;
+        const sinceRaw = url.searchParams.get('sinceSeq');
+        const limitRaw = url.searchParams.get('limit');
+        const waitRaw = url.searchParams.get('waitSeconds');
+        return this.respond(res, 200, await this.mikaMcp.pollEvents({
+          botId,
+          ...(sinceRaw !== null ? { sinceSeq: Number(sinceRaw) } : {}),
+          ...(limitRaw !== null ? { limit: Number(limitRaw) } : {}),
+          ...(waitRaw !== null ? { waitSeconds: Number(waitRaw) } : {}),
+        }));
+      }
+      if (route === 'POST /v1/mika/events/watch') {
+        if (typeof this.mikaMcp.watchEvents !== 'function') fail('MIKA_UNAVAILABLE', '当前宿主未接入 WeMika 事件监听接口。');
+        const body = await this.readBody(req);
+        if (!plain(body) || typeof body.enabled !== 'boolean') {
+          fail('INVALID_ARGUMENT', 'events/watch 需要布尔值 enabled。');
+        }
+        return this.respond(res, 200, await this.mikaMcp.watchEvents({
+          botId: typeof body.botId === 'string' ? body.botId : undefined,
+          enabled: body.enabled,
+        }));
+      }
       fail('INVALID_ROUTE', '无效 Mika 手机桥路由。');
     } catch (error) {
       const code = typeof error?.code === 'string' ? error.code : 'MIKA_ERROR';

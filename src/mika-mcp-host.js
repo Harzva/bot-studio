@@ -65,13 +65,21 @@ function sanitizeProfile(profile = {}) {
   if (transport === 'usb') {
     if (profile.serial) out.serial = validateSerial(profile.serial);
     if (profile.packageName) out.packageName = validatePackageName(profile.packageName);
-    out.localPort = Number.isInteger(profile.localPort) && profile.localPort > 0 && profile.localPort <= 65535
-      ? profile.localPort
-      : DEFAULT_LOCAL_PORT;
-    if (profile.magpieRelayPort !== undefined && profile.magpieRelayPort !== null && profile.magpieRelayPort !== '') {
+    if (profile.localPort !== undefined && profile.localPort !== null && profile.localPort !== '') {
+      const lp = Number(profile.localPort);
+      if (!Number.isInteger(lp) || lp <= 0 || lp > 65535) {
+        throw mikaError('MIKA_INVALID_CONFIG', 'localPort 必须是有效端口号。');
+      }
+      out.localPort = lp;
+    }
+    if (profile.magpieRelayPort === false) {
+      out.magpieRelayPort = false;
+    } else if (profile.magpieRelayPort === 'auto' || profile.magpieRelayPort === undefined || profile.magpieRelayPort === null || profile.magpieRelayPort === '') {
+      out.magpieRelayPort = 'auto';
+    } else {
       const p = Number(profile.magpieRelayPort);
       if (!Number.isInteger(p) || p <= 0 || p > 65535) {
-        throw mikaError('MIKA_INVALID_CONFIG', 'magpieRelayPort 必须是有效端口号。');
+        throw mikaError('MIKA_INVALID_CONFIG', 'magpieRelayPort 必须是有效端口号、auto 或 false。');
       }
       out.magpieRelayPort = p;
     }
@@ -119,6 +127,8 @@ function createMikaMcpHost({
   const dir = path.join(home, 'mika-mcp');
   const configFile = path.join(dir, 'config.json');
   const activeTasks = new Map(); // botId -> active record
+  const eventCursors = new Map(); // botId -> latest seq
+  const eventWatchers = new Map(); // botId -> { controller, promise }
 
   function loadState() {
     try {
@@ -142,7 +152,7 @@ function createMikaMcpHost({
     const state = loadState();
     return state.profiles[botId] || state.profiles[MIKA_PHONE_BOT_ID] || {
       transport: 'usb',
-      localPort: DEFAULT_LOCAL_PORT,
+      magpieRelayPort: 'auto',
       autoUnlock: false,
     };
   }
@@ -185,8 +195,8 @@ function createMikaMcpHost({
       conn = await ensureUsb({
         serial: profile.serial,
         packageName: profile.packageName,
-        localPort: profile.localPort || DEFAULT_LOCAL_PORT,
-        magpieRelayPort: profile.magpieRelayPort || null,
+        localPort: profile.localPort ?? null,
+        magpieRelayPort: profile.magpieRelayPort ?? 'auto',
         adbPath,
         signal,
       });
@@ -206,8 +216,8 @@ function createMikaMcpHost({
         ? async ({ signal: reconnectSignal } = {}) => ensureUsb({
           serial: conn.serial || profile.serial,
           packageName: conn.packageName || profile.packageName,
-          localPort: conn.localPort || profile.localPort || DEFAULT_LOCAL_PORT,
-          magpieRelayPort: profile.magpieRelayPort || null,
+          localPort: conn.localPort ?? profile.localPort ?? null,
+          magpieRelayPort: profile.magpieRelayPort ?? 'auto',
           adbPath,
           signal: reconnectSignal || signal,
         })
@@ -335,6 +345,74 @@ function createMikaMcpHost({
     const { client } = await resolveClient({ botId, signal });
     const result = await client.callTool(name.trim(), args && typeof args === 'object' ? args : {}, { signal, allowReconnect: true });
     return { ok: true, botId, tool: name.trim(), result };
+  }
+
+  async function getWemikaSummary({ botId = MIKA_PHONE_BOT_ID, query, limit = 30, includeAnalysis = false, signal } = {}) {
+    const { client } = await resolveClient({ botId, signal });
+    const tools = await client.listTools({ signal });
+    if (!tools.some(t => t.name === 'wemika_status')) {
+      throw mikaError('MIKA_WEMIKA_REQUIRED', '当前连接的手机端为官方 Mika，未提供 WeMika 微信/CRM 扩展工具。');
+    }
+    const status = await client.callTool('wemika_status', {}, { signal, allowReconnect: true });
+    const crmArgs = { limit: Math.max(1, Math.min(100, Number(limit) || 30)), include_analysis: includeAnalysis === true };
+    if (typeof query === 'string' && query.trim()) crmArgs.query = query.trim();
+    const crm = await client.callTool('wemika_crm_summary', crmArgs, { signal, allowReconnect: true });
+    return { ok: true, botId, status, crm };
+  }
+
+  async function pollWemikaEvents({ botId = MIKA_PHONE_BOT_ID, sinceSeq, limit = 30, waitSeconds = 0, signal } = {}) {
+    const { client } = await resolveClient({ botId, signal });
+    const cursor = Number.isInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : (eventCursors.get(botId) || 0);
+    const boundedWait = Math.max(0, Math.min(25, Math.floor(Number(waitSeconds) || 0)));
+    const result = await client.callTool('wemika_events_poll', {
+      since_seq: cursor,
+      limit: Math.max(1, Math.min(100, Math.floor(Number(limit) || 30))),
+      wait_s: boundedWait,
+    }, { signal, timeoutMs: (boundedWait + 15) * 1000, allowReconnect: true });
+    if (Number.isInteger(result?.next_seq)) {
+      eventCursors.set(botId, result.next_seq);
+    }
+    if (Array.isArray(result?.events)) {
+      for (const ev of result.events) {
+        try { onEvent({ type: 'mika:wemika-event', botId, event: ev }); } catch (_) {}
+      }
+    }
+    return { ok: true, botId, ...result };
+  }
+
+  function startWemikaEventWatch({ botId = MIKA_PHONE_BOT_ID } = {}) {
+    if (eventWatchers.has(botId)) return { ok: true, botId, watching: true };
+    const controller = new AbortController();
+    const promise = (async () => {
+      while (!controller.signal.aborted) {
+        try {
+          await pollWemikaEvents({ botId, waitSeconds: 20, signal: controller.signal });
+        } catch (err) {
+          if (controller.signal.aborted || err?.code === 'MIKA_ABORTED') break;
+          await new Promise(resolve => {
+            const t = setTimeout(resolve, 2500);
+            controller.signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+          });
+        }
+      }
+    })().finally(() => {
+      if (eventWatchers.get(botId)?.controller === controller) eventWatchers.delete(botId);
+    });
+    eventWatchers.set(botId, { controller, promise });
+    return { ok: true, botId, watching: true };
+  }
+
+  async function stopWemikaEventWatch({ botId = MIKA_PHONE_BOT_ID } = {}) {
+    const entry = eventWatchers.get(botId);
+    if (!entry) return { ok: true, botId, watching: false };
+    entry.controller.abort();
+    await entry.promise.catch(() => {});
+    return { ok: true, botId, watching: false };
+  }
+
+  async function close() {
+    const stops = [...eventWatchers.keys()].map(id => stopWemikaEventWatch({ botId: id }));
+    await Promise.allSettled(stops);
   }
 
   async function runBotTurn({
@@ -559,6 +637,12 @@ function createMikaMcpHost({
     steerActive,
     cancelActive,
     callMikaTool,
+    getWemikaSummary,
+    pollWemikaEvents,
+    startWemikaEventWatch,
+    stopWemikaEventWatch,
+    isWatchingEvents: (botId = MIKA_PHONE_BOT_ID) => eventWatchers.has(botId),
+    close,
   };
 }
 
