@@ -50,6 +50,18 @@ async function waitState(page, state) {
   await page.waitForFunction(({ selector, state }) => document.querySelector(selector)?.getAttribute('data-motion-state') === state, { selector: hooks.root, state })
 }
 
+async function waitForPausedTracks(page) {
+  // The DOM state can precede Chrome's application of the CSS pause.
+  await page.waitForFunction(({ rootSelector, trackSelector }) => {
+    const elements = [...document.querySelector(`${rootSelector} ${trackSelector}`)]
+    return elements.length === 2 && elements.every(element => {
+      const animations = element.getAnimations()
+      return animations.length > 0 && animations.every(animation => animation.playState === 'paused' && !animation.pending)
+    })
+  }, { rootSelector: hooks.root, trackSelector: hooks.track })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}
+
 async function screenshot(page, name, { fullPage = false } = {}) {
   const filename = 'motion-' + name + '.png'
   // Keep actual animation frames: animations:'disabled' would erase the evidence.
@@ -463,15 +475,7 @@ try {
     })
     assert(isOutsideViewport(item.offscreenBounds), 'The real showcase must be wholly outside the viewport')
     await waitState(page, 'offscreen')
-    // The DOM state can precede Chrome's application of the CSS pause.
-    await page.waitForFunction(({ rootSelector, trackSelector }) => {
-      const elements = [...document.querySelector(rootSelector).querySelectorAll(trackSelector)]
-      return elements.length === 2 && elements.every(element => {
-        const animations = element.getAnimations()
-        return animations.length > 0 && animations.every(animation => animation.playState === 'paused' && !animation.pending)
-      })
-    }, { rootSelector: hooks.root, trackSelector: hooks.track })
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await waitForPausedTracks(page)
     item.paused = await sample(page)
     assertStill(item.paused, 'Actual offscreen showcase')
     item.pausedFlow = await assertFlowStill(page, 'Actual offscreen showcase')
@@ -489,7 +493,8 @@ try {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
       document.dispatchEvent(new Event('visibilitychange'))
     })
-    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('data-motion-state') !== 'running', hooks.root)
+    await waitState(page, 'offscreen')
+    await waitForPausedTracks(page)
     item.simulatedState = await root(page).getAttribute('data-motion-state')
     item.paused = await sample(page)
     assertStill(item.paused, 'Simulated hidden document')

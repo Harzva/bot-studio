@@ -70,11 +70,17 @@ async function tabTo(locator, name) {
   for (let count = 0; count < 100; count++) {
     await page.keyboard.press('Tab')
     if (await locator.evaluate(element => element === document.activeElement)) {
+      await page.waitForFunction(() => {
+        const active = document.activeElement
+        if (!active?.matches(':focus-visible')) return false
+        const rect = active.getBoundingClientRect()
+        return rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth
+      })
       const focus = await locator.evaluate(element => {
         const style = getComputedStyle(element)
         const rect = element.getBoundingClientRect()
         return {
-          visible: element.matches(':focus-visible'), outlineStyle: style.outlineStyle,
+          visible: element === document.activeElement && element.matches(':focus-visible'), outlineStyle: style.outlineStyle,
           outlineWidth: style.outlineWidth, outlineColor: style.outlineColor,
           outlineOffset: style.outlineOffset, boxShadow: style.boxShadow,
           inViewport: rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth,
@@ -98,6 +104,7 @@ async function assertNoOverflow(label) {
   assert(bounds.document <= bounds.viewport + 1 && bounds.body <= bounds.viewport + 1, label + ' has outer horizontal overflow: ' + JSON.stringify(bounds))
 }
 async function assertAnchor(rawHref, name) {
+  await home()
   const link = landing().locator(hrefSelector(rawHref) + ':visible').first()
   assert(await link.isVisible(), 'A visible link is required for ' + rawHref)
   // Keyboard activation also exercises a skip link that is intentionally
