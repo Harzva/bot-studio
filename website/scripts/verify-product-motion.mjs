@@ -53,7 +53,7 @@ async function waitState(page, state) {
 async function waitForPausedTracks(page) {
   // The DOM state can precede Chrome's application of the CSS pause.
   await page.waitForFunction(({ rootSelector, trackSelector }) => {
-    const elements = [...document.querySelector(`${rootSelector} ${trackSelector}`)]
+    const elements = [...document.querySelectorAll(`${rootSelector} ${trackSelector}`)]
     return elements.length === 2 && elements.every(element => {
       const animations = element.getAnimations()
       return animations.length > 0 && animations.every(animation => animation.playState === 'paused' && !animation.pending)
