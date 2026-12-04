@@ -49,9 +49,15 @@ const phaseIndex = ref(0)
 const currentPhase = computed(() => phases[phaseIndex.value]!)
 const flowEpoch = ref(0)
 const {
-  rootElement, motionState, motionEnabled, systemReduced, interactionPaused,
+  rootElement, motionState, motionEnabled, systemReduced, inViewport, interactionPaused,
   toggleMotion: setMotionPreference,
 } = useAmbientMotion()
+const roleAvatarLoading = ref<'lazy' | 'eager'>('lazy')
+// A clipped role may enter on the next animation frame even if Chrome has
+// deferred its image. Load the rows together when the showcase comes into view.
+watch(inViewport, visible => {
+  if (visible) roleAvatarLoading.value = 'eager'
+})
 const PHASE_INTERVAL_MS = 4_800
 let phaseTimer: ReturnType<typeof setInterval> | undefined
 
@@ -137,7 +143,7 @@ onBeforeUnmount(() => {
           <div class="bot-motion__track" data-motion-track :data-motion-track-direction="row.direction">
             <ul class="bot-motion__group" data-motion-group="canonical">
               <li v-for="role in row.roles" :key="role.key" class="bot-motion__role" :data-bot-key="role.avatar">
-                <img :src="withBase(`/experience/avatars/${role.avatar}.svg`)" alt="" width="40" height="40" loading="lazy">
+                <img :src="withBase(`/experience/avatars/${role.avatar}.svg`)" alt="" width="40" height="40" :loading="roleAvatarLoading">
                 <span class="bot-motion__role-copy">
                   <strong>{{ role.name }}</strong>
                   <small>{{ role.description }}</small>
@@ -146,7 +152,7 @@ onBeforeUnmount(() => {
             </ul>
             <ul class="bot-motion__group" data-motion-group="clone" aria-hidden="true" inert>
               <li v-for="role in row.roles" :key="`clone-${role.key}`" class="bot-motion__role" :data-bot-key="role.avatar">
-                <img :src="withBase(`/experience/avatars/${role.avatar}.svg`)" alt="" width="40" height="40" loading="lazy">
+                <img :src="withBase(`/experience/avatars/${role.avatar}.svg`)" alt="" width="40" height="40" :loading="roleAvatarLoading">
                 <span class="bot-motion__role-copy">
                   <strong>{{ role.name }}</strong>
                   <small>{{ role.description }}</small>

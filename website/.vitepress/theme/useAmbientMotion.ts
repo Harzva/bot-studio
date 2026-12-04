@@ -100,5 +100,5 @@ export function useAmbientMotion() {
     }
   })
 
-  return { rootElement, motionState, motionEnabled, systemReduced, interactionPaused, toggleMotion }
+  return { rootElement, motionState, motionEnabled, systemReduced, inViewport, interactionPaused, toggleMotion }
 }
