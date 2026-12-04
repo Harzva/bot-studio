@@ -215,19 +215,26 @@ try {
     if (url.origin !== site.origin) continue
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Landing link escapes deployment prefix: ' + link.href)
     const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
-    assert(documentRoutes.some(document => (document.replace(/\/$/, '') || '/') === route), 'Unknown internal landing destination: ' + link.href)
+    const researchPdf = /^\/research\/[^/]+\.pdf$/.test(route)
+    assert(researchPdf || documentRoutes.some(document => (document.replace(/\/$/, '') || '/') === route), 'Unknown internal landing destination: ' + link.href)
     if (route === '/' && url.hash) {
       assert(ids.includes(decodeURIComponent(url.hash.slice(1))), 'Missing homepage section: ' + link.href)
       sectionLinks.set(url.hash, link)
-    } else internal.set(url.pathname + url.hash, link)
+    } else internal.set(url.pathname + url.hash, { ...link, researchPdf })
   }
   assert(sectionLinks.size >= 2, 'The product navigation must link to real sections')
   for (const link of internal.values()) {
     const url = new URL(link.href)
     const response = await context.request.get(url.href, { maxRedirects: 0 })
     assert.equal(response.status(), 200, 'Internal landing destination must exist: ' + link.href)
-    assert(/text\/html/.test(response.headers()['content-type'] || ''), 'Internal destination must be a page: ' + link.href)
-    if (url.hash) {
+    const contentType = response.headers()['content-type'] || ''
+    if (link.researchPdf) {
+      assert.match(contentType, /^application\/pdf\b/i, 'Research destination must serve a PDF: ' + link.href)
+      assert.equal((await response.body()).subarray(0, 5).toString(), '%PDF-', link.href)
+    } else {
+      assert.match(contentType, /text\/html/, 'Internal destination must be a page: ' + link.href)
+    }
+    if (url.hash && !link.researchPdf) {
       const body = await response.text()
       const escaped = decodeURIComponent(url.hash.slice(1)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       assert(new RegExp('id=["\\\']' + escaped + '["\\\']').test(body), 'Missing destination document anchor: ' + link.href)
@@ -235,7 +242,7 @@ try {
     report.internalLinks.push({ text: link.text, href: link.href, status: response.status() })
   }
   for (const link of sectionLinks.values()) await assertAnchor(link.rawHref, link.text)
-  check('All landing page links honor the deployment prefix, return real pages, and section links actually scroll to their targets')
+  check('Landing links honor the deployment prefix, return real pages or PDF files, and section links scroll to their targets')
 
   await home()
   const previewLink = hero.locator(hrefSelector(previewCTA.rawHref) + ':visible').first()
