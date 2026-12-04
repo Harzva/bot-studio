@@ -61,6 +61,7 @@ try {
   }
   pass(`${routes.length} built documentation routes render with a title and heading`)
   let anchors = 0
+  const paperUrls = new Set()
   for (const [from, document] of documents) for (const link of document.links) {
     const href = link.href
     const url = new URL(href)
@@ -70,10 +71,21 @@ try {
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
     const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
     if (route.startsWith('/downloads/') || route.startsWith('/compare') || route.startsWith('/bot-engine-runtime')) continue
+    if (/^\/research\/[^/]+\.pdf$/.test(route)) {
+      paperUrls.add(url.origin + url.pathname)
+      continue
+    }
     assert(documents.has(route), 'Unknown internal route from ' + from + ': ' + href)
     if (url.hash) { assert(documents.get(route).ids.includes(decodeURIComponent(url.hash.slice(1))), 'Missing internal anchor from ' + from + ': ' + href); anchors++ }
   }
   pass('all article links and ' + anchors + ' heading anchors resolve')
+  for (const url of paperUrls) {
+    const response = await page.request.get(url)
+    assert.equal(response.status(), 200, url)
+    assert.match(response.headers()['content-type'] || '', /^application\/pdf\b/i, url)
+    assert.equal((await response.body()).subarray(0, 5).toString(), '%PDF-', url)
+  }
+  if (paperUrls.size) pass(`${paperUrls.size} linked research PDF files are served as PDFs`)
   await page.goto(urlFor('/guide/overview'), { waitUntil: 'networkidle' })
   assert(await page.locator('.VPSidebar').isVisible())
   assert(await page.locator('.VPDocAsideOutline').isVisible())

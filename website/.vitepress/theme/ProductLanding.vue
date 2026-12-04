@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
+import AgentNetwork from './AgentNetwork.vue'
 import BotMotionShowcase from './BotMotionShowcase.vue'
 import ProductExperience from './ProductExperience.vue'
 import CompanionField from './CompanionField.vue'
@@ -202,11 +203,14 @@ function closeNavigation() {
           <div class="landing-actions">
             <a class="landing-button landing-button-primary" :href="startHref">按指南开始使用</a>
             <a class="landing-button landing-button-secondary" href="#product-experience">在线预览界面</a>
+            <a class="landing-button landing-button-secondary" href="#agent-network">看 Agent 怎样接力</a>
           </div>
         </div>
 
         <ProductExperience />
       </section>
+
+      <AgentNetwork />
 
       <section id="features" class="landing-section landing-delegation landing-delegation--motion" aria-labelledby="delegation-title">
         <div class="landing-section-copy">

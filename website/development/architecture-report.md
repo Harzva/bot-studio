@@ -9,6 +9,14 @@ BotStudio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑
 
 本文覆盖 OpenBot 试点，以及后续已安装验收的 BotStudio 1.0.33 桌面能力。仓库源码、桌面安装版和网站分别发布，功能可用性以相应版本为准。 [支持范围](../guide/status.md)
 
+## Bot Studio Meta-Harness 研究报告
+
+2026 年 12 月 4 日修订稿补充了由 API / MCP 接入的跨 Agent 调用，以及 ClassBot 与工作空间 Instance Bot 的版本和状态边界。图 10 展示了双循环，从实例试用、证据核验和审批，到可选类版本发布和其他工作空间显式采用。
+
+报告保留了 1.0.33 的历史实测。公开版 1.0.36 的 35 项机制测试覆盖实例隔离、可选发布和显式采用。跨工作空间泛化与任务质量提升需要单独验证。
+
+[阅读 Bot Studio 论文（PDF）](/research/bot-studio-meta-harness.pdf) · [MetaRSI / RSI² 相关论文](https://arxiv.org/abs/2609.06396v2)
+
 ## 运行架构
 
 ```text

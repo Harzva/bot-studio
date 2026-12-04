@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { withBase } from 'vitepress'
+import AgentNetwork from '../AgentNetwork.vue'
 import ChoiceTabs from './ChoiceTabs.vue'
 import StoryImage from './StoryImage.vue'
 import data from './agent-os-data.json'
@@ -90,6 +91,8 @@ async function verifyDelivery() {
         </figure>
       </div>
     </section>
+
+    <AgentNetwork />
 
     <section class="editorial-wrap role-strip" aria-label="BotStudio 角色与执行器">
       <div class="role-view" :data-moving="moving">
