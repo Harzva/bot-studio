@@ -38,7 +38,7 @@ jobs:
     env:
       OPENBOT_DOCS_BASE: /bot-studio/
       # SHA-256 of the reviewed frozen manifest; update with the snapshot.
-      PUBLISHED_SITE_MANIFEST_SHA256: 'fb640996a512334a961696c8b076b8310079286f1c6b5a29e48ccc1f79265065'
+      PUBLISHED_SITE_MANIFEST_SHA256: 'a022681adce6777da5332ea7c9b5b93ab82ab5e47149f93e92a220f3d7253fbe'
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

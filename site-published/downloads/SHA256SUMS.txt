@@ -1,3 +1,6 @@
+43385911530e871e1a8873d8e69034fdfac60d830b02297caa90fed394dcc82e  Bot.Studio-1.0.36-arm64.dmg
+26cbf0c48488bbed4733b210c7b1ed5bc796bfe5881411e2aef81b8138327b60  openbot-preview-1.0.0-dev.24.apk
+91c4f0101fe929f68e0898eb1169c4ac25e67a66574722fca47f09dd4e55119c  bot-studio-ios-simulator-0.8.0-universal.zip
 5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d  Bot.Studio-1.0.33-arm64.dmg
 d8eec6d786cba402b3d0cb4c6e2ca91934463b142f7c3ea6f090f46e54945070  Bot-Studio-1.0.34-win-x64-preview-setup.exe
 9654fcb11939a95374237a3084bcab82910e5ad7cdf13b35c7632caae9c578d0  Bot-Studio-1.0.33-win-x64-preview-setup.exe

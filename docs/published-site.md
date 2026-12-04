@@ -6,7 +6,28 @@ GitHub Pages publishes the frozen static files in `site-published/` at
 allowing for the Pages base, repository links, and the documentation describing
 those paths.
 
-This branch freezes the Pages version of website 0.1.20 with 652 files and 48,962,961 bytes.
+## Current release · 0.1.21
+
+The release adds the evolution timeline, the Agent OS labs, seven illustrated
+articles, the searchable changelog and a dedicated download URL. The Apple
+Silicon link targets the published v1.0.36 DMG. Existing platform URLs and
+the Windows Workflow preview remain available.
+
+- Website source: `0c6e32f4c0e14b12f0775d6be9cc854163f625d5`.
+- Pages snapshot: 678 files, 50,358,088 bytes.
+- Artifact map SHA-256: `6b7ab404efa129a9737706acf4d07b69927679b06697cdbea506de061e9288ec`.
+- Prior Pages deployment: `581e826342c188a33731c99bfa64fd39c92f0e52`.
+- Prior Wave release: `docs-0.1.20-20261126-windows-workflow-2c54a4bb`.
+
+The Pages and Wave builds keep the byte-identical 1.0.33 demo from 0.1.20.
+The standard source build tests the public repository renderer for 1.0.35.
+Run `npm run check:editorial --prefix website` with `OPENBOT_DOCS_URL` and
+`OPENBOT_EDITORIAL_EVIDENCE` to check the six public routes in Chrome at
+390, 768 and 1440 pixels against a built or deployed site.
+
+## Previous release · 0.1.20
+
+The previous Pages snapshot contained website 0.1.20 with 652 files and 48,962,961 bytes.
 Its documentation source commit is `2ff9bbffbbc465afa3ff725ebe2c6ea1b669e79a`.
 The artifact map SHA-256 is
 `f1a1432f71881c71e4584a07367422cb812fcfb4c7cab4db17a0f0ebf55791ef`.
@@ -15,7 +36,7 @@ The 1.0.33 synthetic preview keeps its renderer provenance
 the preceding 0.1.19 snapshot.
 
 The Pages workflow builds and checks the repository website source and uploads
-the verified snapshot. Its standard source build uses the repository's 0.14.0
+the verified snapshot. Its standard source build used the repository renderer's then-current
 preview for browser tests. The snapshot has the reviewed 1.0.33 preview.
 
 The 0.1.20 website source adds the usage guide, architecture report and

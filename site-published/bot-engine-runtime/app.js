@@ -75,7 +75,7 @@
       unit: '任务派单 / openbot.task-receipt/1 / published.chat@1 持续对话',
       state: '7×24 持久 Bot 身份、私人记忆、S0 常驻与四窗口崩溃恢复',
       governance: 'D24 五态真值 + Harvis 修订绑定审批 + 作用域隔离凭据 + SHA-256 交付回执',
-      examples: 'Bot Studio / OpenBot（支持 Cherry Studio 零插件直连、飞书、CLI、MCP、跨 Bot 委派）',
+      examples: 'BotStudio / OpenBot（支持 Cherry Studio 零插件直连、飞书、CLI、MCP、跨 Bot 委派）',
       studioRole: '融合模型大脑、L2 工具加速器与 L3 异构执行器，真正交付“随叫随到、可审可验”的结果。',
       whyNotEnough: '定位即 AI 最后一公里履约终端；自身不替代大模型训练（L1），而是让所有 L1–L3 能力落地可用。',
     },
@@ -99,7 +99,7 @@
     const roleP = document.createElement('p');
     roleP.innerHTML = '';
     const roleStrong = document.createElement('strong');
-    roleStrong.textContent = '在 Bot Studio 中的定位：';
+    roleStrong.textContent = '在 BotStudio 中的定位：';
     roleP.append(roleStrong, document.createTextNode(spec.studioRole));
     const boundaryP = document.createElement('p');
     boundaryP.style.marginTop = '10px';
