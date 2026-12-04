@@ -1,6 +1,6 @@
 # 接入 Bot 与发布连接器
 
-开发者可以把自己的应用暴露为 MCP 服务，再用开源的 AgentApp Connector 生成各客户端所需的配置和市场提交材料。它从 Bot Studio 的单 Bot 发布场景出发，支持 WorkBuddy、千问办公、豆包工作、ChatGPT / Codex、Cursor、Claude 和 ZCode。公开源码为 0.0.4，市场材料均处于 `NOT-SUBMITTED`。 [AgentApp Connector](https://github.com/Harzva/agentapp-connector)
+开发者可以把自己的应用暴露为 MCP 服务，再用开源的 AgentApp Connector 生成各客户端所需的配置和市场提交材料。它从 BotStudio 的单 Bot 发布场景出发，支持 WorkBuddy、千问办公、豆包工作、ChatGPT / Codex、Cursor、Claude 和 ZCode。公开源码为 0.0.4，市场材料均处于 `NOT-SUBMITTED`。 [AgentApp Connector](https://github.com/Harzva/agentapp-connector)
 
 ## 把自己的应用接入 Agent 平台
 
@@ -43,8 +43,8 @@ node src/cli.mjs market-preflight --format text
 
 ## 接入已经运行的 Bot
 
-- **直接接入 Bot Studio。** 在支持单 Bot 发布的桌面版本中，选择 Bot、启动发布服务，并为调用方创建独立授权。HTTP MCP 连接器使用运行时给出的 `/mcp/<publicationId>` 地址。需要兼容 OpenAI 聊天客户端时，启用 `published.chat@1` 对应的接口，使用 `GET /v1/models` 和 `POST /v1/chat/completions`。桌面发布端点默认只监听本机，可先用于本地联调。 [BotEngine 对外发布说明](https://wave.sh.cn/openbot/bot-engine-runtime/)
+- **直接接入 BotStudio。** 在支持单 Bot 发布的桌面版本中，选择 Bot、启动发布服务，并为调用方创建独立授权。HTTP MCP 连接器使用运行时给出的 `/mcp/<publicationId>` 地址。需要兼容 OpenAI 聊天客户端时，启用 `published.chat@1` 对应的接口，使用 `GET /v1/models` 和 `POST /v1/chat/completions`。桌面发布端点默认只监听本机，可先用于本地联调。 [BotEngine 对外发布说明](https://wave.sh.cn/openbot/bot-engine-runtime/)
 - **接入自托管 Node。** 从 `GET /api/v1/ping` 核对节点，按需启用外部集成。MCP 客户端使用单独入口发起任务，再使用交办返回的持久请求 ID 查询结果或取消。节点管理令牌应留在管理端。 [Node API](/reference/node-api) · [自托管应用授权](/guide/app-authorizations)
 - **统一接入不同 Bot 后端。** AnyBot-Connector 的 `anybot.connector/0.1` 定义调用者身份、授权、任务提交、查询、取消和回执，并提供 HTTP、MCP 与 Chat Completions 文本子集绑定。公开源码是可运行的参考 alpha，已验证隔离 TeamBot 后端。 [连接器契约](https://github.com/Harzva/anybot-connector/blob/main/spec/0001-connector-contract.md) · [Alpha API](https://github.com/Harzva/anybot-connector/blob/main/spec/0002-alpha-api.md) · [绑定规范](https://github.com/Harzva/anybot-connector/blob/main/spec/0003-bindings.md)
 - **分发 Bot 角色模板。** Awesome Bot 已公开 Bot 卡片、Agent 发现索引和可下载的 Fleet 模板。开发者可以读取 `awesome.bot.agent-discovery/1` 和 `awesome.bot.agent/1` 获取角色及导入配置。 [Awesome Bot 格式说明](https://github.com/Harzva/awesome-bot/blob/main/docs/agent-integration.md) · [市场页面](https://harzva.github.io/awesome-bot/)
-- **在 Bot Studio 内导入 Codex 工作台。** 本地工作台市场使用 `openbot.codex-workbench-market/1` 和 `openbot.codex-workbench-plugin/1`，DSH 插件通过 DSH2Codex 转译。相关工作台包已经在桌面版集成，目前为本地分发。 [技术架构](/development/architecture-report)
+- **在 BotStudio 内导入 Codex 工作台。** 本地工作台市场使用 `openbot.codex-workbench-market/1` 和 `openbot.codex-workbench-plugin/1`，DSH 插件通过 DSH2Codex 转译。相关工作台包已经在桌面版集成，目前为本地分发。 [技术架构](/development/architecture-report)

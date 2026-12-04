@@ -7,6 +7,7 @@ import './landing.css'
 import './motion.css'
 import './companion-field.css'
 import './platforms.css'
+import './editorial/editorial.css'
 
 export default {
   ...DefaultTheme,

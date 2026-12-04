@@ -1,15 +1,15 @@
 ---
-title: 开始使用 Bot Studio
+title: 开始使用 BotStudio
 description: 从本机运行开始，为长期存在的个人 Bot 选择模型、执行内核与运行主机。
 ---
 
-# 开始使用 Bot Studio
+# 开始使用 BotStudio
 
-Bot Studio（原 OpenBot）是一个 **Personal Bot Harness**：你管理的是长期存在的 Bot，每个 Bot 可以有自己的职责、模型、执行内核、记忆和工作空间。任务与执行实例按需创建，身份与责任记录持续保留。
+BotStudio（原 OpenBot）是一个 **Personal Bot Harness**：你管理的是长期存在的 Bot，每个 Bot 可以有自己的职责、模型、执行内核、记忆和工作空间。任务与执行实例按需创建，身份与责任记录持续保留。
 
-从自己的 Mac 开始，需要常开执行或多端访问时再增加 Node。云主机、模型服务和 Bot Studio 分别选择，不要求先购买官方托管服务。
+从自己的 Mac 开始，需要常开执行或多端访问时再增加 Node。云主机、模型服务和 BotStudio 分别选择，不要求先购买官方托管服务。
 
-网页交互预览无需安装。Mac 试点 DMG 需要仓库权限，1.0.33 为开发方本机验收版本。首次使用前请查看[平台与下载](/guide/platforms)和[支持范围与验证状态](/guide/status)。
+网页交互预览无需安装。Apple Silicon Mac 可下载公开的 1.0.36 DMG。首次使用前请查看[平台与下载](/guide/platforms)和[支持范围与验证状态](/guide/status)。
 
 ## 选择你的平台
 
@@ -31,7 +31,7 @@ Bot Studio（原 OpenBot）是一个 **Personal Bot Harness**：你管理的是�
 
 ## 从源码启动
 
-需要主仓访问权限、Node.js 22.19+ 与 npm。在仓库根目录执行：
+需要 Node.js 22.19+ 与 npm。在仓库根目录执行：
 
 ```bash
 npm ci
@@ -54,7 +54,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 ## 按角色继续阅读
 
-- **使用者**：[Bot Studio 使用指南](/guide/using-bot-studio) → [本机快速开始](/guide/quickstart) → [浏览器工作屏幕](/guide/computer-use)。
+- **使用者**：[BotStudio 使用指南](/guide/using-bot-studio) → [本机快速开始](/guide/quickstart) → [浏览器工作屏幕](/guide/computer-use)。
 - **部署者**：[运行环境](/deployment/overview) → [Linux Node](/deployment/self-host) → [网络连接](/deployment/network) → [应用授权](/guide/app-authorizations)。
 - **开发者**：[技术架构报告](/development/architecture-report) → [接入 Bot 与发布连接器](/development/integrate-and-publish) → [Node API](/reference/node-api) → [参与贡献](/development/contributing)。
 

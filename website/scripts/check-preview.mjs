@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const base = process.env.OPENBOT_DOCS_BASE || '/'
 const url = 'http://127.0.0.1:4177' + base
@@ -16,8 +19,9 @@ try {
     await delay(250)
   }
   if (!ready) throw new Error('Preview did not become ready')
-  for (const script of ['scripts/verify-site.mjs', 'scripts/verify-product-landing.mjs', 'scripts/verify-product-motion.mjs', 'scripts/verify-companion-field.mjs', 'scripts/verify-product-preview.mjs', 'scripts/verify-idle-demo.mjs']) {
-    const child = spawn(process.execPath, [script], { stdio: 'inherit', env: { ...process.env, OPENBOT_DOCS_URL: url } })
+  const editorialEvidence = process.env.OPENBOT_EDITORIAL_EVIDENCE || mkdtempSync(join(tmpdir(), 'botstudio-editorial-'))
+  for (const script of ['scripts/verify-site.mjs', 'scripts/verify-product-landing.mjs', 'scripts/verify-product-motion.mjs', 'scripts/verify-companion-field.mjs', 'scripts/verify-product-preview.mjs', 'scripts/verify-idle-demo.mjs', 'scripts/verify-editorial.mjs']) {
+    const child = spawn(process.execPath, [script], { stdio: 'inherit', env: { ...process.env, OPENBOT_DOCS_URL: url, OPENBOT_EDITORIAL_EVIDENCE: editorialEvidence } })
     const [code] = await once(child, 'exit')
     if (code !== 0) { process.exitCode = code || 1; break }
   }

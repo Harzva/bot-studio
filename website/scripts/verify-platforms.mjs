@@ -38,7 +38,7 @@ assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chrome/Chromium
 // than expectations derived solely from the component rendering its own data.
 // Updating this contract requires checking public release evidence again.
 const publicCheckpoint = [
-  { id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览' },
+  { id: 'macos', name: 'macOS', status: 'preview', statusLabel: '公开下载' },
   { id: 'windows', name: 'Windows', status: 'preview', statusLabel: '未签名预览' },
   { id: 'android', name: 'Android', status: 'development', statusLabel: '开发中' },
   { id: 'harmonyos', name: 'HarmonyOS', status: 'development', statusLabel: '开发中' },
@@ -54,14 +54,15 @@ const metadataPath = fileURLToPath(new URL('../.vitepress/theme/platforms.ts', i
 const releaseManifest = JSON.parse(readFileSync(new URL('../public/downloads/releases.json', import.meta.url), 'utf8'))
 const publishedChecksums = readFileSync(new URL('../public/downloads/SHA256SUMS.txt', import.meta.url), 'utf8')
 const windowsReleaseUrl = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.34-win-x64-preview-setup.exe'
-const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.33'
+const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.36'
+const macDownloadUrl = 'https://github.com/Harzva/bot-studio/releases/download/v1.0.36/Bot.Studio-1.0.36-arm64.dmg'
 const report = {
   base, navigationTimeout, browser: executablePath, startedAt: new Date().toISOString(),
   metadataSha256: createHash('sha256').update(readFileSync(metadataPath)).digest('hex'),
   publicCheckpoint, cases: [], checks: [], screenshots: [], surfaces: [], links: [], navigation: [], keyboard: [], layouts: [], staticStates: [],
   errors: [], console: [], failedResponses: [], failedRequests: [], forbiddenRequests: [], sockets: [], currentSystem: [],
   scope: 'Homepage and overview cards in light/dark at 390/768/1440px, plus the standalone download page at 390/1440px. The current-system hint is checked against emulated browser platforms.',
-  releasePolicy: 'This suite verifies the Wave installer link and restricted GitHub Mac pilot link without making external binary requests.',
+  releasePolicy: 'This suite verifies the Wave installer link and public GitHub Apple Silicon DMG link without making external binary requests.',
   screenshotPolicy: 'PNG evidence requires independent visual review; geometry checks do not certify every painted pixel.',
 }
 let browser, page, context
@@ -277,24 +278,25 @@ async function staticState(label) {
 try {
   browser = await chromium.launch({ executablePath, headless: true, args: ['--no-proxy-server'] })
 
-  await runCase('Platform metadata matches the Mac pilot and Windows preview packages', async () => {
+  await runCase('Platform metadata matches the Apple Silicon DMG and Windows preview packages', async () => {
     assert.deepEqual(platformCards.map(({ id, name, status, statusLabel }) => ({ id, name, status, statusLabel })), publicCheckpoint)
     const mac = platformCards.find(platform => platform.id === 'macos')
     assert.equal(mac.action.href, '/guide/platforms.html#macos')
     assert(!mac.action.external)
-    assert.equal(mac.detail, '1.0.33 · Apple Silicon · DMG 406.1 MB · 需要仓库权限')
+    assert.equal(mac.detail, '1.0.36 · Apple Silicon · DMG 400.4 MB')
     const windows = platformCards.find(platform => platform.id === 'windows')
     assert.equal(windows.detail, '1.0.34 · Windows 11 x64 实测 · EXE 297.2 MB')
     assert.equal(windows.action.href, '/guide/platforms.html#windows')
     assert.equal(windows.action.label, '查看 Windows 预览下载')
     const macRelease = releaseManifest.platforms.find(platform => platform.id === 'macos')
     assert.equal(macRelease.releaseUrl, macReleaseUrl)
-    assert.equal(macRelease.requiresRepositoryAccess, true)
+    assert.equal(macRelease.requiresRepositoryAccess, false)
     const [dmg] = macRelease.packages
     const [exe] = releaseManifest.platforms.find(platform => platform.id === 'windows').packages
-    assert.equal(dmg.name, 'Bot.Studio-1.0.33-arm64.dmg')
-    assert.equal(dmg.bytes, 406123309)
-    assert.equal(dmg.sha256, '5ab97841350b4de1ac496f41894466d80ef611d29afa04fcbf42b9951925c12d')
+    assert.equal(dmg.name, 'Bot.Studio-1.0.36-arm64.dmg')
+    assert.equal(dmg.url, macDownloadUrl)
+    assert.equal(dmg.bytes, 400391575)
+    assert.equal(dmg.sha256, '43385911530e871e1a8873d8e69034fdfac60d830b02297caa90fed394dcc82e')
     assert.equal(exe.name, new URL(windowsReleaseUrl).pathname.split('/').at(-1))
     assert.equal(exe.bytes, 297193413)
     assert.equal(exe.signing, 'unsigned')
@@ -321,11 +323,11 @@ try {
     await visit(downloadGuide)
     const main = downloadPage()
     const text = await main.innerText()
-    for (const phrase of ['1.0.33', 'arm64', '仓库权限', 'Windows 11 x64', '1.0.34', '未签名', '297.19 MB', '工作流网页发起任务', '406.12 MB', 'Android 8.0']) {
+    for (const phrase of ['1.0.36', 'arm64', '公开发行', 'Windows 11 x64', '1.0.34', 'Workflow 未签名预览', '297.19 MB', '工作流网页发起任务', '400.39 MB', 'Android 8.0']) {
       assert(text.includes(phrase), 'The download page must disclose: ' + phrase)
     }
     assert(await main.locator(hrefSelector(windowsReleaseUrl)).first().isVisible(), 'The public Windows installer must have a visible link')
-    assert(await main.locator(hrefSelector(macReleaseUrl)).first().isVisible(), 'The restricted Mac pilot must have a visible link')
+    assert(await main.locator(hrefSelector(macDownloadUrl)).first().isVisible(), 'The Apple Silicon DMG must have a visible link')
     for (const id of [...publicCheckpoint.map(platform => platform.id), 'archive']) {
       assert.equal(await main.locator('[id=' + JSON.stringify(id) + ']').count(), 1, 'The established download anchor must be unique: ' + id)
     }
@@ -431,7 +433,7 @@ try {
     }
     await visit(downloadGuide)
     await tabTo(downloadPage().locator(hrefSelector(windowsReleaseUrl)).first(), 'download: Windows installer')
-    await tabTo(downloadPage().locator(hrefSelector(macReleaseUrl)).first(), 'download: Mac pilot')
+    await tabTo(downloadPage().locator(hrefSelector(macDownloadUrl)).first(), 'download: Apple Silicon DMG')
   })
 
   await runCase('Six light/dark layouts per surface have clear cards, 44px actions and no overflow or overlap', async () => {
@@ -479,7 +481,7 @@ try {
       } else {
         assert(Math.abs(win.x - mac.x) <= 1 && win.y + win.height <= mac.y + 1, 'The desktop platforms should stack on narrow screens')
       }
-      for (const href of [macReleaseUrl, windowsReleaseUrl]) {
+      for (const href of [macDownloadUrl, windowsReleaseUrl]) {
         const link = main.locator(hrefSelector(href)).first()
         const bounds = await link.boundingBox()
         assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.height >= 44, 'Download links must stay visible and touch-friendly')

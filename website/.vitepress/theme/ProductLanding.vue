@@ -63,7 +63,7 @@ const apiLayers: ApiLayerSpec[] = [
     title: 'Bot API · BotEngine',
     unit: '持续身份、多端派单与可验交付',
     summary: '接管 Agent 的最后一公里：身份常驻、审批边界、异常恢复与跨入口履约。',
-    studioRole: 'Bot Studio 的核心定位——把多个伙伴能力变成可被外部直接调用的真实伙伴。',
+    studioRole: 'BotStudio 的核心定位——把多个伙伴能力变成可被外部直接调用的真实伙伴。',
   },
 ]
 const activeLayerId = ref<ApiLayerSpec['id']>('L4')
@@ -89,7 +89,7 @@ const footerGroups: FooterGroup[] = [
     title: '文档与部署',
     links: [
       { label: '快速开始', href: startHref },
-      { label: 'Bot Studio 使用指南', href: usageHref },
+      { label: 'BotStudio 使用指南', href: usageHref },
       { label: '部署方式', href: withBase('/deployment/overview.html') },
       { label: '自建 Linux Node', href: withBase('/deployment/self-host.html') },
       { label: '连接与网络', href: withBase('/deployment/network.html') },
@@ -110,9 +110,9 @@ const footerGroups: FooterGroup[] = [
     id: 'open-source',
     title: '开源共创',
     links: [
-      { label: '主仓源码（需授权）', href: repositoryHref, external: true },
+      { label: '主仓源码', href: repositoryHref, external: true },
       { label: '参与贡献', href: contributingHref },
-      { label: '版本记录', href: withBase('/development/changelog.html') },
+      { label: '版本更新日志', href: withBase('/changelog/') },
       { label: '架构设计', href: withBase('/concepts/architecture.html') },
       { label: '技术架构报告', href: reportHref },
       { label: '接入 Bot 与发布连接器', href: integrateHref },
@@ -136,9 +136,9 @@ function closeNavigation() {
 
     <header class="landing-header">
       <div class="landing-header-inner">
-        <a class="landing-brand" :href="withBase('/')" aria-label="Bot Studio 首页" @click="closeNavigation">
+        <a class="landing-brand" :href="withBase('/')" aria-label="BotStudio 首页" @click="closeNavigation">
           <img :src="withBase('/openbot-mark.svg')" alt="" width="34" height="34">
-          <span>Bot Studio</span>
+          <span>BotStudio</span>
         </a>
 
         <button
@@ -166,6 +166,11 @@ function closeNavigation() {
           <a href="#runtime" @click="closeNavigation">运行底座</a>
           <a href="#models" @click="closeNavigation">模型与设备</a>
           <a href="#platforms" @click="closeNavigation">平台与下载</a>
+          <a :href="withBase('/agent-os/')" @click="closeNavigation">Agent OS</a>
+          <a :href="withBase('/evolution/')" @click="closeNavigation">演进史</a>
+          <a :href="withBase('/blog/')" @click="closeNavigation">博客</a>
+          <a :href="withBase('/changelog/')" @click="closeNavigation">更新日志</a>
+          <a :href="withBase('/download/')" @click="closeNavigation">下载</a>
           <a :href="docsHref" @click="closeNavigation">文档</a>
           <a :href="repositoryHref" target="_blank" rel="noreferrer" @click="closeNavigation">GitHub 主仓</a>
         </nav>
@@ -230,7 +235,7 @@ function closeNavigation() {
         <div class="landing-runtime-head">
           <div class="landing-section-copy">
             <h2 id="runtime-title">打通 AI Agent 最后一公里的 BotEngine 运行底座</h2>
-            <p>大模型负责思考，Harness 负责单程执行；Bot Studio 守在更贴近工作的 Runtime 层，把身份常驻、零推理成本的确定性动作、人工审批边界与真实交付落回桌面上。</p>
+            <p>大模型负责思考，Harness 负责单程执行；BotStudio 守在更贴近工作的 Runtime 层，把身份常驻、零推理成本的确定性动作、人工审批边界与真实交付落回桌面上。</p>
           </div>
           <div class="landing-runtime-links">
             <a class="landing-button landing-button-secondary" :href="architectureHref">查看架构总览</a>
@@ -267,7 +272,7 @@ function closeNavigation() {
             >
               <div class="runtime-layer-meta">{{ activeLayer.badge }} · {{ activeLayer.unit }}</div>
               <p><strong>能力重心：</strong>{{ activeLayer.summary }}</p>
-              <p><strong>在 Bot Studio 中的角色：</strong>{{ activeLayer.studioRole }}</p>
+              <p><strong>在 BotStudio 中的角色：</strong>{{ activeLayer.studioRole }}</p>
             </div>
           </article>
 
@@ -316,7 +321,7 @@ function closeNavigation() {
         <dl class="model-details">
           <div>
             <dt>组建自己的 Bot 团队</dt>
-            <dd>新建 Bot，接入模型或绑定本机智能体，再交办第一项任务。 <a :href="usageHref">Bot Studio 使用指南</a></dd>
+            <dd>新建 Bot，接入模型或绑定本机智能体，再交办第一项任务。 <a :href="usageHref">BotStudio 使用指南</a></dd>
           </div>
           <div>
             <dt>了解 Bot 的运行方式</dt>
@@ -332,7 +337,7 @@ function closeNavigation() {
       <section id="platforms" class="landing-section landing-platforms" aria-labelledby="platforms-title">
         <div class="landing-section-copy">
           <h2 id="platforms-title">选择适合你的设备</h2>
-          <p>Mac 试点安装包需要仓库权限。开发方本机验收版尚未分发，各端调试归档见平台说明。</p>
+          <p>搭载 Apple 芯片的 Mac 可下载安装包。Windows 11 x64 提供 Workflow 预览，移动端安装和连接方式见平台说明。</p>
         </div>
         <PlatformCards id-prefix="landing-platform" />
       </section>
@@ -346,11 +351,11 @@ function closeNavigation() {
           </details>
           <details>
             <summary>模型费用由谁承担？</summary>
-            <p>Bot Studio 不包含模型额度。你连接的服务账户决定可用额度与费用。</p>
+            <p>BotStudio 不包含模型额度。你连接的服务账户决定可用额度与费用。</p>
           </details>
           <details>
             <summary>现在怎样开始？</summary>
-            <p>任何人都可以在本页体验示例 Bot，演示不运行真实任务。取得 Mac 试点包或主仓访问权限后，可按<a :href="startHref">快速开始</a>配置模型并完成首次对话。各入口的验证记录见<a :href="statusHref">支持范围</a>。</p>
+            <p>任何人都可以在本页体验示例 Bot，演示不运行真实任务。下载适合你的安装包后，可按<a :href="startHref">快速开始</a>配置模型并完成首次对话。各入口的验证记录见<a :href="statusHref">支持范围</a>。</p>
           </details>
         </div>
       </section>
@@ -362,9 +367,9 @@ function closeNavigation() {
       <div class="landing-footer-inner">
         <div class="landing-footer-main">
           <div class="landing-footer-intro">
-            <a class="landing-brand footer-brand" :href="withBase('/')" aria-label="Bot Studio 首页">
+            <a class="landing-brand footer-brand" :href="withBase('/')" aria-label="BotStudio 首页">
               <img :src="withBase('/openbot-mark.svg')" alt="" width="34" height="34" loading="lazy">
-              <span>Bot Studio</span>
+              <span>BotStudio</span>
             </a>
             <p class="landing-footer-tagline">在自己的设备上运行，让伙伴各司其职。</p>
             <p class="landing-footer-description">按 Bot 选配模型与执行器，本机保留任务记录。选择自建节点时，节点管理自己的执行资料。</p>

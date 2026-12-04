@@ -9,7 +9,8 @@ const siteUrl = new URL(process.env.OPENBOT_DOCS_URL || 'http://127.0.0.1:4177')
 assert(!siteUrl.search && !siteUrl.hash, 'OPENBOT_DOCS_URL must not contain a query or fragment')
 const basePath = siteUrl.pathname.replace(/\/+$/, '')
 const base = siteUrl.origin + basePath
-const pathFor = route => basePath + (route === '/' ? '/' : route + '.html')
+const canonical = route => route.replace(/\/$/, '') || '/'
+const pathFor = route => basePath + (route.endsWith('/') ? route : route + '.html')
 const urlFor = route => siteUrl.origin + pathFor(route)
 const output = resolve(process.env.OPENBOT_DOCS_EVIDENCE || fileURLToPath(new URL('../../../developer-docs-evidence', import.meta.url)))
 const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
@@ -52,8 +53,8 @@ try {
     assert.equal(response.status(), 200, route)
     const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
     await page.locator(contentSelector + ' h1').waitFor()
-    assert((await page.title()).includes('Bot Studio'), 'Missing brand title on ' + route)
-    documents.set(route, await page.evaluate(selector => ({
+    assert((await page.title()).includes('BotStudio'), 'Missing brand title on ' + route)
+    documents.set(canonical(route), await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
       links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
     }), contentSelector))

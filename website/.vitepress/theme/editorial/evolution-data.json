@@ -1,0 +1,121 @@
+{
+  "eras": [
+    {
+      "id": 1,
+      "yearBadge": "1969 — 1976",
+      "shortLabel": "终端命令行",
+      "sidebarBadge": "侧边栏形态：不存在（0 像素 · 纯字符流）",
+      "title": "终端与模态命令时代",
+      "copy": "从 1969 年 Unix 诞生起，人与软件隔着电传打字机和终端对话。行编辑器 ed 按行号和正则表达式工作。1970 年代中期，vi 带来全屏模态编辑，Emacs 则把命令和宏组合成可扩展的编辑环境。目录、行号与当前模式，仍由使用者自己记住。",
+      "metrics": "交互原语：命令与正则 (g/re/p) · 界面特征：单缓冲区全屏字符流"
+    },
+    {
+      "id": 2,
+      "yearBadge": "1983 — 2001",
+      "shortLabel": "GUI 与工程树",
+      "sidebarBadge": "侧边栏诞生：左侧静态工程树与类视图",
+      "title": "可视化 IDE 走进整个工程",
+      "copy": "1983 年，Turbo Pascal 把编辑器、编译器和链接器装进菜单界面。Visual Studio、IntelliJ IDEA 与 Eclipse 相继把项目、类和文件组织进可视化的 IDE。左侧边栏逐渐定型为 Project / Class 文件树，跨文件补全与重命名由 IDE 统一处理。",
+      "metrics": "交互原语：鼠标点选 + AST 重构 · 侧边栏角色：磁盘目录与类结构映射"
+    },
+    {
+      "id": 3,
+      "yearBadge": "2008 — 2016",
+      "shortLabel": "VS Code 与 LSP",
+      "sidebarBadge": "侧边栏标准化：Activity Bar + 文件树 + 扩展坞",
+      "title": "轻量工作台与语言协议",
+      "copy": "2008 年 Sublime Text 带来毫秒级 Cmd+P 模糊跳转与右侧代码缩略图；2015 年 4 月微软发布基于 Electron 与 Monaco 的 VS Code，并在 2016 年推出语言服务器协议（LSP），把 M 种语言适配 N 款编辑器的 M×N 难题降维成 M+N 标准通信。语言服务器提供语义能力，左侧文件树继续映射本地目录。",
+      "metrics": "架构突破：LSP 语义协议与 UI 解耦",
+      "source": {
+        "label": "Language Server Protocol",
+        "href": "https://microsoft.github.io/language-server-protocol/"
+      }
+    },
+    {
+      "id": 4,
+      "yearBadge": "2021 — 2023",
+      "shortLabel": "幽灵补全与问答栏",
+      "sidebarBadge": "副侧边栏觉醒：左侧文件树 + 右侧 AI 问答框",
+      "title": "幽灵文本与 AI 问答侧栏",
+      "copy": "2021 年，GitHub Copilot 把灰色补全文字直接嵌进编辑器。ChatGPT 带动对话界面普及后，早期 Cursor 把 AI Chat 放到右侧。跨文件的上下文和验证仍依赖开发者在文件树、聊天框与终端之间来回交接。",
+      "metrics": "侧栏分工：左侧文件导航，右侧上下文问答",
+      "source": {
+        "label": "GitHub Copilot 发布介绍",
+        "href": "https://github.blog/news-insights/product-news/introducing-github-copilot-ai-pair-programmer/"
+      }
+    },
+    {
+      "id": 5,
+      "yearBadge": "2024 — 2025",
+      "shortLabel": "Agent 任务侧边栏",
+      "sidebarBadge": "侧边栏第一次质变：从「文件列表」变成「Agent 任务流」",
+      "title": "并行 Agent 任务走进侧栏",
+      "copy": "2024 年 Devin、Windsurf Cascade 与 Anthropic 开源的 MCP 协议接连破局；2025 年初 Claude Code 让五十年前的终端重生为自主智能体执行层，OpenAI Codex 与 Cursor Cloud Agents 紧随其后。侧边栏发生了近三十年最剧烈的一次重构：主角不再是静态文件，而是一排正在读库、改代码、跑单测的 Agent 任务卡片。但新的裂缝很快暴露——“任务（Task）”是一次性耗材，关掉窗口，你在上一单里调教好的架构红线与视觉规范便烟消云散。",
+      "metrics": "关键基础设施：MCP 标准 (2024.11) + 终端与云端自主执行沙箱 (2025)",
+      "source": {
+        "label": "Model Context Protocol 发布介绍",
+        "href": "https://www.anthropic.com/news/model-context-protocol"
+      }
+    },
+    {
+      "id": 6,
+      "yearBadge": "2025 末 — 2026",
+      "shortLabel": "持久功能型 Bot",
+      "sidebarBadge": "侧边栏第二次质变：从「一次性任务」沉淀为「功能型 Bot 名册」",
+      "title": "专职伙伴成为常驻角色",
+      "copy": "OpenClaw、Grokbot 等产品把姓名、职责、工作空间和例程交给常驻伙伴。主程 Bot 可以长期看管工程与构建规范，原画 Bot 维护人物设定与皮肤风格，馆长 Bot 整理跨会话上下文。一个角色可以接续许多不同任务。",
+      "metrics": "底层托管四要素：管理文件 · 管理工程 · 管理人物绘画一致性 · 管理长期上下文",
+      "source": {
+        "label": "OpenClaw 主仓",
+        "href": "https://github.com/openclaw/openclaw"
+      }
+    },
+    {
+      "id": 7,
+      "yearBadge": "现在 · 2026",
+      "shortLabel": "BotStudio · Agent OS",
+      "sidebarBadge": "侧边栏第三次质变：从「Bot 名册」到「网状 Agent OS」",
+      "title": "BotStudio 把工作台织成 Agent OS",
+      "copy": "当单个 Bot 进化为伙伴群落，桌面软件本身便演化成了操作系统。在 Harzva 打造的 BotStudio（v1.0.36）中，46 个真实常驻伙伴与 Claude Code、Codex、Antigravity、OpenClaw、Mika 手机控制及 24 类外部通讯渠道相互连接成网：Jarvis 主脑在后台拆解调度，每个伙伴在各自隔离的 Chromium 工作屏幕与 Vault 隐私边界内协同，人类随时预览接管，最终在带 SHA-256 核验标记的交付卡上拍板。",
+      "metrics": "核心闭环：对话交办 → 四级授权执行 → 多工作屏预览接管 → SHA-256 交付核验",
+      "source": {
+        "label": "BotStudio 1.0.36",
+        "href": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.36"
+      }
+    }
+  ],
+  "bots": [
+    {
+      "id": "clawd",
+      "emoji": "🦀",
+      "name": "Clawd · 工程与文件总管",
+      "workspace": "工程 Vault / 规则与仓库",
+      "contextSummary": "常驻看管主进程 main.js、preload.js 与 IPC 双轨兼容红线，自动拦截破坏性全局替换。",
+      "schedule": "每次提交后自动跑单测与构建快照核验"
+    },
+    {
+      "id": "calico",
+      "emoji": "🎨",
+      "name": "Cat-Calico · 人物绘画与资产主美",
+      "workspace": "视觉 Vault / 角色设定集",
+      "contextSummary": "持久锁定 15 位伙伴造型比例与 <logoId>--<skinId>.svg 规范，拒绝单次对话画风漂移。",
+      "schedule": "新角色草图入库时自动校验圆角尺寸与色彩令牌"
+    },
+    {
+      "id": "spark",
+      "emoji": "✦",
+      "name": "Antigravity-Spark · 上下文与知识馆长",
+      "workspace": "知识 Vault / 跨会话索引",
+      "contextSummary": "维护 34,376 条跨 Vault 检索索引与关系图，外部 CLI 会话续办严格走写时分叉。",
+      "schedule": "静默归档长对话摘要，发现指标冲突时主动提醒"
+    },
+    {
+      "id": "bolt",
+      "emoji": "⚡",
+      "name": "Bolt · 全渠道巡检与手机闭环哨兵",
+      "workspace": "运维 Vault / 设备与渠道",
+      "contextSummary": "桥接 24 类外部通讯入口与 Mika 无线私网手机回调，夜间值守线上发布与订阅额度。",
+      "schedule": "每 30 分钟静默巡检通道健康度，异常时推送确认卡"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# Bot Studio 产品站与开发者文档
+# BotStudio 产品站与开发者文档
 
 网站源码位于 `website/`，使用 VitePress 1.6.4。0.1.20 候选包含新版产品页、使用指南、架构报告和开发者接入指南。交互演示使用合成资料，安装渠道与能力范围见 `guide/platforms.md` 和 `guide/status.md`。
 

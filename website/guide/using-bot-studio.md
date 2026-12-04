@@ -1,17 +1,17 @@
-# Bot Studio 使用指南
+# BotStudio 使用指南
 
 从一个 Bot 开始。先验证它能使用你选的模型或本机智能体，再交办一项能检查结果的任务。Bot 的名字、职责和历史会保留下来，你可以按任务需要添加其他伙伴。
 
 ## 体验界面或安装桌面版
 
 - **先看界面**。打开首页的“点击体验”，切换示例 Bot、查看历史或展开工作屏幕。体验使用合成资料，输入留在当前演示会话。 [交互预览](/#product-experience)
-- **实际跑一次**。Apple 芯片 Mac 可以下载 Bot Studio 1.0.33 试点 DMG，在同页核对校验值后安装。Windows 11 x64 可下载 1.0.34 未签名预览版，并从工作流网页发起任务。 [Bot Studio 1.0.33 试点发布（需仓库权限）](https://github.com/Harzva/bot-studio/releases/tag/v1.0.33) · [查看 Windows 预览下载](/guide/platforms#windows)
+- **实际跑一次**。Apple 芯片 Mac 可以下载 BotStudio 1.0.36 DMG，在同页核对校验值后安装。Windows 11 x64 可下载 1.0.34 未签名预览版，并从工作流网页发起任务。 [BotStudio 1.0.36 发布页](https://github.com/Harzva/bot-studio/releases/tag/v1.0.36) · [查看 Windows 预览下载](/guide/platforms#windows)
 
 页面按实际入口介绍操作。下载较早的试点包时，请以该包的发布说明和可见功能为准。手机访问、自建节点以及各平台的分发状态见[平台与下载](/guide/platforms)和[支持范围](/guide/status)。
 
 ## 新建 API Bot 或接入本机智能体
 
-| 你已经有什么 | 在 Bot Studio 里怎么做 |
+| 你已经有什么 | 在 BotStudio 里怎么做 |
 | --- | --- |
 | 模型服务的 Base URL、API Key 和模型名 | 新建 Bot，填职责。新建或选择一个命名 API 连接，指定模型，再选择执行内核或跟随应用默认。 |
 | 已安装并登录的受支持 CLI 智能体 | 打开侧栏底部“智能体工作空间”，核对检测到的执行器，选择并绑定给 Bot。该 Bot 使用执行器支持的模型、订阅和登录上下文。 |

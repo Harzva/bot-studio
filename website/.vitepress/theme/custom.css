@@ -42,3 +42,13 @@
 @media (prefers-reduced-motion: reduce) {
   .VPHome *, .VPHome *::before, .VPHome *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Expanded product navigation needs room alongside the docs search and sidebar. */
+@media (768px <= width < 1280px) {
+  .VPNavBar .VPNavBarMenu,
+  .VPNavBar .VPNavBarAppearance,
+  .VPNavBar .VPNavBarSocialLinks,
+  .VPNavBar .VPNavBarExtra { display: none; }
+  .VPNavBar .VPNavBarHamburger { display: flex; }
+  .VPNav .VPNavScreen { display: block; }
+}

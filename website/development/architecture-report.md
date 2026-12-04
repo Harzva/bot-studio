@@ -1,13 +1,13 @@
 ---
-title: Bot Studio 架构与协议
-description: Bot Studio 的宿主与运行时架构、实际集成的开源项目，以及对外发表的规范和工具。
+title: BotStudio 架构与协议
+description: BotStudio 的宿主与运行时架构、实际集成的开源项目，以及对外发表的规范和工具。
 ---
 
-# Bot Studio 架构与协议
+# BotStudio 架构与协议
 
-Bot Studio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑定自己的执行器和工作空间，宿主负责受理、审批、停止和记录结果。模型、执行器、消息渠道与发布目标沿各自的接口接入。
+BotStudio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑定自己的执行器和工作空间，宿主负责受理、审批、停止和记录结果。模型、执行器、消息渠道与发布目标沿各自的接口接入。
 
-本文覆盖 OpenBot 试点，以及后续已安装验收的 Bot Studio 1.0.33 桌面能力。仓库源码、桌面安装版和网站分别发布，功能可用性以相应版本为准。 [支持范围](../guide/status.md)
+本文覆盖 OpenBot 试点，以及后续已安装验收的 BotStudio 1.0.33 桌面能力。仓库源码、桌面安装版和网站分别发布，功能可用性以相应版本为准。 [支持范围](../guide/status.md)
 
 ## 运行架构
 
@@ -30,7 +30,7 @@ Bot Studio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot �
 
 ## 采用的协议
 
-| 协议或接口 | 在 Bot Studio 中的用途 | 依据 |
+| 协议或接口 | 在 BotStudio 中的用途 | 依据 |
 | --- | --- | --- |
 | MCP | 自建 Node 通过 stdio 给外部智能体提供交办、查询及取消工具。桌面发布单个 Bot 时提供 Streamable HTTP，调用者使用单独的 Bearer 凭据。 | [MCP 规范](https://modelcontextprotocol.io/specification/) · [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
 | ACP、Codex App Server | ACP 用于部分本机智能体的 stdio JSON-RPC 会话。Codex 走自己的 App Server 或 CLI，保持原有线程、运行与审批语义。 | [ACP](https://github.com/agentclientprotocol/agent-client-protocol) · [Codex App Server](https://developers.openai.com/codex/app-server/) |
@@ -61,7 +61,7 @@ AstrBot 的引用限于 AgentApp Connector README 的展示方式。微信渠道
 | --- | --- | --- |
 | **AnyBot Connector** | `anybot.connector/0.1`、Alpha API、HTTP、MCP 和文本渠道绑定。统一不同 Bot 提供者的受理、查询、取消和权限契约。 | 公开 Alpha 源码，带可运行的确定性提供者和已隔离验证的 TeamBot 适配。 [连接器规范](https://github.com/Harzva/anybot-connector/blob/main/spec/0001-connector-contract.md) · [Alpha API](https://github.com/Harzva/anybot-connector/blob/main/spec/0002-alpha-api.md) · [绑定](https://github.com/Harzva/anybot-connector/blob/main/spec/0003-bindings.md) |
 | **AgentApp Connector** | 用自有应用的 MCP URL 或 stdio 入口生成客户端配置，并提供按平台准备的申报模板与前置检查。覆盖 WorkBuddy、千问办公、豆包工作、ChatGPT/Codex、Cursor、Claude 和 ZCode 的 10 种配置目标。 | 源码与文档站已公开，市场材料均为 `NOT-SUBMITTED`。应用方填写自己的元数据，目标平台决定提交资格与审核。 [仓库](https://github.com/Harzva/agentapp-connector) · [文档站](https://harzva.github.io/agentapp-connector/) |
-| **Awesome Bot** | Bot 目录及机器可读发现页和 Bot 卡片。格式标识为 `awesome.bot.agent-discovery/1` 和 `awesome.bot.agent/1`，目录条目可以进入 Bot Studio 的模板发现流程。 | 已发布公开目录、源码与 GitHub Release。 [目录](https://harzva.github.io/awesome-bot/) · [格式说明](https://github.com/Harzva/awesome-bot/blob/main/docs/agent-integration.md) · [Release](https://github.com/Harzva/awesome-bot/releases/tag/v0.5.0) |
+| **Awesome Bot** | Bot 目录及机器可读发现页和 Bot 卡片。格式标识为 `awesome.bot.agent-discovery/1` 和 `awesome.bot.agent/1`，目录条目可以进入 BotStudio 的模板发现流程。 | 已发布公开目录、源码与 GitHub Release。 [目录](https://harzva.github.io/awesome-bot/) · [格式说明](https://github.com/Harzva/awesome-bot/blob/main/docs/agent-integration.md) · [Release](https://github.com/Harzva/awesome-bot/releases/tag/v0.5.0) |
 | **OpenBot Node 与 BotEngine Runtime** | Node 自建接口文档。BotEngine Runtime 公开描述模型、独立工具、Harness、BotEngine Runtime 四层接口，包含 `published.chat@1` 能力和 `openbot.task-receipt/1` 回执标识。 | 公开技术文档。具体能力以产品版本、授权和实际接口为准。 [Node API](../reference/node-api.md) · [BotEngine Runtime](https://harzva.github.io/bot-studio/bot-engine-runtime/) |
 | **DSH × Magpie OpenBot 适配器** | 桌面宿主通过固定版插件同步 Magpie 模型目录的实现，可供集成者参照和复用。 | 公开适配器源码。 [仓库](https://github.com/Harzva/dsh-magpie-openbot) |
 | **Codex Workbench Market** | DSH 工作台转为 Codex 工作台，提供独立页面、插件目录和离线分发包。目录和插件格式为 `openbot.codex-workbench-market/1` 与 `openbot.codex-workbench-plugin/1`。 | 1.1.0 已生成本地离线包，并集成到桌面安装版。独立仓库及发行包的公开发布尚未验证。 |

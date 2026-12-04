@@ -20,7 +20,7 @@ const produceAvatars = Object.fromEntries(
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'Bot Studio',
+  title: 'BotStudio',
   description: '把事情交给你的 Bot 团队。一个主脑，和一群各有所长的伙伴；模型与运行设备，由你选择。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
   cleanUrls: false,
@@ -29,15 +29,20 @@ export default defineConfig({
   lastUpdated: false,
   // Build-time repository artwork only; no runtime fetch or user-provided HTML.
   vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionMark), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
-  sitemap: { hostname: 'https://harzva.github.io/bot-studio/' },
+  sitemap: { hostname: process.env.OPENBOT_DOCS_HOSTNAME || 'https://harzva.github.io/bot-studio/' },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.OPENBOT_DOCS_BASE || '/'}favicon.svg` }]],
   themeConfig: {
-    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'Bot Studio' },
-    siteTitle: 'Bot Studio',
-    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/bot-studio', ariaLabel: 'Bot Studio GitHub 仓库' }],
-    footer: { message: 'MIT 许可 · 源码预览', copyright: 'Bot Studio / Harzva' },
+    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'BotStudio' },
+    siteTitle: 'BotStudio',
+    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/bot-studio', ariaLabel: 'BotStudio GitHub 仓库' }],
+    footer: { message: 'MIT 许可 · 源码预览', copyright: 'BotStudio / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },
+      { text: 'Agent OS', link: '/agent-os/', activeMatch: '^/agent-os/' },
+      { text: '演进史', link: '/evolution/', activeMatch: '^/evolution/' },
+      { text: '博客', link: '/blog/', activeMatch: '^/blog/' },
+      { text: '更新日志', link: '/changelog/', activeMatch: '^/changelog/' },
+      { text: '下载', link: '/download/', activeMatch: '^/download/' },
       { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
       { text: '文档', link: '/guide/overview', activeMatch: '^/(guide|concepts|reference)/' },
       { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
@@ -45,8 +50,8 @@ export default defineConfig({
     ],
     sidebar: [
       { text: '开始使用', items: [
-        { text: 'Bot Studio 简介', link: '/guide/overview' },
-        { text: 'Bot Studio 使用指南', link: '/guide/using-bot-studio' },
+        { text: 'BotStudio 简介', link: '/guide/overview' },
+        { text: 'BotStudio 使用指南', link: '/guide/using-bot-studio' },
         { text: '平台与下载', link: '/guide/platforms' },
         { text: '支持范围与验证', link: '/guide/status' },
         { text: '运行与数据', link: '/guide/runtime-and-data' },

@@ -12,10 +12,10 @@ export type PlatformCard = {
 // Download availability was checked both with and without repository access.
 export const platformCards: readonly PlatformCard[] = [
   {
-    id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览',
+    id: 'macos', name: 'macOS', status: 'preview', statusLabel: '公开下载',
     description: '在自己的 Mac 上管理 Bot，连接模型与本机智能体。',
-    detail: '1.0.33 · Apple Silicon · DMG 406.1 MB · 需要仓库权限',
-    action: { label: '查看 Mac 安装说明', href: '/guide/platforms.html#macos' },
+    detail: '1.0.36 · Apple Silicon · DMG 400.4 MB',
+    action: { label: '查看 macOS 下载', href: '/guide/platforms.html#macos' },
   },
   {
     id: 'windows', name: 'Windows', status: 'preview', statusLabel: '未签名预览',
@@ -26,7 +26,7 @@ export const platformCards: readonly PlatformCard[] = [
   {
     id: 'android', name: 'Android', status: 'development', statusLabel: '开发中',
     description: '从手机交办任务、查看进度，接收电脑或节点的结果。',
-    detail: 'v1.0.0-dev.8 开发 APK 可下载，暂无稳定发行',
+    detail: 'v1.0.0-dev.24 开发 APK 可下载，暂无稳定发行',
     action: { label: '查看 Android 进展', href: '/guide/platforms.html#android' },
   },
   {
@@ -38,7 +38,7 @@ export const platformCards: readonly PlatformCard[] = [
   {
     id: 'ios', name: 'iOS', status: 'development', statusLabel: '开发中',
     description: '在 iPhone 与 iPad 上连接自己的 Bot，支持独立客户端与内置网页配对。',
-    detail: '已有 v0.3.0 模拟器通用包与内置网页通道，尚无公开安装包',
+    detail: '已有 v0.8.0 模拟器通用包与内置网页通道，尚无公开安装包',
     action: { label: '查看 iOS 进展', href: '/guide/platforms.html#ios' },
   },
 ]

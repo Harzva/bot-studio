@@ -787,7 +787,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1160px) {
   .landing-header-inner {
     grid-template-columns: 1fr auto auto;
     gap: 12px;
@@ -803,7 +803,9 @@
     position: absolute;
     top: calc(100% + 1px);
     right: 0;
-    left: 0;
+    width: min(100%, 26rem);
+    max-height: calc(100dvh - 70px);
+    overflow: auto;
     display: none;
     gap: 0;
     padding: 6px 14px;
@@ -826,6 +828,10 @@
   .landing-navigation a:last-child {
     border-bottom: 0;
   }
+}
+
+@media (max-width: 760px) {
+  .landing-navigation { width: 100%; }
 
   .landing-main,
   .landing-footer-inner {

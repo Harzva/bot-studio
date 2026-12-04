@@ -1,14 +1,24 @@
 {
-  "generatedAt": "2026-11-26T07:32:14Z",
+  "generatedAt": "2026-12-04",
   "platforms": [
     {
       "id": "macos",
       "name": "macOS",
       "status": "preview",
-      "statusLabel": "试点预览",
-      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.33",
-      "requiresRepositoryAccess": true,
+      "statusLabel": "公开下载",
+      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.36",
+      "requiresRepositoryAccess": false,
       "packages": [
+        {
+          "name": "Bot.Studio-1.0.36-arm64.dmg",
+          "version": "1.0.36",
+          "arch": "darwin-arm64",
+          "channel": "github-release",
+          "bytes": 400391575,
+          "sha256": "43385911530e871e1a8873d8e69034fdfac60d830b02297caa90fed394dcc82e",
+          "url": "https://github.com/Harzva/bot-studio/releases/download/v1.0.36/Bot.Studio-1.0.36-arm64.dmg",
+          "releaseDate": "2026-12-01"
+        },
         {
           "name": "Bot.Studio-1.0.33-arm64.dmg",
           "version": "1.0.33",
@@ -76,6 +86,16 @@
       "statusLabel": "开发中",
       "packages": [
         {
+          "name": "openbot-preview-1.0.0-dev.24.apk",
+          "version": "1.0.0-dev.24",
+          "arch": "android-universal",
+          "minimumOsVersion": "8.0",
+          "channel": "web-download",
+          "bytes": 1426496,
+          "sha256": "26cbf0c48488bbed4733b210c7b1ed5bc796bfe5881411e2aef81b8138327b60",
+          "url": "https://wave.sh.cn/openbot/downloads/openbot-preview-1.0.0-dev.24.apk"
+        },
+        {
           "name": "openbot-preview-1.0.0-dev.8.apk",
           "version": "1.0.0-dev.8",
           "arch": "android-universal",
@@ -128,6 +148,18 @@
       "status": "development",
       "statusLabel": "开发中",
       "packages": [
+        {
+          "name": "bot-studio-ios-simulator-0.8.0-universal.zip",
+          "version": "0.8.0",
+          "build": 8,
+          "arch": "ios-simulator-universal",
+          "target": "ios-simulator",
+          "minimumOsVersion": "16.0",
+          "channel": "web-download",
+          "bytes": 955142,
+          "sha256": "91c4f0101fe929f68e0898eb1169c4ac25e67a66574722fca47f09dd4e55119c",
+          "url": "https://wave.sh.cn/openbot/downloads/bot-studio-ios-simulator-0.8.0-universal.zip"
+        },
         {
           "name": "openbot-ios-simulator-0.3.0-universal.zip",
           "version": "0.3.0",

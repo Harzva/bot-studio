@@ -40,7 +40,7 @@ try {
   })
   const shot = async name => { await page.screenshot({ path: join(evidence, name + '.png'), fullPage: false, animations: 'disabled' }); report.screenshots.push(name + '.png') }
   const experience = page.locator('.product-experience')
-  const frame = () => page.frameLocator('iframe[title="Bot Studio 可交互界面演示"]')
+  const frame = () => page.frameLocator('iframe[title="BotStudio 可交互界面演示"]')
   const ready = async () => {
     await experience.locator('.experience-iframe').waitFor()
     await page.waitForFunction(version => document.querySelector('.product-experience')?.getAttribute('data-app-version') === version, manifest.appVersion)

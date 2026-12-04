@@ -1,9 +1,9 @@
 ---
 title: 开发者工具
-description: Bot Studio 的开放协议、连接器和开发工具，包括多市场接入、跨 Bot 互通与 Bot 模板。
+description: BotStudio 的开放协议、连接器和开发工具，包括多市场接入、跨 Bot 互通与 Bot 模板。
 ---
 
-# Bot Studio 开放协议与开发者工具
+# BotStudio 开放协议与开发者工具
 
 从你的接入目标出发。各工具独立维护，在对应仓库查阅适配范围与发行状态。 [技术架构报告](/development/architecture-report)
 
@@ -43,8 +43,8 @@ description: Bot Studio 的开放协议、连接器和开发工具，包括多�
 
 [访问产品官网](https://harzva.github.io/dsh-superterminal/) · [访问公开仓库](https://github.com/Harzva/dsh-superterminal)
 
-## 回到 Bot Studio
+## 回到 BotStudio
 
 使用前先确认所选工具的安装与配置要求。
 
-[Bot Studio 官网](/) · [参与贡献](/development/contributing) · [更多公开项目](https://github.com/Harzva)
+[BotStudio 官网](/) · [参与贡献](/development/contributing) · [更多公开项目](https://github.com/Harzva)

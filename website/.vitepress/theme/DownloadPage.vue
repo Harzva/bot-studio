@@ -27,7 +27,7 @@ function packageHref(asset) {
   <main class="download-page" aria-labelledby="downloads-title">
     <div class="download-container">
       <header class="download-intro">
-        <h1 id="downloads-title">下载 Bot Studio</h1>
+        <h1 id="downloads-title">下载 BotStudio</h1>
         <p>选择你的设备，查看可用的安装包与系统要求。</p>
       </header>
 
@@ -39,7 +39,7 @@ function packageHref(asset) {
             <li>{{ windows.testedOn }}</li>
             <li>EXE · {{ size(windows) }}</li>
           </ul>
-          <p id="windows-note" class="download-note"><strong>未签名预览</strong>。Windows 或浏览器可能显示安全提示。</p>
+          <p id="windows-note" class="download-note"><strong>Workflow 未签名预览</strong>。Windows 或浏览器可能显示安全提示。</p>
           <a class="download-button primary-download" :href="packageHref(windows)" :download="isExternal(windows) ? undefined : ''" aria-describedby="windows-note">下载 Windows 安装包</a>
 
           <details class="download-details">
@@ -59,8 +59,8 @@ function packageHref(asset) {
             <li>Apple Silicon (arm64)</li>
             <li>DMG · {{ size(mac) }}</li>
           </ul>
-          <p id="macos-note" class="download-note"><strong>试点版</strong>。下载需要 GitHub 仓库权限。</p>
-          <a class="download-button pilot-download" :href="platforms.macos.releaseUrl" aria-describedby="macos-note">查看 macOS 试点发布</a>
+          <p id="macos-note" class="download-note"><strong>公开发行</strong>。适用于搭载 Apple 芯片的 Mac。</p>
+          <a class="download-button pilot-download" :href="packageHref(mac)" aria-describedby="macos-note">下载 macOS 安装包</a>
 
           <details class="download-details">
             <summary>安装说明与校验值</summary>
@@ -68,6 +68,7 @@ function packageHref(asset) {
               <p v-if="mac.releaseDate">发布于 <time :datetime="mac.releaseDate">{{ mac.releaseDate }}</time>。</p>
               <p>安装包 <code>{{ mac.name }}</code>。Intel 芯片 Mac 暂无安装包。</p>
               <p>SHA-256 <code>{{ mac.sha256 }}</code></p>
+              <p><a :href="platforms.macos.releaseUrl">查看 GitHub 发布与校验清单</a></p>
               <p><a :href="withBase('/guide/quickstart.html')">查看本机快速开始</a></p>
             </div>
           </details>
@@ -108,7 +109,7 @@ function packageHref(asset) {
           <details class="download-details">
             <summary>Safari 连接、模拟器要求与校验值</summary>
             <div class="detail-body">
-              <p>让手机与 Mac 连到同一局域网，在 Mac 的 Bot Studio 中生成「手机网页」配对二维码，再用 Safari 打开。</p>
+              <p>让手机与 Mac 连到同一局域网，在 Mac 的 BotStudio 中生成「手机网页」配对二维码，再用 Safari 打开。</p>
               <p>原生预览 {{ ios.version }}<template v-if="ios.build">（构建 {{ ios.build }}）</template>需 Mac、Xcode 和 iOS 模拟器<template v-if="ios.minimumOsVersion">（iOS {{ ios.minimumOsVersion }} 或更新版本）</template>。iPhone 与 iPad 原生版待开放。</p>
               <p>SHA-256 <code>{{ ios.sha256 }}</code></p>
             </div>

@@ -441,7 +441,7 @@ onBeforeUnmount(() => {
       <div class="poster-media">
         <img
           :src="withBase('/screens/chat.png')"
-          alt="Bot Studio 应用界面预览"
+          alt="BotStudio 应用界面预览"
           width="1440"
           height="940"
           fetchpriority="high"
@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
       <div class="experience-toolbar">
         <div class="toolbar-title">
           <span class="status-dot" :class="{ ready }" aria-hidden="true"></span>
-          <strong>Bot Studio 界面演示</strong>
+          <strong>BotStudio 界面演示</strong>
           <span class="toolbar-meta">
             {{ failed ? '演示暂时不可用' : ready ? '交互预览 · 示例资料' : frameLoaded ? '正在准备界面' : '正在加载' }}
           </span>
@@ -479,7 +479,7 @@ onBeforeUnmount(() => {
           ref="iframeRef"
           class="experience-iframe"
           :src="demoSrc"
-          title="Bot Studio 可交互界面演示"
+          title="BotStudio 可交互界面演示"
           sandbox="allow-scripts"
           :style="{ colorScheme: theme }"
           @load="onFrameLoad"
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
 
         <div v-if="loading" class="frame-state frame-loading" role="status" aria-live="polite">
           <span class="state-spinner" aria-hidden="true"></span>
-          <span>{{ frameLoaded ? '正在准备示例界面…' : '正在加载 Bot Studio…' }}</span>
+          <span>{{ frameLoaded ? '正在准备示例界面…' : '正在加载 BotStudio…' }}</span>
         </div>
 
         <div v-if="failed" class="frame-state frame-error" role="alert">
