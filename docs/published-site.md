@@ -6,17 +6,26 @@ GitHub Pages publishes the frozen static files in `site-published/` at
 allowing for the Pages base, repository links, and the documentation describing
 those paths.
 
-## Current release · 0.1.23
+## Current release · 0.1.24
 
 The usage guide, runtime and data guide, product status, architecture report
-and changelog describe task reflection and on-demand RsiBot advice in the
-desktop 1.0.37 release. The public Apple Silicon download remains v1.0.36.
-The existing 495-file synthetic demo is carried forward byte for byte.
+and changelog describe desktop 1.0.37 task reflection and RsiBot consultation.
+The changelog introduction covers the complete timeline. Browser checks verify
+the latest date, the published entry list, all version filters and Markdown copy.
+The public Apple Silicon download is v1.0.36.
 
-- Website source: `9bce912a86041173c61412030494223d7cc38227`.
-- Pages snapshot: 679 files, 54,136,610 bytes.
-- Artifact map SHA-256: `f8d400ccb8b8254fd16e9cfd4406ec18d59bac4c998f2a89b5718b9c416247ff`.
-- Manifest SHA-256: `0ef7107e83fcbb643913a254b6cabd24952d4f39d2ce0f1f519b6c152fb297e3`.
+- Website source: `d3eb0e6ec2e9966b5cb04dc1b09fd9800d405b51`.
+- Pages snapshot: 679 files, 54,136,417 bytes.
+- Artifact map SHA-256: `e1a734b2dba682ed4941f64a54cadcdefee194307bc4b47a5ecb36e0dadf6715`.
+- Manifest SHA-256: `c40cbf2d634a109bcc6668be869905053c3b9a7adcae79464d46a31609c4adef`.
+
+The existing 495-file synthetic demo remains byte-identical.
+
+## Previous Wave release · 0.1.23
+
+Wave first published the desktop 1.0.37 task reflection and RsiBot docs as
+`docs-0.1.23-20261205-rsibot-3ae2cccd`. Its Pages attempt reached the
+browser checks and stopped on the previous newest-date expectation.
 
 ## Previous release · 0.1.22
 
