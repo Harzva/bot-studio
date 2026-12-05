@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
@@ -399,26 +399,32 @@ async function checkBlog(page, result, context) {
 async function checkChangelog(page, result, context) {
   const main = page.locator('main')
   await checkImage(assetImage(main, 'real-subagent-focus'), 'real-subagent-focus', result)
+  const entries = JSON.parse(readFileSync(new URL('../.vitepress/theme/editorial/changelog-data.json', import.meta.url), 'utf8'))
+  const endDate = date => date.match(/\d{4}-\d\d-\d\d/g)?.at(-1)
+  const newestDate = entries.map(entry => endDate(entry.date)).sort().at(-1)
+  const newestEntry = entries.find(entry => endDate(entry.date) === newestDate)
   const cards = main.locator('article[data-version]:visible')
   const allCount = await cards.count()
   assert(allCount >= 11, 'The complete baseline changelog must contain at least 11 dated entries')
+  assert.deepEqual(await cards.evaluateAll(elements => elements.map(element => element.id)),
+    entries.map(entry => entry.id), 'The changelog must show all published entries in order')
   const allText = (await cards.allInnerTexts()).join('\n')
   for (const milestone of [/0\.0\.2/, /0\.14\.0/, /1\.0\.25/, /1\.0\.28/, /1\.0\.29/, /1\.0\.32/, /1\.0\.33/, /1\.0\.34/, /1\.0\.35/, /1\.0\.36/, /Magpie/, /botd/, /Mika/, /MCP/]) {
     assert.match(allText, milestone)
   }
-  const dates = (await cards.locator('.changelog-date').allTextContents()).map(date => date.match(/\d{4}-\d\d-\d\d/g)?.at(-1))
+  const dates = (await cards.locator('.changelog-date').allTextContents()).map(endDate)
   assert(dates.length === allCount && dates.every(Boolean), 'Each changelog entry must display an update date')
-  assert.equal(dates[0], '2026-12-03', 'The changelog starts with the latest milestone')
+  assert.equal(dates[0], newestDate, 'The changelog starts with the latest milestone')
   assert(dates.every((date, index) => index === 0 || date <= dates[index - 1]), 'The release timeline must be in reverse chronological order')
-  const releaseGroups = [/1\.0\.36/, /1\.0\.35/, /1\.0\.34/, /1\.0\.33/, /1\.0\.29.*1\.0\.32/, /1\.0\.25.*1\.0\.28/, /OpenBot|早期原型|0\.x/]
+  const releaseGroups = new Set(entries.map(entry => entry.group))
   const all = main.getByRole('button', { name: /^全部(?:\s|\(|（|$)/ })
   for (const group of releaseGroups) {
-    const filter = main.getByRole('button', { name: group }).first()
+    const filter = main.getByRole('button', { name: group, exact: true })
     await filter.click()
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
-    const visible = await cards.count()
-    assert(visible > 0 && visible < allCount, String(group) + ' does not filter the visible entries')
-    await checkText(cards.first(), group)
+    const expectedIds = entries.filter(entry => entry.group === group).map(entry => entry.id)
+    assert.deepEqual(await cards.evaluateAll(elements => elements.map(element => element.id)), expectedIds,
+      group + ' must show the matching versions')
     await assertNoOverflow(page, result, 'Version filter ' + (await filter.innerText()))
   }
   await all.click()
@@ -432,7 +438,9 @@ async function checkChangelog(page, result, context) {
   await requireVisible(main.getByText(/没有|找不到|未找到|无匹配/).first(), 'Empty search must have feedback')
   await readClipboard(page, context, main.getByRole('button', { name: /复制.*CHANGELOG/i }), text => {
     assert.match(text, /^#\s.+/)
-    for (const term of ['1.0.36', '1.0.35', '1.0.33', '1.0.32', '0.14.0', 'Magpie', 'Mika', '2026-12-03']) assert(text.includes(term), 'Full copy is missing ' + term)
+    for (const term of [newestEntry.version, newestDate, '1.0.36', '1.0.35', '1.0.33', '1.0.32', '0.14.0', 'Magpie', 'Mika', '2026-12-03']) {
+      assert(text.includes(term), 'Full copy is missing ' + term)
+    }
     assert(text.trim().length > 1500, 'Clipboard must contain the full changelog while filtered')
   })
   await search.fill('')

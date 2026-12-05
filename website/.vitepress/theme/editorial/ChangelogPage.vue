@@ -69,7 +69,7 @@ async function copyChangelog() {
     <div class="editorial-wrap">
       <header class="editorial-heading">
         <h1>版本更新日志</h1>
-        <p>从 OpenBot 0.0.2 到 BotStudio 1.0.36，查找各个阶段的推出时间和改动。</p>
+        <p>查看各个版本的推出时间和主要改动。</p>
       </header>
 
       <figure class="editorial-print changelog-cover">
