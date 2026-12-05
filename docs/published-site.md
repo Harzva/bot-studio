@@ -6,7 +6,27 @@ GitHub Pages publishes the frozen static files in `site-published/` at
 allowing for the Pages base, repository links, and the documentation describing
 those paths.
 
-## Current release · 0.1.21
+## Current release · 0.1.23
+
+The usage guide, runtime and data guide, product status, architecture report
+and changelog describe task reflection and on-demand RsiBot advice in the
+desktop 1.0.37 release. The public Apple Silicon download remains v1.0.36.
+The existing 495-file synthetic demo is carried forward byte for byte.
+
+- Website source: `9bce912a86041173c61412030494223d7cc38227`.
+- Pages snapshot: 679 files, 54,136,610 bytes.
+- Artifact map SHA-256: `f8d400ccb8b8254fd16e9cfd4406ec18d59bac4c998f2a89b5718b9c416247ff`.
+- Manifest SHA-256: `0ef7107e83fcbb643913a254b6cabd24952d4f39d2ce0f1f519b6c152fb297e3`.
+
+## Previous release · 0.1.22
+
+The prior release documented the Agent network. Pages deployed
+`50c93b55ecb7e55be5d158e5a16bc6a1de6c999f` from website source
+`5d2a212fb8332250406421ef9daefddef8db5b6c` with 679 files and
+54,120,805 bytes. The Wave release was
+`docs-0.1.22-20261204-agent-network-5d2a212f`.
+
+## Previous release · 0.1.21
 
 The release adds the evolution timeline, the Agent OS labs, seven illustrated
 articles, the searchable changelog and a dedicated download URL. The Apple
