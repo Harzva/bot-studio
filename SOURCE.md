@@ -1,18 +1,16 @@
 # Source provenance
 
-This snapshot carries the OpenBot **0.12.3 desktop UI patch** on the merged 0.12.0 consolidation. Product commit: `47c39b2700c801e70c7fbf4705c20395f5b5e9eb`; reviewed UI freeze: `d1ae653`.
+This snapshot carries **BotStudio 1.0.39** (`package.json` `1.0.39`, build `build.l6cldc2p`). Internal release commit: `ff38b0d05976673704c9bc9ed3f7d4efcf4106e7`; reviewed UI baseline: `bot-studio-1.0.39-20261213` (608 protected files, protected SHA-256 `f52384f0563363fda75045d53d5f7a391a6a2c5ad827feb6503d061ef4203ad7`).
 
 | Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| Desktop, including Feishu transport | 418 | `ac326f3788b749774d290f6fce274881a7a3b3d986c5bfde3973498f56f77604` |
-| Node inputs in this source snapshot | 214 | `96023b893fe7943149b513476c41622409071672fcf19d7299547757c360e3f9` |
+| Desktop (`desktop-source-v1`) | 1718 | `f8be93cfc5bc3038b7c1063654c567832e5cfc432a1191c10415f4bbdeb2cdf4` |
+| Node (`node-source-v1`) | 1129 | `628a9573586ae8b820b4cbd230290749c743bf3bca52e30c6480f3f16a7a3722` |
 
-Runtime inputs match the reviewed local source byte for byte. Acceptance-only portability changes do not change runtime behavior. The patch adds persisted request-ID copy, a resizable avatar sidebar, and settings back navigation. It excludes independent JEV and classifier candidates.
+Runtime inputs match the reviewed local source byte for byte (`4,028` exported files, `0` secret pattern findings, `0` broken local links). Acceptance-only portability changes in `test/` and internal receipt link cleanup in root guides do not change runtime behavior.
 
-The cloud Node deployment remains **0.12.0**, source `285c4218b46a3512161448f94c6a19bb6a2654e2d373167ba24a6c5bee4045de`. The new Node input digest above reflects package metadata changes; this desktop patch does not claim a new cloud deployment.
+The signed Apple Silicon macOS release artifact `Bot.Studio-1.0.39-arm64.dmg` (`414,600,416` bytes, SHA-256 `e53c6641fcd24373e73013b0445834bb7755941246ced6fe201c02a3552f2de7`, `app.asar` SHA-256 `88343859cdcaad370ed51b6b7bd3c929e91b16a30d0d0dd7784a3ceb16af2d43`) is built from these exact source digests and signed with the pinned local leaf certificate (`Bot Studio Leaf Code Signing 20261114`; not notarized).
 
-Website **0.1.16** uses the reviewed immutable artifact, source commit `3d8877b64f25caffc24a4004876be06667708970`, artifact SHA-256 `ec4139c78ec928afa52e2544db567cf5c53db89d747b80804715c34999fc8008`, publication manifest SHA-256 `052d6bf702cc20b3c84d140e6924ae9c1761165c845f56c93b8f3141c667d204`. GitHub Pages and the self-hosted website use these same static files.
-
-Mac arm64 is a release candidate with ad-hoc signing and no notarization. There is no verified Windows EXE, Android Kotlin APK, or iOS IPA for this release. Human email registration, cross-device login and authenticated takeover are deferred. Local browser, model and channel fixtures do not certify real provider accounts. Website previews do not establish native mobile device acceptance.
+Website **0.1.25** uses the reviewed immutable artifact, source commit `103fc050f9074b1b19a442fa1381a2421c43648c`, `780` files (`61,485,710` bytes), artifact map SHA-256 `3f387db10b72f4568fc98687776308e161fe1f53d8a80f6e554ece7bba4c71a3`, publication manifest SHA-256 `00a990eed8668449087c968c3f92c0d5508c6dfe2f0147723d750b015f4f6b3e`. GitHub Pages (`/bot-studio/`) and the Wave mirror (`/openbot/`) publish from this same source commit.
 
 Private Git history, credentials, personal data, local execution service controls, backups, and internal audit/conversation records are excluded. Existing public agent instructions, runtime CI, publication workflow, history, tags and unrelated public-only files are preserved.

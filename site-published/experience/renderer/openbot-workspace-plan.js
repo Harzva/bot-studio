@@ -494,13 +494,30 @@
     session.actions.replaceChildren();
     buttons.forEach(function(button){session.actions.appendChild(button);});
   }
+  function startMutation(session){
+    if(session.pending)return false;
+    session.pending=Array.from(session.dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'));
+    session.pending.forEach(function(control){control.disabled=true;});
+    return true;
+  }
+  function finishMutation(session){
+    session.pending.forEach(function(control){control.disabled=false;});
+    session.pending=null;
+  }
+  function showView(session,title){
+    session.title.textContent=title;
+    session.body.scrollTop=0;
+    session.title.focus({preventScroll:true});
+  }
   function makeSession(titleText,descriptionText){
+    if(current&&current.pending)return null;
+    var doc=root.document,opener=current&&current.dialog.open?current.opener:doc.activeElement;
     if(current&&current.dialog.open)current.close(false);
-    var doc=root.document,opener=doc.activeElement,dialog=node('dialog','ob-wp-dialog');
+    var dialog=node('dialog','ob-wp-dialog');
     var id='ob-wp-'+(++sequence),titleId=id+'-title',descriptionId=id+'-description';
     var header=node('header','ob-wp-header');
-    var title=node('h2','',titleText);title.id=titleId;
-    var closeButton=makeButton(tr('关闭','Close'),'ob-wp-close',function(){dialog.close();});
+    var title=node('h2','',titleText);title.id=titleId;title.tabIndex=-1;
+    var closeButton=makeButton(tr('关闭','Close'),'ob-wp-close',function(){session.close();});
     closeButton.setAttribute('aria-label',tr('关闭','Close'));
     header.append(title,closeButton);
     var description=node('p','ob-wp-dialog-description',descriptionText);description.id=descriptionId;
@@ -510,7 +527,8 @@
     var actions=node('div','ob-wp-actions');footer.append(status,actions);
     dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby',titleId);dialog.setAttribute('aria-describedby',descriptionId);
     dialog.append(header,description,body,footer);doc.body.appendChild(dialog);
-    var session={dialog:dialog,title:title,description:description,body:body,footer:footer,status:status,actions:actions,opener:opener,restoreFocus:true,close:function(restore){
+    var session={dialog:dialog,title:title,description:description,body:body,footer:footer,status:status,actions:actions,opener:opener,restoreFocus:true,pending:null,close:function(restore){
+      if(session.pending)return;
       session.restoreFocus=restore!==false;
       if(dialog.open)dialog.close();else finish();
     }};
@@ -520,7 +538,7 @@
       if(session.restoreFocus&&opener&&opener.isConnected&&typeof opener.focus==='function')opener.focus();
     }
     dialog.addEventListener('close',finish,{once:true});
-    dialog.addEventListener('cancel',function(){session.restoreFocus=true;});
+    dialog.addEventListener('cancel',function(event){if(session.pending)event.preventDefault();else session.restoreFocus=true;});
     current=session;
     if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
     closeButton.focus();
@@ -642,39 +660,53 @@
     }
     parent.appendChild(section);
   }
-  function appendBotInstanceDetails(parent,botId,bot,batch,session,invoke,detailsByBot,benchmarkOverride){
+  function appendBotInstanceDetails(parent,botId,bot,batch,session,invoke,inspection,benchmarkOverride){
     var disclosure=node('details','ob-wp-instance-details');
     disclosure.appendChild(node('summary','',tr('BOT详情','BOT details')));
     var body=node('div','ob-wp-instance-details-body'),status=node('p','ob-wp-instance-status'),refresh=makeButton(tr('刷新 BOT 详情','Refresh BOT details'),'ob-wp-secondary'),content=node('div','ob-wp-instance-content');
     body.append(status,refresh,content);disclosure.appendChild(body);
+    status.setAttribute('role','status');
     var busy=false;
-    function render(snapshot){
+    function render(snapshot,inspected){
       content.replaceChildren();
       appendBotBrief(content,bot.brief);
       appendRoleBenchmark(content,benchmarkOverride||benchmarkPlanFrom(batch),bot.roleId,true);
-      appendBotSnapshot(content,snapshot);
+      if(snapshot||inspected)appendBotSnapshot(content,snapshot);
     }
-    function currentSnapshot(){return detailsByBot&&detailsByBot[botId]||null;}
+    function currentSnapshot(){return inspection.byBot[botId]||null;}
     async function inspect(force){
-      if(busy)return;
+      if(busy||session.pending)return;
       var cached=currentSnapshot();
       if(cached&&!force){render(cached);status.textContent=tr('显示当前批次返回的空间实例快照。','Showing the space instance snapshot returned with this batch.');return;}
       if(typeof invoke!=='function'){
         render(null);status.textContent=tr('实际空间实例未读取：宿主检查接口不可用。','Live instance not inspected: the host inspection API is unavailable.');return;
       }
+      var request=++inspection.request;
       busy=true;refresh.disabled=true;status.textContent=tr('正在读取此空间实例详情…','Reading this space instance…');
       try{
         var result=await invoke('inspect',{batchId:batch.batchId});
+        if(!disclosure.isConnected||!session.dialog.open)return;
         if(!result||result.ok!==true)throw new Error(valueText(result&&result.message,tr('宿主未返回实例快照。','The host did not return an instance snapshot.')));
         if(result.batchId&&batch.batchId&&result.batchId!==batch.batchId)throw new Error(tr('检查结果批次不匹配，未显示。','Inspection batch did not match; result not shown.'));
-        Object.keys(detailsByBot).forEach(function(key){delete detailsByBot[key];});
-        Object.assign(detailsByBot,result.botDetails&&typeof result.botDetails==='object'?result.botDetails:{});
+        if(request>inspection.accepted){
+          inspection.accepted=request;
+          inspection.byBot=result.botDetails&&typeof result.botDetails==='object'?result.botDetails:{};
+        }
         var snapshot=currentSnapshot();
-        render(snapshot);
+        render(snapshot,true);
         status.textContent=snapshot?tr('已读取空间实例快照。','Space instance snapshot read.'):tr('未返回此 BOT 的空间实例；原 BOT 设置不会代替该实例。','No space instance was returned for this BOT; original BOT settings are not a substitute.');
       }catch(error){
-        render(null);status.textContent=(error&&error.message?error.message+' · ':'')+tr('空间实例检查失败；可刷新重试。','Could not inspect the space instance. Refresh to retry.');
-      }finally{busy=false;refresh.disabled=false;}
+        if(!disclosure.isConnected||!session.dialog.open)return;
+        var cachedSnapshot=currentSnapshot();
+        render(cachedSnapshot);
+        status.textContent=(error&&error.message?error.message+' · ':'')+(cachedSnapshot
+          ?tr('已保留上次快照，可刷新重试。','Showing the last snapshot. Refresh to retry.')
+          :tr('空间实例检查失败；可刷新重试。','Could not inspect the space instance. Refresh to retry.'));
+      }finally{
+        busy=false;
+        if(session.pending)session.pending.push(refresh);
+        else refresh.disabled=false;
+      }
     }
     disclosure.addEventListener('toggle',function(){
       if(parent.classList&&parent.classList.contains('ob-wp-bot-card'))parent.classList.toggle('has-expanded-details',disclosure.open);
@@ -682,8 +714,7 @@
     });
     refresh.addEventListener('click',function(){inspect(true);});
     parent.appendChild(disclosure);
-    if(batch&&batch.botDetails&&batch.botDetails[botId])render(batch.botDetails[botId]);
-    else render(null);
+    render(currentSnapshot());
     return disclosure;
   }
   function appendBotSettings(parent,batch,session,onOpenSettings,onOpenResources,invoke,expanded,benchmarkOverride){
@@ -694,14 +725,14 @@
     var details=node('details','ob-wp-bot-settings');details.open=!!expanded;
     details.appendChild(node('summary','',tr('BOT 详情与设置','BOT details and settings')+' · '+bots.length));
     appendBenchmarkPlan(details,benchmarkOverride||benchmarkPlanFrom(batch));
-    var detailsByBot=Object.assign({},batch&&batch.botDetails||{});
+    var inspection={byBot:Object.assign({},batch&&batch.botDetails||{}),request:0,accepted:0};
     var list=node('div','ob-wp-bot-cards');
     bots.forEach(function(bot,index){
       var botId=botIds[index]||bot.roleId||bot.id;
       var card=node('article','ob-wp-bot-card'),head=node('div','ob-wp-bot-card-head');
       if(bot.avatar){var avatar=node('span','ob-wp-bot-link-avatar');setAvatarPreview(avatar,bot.avatar,bot.color);head.appendChild(avatar);}
       head.appendChild(node('strong','',bot.name||bot.roleId||botId||tr('未命名 BOT','Unnamed BOT')));card.appendChild(head);
-      appendBotInstanceDetails(card,botId,bot,batch,session,invoke,detailsByBot,benchmarkOverride);
+      appendBotInstanceDetails(card,botId,bot,batch,session,invoke,inspection,benchmarkOverride);
       var actions=node('div','ob-wp-bot-card-actions');
       if(typeof onOpenSettings==='function')actions.appendChild(makeButton(tr('原 BOT 模型设置','Original BOT model settings'),'ob-wp-secondary',function(){
         openSettings(session,onOpenSettings,{botId:botId,batch:batch,roleId:bot.roleId,bot:bot});
@@ -771,7 +802,11 @@
     var fieldset=node('fieldset','ob-wp-fields');fieldset.disabled=!bot.selected;
     fieldset.appendChild(roleId);
     var nameInput=node('input','ob-wp-control');nameInput.type='text';nameInput.maxLength=40;nameInput.value=bot.name;nameInput.required=true;nameInput.dataset.botField='name';nameInput.dataset.roleId=bot.roleId;
-    fieldset.appendChild(addField(tr('名称','Name'),nameInput));
+    var nameError=node('span','ob-wp-field-error');nameError.id=editor.id+'-name-error';nameError.hidden=true;
+    var nameField=addField(tr('名称','Name'),nameInput);
+    nameField.firstChild.id=editor.id+'-name-label';
+    nameInput.setAttribute('aria-labelledby',nameField.firstChild.id);
+    nameField.appendChild(nameError);fieldset.appendChild(nameField);
     var personaInput=node('textarea','ob-wp-control');personaInput.rows=4;personaInput.maxLength=8000;personaInput.value=bot.persona;personaInput.dataset.botField='persona';personaInput.dataset.roleId=bot.roleId;
     fieldset.appendChild(addField(tr('人设与职责','Persona and responsibility'),personaInput,'ob-wp-field-wide'));
     var avatarSelect=node('select','ob-wp-control');avatarSelect.dataset.botField='avatar';avatarSelect.dataset.roleId=bot.roleId;
@@ -831,6 +866,17 @@
       });
     });
     card._sync=sync;
+    card._setNameError=function(message){
+      nameError.textContent=message;
+      nameError.hidden=!message;
+      if(message){
+        nameInput.setAttribute('aria-invalid','true');
+        nameInput.setAttribute('aria-describedby',nameError.id);
+      }else{
+        nameInput.removeAttribute('aria-invalid');
+        nameInput.removeAttribute('aria-describedby');
+      }
+    };
     return card;
   }
   function renderExistingPreview(session,existing,onOpenSettings,onOpenResources,invoke,preview,onApplied){
@@ -855,49 +901,91 @@
       return null;
     }
     var updateButton=makeButton(benchmarkPlanFrom(existing)?tr('更新个人 Benchmark','Update personal Benchmark'):tr('补充个人 Benchmark','Add personal Benchmark'),'ob-wp-primary');
-    var busy=false;
     updateButton.addEventListener('click',async function(){
-      if(busy||updateButton.disabled)return;
-      busy=true;updateButton.disabled=true;setStatus(session,tr('正在保存个人 Benchmark…','Saving personal Benchmark…'),'info');
+      if(updateButton.disabled||!startMutation(session))return;
+      setStatus(session,tr('正在保存个人 Benchmark…','Saving personal Benchmark…'),'info');
+      var result;
       try{
         if(typeof invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
-        var result=await invoke('update-benchmark',{previewToken:preview.previewToken});
-        var confirmed=!!(result&&result.ok===true&&(result.benchmarkUpdated===true||result.duplicate===true));
-        var resultBatch=result&&result.batch,storedPlan=benchmarkPlanFrom(resultBatch);
-        var validBatch=!!(resultBatch&&resultBatch.batchId===existing.batchId&&resultBatch.status==='applied'&&storedPlan);
-        if(!confirmed||!validBatch){
-          busy=false;updateButton.disabled=false;
-          var fallback=!confirmed?tr('宿主尚未确认 Benchmark 更新。可用同一预览重试，或取消后重新导入。','The host has not confirmed the Benchmark update. Retry with this preview or cancel and reimport.'):tr('更新回执缺少此已应用批次的已保存目录，结果未确认。请刷新批次状态或重新导入。','The receipt did not include the stored catalog for this applied batch. The result is unconfirmed; refresh batch status or reimport.');
-          setStatus(session,valueText(result&&result.message,fallback),'error');return;
-        }
-        if(benchmarkUpdateNotice)benchmarkUpdateNotice.remove();
-        if(settings)settings.remove();
-        settings=appendBotSettings(body,resultBatch,session,onOpenSettings,onOpenResources,invoke,true,storedPlan);
-        callCallback(onApplied,result);
-        updateButton.textContent=result.duplicate?tr('个人 Benchmark 已保存','Personal Benchmark saved'):tr('个人 Benchmark 已更新','Personal Benchmark updated');
-        setStatus(session,result.duplicate?tr('这是同一更新的幂等回执；宿主返回已保存目录。','This is an idempotent receipt for the same update; the host returned the stored catalog.'):tr('宿主已确认个人 Benchmark 更新。BOT 与账户配置未重建或更改。','The host confirmed the personal Benchmark update. BOTs and account settings were not recreated or changed.'),'success');
+        result=await invoke('update-benchmark',{previewToken:preview.previewToken});
       }catch(error){
-        busy=false;updateButton.disabled=false;
         setStatus(session,(error&&error.message?error.message+' · ':'')+tr('更新结果未确认。保留此预览，可重试或取消后重新导入。','The update result is unconfirmed. This preview is preserved; retry or cancel and reimport.'),'error');
+        return;
+      }finally{
+        finishMutation(session);
+        updateButton.focus({preventScroll:true});
       }
+      var confirmed=!!(result&&result.ok===true&&(result.benchmarkUpdated===true||result.duplicate===true));
+      var resultBatch=result&&result.batch,storedPlan=benchmarkPlanFrom(resultBatch);
+      var validBatch=!!(resultBatch&&resultBatch.batchId===existing.batchId&&resultBatch.status==='applied'&&storedPlan);
+      if(!confirmed||!validBatch){
+        var fallback=!confirmed?tr('宿主尚未确认 Benchmark 更新。可用同一预览重试，或取消后重新导入。','The host has not confirmed the Benchmark update. Retry with this preview or cancel and reimport.'):tr('更新回执缺少此已应用批次的已保存目录，结果未确认。请刷新批次状态或重新导入。','The receipt did not include the stored catalog for this applied batch. The result is unconfirmed; refresh batch status or reimport.');
+        setStatus(session,valueText(result&&result.message,fallback),'error');return;
+      }
+      if(benchmarkUpdateNotice)benchmarkUpdateNotice.remove();
+      if(settings)settings.remove();
+      settings=appendBotSettings(body,resultBatch,session,onOpenSettings,onOpenResources,invoke,true,storedPlan);
+      callCallback(onApplied,result);
+      updateButton.textContent=result.duplicate?tr('个人 Benchmark 已保存','Personal Benchmark saved'):tr('个人 Benchmark 已更新','Personal Benchmark updated');
+      updateButton.disabled=true;
+      setStatus(session,result.duplicate?tr('这是同一更新的幂等回执；宿主返回已保存目录。','This is an idempotent receipt for the same update; the host returned the stored catalog.'):tr('宿主已确认个人 Benchmark 更新。BOT 与账户配置未重建或更改。','The host confirmed the personal Benchmark update. BOTs and account settings were not recreated or changed.'),'success');
+      session.title.focus({preventScroll:true});
     });
     return updateButton;
   }
   function openPreview(options){
     options=options||{};
     var preview=options.preview||{},draft=cloneDraft(preview.draft),existing=preview.existing||null;
+    var originalBots=cloneDraft(preview.draft).bots;
     if(!draft.bots.some(function(bot){return bot.roleId===draft.leaderRoleId&&bot.selected;})){
       var firstSelected=draft.bots.find(function(bot){return bot.selected;});draft.leaderRoleId=firstSelected?firstSelected.roleId:'';
     }
     var session=makeSession(tr('审阅 BOT 方案','Review BOT plan'),tr('调整名称、职责和 Harness 后再写入本地工作区。','Review names, responsibilities and harnesses before writing to the local workspace.'));
+    if(!session)return null;
     var footerCancel=makeButton(tr('取消','Cancel'),'ob-wp-secondary',function(){session.close();});
     var applyButton=makeButton(tr('初始化空间','Initialize workspace'),'ob-wp-primary');
-    var busy=false;
+    var expired=false,roleCards=[];
     var resuming=!!(existing&&existing.status==='initializing');
-    function valid(){
-      return preview.ok===true&&(!existing||resuming)&&(resuming||array(preview.conflicts).length===0)&&String(preview.previewToken||'').length>0&&draft.name.trim().length>0&&draft.bots.some(function(bot){return bot.selected;})&&draft.bots.some(function(bot){return bot.roleId===draft.leaderRoleId&&bot.selected;});
+    function nameErrors(){
+      var counts=new Map();
+      draft.bots.forEach(function(bot){
+        if(bot.selected){var name=bot.name.trim();counts.set(name,(counts.get(name)||0)+1);}
+      });
+      return draft.bots.map(function(bot){
+        if(!bot.selected)return '';
+        var name=bot.name.trim();
+        if(!name)return tr('请输入 BOT 名称。','Enter a BOT name.');
+        return counts.get(name)>1?tr('这个名称已用于此方案中的另一个 BOT。','Another BOT in this plan already uses this name.'):'';
+      });
     }
-    function refreshActionState(){applyButton.disabled=busy||!valid();}
+    function valid(errors){
+      return !expired&&preview.ok===true&&(!existing||resuming)&&(resuming||array(preview.conflicts).length===0)&&String(preview.previewToken||'').length>0&&draft.name.trim().length>0&&!(errors||nameErrors()).some(Boolean)&&draft.bots.some(function(bot){return bot.roleId===draft.leaderRoleId&&bot.selected;});
+    }
+    function refreshActionState(){
+      var errors=nameErrors();
+      roleCards.forEach(function(card,index){card._setNameError(errors[index]);});
+      applyButton.disabled=!!session.pending||!valid(errors);
+    }
+    function retryApply(message,tone){
+      setStatus(session,message,tone);
+      refreshActionState();
+      if(!applyButton.disabled)applyButton.focus({preventScroll:true});
+    }
+    function expirePreview(message){
+      expired=true;
+      retryApply(message||tr('预览已失效。请重新导入方案。','This preview has expired. Import the plan again.'),'error');
+      if(typeof options.onContinueImport==='function'){
+        var reimport=makeButton(tr('重新导入方案','Reimport plan'),'ob-wp-primary',function(){callCallback(options.onContinueImport);});
+        setActions(session,[footerCancel,reimport]);
+        reimport.focus({preventScroll:true});
+      }else footerCancel.focus({preventScroll:true});
+    }
+    function submissionDraft(){
+      if(resuming)return draft;
+      return Object.assign({},draft,{bots:draft.bots.map(function(bot,index){
+        return bot.selected?bot:Object.assign({},originalBots[index],{selected:false});
+      })});
+    }
     pushCallout(session.body,'',tr('初始化只创建可编辑的 BOT 配置。工具、屏幕与容器权限保持关闭；知识来源和账号仍未连接。真实任务尚未验收。','Setup creates editable BOT configurations only. Tools, screen and container permissions stay off; knowledge sources and accounts remain unconnected. Real tasks have not been verified.'),'info');
     renderPreviewWarnings(session.body,preview,resuming);
     function showApplied(result){
@@ -911,21 +999,32 @@
       var settingsBatch=result.batch.draft?result.batch:Object.assign({},result.batch,{draft:draft});
       appendBotSettings(session.body,settingsBatch,session,options.onOpenSettings,options.onOpenResources,options.invoke,true);
       setActions(session,[makeButton(tr('完成','Done'),'ob-wp-primary',function(){session.close();})]);setStatus(session,'','info');
+      showView(session,tr('初始化方案已写入','Plan applied'));
     }
     async function applyPlan(){
-      if(busy||!valid())return;
-      busy=true;applyButton.disabled=true;setStatus(session,resuming?tr('正在继续同一初始化批次…','Resuming the same setup batch…'):tr('正在初始化空间…','Initializing workspace…'),'info');
+      if(!valid()||!startMutation(session))return;
+      setStatus(session,resuming?tr('正在继续同一初始化批次…','Resuming the same setup batch…'):tr('正在初始化空间…','Initializing workspace…'),'info');
+      var result,transportError;
       try{
         if(typeof options.invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
-        var result=await options.invoke('apply',{previewToken:preview.previewToken,draft:draft});
-        if(result&&result.ok===false){busy=false;setStatus(session,valueText(result.message,tr('应用失败；草稿仍保留，可用同一预览令牌重试或取消。','Could not apply. The draft is preserved; retry with the same preview token or cancel.')),'error');refreshActionState();return;}
-        if(!result||result.ok!==true){busy=false;setStatus(session,tr('没有收到应用结果。保留当前草稿与预览令牌，可安全重试或取消。','No application result was received. This draft and preview token are preserved; retry safely or cancel.'),'error');refreshActionState();return;}
-        if(result.batch&&result.batch.batchId&&result.batch.status==='applied'){
-          showApplied(result);return;
-        }
-        busy=false;setStatus(session,tr('批次尚未返回“已应用”状态。可用相同预览令牌和草稿继续初始化，或取消。','The batch is not yet marked applied. Continue with the same preview token and draft, or cancel.'),'warning');refreshActionState();
+        result=await options.invoke('apply',{previewToken:preview.previewToken,draft:submissionDraft()});
       }catch(error){
-        busy=false;setStatus(session,(error&&error.message?error.message+' · ':'')+tr('草稿和预览令牌仍可用；同一请求可安全重试或取消。','The draft and preview token remain available; safely retry the same request or cancel.'),'error');refreshActionState();
+        transportError=error;
+      }finally{
+        finishMutation(session);
+      }
+      if(transportError){
+        retryApply((transportError.message?transportError.message+' · ':'')+tr('没有收到应用结果。草稿仍保留，可重试或取消。','No application result was received. The draft is preserved; retry or cancel.'),'error');
+      }else if(result&&result.code==='WORKSPACE_PLAN_STALE'){
+        expirePreview(result.message);
+      }else if(result&&result.ok===false){
+        retryApply(valueText(result.message,tr('应用失败；草稿仍保留，可重试或取消。','Could not apply. The draft is preserved; retry or cancel.')),'error');
+      }else if(!result||result.ok!==true){
+        retryApply(tr('没有收到应用结果。草稿仍保留，可重试或取消。','No application result was received. The draft is preserved; retry or cancel.'),'error');
+      }else if(result.batch&&result.batch.batchId&&result.batch.status==='applied'){
+        showApplied(result);
+      }else{
+        retryApply(tr('批次尚未返回“已应用”状态。可用相同预览令牌和草稿继续初始化，或取消。','The batch is not yet marked applied. Continue with the same preview token and draft, or cancel.'),'warning');
       }
     }
     applyButton.addEventListener('click',applyPlan);
@@ -955,7 +1054,7 @@
     updateSelectedSummary();
     var botList=node('div','ob-wp-role-list');
     if(!draft.bots.length)pushCallout(botList,tr('没有 BOT 可配置','No BOTs to configure'),tr('预览没有返回角色清单。请取消并重新生成方案。','The preview returned no roles. Cancel and regenerate the plan.'),'danger');
-    var roleCards=draft.bots.map(function(bot,index){return createRoleCard(bot,index,draft,session,function(){refreshActionState();});});
+    roleCards=draft.bots.map(function(bot,index){return createRoleCard(bot,index,draft,session,refreshActionState);});
     roleCards.forEach(function(card){botList.appendChild(card);});
     session.body.appendChild(botList);
     session.body.addEventListener('input',function(){updateSelectedSummary();});
@@ -976,7 +1075,8 @@
   function manage(options){
     options=options||{};
     var session=makeSession(tr('工作区方案管理','Workspace plan management'),tr('查看已应用方案，并为单个初始化批次预览安全重置范围。','Review applied plans and preview the reset scope for one setup batch.'));
-    var batches=[],pendingReset=null,lastResult=null,loading=false,currentReset=null;
+    if(!session)return null;
+    var batches=[],pendingReset=null,lastResult=null,loading=false;
     function footerClose(){return makeButton(tr('关闭','Close'),'ob-wp-secondary',function(){session.close();});}
     function showManageError(error){
       session.body.replaceChildren();
@@ -1008,8 +1108,8 @@
       if(buttons.childElementCount)article.appendChild(buttons);return article;
     }
     function renderList(){
-      session.title.textContent=tr('工作区方案管理','Workspace plan management');
       session.body.replaceChildren();
+      setStatus(session,'','info');
       if(pendingReset){
         var description=typeof pendingReset==='object'?valueText(pendingReset.message||pendingReset.status,''):'';
         pushCallout(session.body,tr('重置等待宿主处理','Reset pending with host'),description||tr('已有一个重置请求在处理中。请等待应用重启并在返回后查看状态。','A reset request is already in progress. Wait for the app to restart, then review its status.'),'warning');
@@ -1023,20 +1123,20 @@
       if(!batches.length){pushCallout(session.body,tr('还没有已应用的工作区方案','No applied workspace plans'),tr('完成一次方案应用后，批次会出现在这里。','Applied setup batches appear here.'),'info');}
       batches.forEach(function(batch){session.body.appendChild(batchRow(batch));});
       setActions(session,[makeButton(tr('刷新','Refresh'),'ob-wp-secondary',loadList),footerClose()]);
+      showView(session,tr('工作区方案管理','Workspace plan management'));
     }
     async function loadList(){
-      if(loading)return;loading=true;setStatus(session,tr('正在读取方案批次…','Loading setup batches…'),'info');
-      session.actions.querySelectorAll('button').forEach(function(button){button.disabled=true;});
+      if(loading||session.pending)return;loading=true;setStatus(session,tr('正在读取方案批次…','Loading setup batches…'),'info');
+      session.actions.querySelector('button:not(:last-child)')?.setAttribute('disabled','');
       try{
         if(typeof options.invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
         var result=await options.invoke('list',{});
+        if(!session.dialog.open)return;
         if(!result||result.ok!==true)throw new Error(valueText(result&&result.message,tr('无法读取方案列表。','Could not read the setup list.')));
         batches=array(result.batches);pendingReset=result.pendingReset||null;lastResult=result.lastResult||null;loading=false;setStatus(session,'','info');renderList();
-      }catch(error){loading=false;showManageError(error);}
+      }catch(error){loading=false;if(session.dialog.open)showManageError(error);}
     }
     function renderResetPreview(batch,preview){
-      currentReset={batch:batch,preview:preview};
-      session.title.textContent=tr('预览空间重置','Preview workspace reset');
       session.body.replaceChildren();
       var summary=preview.summary||{};
       pushCallout(session.body,tr('重置范围','Reset scope'),tr('只移除此初始化批次创建的 BOT 和专属空间。重置开始前会先生成并验证完整备份；历史消息、任务和记忆归档，工作文件保留。其他空间及 Codex、DSH、Pi 的账户配置保留。Bot Studio 将安全退出并重启。','This removes only the BOTs and dedicated space created by this setup batch. A complete backup is created and verified first; historical messages, tasks and memories are archived; work files are retained. Other spaces and Codex, DSH and Pi account settings are kept. Bot Studio will safely quit and restart.'),'warning');
@@ -1047,19 +1147,36 @@
       var ackLabel=node('label','ob-wp-reset-ack');ackLabel.append(ack,node('span','',tr('我已核对重置范围和备份要求。','I have reviewed the reset scope and backup requirement.')));session.body.appendChild(ackLabel);
       var retry=makeButton(tr('返回批次列表','Back to batches'),'ob-wp-secondary',function(){renderList();});
       var resetButton=makeButton(tr('备份并重启重置','Back up and restart to reset'),'ob-wp-danger');
-      var busy=false;
-      function update(){resetButton.disabled=busy||!ack.checked||conflicts.length>0||!preview.resetToken;}
+      function update(){resetButton.disabled=!!session.pending||!ack.checked||conflicts.length>0||!preview.resetToken;}
+      function showUnconfirmed(message){
+        session.body.replaceChildren();
+        pushCallout(session.body,tr('没有收到重置回执','No reset receipt'),tr('备份和重置状态尚未确认。返回并刷新批次列表，确认没有待处理的重置后再预览。','Backup and reset status are unconfirmed. Refresh the batch list and confirm there is no pending reset before previewing again.'),'danger');
+        setStatus(session,message||'','error');
+        setActions(session,[makeButton(tr('返回并刷新','Back and refresh'),'ob-wp-secondary',loadList),footerClose()]);
+        showView(session,tr('重置状态待确认','Reset status unconfirmed'));
+      }
       ack.addEventListener('change',update);resetButton.addEventListener('click',async function(){
-        if(busy||!ack.checked||conflicts.length||!preview.resetToken)return;
-        busy=true;update();setStatus(session,tr('正在请求宿主确认…','Requesting host confirmation…'),'info');
+        if(!ack.checked||conflicts.length||!preview.resetToken||!startMutation(session))return;
+        setStatus(session,tr('正在请求宿主确认…','Requesting host confirmation…'),'info');
+        var result,transportError;
         try{
           if(typeof options.invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
-          var result=await options.invoke('reset',{resetToken:preview.resetToken,confirmation:'确认重置这个空间'});
-          if(!result||result.ok!==true){
-            busy=false;ack.checked=false;update();
-            if(result&&(result.canceled||result.cancelled)){setStatus(session,tr('已取消；空间未重置。返回列表后可重新预览范围再试。','Cancelled. The space was not reset. Return to the list and preview the scope again to retry.'),'info');return;}
-            setStatus(session,valueText(result&&result.message,tr('宿主没有安排重置；可重试或返回。','The host did not queue the reset. Retry or go back.')),'error');return;
+          result=await options.invoke('reset',{resetToken:preview.resetToken,confirmation:'确认重置这个空间'});
+        }catch(error){
+          transportError=error;
+        }finally{
+          finishMutation(session);
+        }
+        if(result&&result.ok===false){
+          ack.checked=false;update();
+          if(result.canceled||result.cancelled){
+            setStatus(session,tr('已取消；空间未重置。返回列表后可重新预览范围再试。','Cancelled. The space was not reset. Return to the list and preview the scope again to retry.'),'info');
+            retry.focus({preventScroll:true});
+          }else{
+            setStatus(session,valueText(result.message,tr('宿主没有安排重置；可重试或返回。','The host did not queue the reset. Retry or go back.')),'error');
+            ack.focus({preventScroll:true});
           }
+        }else if(result&&result.ok===true&&result.restartRequired===true){
           session.body.replaceChildren();
           pushCallout(session.body,tr('正在安全退出并重启','Safely quitting and restarting'),tr('重置已交给宿主排队。备份验证和清理结果会在重启后通过批次列表回读；当前还不是完成回执。','The host queued the reset. Backup verification and cleanup results will be read from the batch list after restart; this is not yet a completion receipt.'),'warning');
           var resetState=typeof result.state==='object'&&result.state?result.state.status||result.state.phase||result.state.state:'';
@@ -1067,23 +1184,23 @@
           setStatus(session,'','info');
           setActions(session,[makeButton(tr('刷新批次状态','Refresh batch status'),'ob-wp-secondary',loadList),footerClose()]);
           pendingReset=result.pendingReset||{status:'pending'};
-        }catch(error){
-          busy=false;ack.checked=false;update();
-          pushCallout(session.body,tr('没有收到重置回执','No reset receipt'),tr('备份和重置状态尚未确认。返回并刷新批次列表；只有在确认没有待处理重置后，再重新预览。','Backup and reset status are unconfirmed. Return and refresh the batch list; preview again only after confirming no reset is pending.'),'danger');
-          setStatus(session,error&&error.message||tr('请求结果未知。','The request outcome is unknown.'),'error');
-          setActions(session,[makeButton(tr('返回并刷新','Back and refresh'),'ob-wp-secondary',loadList),footerClose()]);
+          showView(session,tr('已安排重置','Reset scheduled'));
+        }else{
+          showUnconfirmed(transportError&&transportError.message||valueText(result&&result.message,''));
         }
       });
       setActions(session,[retry,resetButton]);update();
+      showView(session,tr('预览空间重置','Preview workspace reset'));
     }
     async function previewReset(batch){
-      if(loading||pendingReset)return;loading=true;setStatus(session,tr('正在预览重置范围…','Previewing reset scope…'),'info');
+      if(loading||session.pending||pendingReset)return;loading=true;setStatus(session,tr('正在预览重置范围…','Previewing reset scope…'),'info');
       try{
         if(typeof options.invoke!=='function')throw new Error(tr('宿主工作区接口不可用。','The host workspace interface is unavailable.'));
         var preview=await options.invoke('reset-preview',{batchId:batch.batchId});
+        if(!session.dialog.open)return;
         if(!preview||preview.ok!==true)throw new Error(valueText(preview&&preview.message,tr('无法生成重置预览。','Could not preview the reset.')));
         loading=false;setStatus(session,'','info');renderResetPreview(batch,preview);
-      }catch(error){loading=false;setStatus(session,error&&error.message||tr('无法预览重置。','Could not preview the reset.'),'error');renderList();setStatus(session,error&&error.message||tr('无法预览重置。','Could not preview the reset.'),'error');}
+      }catch(error){loading=false;if(session.dialog.open){renderList();setStatus(session,error&&error.message||tr('无法预览重置。','Could not preview the reset.'),'error');}}
     }
     setActions(session,[footerClose()]);
     loadList();

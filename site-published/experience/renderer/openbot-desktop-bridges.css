@@ -1,0 +1,290 @@
+/* Scoped to Desktop Bridges 3-state panel in App connections settings. */
+#set-panel-apps .desktop-bridges{
+  min-width:0;
+  margin:18px 0 20px;
+  padding:14px 0 16px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  color:var(--text);
+}
+#set-panel-apps .desktop-bridges-heading{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:14px;
+}
+#set-panel-apps .desktop-bridges-heading-copy{min-width:0;flex:1}
+#set-panel-apps .desktop-bridges-heading h3{
+  margin:0;
+  color:var(--text);
+  font-size:14px;
+  font-weight:600;
+  line-height:1.45;
+}
+#set-panel-apps .desktop-bridges-heading p{
+  margin:4px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridges .btn{
+  min-height:30px;
+  padding:5px 10px;
+  border:0;
+  border-radius:7px;
+  background:var(--settings-selected,var(--bg-hover));
+  color:var(--text);
+  font-size:12px;
+  line-height:1.35;
+  cursor:pointer;
+}
+#set-panel-apps .desktop-bridges .btn:hover:not(:disabled){
+  border:0;
+  background:var(--bg-hover);
+}
+#set-panel-apps .desktop-bridges .btn.desktop-bridge-connect{
+  background:var(--accent-soft,color-mix(in srgb,var(--accent) 14%,transparent));
+  color:var(--accent,var(--text));
+  font-weight:500;
+}
+#set-panel-apps .desktop-bridges .btn.desktop-bridge-connect:hover:not(:disabled){
+  background:color-mix(in srgb,var(--accent) 22%,transparent);
+}
+#set-panel-apps .desktop-bridges :is(button,summary):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-panel-apps .desktop-bridges-status{
+  min-height:0;
+  margin:8px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridges-status:empty{display:none}
+#set-panel-apps .desktop-bridges-status[data-state="ok"]{color:var(--ok)}
+#set-panel-apps .desktop-bridges-status[data-state="error"]{color:var(--danger)}
+#set-panel-apps .desktop-bridges-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  margin-top:12px;
+  min-width:0;
+}
+#set-panel-apps .desktop-bridge-card{
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  min-width:0;
+  padding:13px 14px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:9px;
+  background:var(--settings-control,var(--mac-control));
+}
+#set-panel-apps .desktop-bridge-card-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+}
+#set-panel-apps .desktop-bridge-title-wrap{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 8px;
+  min-width:0;
+}
+#set-panel-apps .desktop-bridge-name{
+  margin:0;
+  color:var(--text);
+  font-size:13.5px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-panel-apps .desktop-bridge-id{
+  color:var(--settings-muted,var(--text-3));
+  font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#set-panel-apps .desktop-bridge-overall{
+  flex:0 0 auto;
+  padding:2px 8px;
+  border-radius:999px;
+  background:var(--settings-selected,var(--bg-hover));
+  color:var(--text-2);
+  font-size:11.5px;
+  font-weight:500;
+  line-height:1.4;
+}
+#set-panel-apps .desktop-bridge-overall[data-overall-state="ready"]{
+  background:color-mix(in srgb,var(--ok) 14%,transparent);
+  color:var(--ok);
+}
+#set-panel-apps .desktop-bridge-overall[data-overall-state="degraded"],
+#set-panel-apps .desktop-bridge-overall[data-overall-state="needs_config"]{
+  background:color-mix(in srgb,#d97706 14%,transparent);
+  color:#b45309;
+}
+@media (prefers-color-scheme:dark){
+  #set-panel-apps .desktop-bridge-overall[data-overall-state="degraded"],
+  #set-panel-apps .desktop-bridge-overall[data-overall-state="needs_config"]{
+    color:#fbbf24;
+  }
+}
+#set-panel-apps .desktop-bridge-overall[data-overall-state="not_installed"]{
+  background:color-mix(in srgb,var(--danger) 12%,transparent);
+  color:var(--danger);
+}
+#set-panel-apps .desktop-bridge-pills{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+#set-panel-apps .desktop-bridge-pill{
+  display:inline-flex;
+  align-items:center;
+  padding:3px 8px;
+  border-radius:6px;
+  background:var(--settings-selected,var(--bg-hover));
+  color:var(--text-2);
+  font-size:11.5px;
+  font-weight:500;
+  line-height:1.35;
+}
+#set-panel-apps .desktop-bridge-pill[data-state="ok"]{
+  background:color-mix(in srgb,var(--ok) 12%,transparent);
+  color:var(--ok);
+}
+#set-panel-apps .desktop-bridge-pill[data-state="missing"]{
+  background:color-mix(in srgb,var(--text-3) 12%,transparent);
+  color:var(--settings-muted,var(--text-3));
+}
+#set-panel-apps .desktop-bridge-summary{
+  margin:0;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridge-endpoint-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 10px;
+  min-width:0;
+}
+#set-panel-apps .desktop-bridge-endpoint{
+  min-width:0;
+  color:var(--text-2);
+  font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridge-pid{
+  color:var(--settings-muted,var(--text-3));
+  font-size:11.5px;
+  line-height:1.4;
+}
+#set-panel-apps .desktop-bridge-card-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+#set-panel-apps .desktop-bridge-details{
+  margin-top:2px;
+  padding-top:8px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+}
+#set-panel-apps .desktop-bridge-details-summary{
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.45;
+  cursor:pointer;
+}
+#set-panel-apps .desktop-bridge-checks{
+  display:grid;
+  gap:7px;
+  margin:8px 0 0;
+  padding:0;
+  list-style:none;
+}
+#set-panel-apps .desktop-bridge-check{
+  padding:7px 9px;
+  border-radius:7px;
+  background:var(--settings-surface,var(--bg));
+  font-size:11.5px;
+  line-height:1.45;
+}
+#set-panel-apps .desktop-bridge-check-head{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+}
+#set-panel-apps .desktop-bridge-check-stage{
+  flex:0 0 auto;
+  padding:1px 6px;
+  border-radius:4px;
+  background:var(--settings-selected,var(--bg-hover));
+  color:var(--text-2);
+  font-size:11px;
+}
+#set-panel-apps .desktop-bridge-check-label{
+  flex:1;
+  min-width:0;
+  color:var(--text);
+  font-size:11.5px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridge-check-state{
+  flex:0 0 auto;
+  font-size:11px;
+  color:var(--settings-muted,var(--text-3));
+}
+#set-panel-apps .desktop-bridge-check[data-check-status="pass"] .desktop-bridge-check-state{color:var(--ok)}
+#set-panel-apps .desktop-bridge-check[data-check-status="fail"] .desktop-bridge-check-state{color:var(--danger)}
+#set-panel-apps .desktop-bridge-check-detail,
+#set-panel-apps .desktop-bridge-check-remediation{
+  margin:4px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:11.5px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .desktop-bridge-check-remediation{color:var(--text-2)}
+#set-panel-apps .desktop-bridge-capabilities{
+  display:grid;
+  gap:8px;
+  margin-top:9px;
+}
+#set-panel-apps .desktop-bridge-cap-group h5{
+  margin:0 0 4px;
+  color:var(--text-2);
+  font-size:11.5px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-panel-apps .desktop-bridge-cap-list{
+  margin:0;
+  padding-left:16px;
+  color:var(--settings-muted,var(--text-3));
+  font-size:11.5px;
+  line-height:1.5;
+}
+#set-panel-apps .desktop-bridge-snippet{
+  margin:8px 0 0;
+  padding:8px 10px;
+  border-radius:6px;
+  background:var(--settings-surface,var(--bg));
+  color:var(--text-2);
+  font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;
+  overflow:auto;
+}
+@media (max-width:680px){
+  #set-panel-apps .desktop-bridges-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:420px){
+  #set-panel-apps .desktop-bridges-heading{flex-direction:column}
+}

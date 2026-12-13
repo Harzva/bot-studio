@@ -1,15 +1,44 @@
-/* Quiet per-message controls; request IDs are rendered only when persisted. */
-.msg{position:relative;overflow:visible}
-.chat-message-actions{position:absolute;z-index:8;top:-12px;right:5px;display:flex;align-items:flex-start;gap:4px;opacity:0;pointer-events:none;transition:opacity 120ms ease}
+/* A reserved inter-message row keeps desktop actions discoverable without reflow. */
+.msg{position:relative;overflow:visible;margin-block-end:8px}
+.chat-message-actions{position:absolute;inset-block-start:auto;inset-block-end:-28px;inset-inline-start:0;z-index:20;display:flex;align-items:center;gap:3px;width:max-content;height:28px;min-height:28px;margin:0;overflow:visible;opacity:0;pointer-events:none;transition:opacity 120ms ease}
 .msg:is(:hover,:focus-within) .chat-message-actions{opacity:1;pointer-events:auto}
-.chat-message-more,.chat-message-speak{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:5px;border:1px solid var(--border-soft);border-radius:7px;background:var(--mac-control,var(--bg-panel));color:var(--text-2);cursor:pointer;box-shadow:0 2px 7px rgb(0 0 0 / 8%)}
-.chat-message-more:hover,.chat-message-more[aria-expanded="true"],.chat-message-speak:hover{background:var(--bg-hover);color:var(--text)}
+.chat-message-quick,.chat-message-speak,.chat-message-retry,.chat-message-more{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;height:28px;min-height:28px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--text-2);font:inherit;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;box-shadow:none;transition:background-color 120ms ease,color 120ms ease}
+.chat-message-quick{width:28px;padding:6px}
+.chat-message-speak,.chat-message-more{width:28px;padding:5px}
+.chat-message-quick > span{display:none}
+.chat-message-quick-icon{width:15px;height:15px;flex:0 0 15px}
 .chat-message-more .ob-icon{width:16px;height:16px}
 .chat-message-speak-icon{width:16px;height:16px}
-.chat-message-menu{position:absolute;top:31px;right:0;z-index:10;display:flex;min-width:156px;flex-direction:column;gap:2px;padding:5px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);box-shadow:0 8px 24px rgb(0 0 0 / 14%)}
+.chat-message-more{opacity:.78}
+.chat-message-quick:hover,.chat-message-speak:hover,.chat-message-retry:hover,.chat-message-more:hover,.chat-message-more[aria-expanded="true"]{background:color-mix(in srgb,var(--bg-hover) 55%,transparent);color:var(--text)}
+.chat-message-more:hover,.chat-message-more[aria-expanded="true"]{opacity:1}
+.chat-message-quick:focus-visible,.chat-message-speak:focus-visible,.chat-message-retry:focus-visible,.chat-message-more:focus-visible,.chat-message-menu [role="menuitem"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#messages .msg.user > .chat-message-actions{inset-inline-start:auto;inset-inline-end:0;justify-content:flex-end}
+#messages .msg:has(> .msg-body > :is(openbot-inline-a2ui[data-ready],.ob-page-chat-card,.ob-activity-strip[data-ready])) > .chat-message-actions{opacity:1;pointer-events:auto}
+.chat-message-menu{position:absolute;top:31px;left:0;right:auto;z-index:31;display:flex;min-width:176px;max-width:min(288px,calc(100vw - 32px));box-sizing:border-box;flex-direction:column;gap:2px;padding:5px;border:0;border-radius:9px;background:var(--bg-panel);box-shadow:0 4px 16px rgb(0 0 0 / 10%);overflow-y:auto}
 .chat-message-menu[hidden]{display:none}
-.chat-message-menu [role="menuitem"]{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-size:12px;text-align:left;white-space:nowrap;cursor:pointer}
+.chat-message-menu [role="menuitem"]{display:flex;align-items:center;width:100%;min-height:36px;box-sizing:border-box;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-size:12px;line-height:1.45;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
 .chat-message-menu [role="menuitem"]:hover,.chat-message-menu [role="menuitem"]:focus-visible{background:var(--bg-hover);outline:none}
-.chat-message-more:focus-visible,.chat-message-speak:focus-visible,.chat-message-menu [role="menuitem"]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-@media(hover:none),(pointer:coarse){.chat-message-actions{opacity:1;pointer-events:auto}}
-@media(prefers-reduced-motion:reduce){.chat-message-actions{transition:none}}
+
+/* Touch keeps a single full-size entry beside prose and moves the full set to its menu. */
+@media(max-width:640px),(pointer:coarse){
+  .msg{margin-block-end:0}
+  #messages .msg .chat-message-actions{position:static;inset:auto;z-index:auto;display:inline-flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:0;width:auto;max-width:100%;min-width:44px;height:auto;min-height:44px;margin:0 0 0 3px;padding:0;vertical-align:middle;opacity:1;pointer-events:auto;transition:none}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery){display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:0;row-gap:0}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery) > .msg-smart-route-bar{flex:0 0 100%;width:100%;min-width:0}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery) > details.msg-guidance-detail{flex:1 1 calc(100% - 47px);box-sizing:border-box;min-width:0;max-width:calc(100% - 47px);margin-block-start:8px}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery) > .chat-message-actions{flex:0 0 44px;align-self:flex-start;box-sizing:border-box;width:44px;max-width:44px;height:44px;min-width:44px;min-height:44px;margin-block-start:16px;margin-inline-start:3px}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery) > details.msg-guidance-detail[open]{flex:1 1 100%;max-width:100%}
+  #messages .msg.error:has(> .msg-smart-route-bar.is-account-recovery) > details.msg-guidance-detail[open] + .chat-message-actions{margin-block-start:0;margin-inline-start:0}
+  #messages .msg.user > .msg-body{display:contents}
+  #messages .msg.bot > .msg-body.uw-thread-markdown:has(> .md-p:only-child){display:contents}
+  #messages .msg.bot > .msg-body.uw-thread-markdown:has(> .md-p:only-child) > .md-p{display:inline;margin:0}
+  #messages .chat-message-actions > .chat-message-quick,#messages .chat-message-actions > .chat-message-speak,#messages .chat-message-actions > .chat-message-retry{display:none}
+  #messages .chat-message-actions > .chat-message-more{width:44px;min-width:44px;height:44px;min-height:44px;padding:12px;border-radius:50%;opacity:1}
+  #messages .chat-message-more .ob-icon{width:18px;height:18px}
+  #messages .msg:has(> .msg-body > :is(openbot-inline-a2ui[data-ready],.ob-page-chat-card,.ob-activity-strip[data-ready])) > .chat-message-actions{position:static;inset:auto;z-index:auto;display:inline-flex;place-items:center;width:auto;height:auto;min-width:44px;min-height:44px;margin:0 0 0 3px;vertical-align:middle}
+  #messages .chat-message-actions > .chat-message-menu{position:absolute;inset:auto;z-index:31;margin:0;padding:3px 0;border:0;border-radius:9px;background:var(--bg-panel);box-shadow:0 4px 16px rgb(0 0 0 / 10%);overscroll-behavior:contain;touch-action:pan-y}
+  #messages .chat-message-menu [role="menuitem"]{min-height:44px;padding:10px 12px;font-size:13px;line-height:1.45;white-space:normal}
+}
+#messages .msg:has(.chat-message-more[aria-expanded="true"]){z-index:30}
+@media(prefers-reduced-motion:reduce){.chat-message-actions,.chat-message-quick,.chat-message-speak,.chat-message-retry,.chat-message-more{transition:none}}

@@ -8,11 +8,16 @@
   box-shadow: 0 2px 10px rgb(0 0 0 / 4%);
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-section {
+  :where(:root:not([data-theme="light"])) .skin-market-section {
     background: var(--bg-card, rgb(26 30 40 / 92%));
     border-color: rgb(255 255 255 / 12%);
     box-shadow: 0 2px 10px rgb(0 0 0 / 20%);
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-section {
+  background: var(--bg-card, rgb(26 30 40 / 92%));
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 20%);
 }
 .skin-market-header {
   display: flex;
@@ -45,7 +50,7 @@
   align-items: center;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   background: rgb(8 102 213 / 10%);
   color: var(--accent, #0866d5);
@@ -65,7 +70,7 @@
 }
 .skin-market-target-label {
   color: var(--text-3, #686871);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .skin-market-target-avatar {
   display: inline-flex;
@@ -96,9 +101,12 @@
 }
 .skin-market-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  overflow-x: auto;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: visible;
   padding-bottom: 4px;
   margin-bottom: 14px;
 }
@@ -106,6 +114,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
   padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-soft);
@@ -148,14 +158,22 @@
   background: color-mix(in srgb, var(--accent, #0866d5) 5%, var(--bg-panel, #fafafa));
 }
 @media (prefers-color-scheme: dark) {
-  .skin-card {
+  :where(:root:not([data-theme="light"])) .skin-card {
     background: color-mix(in srgb, var(--bg-panel, #2b2b2b) 74%, var(--bg-side, #242424));
     border-color: var(--border-soft, rgb(255 255 255 / 9%));
   }
-  .skin-card[data-current-avatar="true"] {
+  :where(:root:not([data-theme="light"])) .skin-card[data-current-avatar="true"] {
     border-color: rgb(91 140 255 / 45%);
     background: color-mix(in srgb, #5b8cff 9%, var(--bg-panel, #2b2b2b));
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card {
+  background: color-mix(in srgb, var(--bg-panel, #2b2b2b) 74%, var(--bg-side, #242424));
+  border-color: var(--border-soft, rgb(255 255 255 / 9%));
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card[data-current-avatar="true"] {
+  border-color: rgb(91 140 255 / 45%);
+  background: color-mix(in srgb, #5b8cff 9%, var(--bg-panel, #2b2b2b));
 }
 .skin-card:hover {
   transform: translateY(-1px);
@@ -172,11 +190,133 @@
   transform-origin: center bottom;
   transition: transform 160ms cubic-bezier(.34,1.56,.64,1);
 }
+.skin-card-stage[data-skin="clay"],
+.skin-card-stage[data-skin="felt"],
+.skin-card-stage[data-skin="pixel"] {
+  transform: perspective(500px) rotateX(var(--ob-tilt-x, 0deg)) rotateY(var(--ob-tilt-y, 0deg));
+}
 .skin-card-stage:hover {
-  transform: scale(1.08);
+  transform: perspective(500px) rotateX(var(--ob-tilt-x, 0deg)) rotateY(var(--ob-tilt-y, 0deg)) scale(1.08);
 }
 .skin-card-stage:active {
   transform: scale(0.92);
+}
+.skin-card-stage-img,
+.skin-card-stage .ob-studio-svg {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.skin-card-svg-tint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.skin-card-stage-img--material {
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 16%));
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .skin-card-stage-img--material {
+    filter: drop-shadow(0 0 3px rgb(255 255 255 / 22%)) drop-shadow(0 5px 10px rgb(0 0 0 / 40%));
+  }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-stage-img--material {
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 22%)) drop-shadow(0 5px 10px rgb(0 0 0 / 40%));
+}
+.skin-card-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 4px 0 9px;
+}
+.skin-card-materials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 5%);
+  border: 1px solid var(--border-soft, rgb(0 0 0 / 8%));
+}
+.skin-card-mat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2, #51515a);
+  font-size: 11px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.skin-card-mat-btn:hover {
+  color: var(--text, #222226);
+}
+.skin-card-mat-btn[data-active="true"] {
+  background: var(--mac-control, #ffffff);
+  color: var(--text, #222226);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.skin-card-palettes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.skin-card-pal-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgb(0 0 0 / 16%);
+  padding: 0;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.skin-card-pal-dot:hover {
+  transform: scale(1.16);
+}
+.skin-card-pal-dot[data-active="true"] {
+  box-shadow: 0 0 0 2px var(--bg-panel, #fafafa), 0 0 0 3.5px var(--accent, #0866d5);
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .skin-card-materials {
+    background: rgb(255 255 255 / 6%);
+    border-color: rgb(255 255 255 / 10%);
+  }
+  :where(:root:not([data-theme="light"])) .skin-card-mat-btn[data-active="true"] {
+    background: rgb(255 255 255 / 18%);
+    color: #ffffff;
+  }
+  :where(:root:not([data-theme="light"])) .skin-card-pal-dot {
+    border-color: rgb(255 255 255 / 24%);
+  }
+  :where(:root:not([data-theme="light"])) .skin-card-pal-dot[data-active="true"] {
+    box-shadow: 0 0 0 2px #2b2b2b, 0 0 0 3.5px #60a5fa;
+  }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-materials {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 10%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-mat-btn[data-active="true"] {
+  background: rgb(255 255 255 / 18%);
+  color: #ffffff;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-pal-dot {
+  border-color: rgb(255 255 255 / 24%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-pal-dot[data-active="true"] {
+  box-shadow: 0 0 0 2px #2b2b2b, 0 0 0 3.5px #60a5fa;
 }
 .skin-card-info {
   margin-top: 8px;
@@ -244,31 +384,93 @@
   border-color: transparent;
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-badge-spec,
-  .skin-card-btn.is-current-avatar,
-  .skin-card-btn-primary,
-  .skin-market-action-btn.primary {
+  :where(:root:not([data-theme="light"])) .skin-market-badge-spec,
+  :where(:root:not([data-theme="light"])) .skin-card-btn.is-current-avatar,
+  :where(:root:not([data-theme="light"])) .skin-card-btn-primary,
+  :where(:root:not([data-theme="light"])) .skin-market-action-btn.primary {
     background: rgb(91 140 255 / 15%);
     color: #8ab4ff;
     border-color: rgb(91 140 255 / 32%);
   }
-  .skin-card-btn-summon {
+  :where(:root:not([data-theme="light"])) .skin-card-btn-summon {
     background: rgb(91 211 154 / 14%);
     color: var(--ok, #79d3a5);
     border-color: rgb(91 211 154 / 30%);
   }
-  .skin-market-action-btn.danger {
+  :where(:root:not([data-theme="light"])) .skin-market-action-btn.danger {
     background: rgb(240 124 116 / 13%);
     color: var(--danger, #f07c74);
     border-color: rgb(240 124 116 / 32%);
   }
-  #ob-skin-dialog .ob-skin-window {
+  :where(:root:not([data-theme="light"])) #ob-skin-dialog .ob-skin-window {
     border-color: var(--border-soft, rgb(255 255 255 / 11%));
     box-shadow: 0 20px 60px rgb(0 0 0 / 48%);
   }
-  #ob-skin-dialog .ob-skin-dialog-close {
+  :where(:root:not([data-theme="light"])) #ob-skin-dialog .ob-skin-dialog-close {
     border-color: var(--border-soft, rgb(255 255 255 / 11%));
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-badge-spec,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn.is-current-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn-primary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-action-btn.primary {
+  background: rgb(91 140 255 / 15%);
+  color: #8ab4ff;
+  border-color: rgb(91 140 255 / 32%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn-summon {
+  background: rgb(91 211 154 / 14%);
+  color: var(--ok, #79d3a5);
+  border-color: rgb(91 211 154 / 30%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-action-btn.danger {
+  background: rgb(240 124 116 / 13%);
+  color: var(--danger, #f07c74);
+  border-color: rgb(240 124 116 / 32%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #ob-skin-dialog .ob-skin-window {
+  border-color: var(--border-soft, rgb(255 255 255 / 11%));
+  box-shadow: 0 20px 60px rgb(0 0 0 / 48%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #ob-skin-dialog .ob-skin-dialog-close {
+  border-color: var(--border-soft, rgb(255 255 255 / 11%));
+}
+.skin-material-packs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-block: 10px 14px;
+}
+.skin-material-pack {
+  display: flex;
+  flex: 1 1 245px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.skin-material-pack > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.skin-material-pack strong,
+.skin-material-pack [role="status"] {
+  display: block;
+}
+.skin-material-pack [role="status"] {
+  color: var(--text-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.skin-material-pack button {
+  flex-shrink: 0;
+  min-height: 28px;
+}
+.skin-material-pack button[aria-disabled="true"],
+.skin-card-mat-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .skin-market-dev-box {
   margin-top: 14px;
@@ -283,9 +485,12 @@
   gap: 10px;
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-dev-box {
+  :where(:root:not([data-theme="light"])) .skin-market-dev-box {
     background: rgb(255 255 255 / 4%);
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-dev-box {
+  background: rgb(255 255 255 / 4%);
 }
 .skin-market-dev-info {
   font-size: 11.5px;
@@ -478,4 +683,819 @@
     padding-left: 14px;
     padding-right: 14px;
   }
+}
+
+.skin-market-inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger, #c53030) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger, #c53030) 9%, var(--bg, #fff));
+  color: var(--danger, #b42318);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.skin-market-inline-error__dismiss {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.skin-market-inline-error__dismiss:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .skin-market-action-btn.primary {
+    color: #7eb2ff;
+    border-color: rgba(126, 178, 255, 0.42);
+    background: rgba(91, 141, 255, 0.16);
+  }
+  :root:not([data-theme="light"]) .skin-market-action-btn.primary:hover {
+    background: #3b7bff;
+    border-color: #5b8dff;
+    color: #ffffff;
+  }
+  :root:not([data-theme="light"]) .skin-card-btn-summon {
+    color: #6ee7b7;
+    border-color: rgba(110, 231, 183, 0.38);
+    background: rgba(16, 185, 129, 0.16);
+  }
+  :root:not([data-theme="light"]) .skin-card-btn-summon:hover {
+    background: #059669;
+    border-color: #10b981;
+    color: #ffffff;
+  }
+}
+
+:root[data-theme="dark"] .skin-market-action-btn.primary,
+body[data-theme="dark"] .skin-market-action-btn.primary,
+body.dark .skin-market-action-btn.primary {
+  color: #7eb2ff;
+  border-color: rgba(126, 178, 255, 0.42);
+  background: rgba(91, 141, 255, 0.16);
+}
+:root[data-theme="dark"] .skin-market-action-btn.primary:hover,
+body[data-theme="dark"] .skin-market-action-btn.primary:hover,
+body.dark .skin-market-action-btn.primary:hover {
+  background: #3b7bff;
+  border-color: #5b8dff;
+  color: #ffffff;
+}
+:root[data-theme="dark"] .skin-card-btn-summon,
+body[data-theme="dark"] .skin-card-btn-summon,
+body.dark .skin-card-btn-summon {
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.38);
+  background: rgba(16, 185, 129, 0.16);
+}
+:root[data-theme="dark"] .skin-card-btn-summon:hover,
+body[data-theme="dark"] .skin-card-btn-summon:hover,
+body.dark .skin-card-btn-summon:hover {
+  background: #059669;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+/* Keep the workshop flat in both the settings page and the standalone
+   dialog. The artwork remains the focus; card controls live in a disclosure. */
+#skin-market-mount-point .skin-market-section,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#skin-market-mount-point .skin-market-badge-spec,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-badge-spec {
+  display: none;
+}
+
+#skin-market-mount-point .skin-market-header,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-header {
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 8px;
+}
+
+#skin-market-mount-point .skin-market-title-area h3,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-title-area h3 {
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#skin-market-mount-point .skin-market-target-bot,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-target-bot {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+
+#skin-market-mount-point .skin-market-header-actions,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-header-actions {
+  gap: 2px 6px;
+}
+
+#skin-market-mount-point .skin-market-pet-badge,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-pet-badge {
+  min-height: 0;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+
+#skin-market-mount-point .skin-market-action-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn {
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+#skin-market-mount-point .skin-market-action-btn:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn:hover {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#skin-market-mount-point .skin-market-action-btn.danger,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.danger {
+  color: var(--danger, #c53030);
+}
+
+#skin-market-mount-point .skin-market-action-btn.danger:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.danger:hover {
+  background: color-mix(in srgb, var(--danger, #c53030) 9%, transparent);
+  color: var(--danger, #c53030);
+}
+
+#skin-market-mount-point .skin-market-action-btn.primary,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary {
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-weight: 600;
+}
+
+#skin-market-mount-point .skin-market-action-btn.primary:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary:hover {
+  background: color-mix(in srgb, var(--accent) 90%, black);
+  color: var(--on-accent, #fff);
+}
+
+#skin-market-mount-point .skin-market-tabs,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: stretch;
+  gap: 1px 10px;
+  margin: 0 0 10px;
+  padding: 0 0 5px;
+  border-bottom: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#skin-market-mount-point .skin-market-tab-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn {
+  position: relative;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 6px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+}
+
+#skin-market-mount-point .skin-market-tab-btn:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn:hover {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#skin-market-mount-point .skin-market-tab-btn[data-active="true"],
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn[data-active="true"] {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+#skin-market-mount-point .skin-market-tab-btn[data-active="true"]::after,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 6px;
+  inset-block-end: 0;
+  border-block-end: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+#skin-market-mount-point .skin-market-grid,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-grid {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px 14px;
+}
+
+#skin-market-mount-point .skin-card,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card {
+  align-items: stretch;
+  min-width: 0;
+  padding: 8px 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+  transition: background-color 120ms ease;
+}
+
+#skin-market-mount-point .skin-card:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card:hover {
+  transform: none;
+  border: 0;
+  background: color-mix(in srgb, var(--bg-hover) 56%, transparent);
+  box-shadow: none;
+}
+
+#skin-market-mount-point .skin-card[data-current-avatar="true"],
+#ob-skin-dialog .ob-skin-dialog-body .skin-card[data-current-avatar="true"] {
+  border: 0;
+  background: transparent;
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+#skin-market-mount-point .skin-card[data-current-avatar="true"] .skin-card-name,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card[data-current-avatar="true"] .skin-card-name {
+  color: var(--accent);
+}
+
+#skin-market-mount-point .skin-card-stage,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-stage {
+  align-self: center;
+}
+
+#skin-market-mount-point .skin-card-info,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-info {
+  margin-top: 2px;
+}
+
+#skin-market-mount-point .skin-card-name,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-name {
+  min-width: 0;
+  flex-wrap: wrap;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#skin-market-mount-point .skin-card-motto,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-motto {
+  min-height: 0;
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#skin-market-mount-point .skin-card-motto:empty,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-motto:empty {
+  display: none;
+}
+
+#skin-market-mount-point .skin-card-customize,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+}
+
+#skin-market-mount-point .skin-card-customize > summary,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  list-style: none;
+  cursor: pointer;
+}
+
+#skin-market-mount-point .skin-card-customize > summary::-webkit-details-marker,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary::-webkit-details-marker {
+  display: none;
+}
+
+#skin-market-mount-point .skin-card-customize > summary::after,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-1px);
+}
+
+#skin-market-mount-point .skin-card-customize[open] > summary::after,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize[open] > summary::after {
+  transform: rotate(225deg) translateY(-1px);
+}
+
+#skin-market-mount-point .skin-card-customize > summary:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary:hover {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#skin-market-mount-point .skin-card-customize[open] > summary,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-customize[open] > summary {
+  justify-content: flex-start;
+  color: var(--text);
+}
+
+#skin-market-mount-point .skin-card-controls,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-controls {
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+}
+
+#skin-market-mount-point .skin-card-materials,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-materials {
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#skin-market-mount-point .skin-card-mat-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-mat-btn {
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 11px;
+}
+
+#skin-market-mount-point .skin-card-mat-btn:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-mat-btn:hover {
+  border: 0;
+  background: var(--bg-hover);
+}
+
+#skin-market-mount-point .skin-card-mat-btn[data-active="true"],
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-mat-btn[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+  box-shadow: none;
+}
+
+#skin-market-mount-point .skin-card-palettes,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-palettes {
+  justify-content: center;
+  gap: 1px;
+}
+
+#skin-market-mount-point .skin-card-pal-dot,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot {
+  width: 28px;
+  height: 28px;
+  padding: 7px;
+  border: 0;
+  background-clip: content-box;
+}
+
+#skin-market-mount-point .skin-card-pal-dot[data-active="true"],
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot[data-active="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+#skin-market-mount-point .skin-card-actions,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  margin-top: 0;
+}
+
+#skin-market-mount-point .skin-card-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn {
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#skin-market-mount-point .skin-card-btn:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn:hover {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#skin-market-mount-point .skin-card-btn-summon,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-summon {
+  background: color-mix(in srgb, var(--ok, #18864b) 12%, transparent);
+  color: var(--ok, #18864b);
+}
+
+#skin-market-mount-point .skin-card-btn-summon:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-summon:hover {
+  background: color-mix(in srgb, var(--ok, #18864b) 18%, transparent);
+  color: var(--ok, #18864b);
+}
+
+#skin-market-mount-point .skin-card-btn-primary,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary,
+#skin-market-mount-point .skin-card-btn.is-current-avatar,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-btn.is-current-avatar {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+
+#skin-market-mount-point :is(.skin-market-action-btn, .skin-market-tab-btn, .skin-card-customize > summary, .skin-card-mat-btn, .skin-card-pal-dot, .skin-card-btn):focus-visible,
+#ob-skin-dialog .ob-skin-dialog-body :is(.skin-market-action-btn, .skin-market-tab-btn, .skin-card-customize > summary, .skin-card-mat-btn, .skin-card-pal-dot, .skin-card-btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  #skin-market-mount-point .skin-market-tabs,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px 5px;
+  }
+
+  #skin-market-mount-point .skin-market-grid,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-grid {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 7px 10px;
+  }
+
+  #skin-market-mount-point .skin-card-customize > summary,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary {
+    justify-content: flex-start;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 340px) {
+  #skin-market-mount-point .skin-market-grid,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  #skin-market-mount-point .skin-market-action-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn,
+  #skin-market-mount-point .skin-market-tab-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn,
+  #skin-market-mount-point .skin-card-customize > summary,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary,
+  #skin-market-mount-point .skin-card-mat-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-mat-btn,
+  #skin-market-mount-point .skin-card-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn {
+    min-height: 44px;
+  }
+
+  #skin-market-mount-point .skin-card-pal-dot,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot {
+    width: 44px;
+    height: 44px;
+    padding: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #skin-market-mount-point .skin-card,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card,
+  #skin-market-mount-point .skin-card-stage,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-stage,
+  #skin-market-mount-point .skin-card-customize > summary,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-customize > summary {
+    transition: none;
+    animation: none;
+  }
+
+  #skin-market-mount-point .skin-card:hover .skin-card-stage,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card:hover .skin-card-stage {
+    transform: none;
+  }
+}
+
+/* Both hosts use the same collapsed controls. A flex rule must never expose a
+   desktop action that the current bridge or companion state cannot support. */
+:is(#skin-market-mount-point,#ob-skin-dialog) .skin-market-section [hidden] {
+  display: none !important;
+}
+
+:is(#skin-market-mount-point,#ob-skin-dialog) .skin-market-section button.skin-card-stage {
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+:is(#skin-market-mount-point,#ob-skin-dialog) .skin-material-disclosure {
+  margin: 0 0 10px;
+}
+
+:is(#skin-market-mount-point,#ob-skin-dialog) .skin-material-disclosure > summary {
+  width: fit-content;
+  padding: 6px 2px;
+  min-height: 30px;
+  color: var(--text-2, var(--text));
+  font-size: 13px;
+  cursor: pointer;
+}
+
+:is(#skin-market-mount-point,#ob-skin-dialog) .skin-material-disclosure > summary:hover {
+  color: var(--accent);
+}
+
+:is(#skin-market-mount-point,#ob-skin-dialog) :is(.skin-material-disclosure > summary,button.skin-card-stage):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  :is(#skin-market-mount-point,#ob-skin-dialog) .skin-material-disclosure > summary {
+    padding-block: 12px;
+    min-height: 44px;
+  }
+}
+
+/* Reflow the short series labels by their real width instead of stretching
+   them into empty grid tracks. */
+#skin-market-mount-point .skin-market-header,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-header {
+  justify-content: flex-start;
+  gap: 6px 14px;
+}
+
+#skin-market-mount-point .skin-market-title-area,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-title-area {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+#skin-market-mount-point .skin-market-header-actions,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-header-actions {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  margin-inline-start: 0;
+}
+
+#skin-market-mount-point .skin-market-tabs,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  padding-bottom: 5px;
+  margin-bottom: 8px;
+}
+
+#skin-market-mount-point .skin-market-tab-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn {
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px 6px 7px;
+  white-space: nowrap;
+}
+
+/* Keep material choices and palette swatches inside the owning character.
+   The palette buttons fill available width evenly instead of spilling across
+   the next character when the 44px touch targets are active. */
+#skin-market-mount-point .skin-card-controls,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  min-width: 0;
+}
+
+#skin-market-mount-point .skin-card-materials,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-materials {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 100%;
+}
+
+#skin-market-mount-point .skin-card-palettes,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-palettes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+#skin-market-mount-point .skin-card-pal-dot,
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background-clip: border-box;
+}
+
+#skin-market-mount-point .skin-card-pal-dot[data-active="true"],
+#ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot[data-active="true"] {
+  outline-offset: -2px;
+}
+
+/* Keep the optional manifest import as a quiet, local action beside its copy. */
+#skin-market-mount-point .skin-market-dev-box,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-box {
+  justify-content: flex-start;
+  gap: 4px 8px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#skin-market-mount-point .skin-market-dev-info,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-info {
+  flex: 0 1 auto;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+#skin-market-mount-point .skin-market-dev-box .skin-market-dev-upload-btn,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-box .skin-market-dev-upload-btn {
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+#skin-market-mount-point .skin-market-dev-box .skin-market-dev-upload-btn:hover,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-box .skin-market-dev-upload-btn:hover {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+#skin-market-mount-point .skin-market-dev-box .skin-market-dev-upload-btn:focus-visible,
+#ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-box .skin-market-dev-upload-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  #skin-market-mount-point .skin-market-tab-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-tab-btn,
+  #skin-market-mount-point .skin-market-dev-box .skin-market-dev-upload-btn,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-market-dev-box .skin-market-dev-upload-btn {
+    min-height: 44px;
+  }
+
+  #skin-market-mount-point .skin-card-palettes,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-palettes {
+    gap: 0;
+  }
+
+  #skin-market-mount-point .skin-card-pal-dot,
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 12px;
+    background-clip: content-box !important;
+  }
+
+  #skin-market-mount-point .skin-card-pal-dot[data-active="true"],
+  #ob-skin-dialog .ob-skin-dialog-body .skin-card-pal-dot[data-active="true"] {
+    outline-offset: -10px;
+  }
+}
+
+/* Keep small action labels readable on the bright blue dark-theme accent. */
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) #skin-market-mount-point .skin-market-action-btn.primary,
+  :root:not([data-theme="light"]) #skin-market-mount-point .skin-market-action-btn.primary:hover,
+  :root:not([data-theme="light"]) #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary,
+  :root:not([data-theme="light"]) #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary:hover{color:#081426}
+}
+:root[data-theme="dark"] #skin-market-mount-point .skin-market-action-btn.primary,
+:root[data-theme="dark"] #skin-market-mount-point .skin-market-action-btn.primary:hover,
+:root[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary,
+:root[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary:hover,
+body[data-theme="dark"] #skin-market-mount-point .skin-market-action-btn.primary,
+body[data-theme="dark"] #skin-market-mount-point .skin-market-action-btn.primary:hover,
+body[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary,
+body[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary:hover,
+body.dark #skin-market-mount-point .skin-market-action-btn.primary,
+body.dark #skin-market-mount-point .skin-market-action-btn.primary:hover,
+body.dark #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary,
+body.dark #ob-skin-dialog .ob-skin-dialog-body .skin-market-action-btn.primary:hover{color:#081426}
+
+/* The light primary companion action sits on a lightly tinted blue surface. */
+@media(prefers-color-scheme:light){
+  :root:not([data-theme="dark"]) #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+  :root:not([data-theme="dark"]) #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover){
+    color:color-mix(in srgb,var(--accent) 84%,black)
+  }
+}
+:root[data-theme="light"] #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+:root[data-theme="light"] #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover),
+body[data-theme="light"] #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+body[data-theme="light"] #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover){
+  color:color-mix(in srgb,var(--accent) 84%,black)
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+  :root:not([data-theme="light"]) #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover){
+    background:rgb(91 140 255 / 15%);
+    color:#9ec0ff;
+    border-color:rgb(91 140 255 / 32%);
+  }
+}
+:root[data-theme="dark"] #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+:root[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover),
+body[data-theme="dark"] #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+body[data-theme="dark"] #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover),
+body.dark #skin-market-mount-point .skin-card-btn-primary:not(:hover),
+body.dark #ob-skin-dialog .ob-skin-dialog-body .skin-card-btn-primary:not(:hover){
+  background:rgb(91 140 255 / 15%);
+  color:#9ec0ff;
+  border-color:rgb(91 140 255 / 32%);
 }

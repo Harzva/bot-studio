@@ -1,0 +1,634 @@
+/* Local conversation recall. Content stays flat and readable; selection and
+   the final draft action carry the visual emphasis. */
+dialog.ob-recall {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  min-width: 0;
+  width: min(620px, calc(var(--recall-viewport-width, 100vw) - 32px));
+  max-width: calc(var(--recall-viewport-width, 100vw) - 24px);
+  max-height: min(630px, calc(var(--recall-viewport-height, 100vh) - 32px));
+  max-height: min(630px, calc(var(--recall-viewport-height, 100dvh) - 32px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--border-soft, var(--border, #dedee2));
+  border-radius: 13px;
+  background: var(--bg-panel, var(--bg, #fff));
+  color: var(--text, #222226);
+  box-shadow: 0 14px 38px rgb(0 0 0 / 18%);
+  font: inherit;
+  line-height: 1.45;
+  color-scheme: inherit;
+}
+
+dialog.ob-recall[open] {
+  display: flex;
+}
+
+dialog.ob-recall[hidden] {
+  display: none !important;
+}
+
+dialog.ob-recall::backdrop {
+  background: var(--mac-scrim, rgb(15 18 24 / 38%));
+  overscroll-behavior: contain;
+}
+
+.ob-recall [hidden] {
+  display: none !important;
+}
+
+.ob-recall button {
+  box-sizing: border-box;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ob-recall :is(button, input, select, summary):focus-visible,
+.ob-recall-trigger:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+.ob-recall-head {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 34px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 13px 16px 12px;
+  border-bottom: 1px solid var(--border-soft, #ededee);
+}
+
+.ob-recall-avatar {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent, #0866d5);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ob-recall-avatar :is(img, svg) {
+  display: block;
+  width: 18px;
+  height: 18px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.ob-recall-head h2 {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text, #222226);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-scope {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--text-3, #686871);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-scope .ob-recall-collection,
+.ob-recall button.ob-recall-direct {
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  width: auto;
+  padding: 2px 5px;
+  cursor: pointer;
+  color: var(--text-2, #51515a);
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  background-color: transparent;
+}
+.ob-recall-scope .ob-recall-collection { max-width:min(100%,240px); font-size:12px; }
+.ob-recall button.ob-recall-direct { align-self: flex-start; margin:4px 13px 12px; color:var(--accent, #0866d5); font-size:13px; }
+.ob-recall-scope .ob-recall-collection:hover,
+.ob-recall button.ob-recall-direct:hover { background:var(--bg-hover, #ebebed); }
+.ob-recall-close {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-inline-start: auto;
+  padding: 7px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2, #51515a);
+}
+
+.ob-recall-close :is(svg, img) {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.ob-recall-close:hover:not(:disabled) {
+  background: var(--bg-hover, #ebebed);
+  color: var(--text, #222226);
+}
+
+.ob-recall-search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 12px 16px 2px;
+  padding: 3px;
+  border: 1px solid var(--border-soft, #ededee);
+  border-radius: 8px;
+  background: var(--mac-control, var(--bg, #fff));
+  color: var(--text-2, #51515a);
+}
+
+.ob-recall-search:has(input[type="search"]:focus-visible) {
+  border-color: var(--accent, #0866d5);
+  border-width: 2px;
+  padding: 2px;
+}
+
+.ob-recall-search > svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: 7px;
+  color: var(--text-3, #686871);
+}
+
+.ob-recall-search input[type="search"] {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 4px;
+  outline: 0;
+  background: transparent;
+  color: var(--text, #222226);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ob-recall-search input[type="search"]::placeholder {
+  color: var(--text-3, #686871);
+  opacity: 1;
+}
+
+.ob-recall-search input[type="search"]:focus-visible {
+  outline: none;
+}
+
+.ob-recall-search > button[type="submit"] {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg-hover, #ebebed);
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.ob-recall-search > button[type="submit"]:hover:not(:disabled) {
+  background: var(--bg-active, var(--bg-hover, #e7e7e9));
+  color: var(--text, #222226);
+}
+
+.ob-recall-status {
+  min-width: 0;
+  margin: 4px 18px 0;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-status:empty {
+  display: none;
+}
+
+.ob-recall-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(54vh, 430px);
+  max-height: min(54dvh, 430px);
+  margin: 4px 0 0;
+  padding: 0 16px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mac-scroll, rgb(65 65 74 / 25%)) transparent;
+}
+
+.ob-recall-list:empty {
+  display: none;
+}
+
+.ob-recall-hit {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft, #ededee);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text, #222226);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.ob-recall-hit:last-child {
+  border-bottom-color: transparent;
+}
+
+.ob-recall-hit:hover,
+.ob-recall-hit:focus-within {
+  background: var(--bg-hover, #ebebed);
+}
+
+.ob-recall-hit:has(input[type="checkbox"]:checked) {
+  background: color-mix(in srgb, var(--accent, #0866d5) 5%, var(--bg-panel, var(--bg, #fff)));
+}
+
+.ob-recall-hit > input[type="checkbox"] {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent, #0866d5);
+  cursor: pointer;
+}
+
+.ob-recall-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ob-recall-source {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  color: var(--text-2, #51515a);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.ob-recall-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--text-2, #51515a);
+}
+
+.ob-recall-brand :is(svg, img) {
+  display: block;
+  width: 16px;
+  height: 16px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.ob-recall-source strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text, #222226);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-source > span:not(.ob-recall-brand),
+.ob-recall-source > time {
+  min-width: 0;
+  color: var(--text-3, #686871);
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-source time {
+  margin-inline-start: 0;
+  white-space: nowrap;
+}
+
+.ob-recall-quote,
+.ob-recall-reply,
+.ob-recall-origin p {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: pre-wrap;
+}
+
+.ob-recall-quote {
+  margin-top: 1px;
+  color: var(--text-2, #51515a);
+  font-size: 13px;
+  line-height: 1.52;
+}
+
+.ob-recall-quote mark {
+  border-radius: 2px;
+  background: var(--accent-soft, #e7effb);
+  color: var(--text, #222226);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.ob-recall-reply {
+  margin-top: 2px;
+  padding-inline-start: 9px;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ob-recall-origin {
+  min-width: 0;
+  margin-top: 1px;
+}
+
+.ob-recall-origin > summary {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 4px;
+  border-radius: 5px;
+  color: var(--text-3, #686871);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ob-recall-origin > summary:hover {
+  background: var(--bg-hover, #ebebed);
+  color: var(--text, #222226);
+}
+
+.ob-recall-origin p {
+  margin: 3px 0 4px;
+  padding-inline-start: 16px;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ob-recall-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-soft, #ededee);
+}
+
+.ob-recall-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-end: 0;
+  color: var(--text-3, #686871);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-mode {
+  box-sizing: border-box;
+  flex: 0 1 180px;
+  width: auto;
+  min-width: 112px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-soft, #ededee);
+  border-radius: 7px;
+  background: var(--mac-control, var(--bg, #fff));
+  color: var(--text, #222226);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ob-recall-primary {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: var(--mac-action, var(--accent, #0866d5));
+  color: var(--accent-ink, #fff) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.ob-recall-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mac-action, var(--accent, #0866d5)) 90%, black);
+}
+
+.ob-recall-primary:disabled,
+.ob-recall-search > button[type="submit"]:disabled,
+.ob-recall-close:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.ob-recall-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ob-recall-trigger :is(svg, img) {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.ob-recall-trigger:hover:not(:disabled),
+.ob-recall-trigger[aria-expanded="true"] {
+  background: var(--bg-hover, #ebebed);
+  color: var(--text, #222226);
+}
+
+.ob-recall-trigger:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.ob-recall-trigger[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 520px) {
+  dialog.ob-recall {
+    width: calc(var(--recall-viewport-width, 100vw) - 16px);
+    max-width: calc(var(--recall-viewport-width, 100vw) - 16px);
+    max-height: calc(var(--recall-viewport-height, 100vh) - 16px);
+    max-height: calc(var(--recall-viewport-height, 100dvh) - 16px);
+    border-radius: 12px;
+  }
+
+  .ob-recall-head {
+    padding: 11px 12px 10px;
+  }
+
+  .ob-recall-search {
+    margin: 10px 12px 2px;
+  }
+
+  .ob-recall-status {
+    margin-inline: 14px;
+  }
+
+  .ob-recall-list {
+    max-height: min(50vh, 380px);
+    max-height: min(50dvh, 380px);
+    padding-inline: 12px;
+  }
+
+  .ob-recall-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 9px 12px max(9px, env(safe-area-inset-bottom));
+  }
+
+  .ob-recall-hint {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .ob-recall-mode {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .ob-recall-head {
+    grid-template-columns: 28px minmax(0, 1fr) 32px;
+    column-gap: 8px;
+  }
+
+  .ob-recall-avatar {
+    width: 28px;
+    height: 28px;
+  }
+
+  .ob-recall-close {
+    width: 32px;
+    height: 32px;
+  }
+
+  .ob-recall-search {
+    gap: 4px;
+  }
+
+  .ob-recall-search > button[type="submit"] {
+    padding-inline: 8px;
+  }
+
+  .ob-recall-primary {
+    padding-inline: 9px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ob-recall :is(button, select, .ob-recall-origin > summary) {
+    min-height: 44px;
+  }
+
+  .ob-recall-search input[type="search"] {
+    min-height: 42px;
+  }
+
+  .ob-recall-hit {
+    min-height: 44px;
+  }
+
+  .ob-recall-trigger {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-recall-hit {
+    transition: none;
+  }
+}

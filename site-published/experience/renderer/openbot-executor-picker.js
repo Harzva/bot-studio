@@ -9,93 +9,23 @@
   var callbacks = {};
   var els = {};
 
-  var brandFiles = {
-    dsh: 'dsh.svg',
-    pi: 'pi.svg',
-    legacy: 'legacy.svg',
-    codex: 'codex.svg',
-    claude: 'claude.svg',
-    gemini: 'gemini.svg',
-    kimi: 'kimi.svg',
-    qwen: 'qwen.svg',
-    grok: 'grok.svg',
-    agy: 'agy.svg',
-    opencode: 'opencode.svg',
-    'cursor-agent': 'cursor-agent.svg',
-    goose: 'goose.svg',
-    copilot: 'copilot.svg',
-    amp: 'amp.svg',
-    aider: 'aider.png',
-    codebuddy: 'codebuddy.svg',
-    cline: 'cline.svg'
-  };
-
   function t(zh, en, params) {
     return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en, params) : (root.document.documentElement.lang === 'en' ? en : zh);
   }
 
-  function logoFile(executor) {
-    var brand = logoBrand(executor);
-    return brandFiles[brand] || 'generic.svg';
-  }
-
-  function logoBrand(executor) {
-    if (!executor) return 'generic';
-    var id = String(executor.id || '');
-    if (id.indexOf('agent:') === 0) {
-      var nativeId = id.slice(6);
-      return nativeIds.indexOf(nativeId) >= 0 ? nativeId : 'generic';
-    }
-    return ['dsh', 'pi', 'legacy'].indexOf(id) >= 0 ? id : 'generic';
-  }
-
-  var nativeIds = [
-    'codex', 'claude', 'gemini', 'kimi', 'qwen', 'grok', 'agy', 'pi',
-    'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'workbuddy', 'cline'
-  ];
-
   function createLogo(executor, containerClass) {
+    if (root.OpenBotAgentBrand) {
+      return root.OpenBotAgentBrand.createLogo(root.document, executor && executor.id, { className: containerClass });
+    }
     var wrap = root.document.createElement('span');
     wrap.className = containerClass;
-    wrap.dataset.brand = logoBrand(executor);
+    wrap.dataset.brand = 'generic';
     wrap.setAttribute('aria-hidden', 'true');
-
-    var fallback = root.document.createElement('span');
-    fallback.className = 'executor-logo-plain';
-    fallback.setAttribute('aria-hidden', 'true');
-    fallback.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
-    fallback.style.background = 'none';
-    wrap.appendChild(fallback);
-
     var image = root.document.createElement('img');
     image.alt = '';
-    image.width = 24;
-    image.height = 24;
-    image.decoding = 'async';
-    var darkSource = null;
-    if (logoBrand(executor) === 'workbuddy') {
-      var picture = root.document.createElement('picture');
-      darkSource = root.document.createElement('source');
-      darkSource.media = '(prefers-color-scheme: dark)';
-      darkSource.srcset = 'assets/agent-hud/workbuddy-dark.png';
-      picture.appendChild(darkSource);
-      image.src = 'assets/agent-hud/workbuddy-light.png';
-      picture.appendChild(image);
-      wrap.appendChild(picture);
-    } else {
-      image.src = 'assets/agent-logos/' + logoFile(executor);
-      wrap.appendChild(image);
-    }
-    image.addEventListener('error', function () {
-      if (!image.dataset.genericFallback) {
-        image.dataset.genericFallback = 'true';
-        if (darkSource) darkSource.removeAttribute('srcset');
-        image.src = 'assets/agent-logos/generic.svg';
-      } else {
-        image.hidden = true;
-        wrap.classList.add('is-fallback');
-      }
-    });
+    image.width = 24; image.height = 24; image.decoding = 'async';
+    image.src = 'assets/agent-logos/generic.svg';
+    wrap.appendChild(image);
     return wrap;
   }
 
@@ -135,12 +65,12 @@
     }
   }
 
-  function renderOptions() {
+  function renderOptions(preserveActive) {
     if (!els.options) return;
     var selectedId = callbacks.getSelectedId ? callbacks.getSelectedId() : '';
     var visible = filteredExecutors();
     var fragment = root.document.createDocumentFragment();
-    activeId = '';
+    var previousActive = preserveActive ? activeId : '';
 
     visible.forEach(function (executor, index) {
       var option = root.document.createElement('div');
@@ -182,13 +112,20 @@
     var empty = visible.length === 0;
     els.empty.classList.toggle('hidden', !empty);
     els.options.classList.toggle('is-empty', empty);
-    setActive('');
+    setActive(visible.some(function(executor){
+      return executor.id === previousActive && executor.available === true;
+    }) ? previousActive : '');
   }
 
   function syncCurrent() {
     var selectedId = callbacks.getSelectedId ? callbacks.getSelectedId() : '';
     var selected = executors.find(function (executor) { return executor.id === selectedId; });
     els.trigger.disabled = !!(els.nativeSelect && els.nativeSelect.disabled);
+    if (els.trigger.disabled && !els.popover.classList.contains('hidden')) {
+      var hadFocus = els.popover.contains(root.document.activeElement);
+      close(false);
+      if (hadFocus) root.document.getElementById('m-name')?.focus({ preventScroll: true });
+    }
     els.trigger.setAttribute('aria-expanded', els.popover.classList.contains('hidden') ? 'false' : 'true');
 
     els.currentLogo.replaceChildren();
@@ -200,7 +137,7 @@
       els.currentName.textContent = t('请选择执行器', 'Choose an executor');
       els.trigger.setAttribute('aria-label', t('执行器', 'Executor'));
     }
-    if (!els.popover.classList.contains('hidden')) renderOptions();
+    if (!els.popover.classList.contains('hidden')) renderOptions(true);
   }
 
   function open(initialDirection) {
@@ -270,10 +207,11 @@
       renderOptions();
     });
     els.search.addEventListener('keydown', function (event) {
+      if (event.isComposing) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         moveActive(event.key === 'ArrowDown' ? 1 : -1);
-      } else if (event.key === 'Home' || event.key === 'End') {
+      } else if ((event.key === 'Home' || event.key === 'End') && !els.search.value) {
         event.preventDefault();
         jumpActive(event.key === 'End');
       } else if (event.key === 'Enter') {
@@ -316,7 +254,7 @@
     executors = Array.isArray(list) ? list.slice() : [];
     defaultExecutorId = typeof defaultId === 'string' ? defaultId : '';
     if (!initialized) return;
-    renderOptions();
+    if (els.popover.classList.contains('hidden')) renderOptions();
     syncCurrent();
   }
 

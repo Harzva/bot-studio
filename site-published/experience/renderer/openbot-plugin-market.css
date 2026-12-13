@@ -1,0 +1,824 @@
+/* Plugin discovery stays on the settings canvas; the preview itself carries
+   the color and interaction cue, while the copy and install action stay plain. */
+#set-mask #set-panel-apps #desktop-plugin-manager-section {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--settings-surface, var(--bg));
+  color: var(--text);
+  box-shadow: none;
+}
+
+#set-mask #desktop-plugins-root {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--text);
+}
+
+#set-mask #desktop-plugins-root [data-tone="blue"] { --ob-plugin-tone: #4c68cf; }
+#set-mask #desktop-plugins-root [data-tone="teal"] { --ob-plugin-tone: #167f78; }
+#set-mask #desktop-plugins-root [data-tone="violet"] { --ob-plugin-tone: #7854bb; }
+#set-mask #desktop-plugins-root [data-tone="green"] { --ob-plugin-tone: #398356; }
+#set-mask #desktop-plugins-root [data-tone="amber"] { --ob-plugin-tone: #a76f12; }
+#set-mask #desktop-plugins-root [data-tone="rose"] { --ob-plugin-tone: #b75573; }
+
+#set-mask #desktop-plugins-root .desktop-plugins-header {
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-icon {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--settings-surface, var(--bg)));
+  color: var(--accent);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-heading,
+#set-mask #desktop-plugins-root .desktop-plugins-title-row {
+  min-width: 0;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-title-row {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 6px;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-title-row h3 {
+  flex: 0 1 auto;
+  margin-right: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-refresh {
+  min-height: 34px;
+  margin-inline-start: 2px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  box-shadow: none;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-refresh:hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-refresh:focus-visible,
+#set-mask #desktop-plugins-root .desktop-plugin-page:focus-visible,
+#set-mask #desktop-plugins-root .desktop-plugin-action:focus-visible,
+#set-mask #desktop-plugins-root .ob-plugin-choice:focus-visible,
+#set-mask #desktop-plugins-root .ob-plugin-sample:focus-visible,
+#set-mask #desktop-plugins-root #desktop-plugin-search:focus-visible,
+#set-mask #desktop-plugin-utilities > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-message {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugins-message:empty {
+  display: none;
+}
+
+#set-mask #desktop-plugins-root .ob-plugin-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-pages {
+  flex: 1 1 auto;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 0;
+  border: 0;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-page:hover:not([aria-selected="true"]) {
+  color: var(--text);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-page[aria-selected="true"] {
+  color: var(--text);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-page[aria-selected="true"]::after {
+  border: 0;
+  border-block-end: 2px solid var(--accent);
+}
+
+#set-mask #desktop-plugins-root .ob-plugin-count {
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+#set-mask #desktop-plugins-root #desktop-plugin-search {
+  flex: 0 1 250px;
+  width: min(250px, 38%);
+  min-width: 150px;
+  min-height: 34px;
+  margin: 3px 0;
+  padding: 6px 9px;
+  border: 1px solid var(--settings-line, var(--border-soft));
+  border-radius: 6px;
+  background: var(--settings-control, var(--mac-control));
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#set-mask #desktop-plugins-root #desktop-plugin-search::placeholder {
+  color: var(--text-3);
+}
+
+#set-mask #desktop-plugins-root #desktop-plugin-search:focus-visible {
+  border-color: var(--accent);
+}
+
+#set-mask #desktop-plugin-list-discover,
+#set-mask #desktop-plugin-list-installed {
+  min-width: 0;
+  margin-top: 10px;
+}
+
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone] {
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  align-items: stretch;
+  gap: 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="blue"],
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="teal"],
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="violet"],
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="green"],
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="amber"],
+#set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone="rose"] {
+  --ob-plugin-tone-soft: color-mix(in srgb, var(--ob-plugin-tone) 17%, var(--settings-surface, var(--bg)));
+  --ob-plugin-tone-row: color-mix(in srgb, var(--ob-plugin-tone) 7%, var(--settings-surface, var(--bg)));
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-showcase {
+  display: flex;
+  min-width: 0;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 228px;
+  padding: 18px 18px 35px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ob-plugin-tone-soft);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-sample:hover {
+  background: color-mix(in srgb, var(--ob-plugin-tone) 22%, var(--settings-surface, var(--bg)));
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-sample:focus-visible {
+  outline-color: var(--ob-plugin-tone);
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 390px);
+  min-width: 0;
+  padding: 13px;
+  border-radius: 8px;
+  background: var(--settings-surface, var(--bg));
+  color: var(--text);
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ob-plugin-tone) 20%, var(--settings-line, var(--border-soft)));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene-head strong {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ob-plugin-tone, var(--accent)) 12%, var(--settings-surface, var(--bg)));
+  color: var(--ob-plugin-tone, var(--accent));
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-mark svg,
+#set-mask #desktop-plugin-list-discover .ob-plugin-mark img {
+  display: block;
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene-head .ob-plugin-mark {
+  flex-basis: 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene-head .ob-plugin-mark svg,
+#set-mask #desktop-plugin-list-discover .ob-plugin-scene-head .ob-plugin-mark img {
+  width: 15px;
+  height: 15px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-lines {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--ob-plugin-tone-row);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-line-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--ob-plugin-tone);
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-line-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-line-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-line small {
+  flex: 0 0 auto;
+  max-width: 46%;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--ob-plugin-tone);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-hint {
+  position: absolute;
+  inset-inline-start: 18px;
+  inset-block-end: 11px;
+  color: color-mix(in srgb, var(--text) 70%, var(--ob-plugin-tone));
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-row-top {
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  width: 100%;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-identity {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-identity h4 {
+  font-size: 13px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-status,
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-version {
+  font-size: 11px;
+  text-align: left;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-title {
+  display: block;
+  max-width: 34ch;
+  margin: 10px 0 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-description {
+  max-width: 66ch;
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-actions {
+  margin-top: 12px;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions {
+  align-items: center;
+  gap: 4px 8px;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .btn {
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  box-shadow: none;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .btn:hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary {
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-weight: 600;
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 90%, black);
+  color: var(--on-accent, #fff);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .desktop-plugin-uninstall {
+  color: var(--danger);
+}
+
+#set-mask #desktop-plugins-root .desktop-plugin-actions .desktop-plugin-uninstall:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 8px;
+  min-width: 0;
+  margin-top: 10px;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice:hover {
+  background: var(--bg-hover);
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ob-plugin-tone) 11%, var(--settings-surface, var(--bg)));
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice[aria-pressed="true"] .ob-plugin-mark {
+  background: color-mix(in srgb, var(--ob-plugin-tone) 15%, var(--settings-surface, var(--bg)));
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#set-mask #desktop-plugin-list-discover .ob-plugin-choice-copy small {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #desktop-plugin-list-installed > .desktop-plugin-row[data-tone] {
+  padding: 10px 0;
+  border-top: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-row-top {
+  align-items: center;
+  gap: 8px 12px;
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-identity {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-identity h4 {
+  font-size: 13px;
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-status,
+#set-mask #desktop-plugin-list-installed .desktop-plugin-version {
+  font-size: 11px;
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-installed-summary,
+#set-mask #desktop-plugin-list-installed .desktop-plugin-error,
+#set-mask #desktop-plugin-list-installed .desktop-plugin-note,
+#set-mask #desktop-plugin-list-installed .desktop-plugin-legacy-note {
+  margin-inline-start: 35px;
+}
+
+#set-mask #desktop-plugin-list-installed .desktop-plugin-actions {
+  margin-inline-start: 35px;
+}
+
+#set-mask #desktop-plugin-list-installed .ob-plugin-mark {
+  flex-basis: 28px;
+  width: 28px;
+  height: 28px;
+}
+
+#set-mask #desktop-plugin-list-installed .ob-plugin-mark svg,
+#set-mask #desktop-plugin-list-installed .ob-plugin-mark img {
+  display: block;
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+}
+
+#set-mask #desktop-plugin-utilities {
+  min-width: 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#set-mask #desktop-plugin-utilities > summary {
+  min-height: 44px;
+  padding: 10px 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+#set-mask #desktop-plugin-utilities[open] > summary {
+  color: var(--text);
+}
+
+#set-mask #desktop-plugin-utilities > .desktop-plugins-list,
+#set-mask #desktop-plugin-utilities > .desktop-optional-packs {
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 10px;
+}
+
+@container (min-width: 601px) and (max-width: 760px) {
+  #set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone] {
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+    gap: 14px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    min-height: 210px;
+    padding-inline: 12px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 600px) {
+  #set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-block: 10px 14px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    min-height: 210px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-story {
+    align-content: start;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-row-top {
+    align-items: flex-start;
+    flex-direction: row;
+    justify-content: flex-start;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-identity {
+    justify-content: flex-start;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-story .desktop-plugin-version {
+    text-align: left;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-title {
+    max-width: none;
+    margin-top: 7px;
+    font-size: 17px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choice {
+    min-height: 58px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="blue"] { --ob-plugin-tone: #a0afff; }
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="teal"] { --ob-plugin-tone: #75d5cc; }
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="violet"] { --ob-plugin-tone: #c2a4ff; }
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="green"] { --ob-plugin-tone: #89d29e; }
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="amber"] { --ob-plugin-tone: #f2c16b; }
+  :where(:root:not([data-theme="light"])) #set-mask #desktop-plugins-root [data-tone="rose"] { --ob-plugin-tone: #ee9ab2; }
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="blue"] { --ob-plugin-tone: #a0afff; }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="teal"] { --ob-plugin-tone: #75d5cc; }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="violet"] { --ob-plugin-tone: #c2a4ff; }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="green"] { --ob-plugin-tone: #89d29e; }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="amber"] { --ob-plugin-tone: #f2c16b; }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-mask #desktop-plugins-root [data-tone="rose"] { --ob-plugin-tone: #ee9ab2; }
+
+@media (max-width: 760px) {
+  #set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone] {
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+    gap: 14px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    min-height: 210px;
+    padding-inline: 12px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  #set-mask #desktop-plugin-manager-section {
+    grid-column: 1 / -1;
+  }
+
+  #set-mask #desktop-plugins-root .desktop-plugins-title-row {
+    gap: 3px 4px;
+  }
+
+  #set-mask #desktop-plugins-root .desktop-plugins-refresh {
+    min-height: 44px;
+    padding-inline: 7px;
+  }
+
+  #set-mask #desktop-plugins-root .desktop-plugin-actions .btn {
+    min-height: 44px;
+  }
+
+  #set-mask #desktop-plugins-root .ob-plugin-toolbar {
+    align-items: stretch;
+    gap: 4px 10px;
+  }
+
+  #set-mask #desktop-plugins-root .desktop-plugin-pages {
+    flex: 0 0 auto;
+    gap: 12px;
+  }
+
+  #set-mask #desktop-plugins-root .desktop-plugin-page {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+
+  #set-mask #desktop-plugins-root #desktop-plugin-search {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 120px;
+    min-height: 38px;
+  }
+
+  #set-mask #desktop-plugin-list-discover > .desktop-plugin-row.ob-plugin-feature[data-tone] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-block: 10px 14px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    min-height: 210px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-story {
+    align-content: start;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-title {
+    max-width: none;
+    margin-top: 7px;
+    font-size: 17px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choice {
+    min-height: 58px;
+  }
+
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-row-top {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-version {
+    padding-inline-start: 35px;
+    text-align: left;
+  }
+
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-actions,
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-installed-summary,
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-error,
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-note,
+  #set-mask #desktop-plugin-list-installed .desktop-plugin-legacy-note {
+    margin-inline-start: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  #set-mask #desktop-plugins-root .desktop-plugins-refresh,
+  #set-mask #desktop-plugins-root .desktop-plugin-page,
+  #set-mask #desktop-plugins-root .desktop-plugin-actions .btn,
+  #set-mask #desktop-plugins-root #desktop-plugin-search,
+  #set-mask #desktop-plugin-utilities > summary,
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choice,
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #set-mask #desktop-plugins-root .desktop-plugins-refresh,
+  #set-mask #desktop-plugins-root .desktop-plugin-actions .btn,
+  #set-mask #desktop-plugin-list-discover .ob-plugin-choice,
+  #set-mask #desktop-plugin-list-discover .ob-plugin-sample {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  #set-mask #desktop-plugin-manager-section {
+    border: 1px solid CanvasText;
+  }
+
+  #set-mask #desktop-plugins-root .ob-plugin-choice[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+  }
+}
+
+/* Dark-theme primary labels use deep ink on the bright blue action surface. */
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary,
+  :root:not([data-theme="light"]) #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary:hover:not(:disabled){color:#081426}
+}
+:root[data-theme="dark"] #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary,
+:root[data-theme="dark"] #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary:hover:not(:disabled),
+body[data-theme="dark"] #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary,
+body[data-theme="dark"] #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary:hover:not(:disabled),
+body.dark #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary,
+body.dark #set-mask #desktop-plugins-root .desktop-plugin-actions .btn.primary:hover:not(:disabled){color:#081426}

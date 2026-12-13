@@ -28,12 +28,18 @@
     }
     function cancel() { ++epoch; if (timer !== null) cancelTimer(timer); timer = null; }
     function safeClear(reason) {
-      try { Promise.resolve(clear(reason)).catch(() => state('DISPLAY_CLEAR_FAILED')); } catch (_) { state('DISPLAY_CLEAR_FAILED'); }
+      const ticket = epoch;
+      const failed = () => { if (!closed && ticket === epoch) state('DISPLAY_CLEAR_FAILED'); };
+      try {
+        Promise.resolve(clear(reason)).then(result => {
+          if (result?.accepted === false && result.code !== 'DISPLAY_IDLE') failed();
+        }).catch(failed);
+      } catch (_) { failed(); }
     }
-    function invalidate(reason = 'scope-changed') {
+    function invalidate(reason = 'scope-changed', nextCode = 'INVALIDATED') {
       cancel(); lastSent = null; lastScope = scope(context());
+      state(nextCode);
       if (enabled && !closed) safeClear(reason);
-      state('INVALIDATED');
     }
     function emit(expectedScope, ticket) {
       timer = null;
@@ -43,12 +49,16 @@
       // Reading a committed input is not proof of WeType provenance, ASR final,
       // normal chat submission or persistence. This path never calls sendMessage.
       const text = input.value;
-      if (typeof text !== 'string' || text.length > 8192) { state('DISPLAY_TEXT_INVALID'); return; }
+      if (typeof text !== 'string' || text.length > 8192) {
+        invalidate('invalid-composer-text', 'DISPLAY_TEXT_INVALID');
+        return;
+      }
       const signature = JSON.stringify([expectedScope, c.revision, text]);
-      if (signature === lastSent) { state('UNCHANGED'); return; }
+      if (signature === lastSent?.signature) { state('UNCHANGED'); return; }
       if (counter === 0x7fffffff) { enabled = false; safeClear('counter-exhausted'); state('DISPLAY_COUNTER_EXHAUSTED'); return; }
       const utteranceId = 'cm-' + epoch + '-' + (++counter);
-      lastSent = signature; lastScope = expectedScope;
+      lastSent = { signature, revision: c.revision, empty: text.length === 0 };
+      lastScope = expectedScope;
       try {
         Promise.resolve(publish({ botId: primaryBotId, text, utteranceId,
           composerKey: c.composerKey, composerGeneration: c.generation, composerRevision: c.revision }))
@@ -76,20 +86,26 @@
       cancel(); lastSent = null;
       if (closed) return false;
       enabled = value === true; lastScope = scope(context());
-      if (!enabled) safeClear('disabled');
       state(enabled ? 'ENABLED_WAITING_NEW_INPUT' : 'DISABLED');
+      if (!enabled) safeClear('disabled');
       // Do not mirror an old draft merely because the feature was enabled.
       return enabled;
     }
     function scopeChanged() {
-      const next = scope(context());
+      const current = context();
+      const next = scope(current);
       if (next !== lastScope) invalidate('scope-changed');
+      // The composer can take its draft without an input event. Do not mirror
+      // another draft on a render, but clear the preview when that draft ends.
+      else if (current?.ready === true && lastSent && !lastSent.empty &&
+          current.revision > lastSent.revision && input.value === '') invalidate('composer-cleared');
       lastScope = next;
     }
     function close() {
       if (closed) return;
-      cancel(); if (enabled) safeClear('closed');
-      enabled = false; closed = true; lastSent = null;
+      const wasEnabled = enabled;
+      cancel(); enabled = false; closed = true; lastSent = null;
+      if (wasEnabled) safeClear('closed');
       for (const [target, type, fn] of listeners) target.removeEventListener(type, fn);
       state('CLOSED');
     }

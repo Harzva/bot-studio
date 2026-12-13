@@ -48,7 +48,7 @@
 #set-panel-apps #hardware-section .hardware-sync-rule{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin-top:8px}
 #set-panel-apps #hardware-section .hardware-sync-label{color:var(--settings-muted,var(--text-3));font-size:11.5px;line-height:1.4}
 #set-panel-apps #hardware-section .hardware-sync-policy{color:var(--text-2);font-size:11px;font-weight:500;line-height:1.4}
-#set-panel-apps #hardware-section .hardware-sync-status{color:var(--settings-muted,var(--text-3));font-size:10.5px;font-weight:600;line-height:1.4}
+#set-panel-apps #hardware-section .hardware-sync-status{color:var(--settings-muted,var(--text-3));font-size:11px;font-weight:600;line-height:1.4}
 #set-panel-apps #hardware-section .hardware-sync-status[data-state="pending"]{color:var(--text-2)}
 #set-panel-apps #hardware-section .hardware-sync-note{margin:3px 0 0;color:var(--settings-muted,var(--text-3));font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
 #set-panel-apps #hardware-section .hardware-section-heading{display:flex;align-items:baseline;gap:9px;min-width:0}
@@ -163,16 +163,16 @@
 #set-panel-apps #hardware-section .hardware-display-note,
 #set-panel-apps #hardware-section .hardware-voice-note,
 #set-panel-apps #hardware-section .hardware-voice-error,
-#set-panel-apps #hardware-section .hardware-gateway-device-meta{margin:4px 0 0;color:var(--settings-muted,var(--text-3));font-size:10.5px;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+#set-panel-apps #hardware-section .hardware-gateway-device-meta{margin:4px 0 0;color:var(--settings-muted,var(--text-3));font-size:11px;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
 #set-panel-apps #hardware-section .hardware-voice-error{color:var(--danger)}
 #set-panel-apps #hardware-section .hardware-gateway-devices{min-width:0;margin-top:8px}
-#set-panel-apps #hardware-section .hardware-gateway-devices>summary{display:list-item;padding:3px 2px;color:var(--text-2);font-size:10.5px;line-height:1.4;cursor:pointer}
+#set-panel-apps #hardware-section .hardware-gateway-devices>summary{display:list-item;padding:3px 2px;color:var(--text-2);font-size:11px;line-height:1.4;cursor:pointer}
 #set-panel-apps #hardware-section .hardware-gateway-devices>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 #set-panel-apps #hardware-section .hardware-gateway-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 16px;padding-top:5px}
 #set-panel-apps #hardware-section .hardware-gateway-device{min-width:0;padding:6px 8px;border:1px solid var(--settings-line,var(--border-soft));border-radius:6px;background:color-mix(in srgb,var(--settings-control,var(--mac-control)) 76%,transparent)}
 #set-panel-apps #hardware-section .hardware-gateway-device-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
 #set-panel-apps #hardware-section .hardware-gateway-device-id{min-width:0;overflow:hidden;color:var(--text);font-size:11px;font-weight:600;line-height:1.4;text-overflow:ellipsis;white-space:nowrap}
-#set-panel-apps #hardware-section .hardware-gateway-device-status{flex:0 0 auto;color:var(--settings-muted,var(--text-3));font-size:10.5px;font-weight:600;line-height:1.4}
+#set-panel-apps #hardware-section .hardware-gateway-device-status{flex:0 0 auto;color:var(--settings-muted,var(--text-3));font-size:11px;font-weight:600;line-height:1.4}
 #set-panel-apps #hardware-section .hardware-gateway-device-status[data-state="offline"]{color:var(--settings-muted,var(--text-3))}
 #set-panel-apps #hardware-section .hardware-ptt-candidate{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px 10px;margin-top:10px;padding-top:9px;border-top:1px solid var(--settings-line,var(--border-soft))}
 #set-panel-apps #hardware-section .hardware-ptt-button{min-height:34px;padding:6px 12px;font-size:11.5px;font-weight:600;white-space:nowrap;touch-action:none;user-select:none}
@@ -185,7 +185,7 @@
 #set-panel-apps #hardware-section .hardware-current-firmware{min-width:0;margin:8px 0 0;padding:7px 2px 0;border-top:1px solid var(--settings-line,var(--border-soft))}
 #set-panel-apps #hardware-section .hardware-current-firmware-title{margin:0 0 5px;color:var(--text-2);font-size:11.5px;font-weight:600;line-height:1.4}
 #set-panel-apps #hardware-section .hardware-current-firmware-facts{margin:0}
-#set-panel-apps #hardware-section .hardware-firmware-hash-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;letter-spacing:.01em}
+#set-panel-apps #hardware-section .hardware-firmware-hash-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;letter-spacing:.01em}
 #set-panel-apps #hardware-section .hardware-import{padding-top:8px;border-top:1px solid var(--settings-line,var(--border-soft))}
 #set-panel-apps #hardware-section .hardware-import-body>.btn{margin:7px 2px 0}
 @media(max-width:760px){

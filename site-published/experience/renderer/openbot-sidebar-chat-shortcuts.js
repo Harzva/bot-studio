@@ -11,8 +11,26 @@
     const select = picker.querySelector('select');
     const submit = picker.querySelector('[type=submit]');
     const pickerStatus = picker.querySelector('[role=status]');
+    const pickerActions = picker.querySelector('.sidebar-group-actions') || submit?.parentNode || picker;
+    let retrySpaces = picker.querySelector('[data-sidebar-workspace-retry]');
+    if (!retrySpaces) {
+      retrySpaces = doc.createElement('button');
+      retrySpaces.type = 'button';
+      retrySpaces.dataset.sidebarWorkspaceRetry = '';
+      retrySpaces.textContent = tr('重试', 'Retry');
+      retrySpaces.hidden = true;
+      if (submit && submit.parentNode === pickerActions) pickerActions.insertBefore(retrySpaces, submit);
+      else pickerActions.append(retrySpaces);
+    }
+    function sanitizeError(error) {
+      const raw = error && typeof error === 'object' && error.message != null
+        ? String(error.message)
+        : (typeof error === 'string' ? error : '');
+      return raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    }
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
     let accountKey = null, accountRevision = 0, navigationRevision = 0;
+    let pickerSave = null;
     let groupMemberReasons = new Map();
     let renderedHost = null, renderedLinks = null;
     let participantLimit = 8;
@@ -47,12 +65,12 @@
       } catch (_) { return []; }
     }
 
-    function saveSpaces(ids) {
+    function saveSpaces(ids, reportFailure = true) {
       if (!accountKey || !personal()) return false;
       try {
         root.localStorage.setItem('openbot.sidebar.workspace-links.v1.' + accountKey, JSON.stringify([...new Set(ids)]));
       } catch (_) {
-        notify(tr('工作空间快捷方式未保存', 'Could not save workspace shortcuts'));
+        if (reportFailure) notify(tr('工作空间快捷方式未保存', 'Could not save workspace shortcuts'));
         return false;
       }
       render();
@@ -84,6 +102,7 @@
       const botsById = new Map((options.getBots?.() || []).map(bot => [bot.id, bot]));
       const hidden = new Set(options.getHiddenBotIds?.() || []);
       const org = options.readOrganization();
+      const hideAllRooms = org.hideAllRooms === true;
       const layout = root.OpenBotSidebarRoomLayout;
       const slots = new Map([...list.querySelectorAll('[data-sidebar-room-slot]')].map(slot => [slot.dataset.sidebarRoomSlot,slot]));
       function faces(room) {
@@ -98,25 +117,31 @@
           .filter(item => !query || item.caption.toLocaleLowerCase().includes(query) ||
             item.count != null && layout.roomMatches({id:item.id,name:item.caption},org,query));
       }
-      const roomEntries = active ? links(rooms) : [];
+      const roomEntries = active && !hideAllRooms ? links(rooms) : [];
+      const scatteredCount = active ? rooms.filter(room => layout.roomHome(org, room.id) !== '').length : 0;
+      const hiddenRoomCount = active && hideAllRooms ? rooms.length : 0;
       const sections = [];
-      if (active && org.collectRooms) sections.push({type:'room',heading:tr('群聊','Group chats'),icon:'chat',entries:roomEntries});
-      else for (const [home] of slots) {
-        sections.push({type:'room',home,heading:tr('群聊','Group chats'),icon:'chat',
-          entries:roomEntries.filter(item => layout.roomHome(org,item.id) === home)});
+      if (active && !hideAllRooms) {
+        if (org.collectRooms) sections.push({type:'room',heading:tr('群聊','Group chats'),icon:'chat',entries:roomEntries});
+        else for (const [home] of slots) {
+          sections.push({type:'room',home,heading:tr('群聊','Group chats'),icon:'chat',
+            entries:roomEntries.filter(item => layout.roomHome(org,item.id) === home)});
+        }
       }
       if (active) sections.push({type:'space',heading:tr('工作空间','Workspaces'),icon:'folder',entries:links(visibleSpaces)});
       const removeLabel = tr('移除快捷方式','Remove shortcut');
-      const signature = JSON.stringify([sections,org.roomHomes,removeLabel]);
+      const signature = JSON.stringify([sections,org.roomHomes,hideAllRooms,scatteredCount,hiddenRoomCount,removeLabel]);
       const noBots = list.querySelector('p.space-sidebar-empty');
       if (noBots) noBots.hidden = !!(query && sections.some(section => section.entries.length));
       if (host === renderedHost && signature === renderedLinks) return;
       const focused = list.contains(doc.activeElement) && doc.activeElement.dataset.recordId ? doc.activeElement.dataset : null;
       const fragment = doc.createDocumentFragment();
       for (const slot of slots.values()) slot.replaceChildren();
+      const bottomSlot = slots.get('');
       for (const {entries,type,home,heading,icon} of sections) {
         if (!entries.length) continue;
         const group = home === undefined ? doc.createElement('section') : slots.get(home);
+        if (!group) continue;
         if (home === undefined) {
           const title = doc.createElement('h3');
           title.className = 'bot-list-group-heading';
@@ -133,6 +158,30 @@
             title.append(more);
           }
           group.append(title);
+        } else if (type === 'room' && home === '') {
+          const header = doc.createElement('div');
+          header.className = 'bot-group-heading-row sidebar-bottom-rooms-header';
+          header.dataset.sidebarBottomRoomsHeading = '';
+          const title = doc.createElement('h3');
+          title.className = 'bot-list-group-heading';
+          title.textContent = heading;
+          const hideBtn = doc.createElement('button');
+          hideBtn.type = 'button';
+          hideBtn.className = 'sidebar-rooms-hide-btn';
+          hideBtn.dataset.sidebarHideAllRooms = '';
+          hideBtn.textContent = tr('隐藏群聊','Hide chats');
+          hideBtn.title = tr('一键隐藏所有群聊','Hide all group chats');
+          hideBtn.setAttribute('aria-label',hideBtn.title);
+          const more = doc.createElement('button');
+          more.className = 'bot-group-manage';
+          more.type = 'button';
+          more.dataset.sidebarBottomRoomsMore = '';
+          more.textContent = '⋯';
+          more.setAttribute('aria-label',tr('群聊列表操作','Group chat list actions'));
+          more.setAttribute('aria-haspopup','menu');
+          more.setAttribute('aria-expanded','false');
+          header.append(title, hideBtn, more);
+          group.append(header);
         }
         for (const item of entries) {
           const row = doc.createElement('div');
@@ -201,6 +250,39 @@
         }
         if (home === undefined) fragment.append(group);
       }
+      if (bottomSlot && active) {
+        if (hideAllRooms && hiddenRoomCount > 0) {
+          const bar = doc.createElement('div');
+          bar.className = 'sidebar-rooms-hidden-bar';
+          bar.dataset.sidebarRoomsHiddenBar = '';
+          const note = doc.createElement('span');
+          note.className = 'sidebar-rooms-hidden-note';
+          note.textContent = tr('已隐藏 ' + hiddenRoomCount + ' 个群聊', hiddenRoomCount + ' group chats hidden');
+          const showBtn = doc.createElement('button');
+          showBtn.type = 'button';
+          showBtn.className = 'sidebar-rooms-restore-btn';
+          showBtn.dataset.sidebarShowAllRooms = '';
+          showBtn.textContent = tr('显示群聊', 'Show chats');
+          bar.append(note, showBtn);
+          bottomSlot.append(bar);
+        } else if (!hideAllRooms && !org.collectRooms && scatteredCount > 0 && !bottomSlot.hasChildNodes()) {
+          const bar = doc.createElement('div');
+          bar.className = 'sidebar-rooms-hidden-bar';
+          bar.dataset.sidebarRoomsScatteredBar = '';
+          const gatherBtn = doc.createElement('button');
+          gatherBtn.type = 'button';
+          gatherBtn.className = 'sidebar-rooms-restore-btn';
+          gatherBtn.dataset.sidebarGatherRoomsBottom = '';
+          gatherBtn.textContent = tr('收拢群聊到底部', 'Move chats to bottom');
+          const hideBtn = doc.createElement('button');
+          hideBtn.type = 'button';
+          hideBtn.className = 'sidebar-rooms-hide-btn';
+          hideBtn.dataset.sidebarHideAllRooms = '';
+          hideBtn.textContent = tr('隐藏群聊', 'Hide chats');
+          bar.append(gatherBtn, hideBtn);
+          bottomSlot.append(bar);
+        }
+      }
       // Background refreshes should preserve an existing focused action.
       host.replaceChildren(fragment);
       renderedHost = host;
@@ -217,10 +299,11 @@
       try {
         const result = await bridge.meetingState();
         if (ticket !== roomRequest) return;
+        if (!result || result.ok === false || !Array.isArray(result.groupChats)) throw new Error();
         groupMemberReasons = new Map((result?.bots || []).map(bot => [bot.id, bot.groupChatUnsupportedReason ?? bot.unsupportedReason ?? '']));
         participantLimit = result?.limits?.groupParticipants || result?.limits?.participants || 8;
         const next = new Map();
-        for (const item of Array.isArray(result?.groupChats) ? result.groupChats : []) {
+        for (const item of result.groupChats) {
           if (!item || typeof item.id !== 'string' || !item.id || typeof item.title !== 'string' ||
               item.hidden === true || item.accessible === false) continue;
           next.set(item.id,{id:item.id,name:item.title,members:Array.isArray(item.participantBotIds) ? item.participantBotIds : [],busy:!!item.activeRun});
@@ -276,12 +359,20 @@
       return options.saveHome(id,home);
     }
     function saveCreatedHome(input,result) {
-      if (result?.outcome === 'absent' || !result?.meetingId || !personal() || !input.targetRoomId && !input.targetBotId) return;
+      if (result?.outcome === 'absent' || !result?.meetingId || !personal() || (!input.targetRoomId && !input.targetBotId)) return;
       const org = options.readOrganization();
-      if (root.OpenBotSidebarRoomLayout.roomHome(org,result.meetingId)) return;
-      const home = input.targetRoomId ? root.OpenBotSidebarRoomLayout.roomHome(org,input.targetRoomId) :
-        org.groups.find(group => group.botIds.includes(input.targetBotId))?.id;
-      if (home && !options.saveHome(result.meetingId,home)) notify(tr('群聊已创建，可在侧栏调整归属。','Chat created. You can move it from the sidebar.'));
+      let changed = false;
+      if (org.hideAllRooms) {
+        org.hideAllRooms = false;
+        changed = true;
+      }
+      if (input.targetRoomId) {
+        const home = root.OpenBotSidebarRoomLayout.roomHome(org,input.targetRoomId);
+        if (home && !root.OpenBotSidebarRoomLayout.roomHome(org,result.meetingId)) {
+          if (root.OpenBotSidebarRoomLayout.assign(org,result.meetingId,home)) changed = true;
+        }
+      }
+      if (changed) options.writeOrganization?.(org);
     }
 
     function forgetDrop() {
@@ -355,7 +446,7 @@
       let result, failure;
       try {
         try { result = await requestDrop(input); }
-        catch (error) { failure = error.message; }
+        catch (error) { failure = sanitizeError(error); }
         if (result?.outcome === 'unknown' || (!result?.meetingId && result?.outcome !== 'rejected')) {
           const receipt = await verifyDrop(input);
           if (receipt?.meetingId || ['confirmed', 'absent'].includes(receipt?.outcome)) result = receipt;
@@ -375,41 +466,46 @@
             notify(result.duplicate && !failure && input.meetingId
               ? tr('{name} 已在「{title}」中', '{name} is already in “{title}”', { name: result.memberName, title: result.title })
               : confirmed(input, result));
-          } else notify(result?.message || failure || tr('未能更新群聊', 'Could not update the group chat'));
+          } else notify(sanitizeError(result?.message) || failure || tr('未能更新群聊', 'Could not update the group chat'));
         }
         if (saved) refreshRooms();
         return saved;
       } finally { dropInFlight = false; }
     }
 
-    function showOptions() {
-      if (!picker.open) return;
+    function showOptions(message = '') {
+      if (!picker.open || pickerSave) return;
       const current = select.value;
       const pinned = storedSpaces();
       const available = spaces.filter(space => !pinned.includes(space.id));
       select.replaceChildren(...available.map(space => new Option(label(space, spaces), space.id)));
       if (available.some(space => space.id === current)) select.value = current;
       submit.disabled = select.disabled = !available.length;
-      pickerStatus.textContent = available.length ? '' : tr('没有可添加的工作空间', 'No workspaces to add');
+      pickerStatus.textContent = message || (available.length ? '' : tr('没有可添加的工作空间', 'No workspaces to add'));
     }
 
     async function refreshSpaces() {
       const ticket = ++spaceRequest;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
       try {
         const result = await bridge.orgWorkspaceState();
         if (ticket !== spaceRequest) return false;
         if (!result || result.ok === false || !Array.isArray(result.spaces)) throw new Error();
         spaces = result.spaces.filter(space => space && typeof space.id === 'string' && space.id && typeof space.name === 'string' &&
           !space.archivedAt && !space.archived && space.status !== 'archived' && space.accessible !== false);
+        retrySpaces.hidden = true;
+        retrySpaces.disabled = false;
         render();
         showOptions();
         return result;
       } catch (_) {
         if (ticket !== spaceRequest) return false;
-        spaces = [];
-        render();
-        showOptions();
-        if (picker.open) pickerStatus.textContent = tr('无法读取工作空间', 'Could not load workspaces');
+        showOptions(tr('无法读取工作空间，请重试。', 'Could not load workspaces. Try again.'));
+        if (picker.open && !pickerSave) {
+          retrySpaces.hidden = false;
+          retrySpaces.disabled = false;
+        }
         return false;
       }
     }
@@ -450,14 +546,15 @@
 
     async function pinSpace(account, id, intent, fromPicker) {
       const snapshot = await authorizedSpace(account, id, intent);
-      if (!snapshot || (fromPicker && !picker.open)) return false;
+      if (!snapshot || (fromPicker && !picker.open)) return 'unavailable';
       const saved = storedSpaces();
-      return saved.includes(id) || saveSpaces(saved.concat(id));
+      if (saved.includes(id) || saveSpaces(saved.concat(id), !fromPicker)) return 'saved';
+      return 'unsaved';
     }
 
     async function openPicker() {
-      const intent = ++navigationRevision;
       if (!personal() || picker.open) return;
+      const intent = ++navigationRevision;
       await inspectAccount();
       if (!personal() || picker.open || intent !== navigationRevision) return;
       if (!accountKey) {
@@ -466,12 +563,46 @@
       }
       select.replaceChildren();
       submit.disabled = select.disabled = true;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
       pickerStatus.textContent = tr('正在读取工作空间…', 'Loading workspaces…');
+      pickerSave = null;
       picker.showModal();
       refreshSpaces();
     }
+    retrySpaces.addEventListener('click', () => {
+      if (!picker.open || pickerSave) return;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = true;
+      submit.disabled = select.disabled = true;
+      pickerStatus.textContent = tr('正在读取工作空间…', 'Loading workspaces…');
+      void refreshSpaces();
+    });
 
     list.addEventListener('click', async event => {
+      if (event.target.closest('[data-sidebar-hide-all-rooms]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.hideAllRooms = true;
+        options.writeOrganization?.(org);
+        return;
+      }
+      if (event.target.closest('[data-sidebar-show-all-rooms]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.hideAllRooms = false;
+        options.writeOrganization?.(org);
+        return;
+      }
+      if (event.target.closest('[data-sidebar-gather-rooms-bottom]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.roomHomes = {};
+        org.collectRooms = false;
+        org.hideAllRooms = false;
+        options.writeOrganization?.(org);
+        return;
+      }
       const button = event.target.closest('[data-shortcut]');
       if (!button || !personal()) return;
       const id = button.dataset.recordId, intent = ++navigationRevision;
@@ -493,9 +624,26 @@
     picker.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault();
       const account = accountKey, id = select.value;
-      if (!id || !account || !personal()) return;
-      submit.disabled = true;
-      if (await pinSpace(account, id, ++navigationRevision, true)) picker.close();
+      if (!picker.open || pickerSave || !id || !account || !personal()) return;
+      const save = {};
+      pickerSave = save;
+      retrySpaces.hidden = true;
+      submit.disabled = select.disabled = true;
+      pickerStatus.textContent = tr('正在添加工作空间…', 'Adding workspace…');
+      const outcome = await pinSpace(account, id, ++navigationRevision, true).catch(() => 'unavailable');
+      if (pickerSave !== save) return;
+      pickerSave = null;
+      if (!picker.open) return;
+      if (outcome === 'saved') {
+        picker.close();
+        return;
+      }
+      showOptions(outcome === 'unsaved'
+        ? tr('工作空间快捷方式未保存。请重试。', 'Could not save the workspace shortcut. Try again.')
+        : tr('无法添加此工作空间。请检查是否仍可访问，然后重试。', 'Could not add this workspace. Check that it is still available and try again.'));
+      if (!picker.contains(doc.activeElement) || doc.activeElement === picker) {
+        (submit.disabled ? picker.querySelector('[data-dismiss]') : submit).focus();
+      }
     });
     // Other applications and files can supply text and even the MIME type.
     // Require a drag that started from our live, visible native space switcher.
@@ -526,12 +674,18 @@
       workspaceDrag = null;
       const intent = ++navigationRevision;
       closeSpaceMenu();
-      if (!await pinSpace(drag.account, drag.id, intent, false) && personal() && intent === navigationRevision) {
+      if (await pinSpace(drag.account, drag.id, intent, false) === 'unavailable' && personal() && intent === navigationRevision) {
         notify(tr('无法添加这个工作空间', 'Could not add this workspace'));
       }
     });
     picker.querySelector('[data-dismiss]').addEventListener('click', () => picker.close());
-    picker.addEventListener('close', () => { if (personal()) createButton.focus(); });
+    picker.addEventListener('close', () => {
+      if (picker.open) return;
+      pickerSave = null;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
+      if (personal()) createButton.focus();
+    });
     function identityChanged(detail) { accountRevision++; setAccount(detail); }
     doc.addEventListener('openbot:platform-account-status', event => identityChanged(event.detail));
     doc.addEventListener('openbot:platform-account-closed', inspectAccount);
@@ -543,6 +697,7 @@
     inspectAccount();
     return { render, openPicker, identityChanged, canMerge, canAdd, canDragToChat:id => !memberReason(id),
       getRooms: () => personal() ? rooms.map(room => ({...room,members:room.members.slice()})) : [],
+      refresh: refreshRooms,
       canMergeRooms,moveRoom,
       explainRejected(kind,source,target) {
         const reason = dropReason(kind,source,target);

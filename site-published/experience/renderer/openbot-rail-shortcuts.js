@@ -142,6 +142,22 @@
     { id: 'btn-hide-active-bot', zh: '隐藏当前 Bot', en: 'Hide Bot', group: 'lower' }
   ]);
 
+  var SIDEBAR_HELP = Object.freeze({
+    'btn-rail-jarvis': ['集中查看主 Bot 和需要你处理的事项。', 'See the Main Bot and items that need your attention.'],
+    'btn-search-bots': ['按名称、职责或分组查找 Bot。', 'Find Bots by name, role, or group.'],
+    'btn-sidebar-filter': ['选择哪些分组和群聊显示在侧栏。', 'Choose which groups and group chats appear in the sidebar.'],
+    'btn-sidebar-suggest': ['预览分组建议，确认后再应用。', 'Preview suggested groups before applying them.'],
+    'btn-sidebar-create': ['新建 Bot、群聊、工作空间或分组。', 'Create a Bot, group chat, workspace, or group.'],
+    'btn-pin-active-bot': ['调整当前 Bot 在侧栏的置顶状态。', 'Change whether the current Bot is pinned in the sidebar.'],
+    'btn-hide-active-bot': ['调整当前 Bot 的侧栏显示，可在隐藏空间找回。', 'Change sidebar visibility. Hidden Bots can be shown again.'],
+    'btn-jarvis-attention': ['查看待审批、待回复和待验收的事项。', 'Check pending approvals, replies, and reviews.'],
+    'btn-rail-customize': ['选择快捷入口并调整它们的顺序。', 'Choose shortcuts and arrange their order.'],
+    'btn-studio-vault': ['查看、创建或切换工作资料库。', 'View, create, or switch workspace Vaults.'],
+    'btn-hidden-bots': ['查看隐藏的 Bot，并随时恢复侧栏显示。', 'View hidden Bots and show them in the sidebar again.'],
+    'btn-settings': ['管理外观、模型接入和应用连接。', 'Manage appearance, model connections, and apps.'],
+    'ob-sidebar-account-trigger': ['打开账号和应用操作菜单。', 'Open account and app actions.']
+  });
+
   var CATALOG_BY_KEY = Object.create(null);
   var SECTION_TO_KEY = Object.create(null);
   SHORTCUT_CATALOG.forEach(function (item) {
@@ -158,6 +174,189 @@
     return root && root.OpenBotI18n && typeof root.OpenBotI18n.t === 'function'
       ? root.OpenBotI18n.t(zh, en)
       : zh;
+  }
+
+  function installSidebarTooltip() {
+    var tip = document.getElementById('sidebar-entry-tooltip');
+    if (!tip) return;
+    var name = tip.querySelector('strong');
+    var copy = tip.querySelector('span');
+    var hintPopover = tip.popover === 'hint' && typeof tip.showPopover === 'function';
+    if (!hintPopover) tip.removeAttribute('popover');
+    var selector = '#app-rail #sidebar-bot-tools > button, #app-rail .ob-rail-action, ' +
+      '#app-rail #btn-settings, #ob-sidebar-account-trigger, #btn-hidden-bots';
+    var active, hovered, focused, savedTitle, showTimer, leaveTimer;
+    var observer = new root.MutationObserver(update);
+
+    function triggerAt(target) {
+      var button = target?.closest?.(selector);
+      if (!button || button.closest('[inert], [hidden]') || !button.getClientRects().length) return null;
+      return button;
+    }
+
+    function setDescription(button, add) {
+      var ids = (button.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (id) {
+        return id && id !== tip.id;
+      });
+      if (add) ids.push(tip.id);
+      if (ids.length) button.setAttribute('aria-describedby', ids.join(' '));
+      else button.removeAttribute('aria-describedby');
+    }
+
+    function closeTooltip() {
+      root.clearTimeout(showTimer);
+      root.clearTimeout(leaveTimer);
+      showTimer = null;
+      leaveTimer = null;
+      if (!active) return;
+      observer.disconnect();
+      setDescription(active, false);
+      if (active.getAttribute('title') === '') {
+        if (savedTitle !== null) active.setAttribute('title', savedTitle);
+        else active.removeAttribute('title');
+      }
+      active = null;
+      if (hintPopover && tip.matches(':popover-open')) tip.hidePopover();
+      tip.hidden = true;
+    }
+
+    function dismiss() {
+      hovered = focused = null;
+      closeTooltip();
+    }
+
+    function position() {
+      if (!active || tip.hidden) return;
+      if (triggerAt(active) !== active) { dismiss(); return; }
+      var rect = active.getBoundingClientRect();
+      var slot = active.closest('#rail-custom-shortcuts');
+      var viewport = slot && slot.getBoundingClientRect();
+      if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) { dismiss(); return; }
+      var edge = 8, width = tip.offsetWidth, height = tip.offsetHeight;
+      var maxLeft = Math.max(edge, root.innerWidth - width - edge);
+      var left = rect.right + edge <= maxLeft ? rect.right + edge : rect.left - width - edge;
+      var top = rect.top + (rect.height - height) / 2;
+      left = Math.round(Math.max(edge, Math.min(maxLeft, left)));
+      top = Math.round(Math.max(edge, Math.min(root.innerHeight - height - edge, top)));
+      // Keyboard focus returns to the rail when a panel closes. Keep a
+      // readable, hoverable hint without covering the neighbouring actions.
+      // Measure the two fixed areas, not every entry in a long Bot list.
+      var floor = root.innerHeight;
+      var dock = document.querySelector('#sidebar .side-navigation');
+      var composer = document.getElementById('chat-input')?.closest('.composer');
+      [dock, composer].forEach(function (area) {
+        if (!area) return;
+        var box = area.getBoundingClientRect();
+        if (box.height && box.width && left < box.right && left + width > box.left) {
+          floor = Math.min(floor, box.top);
+        }
+      });
+      var above = Math.floor(floor - height - edge);
+      if (above >= edge) top = Math.min(top, above);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    }
+
+    function update() {
+      if (!active) return;
+      if (triggerAt(active) !== active) { dismiss(); return; }
+      var title = active.getAttribute('title');
+      if (title !== '') {
+        savedTitle = title;
+        active.setAttribute('title', '');
+        observer.takeRecords();
+      }
+      var shortcut = CATALOG_BY_KEY[active.dataset.railShortcut];
+      var help = shortcut ? [shortcut.descZh, shortcut.descEn] : SIDEBAR_HELP[active.id];
+      if (active.id === 'btn-hide-active-bot' && active.disabled) help = null;
+      if (active.id === 'btn-hidden-bots' && active.getAttribute('aria-pressed') === 'true') help = null;
+      var label = active.getAttribute('aria-label') || active.textContent.trim();
+      name.textContent = savedTitle || label;
+      copy.textContent = help ? tr(help[0], help[1]) : '';
+      copy.hidden = !help;
+      // A visual name alone is already conveyed by the button's accessible name.
+      if (!tip.hidden) setDescription(active, Boolean(help));
+      position();
+    }
+
+    function activate(button, delay) {
+      root.clearTimeout(leaveTimer);
+      if (button === active && (!tip.hidden || delay && showTimer)) return;
+      if (button !== active) {
+        closeTooltip();
+        active = button;
+        savedTitle = null;
+        observer.observe(button, { attributes: true, attributeFilter: ['title', 'aria-label', 'aria-pressed', 'disabled', 'hidden', 'class'] });
+        update();
+      }
+      root.clearTimeout(showTimer);
+      function show() {
+        showTimer = null;
+        if (active !== button || triggerAt(button) !== button || !name.textContent) return;
+        tip.hidden = false;
+        if (hintPopover && !tip.matches(':popover-open')) tip.showPopover();
+        update();
+      }
+      showTimer = root.setTimeout(show, delay);
+    }
+
+    function leave() {
+      root.clearTimeout(leaveTimer);
+      root.clearTimeout(showTimer);
+      showTimer = null;
+      leaveTimer = root.setTimeout(function () {
+        if (hovered || focused) activate(hovered || focused, 0);
+        else closeTooltip();
+      }, 180);
+    }
+
+    document.addEventListener('pointerover', function (event) {
+      if (event.pointerType === 'touch') return;
+      var button = triggerAt(event.target);
+      if (!button || button === triggerAt(event.relatedTarget)) return;
+      hovered = button;
+      activate(button, 260);
+    });
+    document.addEventListener('pointerout', function (event) {
+      var button = triggerAt(event.target);
+      if (!button || hovered !== button || button.contains(event.relatedTarget)) return;
+      hovered = null;
+      leave();
+    });
+    tip.addEventListener('pointerenter', function () { root.clearTimeout(leaveTimer); });
+    tip.addEventListener('pointerleave', leave);
+    document.addEventListener('focusin', function (event) {
+      var button = triggerAt(event.target);
+      if (!button || !button.matches(':focus-visible')) return;
+      focused = button;
+      activate(button, 0);
+    });
+    document.addEventListener('focusout', function (event) {
+      if (focused !== event.target) return;
+      focused = null;
+      if (!hovered) closeTooltip();
+      else if (active !== hovered) activate(hovered, 0);
+    });
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('click', dismiss, true);
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      if (!tip.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      dismiss();
+    }, true);
+    document.addEventListener('scroll', position, true);
+    root.addEventListener('resize', position);
+    root.addEventListener('blur', dismiss);
+    tip.addEventListener('beforetoggle', function (event) {
+      if (event.newState !== 'closed' || !active) return;
+      // The browser can dismiss a hint when a different popover opens.
+      root.queueMicrotask(function () {
+        if (!tip.matches(':popover-open')) dismiss();
+      });
+    });
   }
 
   function normalizeConfig(raw) {
@@ -194,24 +393,25 @@
   }
 
   function createStore(storage) {
-    function read() {
-      if (!storage || typeof storage.getItem !== 'function') return normalizeConfig(null);
+    function read(fallback) {
+      if (!storage || typeof storage.getItem !== 'function') return normalizeConfig(fallback);
       try {
         var text = storage.getItem(STORAGE_KEY);
         if (!text) return normalizeConfig(null);
         return normalizeConfig(JSON.parse(text));
       } catch (_) {
-        return normalizeConfig(null);
+        return normalizeConfig(fallback);
       }
     }
     function write(cfg) {
       var normalized = normalizeConfig(cfg);
-      if (storage && typeof storage.setItem === 'function') {
-        try {
-          storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-        } catch (_) {}
+      if (!storage || typeof storage.setItem !== 'function') return null;
+      try {
+        storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        return normalized;
+      } catch (_) {
+        return null;
       }
-      return normalized;
     }
     return { read: read, write: write };
   }
@@ -224,6 +424,7 @@
     rawStorage = null;
   }
   var store = createStore(rawStorage);
+  var observedStorage = rawStorage;
   var buttonPool = Object.create(null);
   var dialogBackdrop = null;
   var dialogOpener = null;
@@ -282,8 +483,9 @@
           el.dataset.railShortcut = k;
           buttonPool[k] = el;
         }
-        if (el.parentNode === slot) slot.removeChild(el);
+        if (!state.shortcuts.includes(k) && el.parentNode === slot) slot.removeChild(el);
       });
+      var position = slot.firstElementChild;
       state.shortcuts.forEach(function (key) {
         var item = CATALOG_BY_KEY[key];
         if (!item) return;
@@ -292,7 +494,8 @@
           var label = tr(item.zh, item.en);
           btn.title = label;
           btn.setAttribute('aria-label', label);
-          slot.appendChild(btn);
+          placeBefore(slot, btn, position);
+          position = btn.nextElementSibling;
         }
       });
       slot.hidden = state.shortcuts.length === 0;
@@ -321,14 +524,75 @@
     syncGeneralSettingsSummary();
   }
 
+  function placeBefore(container, node, position) {
+    if (node === position) return;
+    if (node.parentNode === container && typeof container.moveBefore === 'function') {
+      container.moveBefore(node, position);
+    } else {
+      container.insertBefore(node, position);
+    }
+  }
+
+  function closeSettingsActions(restoreFocus) {
+    var trigger = document.getElementById('set-page-more');
+    var actions = document.getElementById('set-page-rail-menu');
+    if (!trigger || !actions || actions.hidden) return;
+    actions.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  function bindSettingsActions(trigger, pin, manage) {
+    var actions = document.getElementById('set-page-rail-menu');
+    if (!trigger || !actions || !pin || !manage) return;
+    function reveal(item) {
+      actions.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      item.focus({ preventScroll: true });
+    }
+    trigger.addEventListener('click', function () {
+      if (actions.hidden) reveal(pin);
+      else closeSettingsActions(true);
+    });
+    trigger.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      reveal(event.key === 'ArrowDown' ? pin : manage);
+    });
+    actions.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      (event.target === pin ? manage : pin).focus();
+    });
+    function dismissOutside(event) {
+      if (!actions.hidden && !actions.contains(event.target) && !trigger.contains(event.target)) closeSettingsActions(false);
+    }
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside, true);
+    document.addEventListener('keydown', function (event) {
+      if (actions.hidden || event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSettingsActions(true);
+    }, true);
+  }
+
   function syncSettingsHeaderPin() {
     if (typeof document === 'undefined') return;
     var wrap = document.getElementById('set-page-rail-actions');
     var pinBtn = document.getElementById('set-pin-to-rail');
     if (!wrap || !pinBtn) return;
+    if (!document.getElementById('ob-rail-settings-save-status')) {
+      var status = document.createElement('p');
+      status.id = 'ob-rail-settings-save-status';
+      status.className = 'ob-rail-save-status';
+      status.setAttribute('role', 'status');
+      wrap.appendChild(status);
+    }
     var section = currentSettingsSection();
     var shortcutKey = SECTION_TO_KEY[section];
     if (currentSettingsSearching || !shortcutKey) {
+      closeSettingsActions(false);
       wrap.hidden = true;
       return;
     }
@@ -337,8 +601,8 @@
     pinBtn.dataset.railShortcutKey = shortcutKey;
     pinBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
     pinBtn.textContent = isPinned
-      ? tr('✓ 已在左侧栏', '✓ Pinned to rail')
-      : tr('+ 添加到左侧栏', '+ Pin to left rail');
+      ? tr('从侧边栏移除', 'Unpin from sidebar')
+      : tr('固定到侧边栏', 'Pin to sidebar');
     pinBtn.title = isPinned
       ? tr('点击从最左侧边栏移除此设置入口', 'Click to remove this settings shortcut from the left rail')
       : tr('将此设置分类添加到最左侧边栏快捷显示', 'Add this settings category to the leftmost rail');
@@ -358,11 +622,36 @@
     summary.textContent = tr('当前已显示：', 'Currently shown: ') + names.join('、');
   }
 
-  function commit(next) {
-    state = store.write(next);
+  function applyConfig(next) {
+    if (JSON.stringify(next) === JSON.stringify(state)) return;
+    state = next;
     applyRailDOM();
-    if (dialogBackdrop && !dialogBackdrop.hidden) {
-      renderDialog();
+    if (isOpen()) renderDialog();
+  }
+
+  function setSaveStatus(message) {
+    if (typeof document === 'undefined') return;
+    var settingsStatus = document.getElementById('ob-rail-settings-save-status');
+    if (settingsStatus) settingsStatus.textContent = isOpen() ? '' : message;
+    var customizerStatus = dialogBackdrop && dialogBackdrop.querySelector('#ob-rail-customizer-save-status');
+    if (customizerStatus) customizerStatus.textContent = isOpen() ? message : '';
+  }
+
+  function commit(update, movedKey) {
+    var latest = store.read(state);
+    var next = update(latest);
+    if (!next) {
+      applyConfig(latest);
+      return getState();
+    }
+    var saved = store.write(next);
+    applyConfig(saved || latest);
+    setSaveStatus(saved ? '' : tr('未能保存快捷入口。请重试。', 'Could not save shortcuts. Try again.'));
+    if (saved && movedKey && isOpen()) {
+      var position = saved.shortcuts.indexOf(movedKey) + 1;
+      var item = CATALOG_BY_KEY[movedKey];
+      dialogBackdrop.querySelector('#ob-rail-reorder-status').textContent =
+        tr(item.zh + '已移到第 ' + position + ' 项', item.en + ' moved to position ' + position);
     }
     return getState();
   }
@@ -381,56 +670,57 @@
 
   function addShortcut(key) {
     if (!CATALOG_BY_KEY[key]) return getState();
-    if (hasShortcut(key)) return getState();
-    return commit({
-      shortcuts: state.shortcuts.concat([key]),
-      hiddenTopTools: state.hiddenTopTools
+    return commit(function (latest) {
+      if (latest.shortcuts.includes(key)) return null;
+      return { shortcuts: latest.shortcuts.concat(key), hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
   function removeShortcut(key) {
-    if (!hasShortcut(key)) return getState();
-    return commit({
-      shortcuts: state.shortcuts.filter(function (k) { return k !== key; }),
-      hiddenTopTools: state.hiddenTopTools
+    return commit(function (latest) {
+      if (!latest.shortcuts.includes(key)) return null;
+      return { shortcuts: latest.shortcuts.filter(function (k) { return k !== key; }), hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
   function toggleShortcut(key) {
-    return hasShortcut(key) ? removeShortcut(key) : addShortcut(key);
-  }
-
-  function moveShortcut(key, delta) {
-    var idx = state.shortcuts.indexOf(key);
-    if (idx < 0) return getState();
-    var targetIdx = idx + (delta < 0 ? -1 : 1);
-    if (targetIdx < 0 || targetIdx >= state.shortcuts.length) return getState();
-    var next = state.shortcuts.slice();
-    var item = next[idx];
-    next.splice(idx, 1);
-    next.splice(targetIdx, 0, item);
-    return commit({
-      shortcuts: next,
-      hiddenTopTools: state.hiddenTopTools
+    if (!CATALOG_BY_KEY[key]) return getState();
+    return commit(function (latest) {
+      var shortcuts = latest.shortcuts.includes(key)
+        ? latest.shortcuts.filter(function (k) { return k !== key; })
+        : latest.shortcuts.concat(key);
+      return { shortcuts: shortcuts, hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
-  function toggleTopTool(toolId) {
+  function moveShortcut(key, delta) {
+    return commit(function (latest) {
+      var idx = latest.shortcuts.indexOf(key);
+      var targetIdx = idx + (delta < 0 ? -1 : 1);
+      if (idx < 0 || targetIdx < 0 || targetIdx >= latest.shortcuts.length) return null;
+      var shortcuts = latest.shortcuts.slice();
+      shortcuts.splice(idx, 1);
+      shortcuts.splice(targetIdx, 0, key);
+      return { shortcuts: shortcuts, hiddenTopTools: latest.hiddenTopTools };
+    }, key);
+  }
+
+  function toggleTopTool(toolId, show) {
     if (!TOP_TOOL_BY_ID[toolId]) return getState();
-    var idx = state.hiddenTopTools.indexOf(toolId);
-    var nextHidden = idx >= 0
-      ? state.hiddenTopTools.filter(function (id) { return id !== toolId; })
-      : state.hiddenTopTools.concat([toolId]);
-    return commit({
-      shortcuts: state.shortcuts,
-      hiddenTopTools: nextHidden
+    return commit(function (latest) {
+      var wasHidden = latest.hiddenTopTools.includes(toolId);
+      var showTool = typeof show === 'boolean' ? show : wasHidden;
+      if (showTool === !wasHidden) return null;
+      var hiddenTopTools = showTool
+        ? latest.hiddenTopTools.filter(function (id) { return id !== toolId; })
+        : latest.hiddenTopTools.concat(toolId);
+      return { shortcuts: latest.shortcuts, hiddenTopTools: hiddenTopTools };
     });
   }
 
   function resetDefaults() {
-    return commit({
-      shortcuts: DEFAULT_SHORTCUTS.slice(),
-      hiddenTopTools: []
+    return commit(function () {
+      return { shortcuts: DEFAULT_SHORTCUTS.slice(), hiddenTopTools: [] };
     });
   }
 
@@ -438,12 +728,12 @@
     if (dialogBackdrop) return dialogBackdrop;
     if (typeof document === 'undefined') return null;
 
-    var backdrop = document.createElement('div');
+    var backdrop = document.createElement('dialog');
     backdrop.id = 'ob-rail-customizer-dialog';
     backdrop.className = 'ob-rail-customizer-backdrop';
-    backdrop.hidden = true;
+    backdrop.setAttribute('aria-labelledby', 'ob-rail-customizer-title');
     backdrop.innerHTML =
-      '<div class="ob-rail-customizer-surface" role="dialog" aria-modal="true" aria-labelledby="ob-rail-customizer-title">' +
+      '<div class="ob-rail-customizer-surface">' +
         '<header class="ob-rail-customizer-head">' +
           '<div class="ob-rail-customizer-title-wrap">' +
             '<div class="ob-rail-customizer-title-row">' +
@@ -457,6 +747,8 @@
             '<button type="button" class="ob-rail-customizer-close" id="ob-rail-customizer-close" aria-label="关闭">×</button>' +
           '</div>' +
         '</header>' +
+        '<p class="ob-rail-save-status" id="ob-rail-customizer-save-status" role="status"></p>' +
+        '<p id="ob-rail-reorder-status" role="status"></p>' +
         '<div class="ob-rail-customizer-body">' +
           '<section class="ob-rail-customizer-section" aria-labelledby="ob-rail-sec-active">' +
             '<div class="ob-rail-customizer-section-head"><h4 id="ob-rail-sec-active"></h4><span id="ob-rail-sec-active-hint"></span></div>' +
@@ -486,11 +778,13 @@
       if (!btn) return;
       var action = btn.dataset.railCustomizerAction;
       var key = btn.dataset.railKey || '';
-      if (action === 'toggle' && key) toggleShortcut(key);
-      else if (action === 'remove' && key) removeShortcut(key);
+      if (action === 'toggle' && key) {
+        if (btn.getAttribute('aria-pressed') === 'true') removeShortcut(key);
+        else addShortcut(key);
+      } else if (action === 'remove' && key) removeShortcut(key);
       else if (action === 'up' && key) moveShortcut(key, -1);
       else if (action === 'down' && key) moveShortcut(key, 1);
-      else if (action === 'toptool' && key) toggleTopTool(key);
+      else if (action === 'toptool' && key) toggleTopTool(key, btn.getAttribute('aria-pressed') !== 'true');
     });
 
     backdrop.querySelector('#ob-rail-customizer-close').addEventListener('click', function () {
@@ -500,14 +794,10 @@
       resetDefaults();
     });
 
-    document.addEventListener('keydown', function (e) {
-      if (!dialogBackdrop || dialogBackdrop.hidden) return;
-      if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      }
-    }, true);
+    backdrop.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      close();
+    });
 
     document.body.appendChild(backdrop);
     dialogBackdrop = backdrop;
@@ -516,11 +806,13 @@
 
   function renderCatalogGroup(container, groupName) {
     container.replaceChildren();
+    container.setAttribute('role', 'list');
     SHORTCUT_CATALOG.filter(function (item) { return item.group === groupName; }).forEach(function (item) {
       var added = hasShortcut(item.key);
       var card = document.createElement('div');
       card.className = 'ob-rail-catalog-card' + (added ? ' is-added' : '');
       card.dataset.railCard = item.key;
+      card.setAttribute('role', 'listitem');
 
       var icon = document.createElement('span');
       icon.className = 'ob-rail-item-icon';
@@ -531,11 +823,7 @@
       var title = document.createElement('strong');
       title.className = 'ob-rail-catalog-title';
       title.textContent = tr(item.zh, item.en);
-      var desc = document.createElement('span');
-      desc.className = 'ob-rail-catalog-desc';
-      desc.textContent = tr(item.descZh, item.descEn);
-      desc.title = desc.textContent;
-      copy.append(title, desc);
+      copy.append(title);
 
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -543,11 +831,12 @@
       btn.dataset.railCustomizerAction = 'toggle';
       btn.dataset.railKey = item.key;
       btn.setAttribute('aria-pressed', added ? 'true' : 'false');
-      btn.textContent = added ? tr('✓ 已添加', '✓ Added') : tr('+ 添加', '+ Add');
+      btn.textContent = added ? tr('已添加', 'Added') : tr('添加', 'Add');
       btn.setAttribute(
         'aria-label',
         (added ? tr('从左侧栏移除 ', 'Remove from left rail: ') : tr('添加到左侧栏 ', 'Add to left rail: ')) + tr(item.zh, item.en)
       );
+      btn.setAttribute('aria-description', tr(item.descZh, item.descEn));
 
       card.append(icon, copy, btn);
       container.appendChild(card);
@@ -557,37 +846,59 @@
   function renderDialog() {
     var backdrop = ensureDialog();
     if (!backdrop) return;
+    var focused = backdrop.contains(document.activeElement) ? document.activeElement : null;
 
     backdrop.querySelector('#ob-rail-customizer-title').textContent = tr('管理侧边栏快捷显示', 'Customize left rail shortcuts');
     backdrop.querySelector('#ob-rail-customizer-count').textContent = tr(
-      '已显示 ' + state.shortcuts.length + ' 项',
+      '已固定 ' + state.shortcuts.length + ' 项',
       state.shortcuts.length + ' pinned'
     );
     backdrop.querySelector('#ob-rail-customizer-sub').textContent = tr(
-      '自由添加、移除或调整最左侧边栏的常用设置与功能快捷入口。更改立即生效。',
-      'Add, remove, or reorder quick-access tools and settings in the leftmost rail. Changes apply immediately.'
+      '管理常用入口，改动立即生效。',
+      'Manage quick access. Changes apply immediately.'
     );
     backdrop.querySelector('#ob-rail-customizer-reset').textContent = tr('恢复默认', 'Restore defaults');
     backdrop.querySelector('#ob-rail-customizer-close').setAttribute('aria-label', tr('关闭侧边栏管理', 'Close customizer'));
     backdrop.querySelector('#ob-rail-customizer-close').title = tr('关闭', 'Close');
 
     backdrop.querySelector('#ob-rail-sec-active').textContent = tr('当前左侧栏快捷入口', 'Pinned on left rail');
-    backdrop.querySelector('#ob-rail-sec-active-hint').textContent = tr('自上而下排列，可调整顺序或移除', 'Ordered top to bottom');
+    backdrop.querySelector('#ob-rail-sec-active-hint').textContent = tr('上移、下移或移除', 'Reorder or remove');
 
     var activeList = backdrop.querySelector('#ob-rail-active-list');
-    activeList.replaceChildren();
+    activeList.setAttribute('role', 'list');
+    var language = tr('zh', 'en');
+    if (activeList.dataset.language !== language) {
+      activeList.replaceChildren();
+      activeList.dataset.language = language;
+    }
+    var rows = new Map();
+    Array.from(activeList.children).forEach(function (row) {
+      var key = row.dataset.railActiveKey;
+      if (state.shortcuts.includes(key)) rows.set(key, row);
+      else row.remove();
+    });
     if (!state.shortcuts.length) {
       var empty = document.createElement('p');
       empty.className = 'ob-rail-active-empty';
-      empty.textContent = tr('当前未固定快捷入口，可从下方列表点击「+ 添加」放入左侧栏。', 'No shortcuts pinned. Click "+ Add" below to pin items.');
+      empty.textContent = tr('还没有固定入口。可从下方列表添加。', 'No shortcuts pinned yet. Add one below.');
       activeList.appendChild(empty);
     } else {
+      var position = activeList.firstElementChild;
       state.shortcuts.forEach(function (key, idx) {
         var item = CATALOG_BY_KEY[key];
         if (!item) return;
+        var existing = rows.get(key);
+        if (existing) {
+          placeBefore(activeList, existing, position);
+          position = existing.nextElementSibling;
+          existing.querySelector('[data-rail-customizer-action="up"]').disabled = idx === 0;
+          existing.querySelector('[data-rail-customizer-action="down"]').disabled = idx === state.shortcuts.length - 1;
+          return;
+        }
         var row = document.createElement('div');
         row.className = 'ob-rail-active-row';
         row.dataset.railActiveKey = key;
+        row.setAttribute('role', 'listitem');
 
         var icon = document.createElement('span');
         icon.className = 'ob-rail-item-icon';
@@ -636,20 +947,21 @@
 
         actions.append(upBtn, downBtn, removeBtn);
         row.append(icon, main, actions);
-        activeList.appendChild(row);
+        placeBefore(activeList, row, position);
+        position = row.nextElementSibling;
       });
     }
 
     backdrop.querySelector('#ob-rail-sec-settings').textContent = tr('常用设置页直达', 'Settings page shortcuts');
-    backdrop.querySelector('#ob-rail-sec-settings-hint').textContent = tr('添加到左侧栏后，点击可直接打开对应设置分类', 'Open a specific Settings category in one click');
+    backdrop.querySelector('#ob-rail-sec-settings-hint').textContent = tr('添加后可从左侧栏直达', 'Open directly from the left rail');
     renderCatalogGroup(backdrop.querySelector('#ob-rail-catalog-settings'), 'settings');
 
     backdrop.querySelector('#ob-rail-sec-panels').textContent = tr('全局面板与工作空间', 'Global panels & workspaces');
-    backdrop.querySelector('#ob-rail-sec-panels-hint').textContent = tr('把高频使用的总控面板或协作窗口放在手边', 'Pin frequently used panels and workspaces');
+    backdrop.querySelector('#ob-rail-sec-panels-hint').textContent = tr('固定常用面板', 'Pin a frequently used panel');
     renderCatalogGroup(backdrop.querySelector('#ob-rail-catalog-panels'), 'panels');
 
     backdrop.querySelector('#ob-rail-sec-toptools').textContent = tr('顶部 Bot 工具图标', 'Top Bot tool icons');
-    backdrop.querySelector('#ob-rail-sec-toptools-hint').textContent = tr('按需精简左侧栏上方的辅助按钮', 'Show or hide upper Bot list controls');
+    backdrop.querySelector('#ob-rail-sec-toptools-hint').textContent = tr('显示或隐藏 Bot 列表上方工具', 'Show or hide Bot list tools');
     var topGrid = backdrop.querySelector('#ob-rail-toptools-list');
     topGrid.replaceChildren();
     TOP_TOOLS_CATALOG.forEach(function (tool) {
@@ -668,6 +980,17 @@
       chip.append(label, st);
       topGrid.appendChild(chip);
     });
+    if (focused && focused.dataset.railKey && (focused.disabled || document.activeElement !== focused)) {
+      var controls = Array.from(backdrop.querySelectorAll('button[data-rail-key]:enabled')).filter(function (button) {
+        return button.dataset.railKey === focused.dataset.railKey;
+      });
+      var original = focused.dataset.railCustomizerAction;
+      var alternate = { up: 'down', down: 'up', remove: 'toggle' }[original];
+      var replacement = controls.find(function (button) { return button.dataset.railCustomizerAction === original; }) ||
+        controls.find(function (button) { return button.dataset.railCustomizerAction === alternate; }) ||
+        backdrop.querySelector('#ob-rail-customizer-close');
+      replacement.focus();
+    }
   }
 
   function syncCustomizeButtonExpanded(expanded) {
@@ -681,10 +1004,12 @@
   function open(options) {
     var opts = options || {};
     var backdrop = ensureDialog();
-    if (!backdrop) return;
+    if (!backdrop || backdrop.open) return;
     dialogOpener = opts.opener || (typeof document !== 'undefined' ? document.activeElement : null);
     renderDialog();
-    backdrop.hidden = false;
+    backdrop.showModal();
+    setSaveStatus('');
+    backdrop.querySelector('#ob-rail-reorder-status').textContent = '';
     syncCustomizeButtonExpanded(true);
     var closeBtn = backdrop.querySelector('#ob-rail-customizer-close');
     if (closeBtn && typeof closeBtn.focus === 'function') {
@@ -694,8 +1019,8 @@
 
   function close(options) {
     var opts = options || {};
-    if (!dialogBackdrop || dialogBackdrop.hidden) return;
-    dialogBackdrop.hidden = true;
+    if (!isOpen()) return;
+    dialogBackdrop.close();
     syncCustomizeButtonExpanded(false);
     var target = dialogOpener;
     dialogOpener = null;
@@ -706,18 +1031,27 @@
   }
 
   function isOpen() {
-    return Boolean(dialogBackdrop && !dialogBackdrop.hidden);
+    return Boolean(dialogBackdrop && dialogBackdrop.open);
   }
 
   function init(options) {
     var opts = options || {};
-    if (opts.storage) store = createStore(opts.storage);
+    if (opts.storage) {
+      observedStorage = opts.storage;
+      store = createStore(opts.storage);
+    }
     if (typeof opts.onOpenTarget === 'function') onOpenTargetCallback = opts.onOpenTarget;
     state = store.read();
     applyRailDOM();
 
     if (initialized || typeof document === 'undefined') return;
     initialized = true;
+    installSidebarTooltip();
+    root.addEventListener('storage', function (event) {
+      if (event.storageArea === observedStorage && (event.key === STORAGE_KEY || event.key === null)) {
+        applyConfig(store.read(state));
+      }
+    });
 
     var customizeBtn = document.getElementById('btn-rail-customize');
     if (customizeBtn) {
@@ -737,17 +1071,23 @@
     }
 
     var pinBtn = document.getElementById('set-pin-to-rail');
+    var moreInHeader = document.getElementById('set-page-more');
     if (pinBtn) {
       pinBtn.addEventListener('click', function () {
+        closeSettingsActions(true);
         var key = pinBtn.dataset.railShortcutKey || SECTION_TO_KEY[currentSettingsSection()];
-        if (key) toggleShortcut(key);
+        if (!key) return;
+        if (pinBtn.getAttribute('aria-pressed') === 'true') removeShortcut(key);
+        else addShortcut(key);
       });
     }
 
     var manageInHeader = document.getElementById('set-manage-rail');
+    bindSettingsActions(moreInHeader, pinBtn, manageInHeader);
     if (manageInHeader) {
       manageInHeader.addEventListener('click', function () {
-        open({ opener: manageInHeader });
+        closeSettingsActions(false);
+        open({ opener: moreInHeader || manageInHeader });
       });
     }
 
@@ -759,6 +1099,7 @@
     }
 
     document.addEventListener('openbot:settings-section-change', function (e) {
+      closeSettingsActions(false);
       currentSettingsSearching = Boolean(e && e.detail && e.detail.searching);
       syncSettingsHeaderPin();
     });

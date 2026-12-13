@@ -171,7 +171,7 @@
     installActions.append(els.installBundled, installAlternatives);
     var installNote = node('p', 'magpie-field-note', tr(
       '安装随 Bot Studio 提供的 Magpie 插件。安装后会显示插件名称和依赖服务。',
-      'Install the Magpie plugin bundled with OpenBot. The installed plugin and its required services will be shown.'
+      'Install the Magpie plugin bundled with Bot Studio. The installed plugin and its required services will be shown.'
     ));
     install.append(installTitle, installActions, installNote);
     host.appendChild(install);
@@ -618,6 +618,7 @@
         version: installed.version ? ' · ' + safeName(installed.version) : ''
       })
       : tr('尚未安装本地插件。', 'No local plugin is installed.');
+    els.installed.toggleAttribute('data-setting-note', !hasInstalled);
     els.installed.dataset.unsupported = state.unsupported ? 'true' : 'false';
 
     var services = state.status && Array.isArray(state.status.services) && state.status.services.length ? state.status.services

@@ -31,7 +31,7 @@
     card: null, bots: [], activeBotId: '', status: null, error: '', notice: '', loading: false,
     loaded: false, refreshEpoch: 0, accountUI: null, serviceNode: null, dialog: null,
     dialogMode: '', returnFocus: null, auth: null, authEpoch: 0, pollTimer: null,
-    countdownTimer: null, access: null, busy: false
+    countdownTimer: null, access: null, accessEpoch: 0, busy: false
   };
 
   function tr(zh, en) {
@@ -437,6 +437,7 @@
       clearInterval(state.countdownTimer);
       state.auth = null;
     }
+    state.accessEpoch++;
     state.access = null;
     var focus = state.returnFocus;
     state.returnFocus = null;
@@ -652,7 +653,8 @@
     var connection = state.status.connections.find(function (item) { return item.id === connectionId; });
     if (!connection) return false;
     state.returnFocus = opener || root.document.activeElement;
-    state.access = { connectionId: connectionId, connection: connection, botId: '', selections: Object.create(null), notice: '', busy: false };
+    state.accessEpoch++;
+    state.access = { epoch: state.accessEpoch, connectionId: connectionId, connection: connection, botId: '', selections: Object.create(null), notice: '', busy: false };
     var bots = eligibleBots();
     var preferred = bots.find(function (bot) { return bot.id === state.activeBotId; });
     state.access.botId = preferred ? preferred.id : (bots[0] ? bots[0].id : '');
@@ -833,8 +835,8 @@
     renderAccess();
   }
 
-  function finishAccess(message, error) {
-    if (!state.access) return;
+  function finishAccess(epoch, message, error) {
+    if (!state.access || state.access.epoch !== epoch) return;
     state.access.busy = false;
     state.access.notice = error ? errorText(error) : message;
     var current = state.status && state.status.connections.find(function (item) { return item.id === state.access.connectionId; });
@@ -845,18 +847,27 @@
   function grantAndEnable() {
     if (!state.access || state.access.busy) return;
     rememberActionSelections();
+    var epoch = state.access.epoch;
     var botId = currentAccessBot(), connectionId = state.access.connectionId, actions = selectedActions();
     if (!botId || !actions.length) return;
+    var expectedDeviceId = (state.status && typeof state.status.deviceId === 'string') ? state.status.deviceId : '';
+    if (!expectedDeviceId) {
+      var missingDevice = new Error('Device identity missing'); missingDevice.code = 'BROKER_DENIED';
+      finishAccess(epoch, '', missingDevice);
+      return;
+    }
     setAccessBusy(tr('正在保存此 BOT 的 GitHub 权限…', 'Saving this Bot’s GitHub access…'));
     invoke('registerBot', { botId: botId }).then(function (registered) {
-      if (state.status && state.status.deviceId && registered.deviceId !== state.status.deviceId) {
+      if (!state.access || state.access.epoch !== epoch) return null;
+      if (!registered || registered.deviceId !== expectedDeviceId) {
         var mismatch = new Error('Device mismatch'); mismatch.code = 'BROKER_DENIED'; throw mismatch;
       }
       return invoke('grant', { botId: botId, connectionId: connectionId, actions: actions });
     }).then(function (result) {
+      if (!result || !state.access || state.access.epoch !== epoch) return null;
       var grant = result.grant && typeof result.grant === 'object' ? result.grant : {};
       var grantedActions = Array.isArray(grant.actions) ? grant.actions : [];
-      if (grant.deviceId !== state.status.deviceId || grant.botId !== botId || grant.connectionId !== connectionId ||
+      if (grant.deviceId !== expectedDeviceId || grant.botId !== botId || grant.connectionId !== connectionId ||
           !actions.every(function (action) { return grantedActions.indexOf(action) >= 0; })) {
         var mismatchedGrant = new Error('Grant projection mismatch'); mismatchedGrant.code = 'BROKER_INVALID_RESPONSE'; throw mismatchedGrant;
       }
@@ -866,19 +877,22 @@
       }
       return actions.reduce(function (promise, action) {
         return promise.then(function () {
+          if (!state.access || state.access.epoch !== epoch) return null;
           return invoke('activate', { botId: botId, connectionId: connectionId, action: action, grantRevision: revision });
         });
       }, Promise.resolve());
     }).then(function () {
+      if (!state.access || state.access.epoch !== epoch) return null;
       return refreshStatus(false);
     }).then(function () {
-      finishAccess(tr('此 BOT 的权限已保存；需等待状态刷新确认。', 'This Bot’s access was saved. Refresh the status to confirm it.'));
-    }).catch(function (error) { finishAccess('', error); });
+      finishAccess(epoch, tr('此 BOT 的权限已保存；需等待状态刷新确认。', 'This Bot’s access was saved. Refresh the status to confirm it.'));
+    }).catch(function (error) { finishAccess(epoch, '', error); });
   }
 
   function confirmSelected() {
     if (!state.access || state.access.busy) return;
     rememberActionSelections();
+    var epoch = state.access.epoch;
     var botId = currentAccessBot(), connectionId = state.access.connectionId;
     var grant = ownGrant(botId, connectionId), revision = grant && grant.revision;
     var actions = selectedActions().filter(function (action) {
@@ -888,27 +902,37 @@
     setAccessBusy(tr('正在确认所选操作可在本次启动中使用…', 'Confirming the selected actions for this start…'));
     actions.reduce(function (promise, action) {
       return promise.then(function () {
+        if (!state.access || state.access.epoch !== epoch) return null;
         return invoke('activate', { botId: botId, connectionId: connectionId, action: action, grantRevision: revision });
       });
-    }, Promise.resolve()).then(function () { return refreshStatus(false); }).then(function () {
-      finishAccess(tr('已提交本次启动确认。', 'The start confirmation was submitted.'));
-    }).catch(function (error) { finishAccess('', error); });
+    }, Promise.resolve()).then(function () {
+      if (!state.access || state.access.epoch !== epoch) return null;
+      return refreshStatus(false);
+    }).then(function () {
+      finishAccess(epoch, tr('已提交本次启动确认。', 'The start confirmation was submitted.'));
+    }).catch(function (error) { finishAccess(epoch, '', error); });
   }
 
   function revokeSelected() {
     if (!state.access || state.access.busy || !isMetadataReady()) return;
     rememberActionSelections();
+    var epoch = state.access.epoch;
     var botId = currentAccessBot(), connectionId = state.access.connectionId;
     if (!ownGrant(botId, connectionId)) return;
     setAccessBusy(tr('正在撤销此 BOT 的权限…', 'Revoking this Bot’s access…'));
-    invoke('revoke', { botId: botId, connectionId: connectionId }).then(function () { return refreshStatus(false); }).then(function () {
-      if (state.access) state.access.selections[botId] = [];
-      finishAccess(tr('此 BOT 的授权已撤销。其他 BOT 保持不变。', 'This Bot’s access was revoked. Other Bots are unchanged.'));
-    }).catch(function (error) { finishAccess('', error); });
+    invoke('revoke', { botId: botId, connectionId: connectionId }).then(function () {
+      if (!state.access || state.access.epoch !== epoch) return null;
+      return refreshStatus(false);
+    }).then(function () {
+      if (!state.access || state.access.epoch !== epoch) return;
+      state.access.selections[botId] = [];
+      finishAccess(epoch, tr('此 BOT 的授权已撤销。其他 BOT 保持不变。', 'This Bot’s access was revoked. Other Bots are unchanged.'));
+    }).catch(function (error) { finishAccess(epoch, '', error); });
   }
 
   function disconnectConnection() {
     if (!state.access || state.access.busy || !isMetadataReady()) return;
+    var epoch = state.access.epoch;
     var connectionId = state.access.connectionId;
     var currentConnection = state.status && state.status.connections.find(function (item) { return item.id === connectionId; }) || state.access.connection;
     var shouldCleanup = !!(currentConnection && currentConnection.status === 'disconnected_cleanup_pending');
@@ -920,10 +944,10 @@
       return pending ? invoke('cleanup', { connectionId: connectionId }) : result;
     });
     operation.then(function () { return refreshStatus(false); }).then(function () {
-      finishAccess(tr('GitHub 连接已断开。各 BOT 的权限已停止。', 'GitHub is disconnected. Bot access has been stopped.'));
+      finishAccess(epoch, tr('GitHub 连接已断开。各 BOT 的权限已停止。', 'GitHub is disconnected. Bot access has been stopped.'));
     }).catch(function (error) {
-      if (disconnectCompleted) refreshStatus(false).then(function () { finishAccess('', error); });
-      else finishAccess('', error);
+      if (disconnectCompleted) refreshStatus(false).then(function () { finishAccess(epoch, '', error); });
+      else finishAccess(epoch, '', error);
     });
   }
 

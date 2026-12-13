@@ -109,7 +109,7 @@
 #set-panel-apps .magpie-service:first-child{border-top:0;padding-top:2px}
 #set-panel-apps .magpie-service-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 #set-panel-apps .magpie-service-name{min-width:0;color:var(--text-2);font-size:11.5px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
-#set-panel-apps .magpie-service-state{flex:0 0 auto;color:var(--settings-muted,var(--text-3));font-size:10.5px;font-weight:600;line-height:1.4}
+#set-panel-apps .magpie-service-state{flex:0 0 auto;color:var(--settings-muted,var(--text-3));font-size:11px;font-weight:600;line-height:1.4}
 #set-panel-apps .magpie-service-state[data-state="active"]{color:var(--ok)}
 #set-panel-apps .magpie-service-state[data-state="failed"]{color:var(--danger)}
 #set-panel-apps .magpie-service-state[data-state="pending"],

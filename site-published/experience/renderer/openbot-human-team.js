@@ -72,6 +72,7 @@
   var localBotList = [];
   var localBotsLoaded = false;
   var localBotsError = '';
+  var localBotSelectionTouched = false;
   var mentionMemberId = '';
   var draft = Object.create(null);
   var model = { status: null, state: null, messages: null };
@@ -832,6 +833,7 @@
     var executionReady = executionState === 'ready' && Number.isSafeInteger(device.execution && device.execution.readyBotCount) && device.execution.readyBotCount > 0;
     var openBotLabel = connected ? tr('Bot Studio 已连接', 'Bot Studio connected') : disconnected ? tr('Bot Studio 未连接', 'Bot Studio disconnected') : tr('Bot Studio 状态未知', 'Bot Studio status unknown');
     var taskLabel = executor ? tr('接收任务已开启', 'Task reception enabled') : device.executor === false ? tr('接收任务已关闭', 'Task reception disabled') : tr('接收任务设置未知', 'Task reception setting unknown');
+    var directoryLabel = device.directoryState === 'stale' ? tr('目录观测已过期', 'Directory observation expired') : device.directoryState === 'unknown' ? tr('目录观测未验证', 'Directory observation unverified') : '';
     var lastSeen = '';
     if (disconnected) {
       var seenAt = device.lastSeen;
@@ -846,7 +848,7 @@
     }
     return '<li class="ht-device-row" data-device-id="' + esc(device.id) + '">' + deviceIcon(device.platform) +
       '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(device.name) + '</strong><span class="ht-device-platform">' + esc(devicePlatformLabel(device.platform)) + '</span>' + (current ? '<span class="ht-device-current">' + esc(tr('本机', 'This device')) + '</span>' : '') + '</div>' +
-      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(openBotLabel) + '</span><span>' + esc(taskLabel) + '</span><span class="ht-device-execution' + (executionReady ? ' is-ready' : '') + '">' + esc(executionLabel) + '</span>' + lastSeen + '</p></div>' +
+      '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(openBotLabel) + '</span><span>' + esc(taskLabel) + '</span><span class="ht-device-execution' + (executionReady ? ' is-ready' : '') + '">' + esc(executionLabel) + '</span>' + (directoryLabel ? '<span class="ht-device-observation">' + esc(directoryLabel) + '</span>' : '') + lastSeen + '</p></div>' +
       (actions ? '<div class="ht-device-actions">' + actions + '</div>' : '') + '</li>';
   }
   function renderExecutionHost(host) {
@@ -859,6 +861,19 @@
     return '<li class="ht-device-row ht-host-row" data-host-id="' + esc(host.id) + '">' + deviceIcon('linux') +
       '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(host.name) + '</strong>' + (host.isDefault ? '<span class="ht-device-current">' + esc(tr('默认', 'Default')) + '</span>' : '') + '</div>' +
       '<p class="ht-device-status"><span class="ht-device-presence' + (connected ? ' is-online' : '') + '"><span class="ht-device-dot" aria-hidden="true"></span>' + esc(connected ? tr('执行主机已连接', 'Execution host connected') : disconnected ? tr('执行主机未连接', 'Execution host disconnected') : tr('执行主机状态未知', 'Execution host status unknown')) + '</span><span class="ht-device-execution' + (validReady ? ' is-ready' : '') + '">' + esc(availability) + '</span></p></div></li>';
+  }
+  function renderDirectoryObservation(network) {
+    if (!network || network.readOnly !== true) return '';
+    var devices = Array.isArray(network.devices) ? network.devices : [];
+    var observedAt = Number.isSafeInteger(network.observedAt) && network.observedAt > 0 && network.observedAt <= Date.now() ? new Date(network.observedAt) : null;
+    var observedLabel = observedAt && Number.isFinite(observedAt.getTime()) ? observedAt.toLocaleString() : tr('时间未知', 'time unknown');
+    var rows = devices.map(function (device) {
+      var state = device.directoryState === 'stale' ? tr('已过期', 'stale') : device.directoryState === 'fresh' ? tr('已观测', 'observed') : tr('未验证', 'unverified');
+      var at = Number.isSafeInteger(device.observedAt) && device.observedAt > 0 && device.observedAt <= Date.now() ? new Date(device.observedAt) : null;
+      var atLabel = at && Number.isFinite(at.getTime()) ? at.toLocaleString() : tr('时间未知', 'time unknown');
+      return '<li class="ht-device-row"><div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(value(device.name, device.id)) + '</strong>' + (device.id === network.localDeviceId ? '<span class="ht-device-current">' + esc(tr('本机', 'This device')) + '</span>' : '') + '</div><p class="ht-device-status"><span>' + esc(tr('目录观测：' + state, 'Directory: ' + state)) + '</span><span>' + esc(tr('观测于 ' + atLabel, 'Observed ' + atLabel)) + '</span></p></div></li>';
+    }).join('');
+    return '<section class="ht-device-section ht-directory-observation" data-directory-observation><h3>' + esc(tr('节点目录观测', 'Node directory observation')) + '</h3><p class="ht-help">' + esc(tr('仅显示本机与已有账号连接事实；不会建立连接或派发任务。最近读取：' + observedLabel, 'Shows only this device and saved account connection facts. It does not connect or dispatch. Last read: ' + observedLabel)) + '</p>' + (rows ? '<ul class="ht-device-list">' + rows + '</ul>' : '<p class="ht-device-empty">' + esc(tr('没有可显示的本地目录观测。', 'No local directory observations to show.')) + '</p>') + '</section>';
   }
   function coordinatorHostLabel(nodeURL) {
     if (typeof nodeURL !== 'string' || !nodeURL) return '';
@@ -1117,6 +1132,7 @@
       var currentDevice = devices.filter(function (d) { return d.id === (network && network.localDeviceId); });
       var otherDevices = devices.filter(function (d) { return d.id !== (network && network.localDeviceId); });
       var hosts = network && Array.isArray(network.hosts) ? network.hosts : [];
+      var directory = model.status && model.status.networkDirectory;
       var nodeURL = model.status && model.status.nodeURL;
       var coordinatorHost = coordinatorHostLabel(nodeURL);
       var description = personalMode
@@ -1138,7 +1154,7 @@
       return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), description, personalMode) +
         '<p class="ht-device-summary" role="status">' + esc(network && network.available ? deviceSummary : (personalMode ? deviceSummary : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
         (networkFeedback ? '<p class="ht-account-note" role="status">' + esc(networkFeedback) + '</p>' : '') +
-        currentSection + otherSection + hostsSection + coordinatorSection +
+        currentSection + otherSection + hostsSection + coordinatorSection + renderDirectoryObservation(directory) +
         '<div class="ht-device-footer"><button type="button" class="ht-button ht-quiet" data-action="refresh-devices" data-focus-key="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></div></section>';
     }
     if (accountPanel === 'employees') return renderEmployeeAdminPanel();
@@ -1161,7 +1177,19 @@
   }
   function renderMain() {
     if (secureStorageBlocked) return renderSecureStorageBlocked();
-    if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    if (!model.status) {
+      if (statusTone === 'error') {
+        return '<div class="ht-error-recovery-card">'
+          + '<h3 class="ht-error-recovery-title">' + esc(tr('可选恢复方案', 'Recovery options')) + '</h3>'
+          + '<p class="ht-error-recovery-desc">' + esc(tr('你可以重试连接、前往设置核对账号与网络配置，或先离线在本地继续使用。', 'Retry connecting, inspect account and network settings, or continue working offline locally.')) + '</p>'
+          + '<div class="ht-error-recovery-actions">'
+          + '<button type="button" class="ht-button ht-primary" data-action="retry-status" data-focus-key="retry-status">' + esc(tr('重试连接', 'Retry connection')) + '</button>'
+          + '<button type="button" class="ht-button" data-action="open-settings-account" data-focus-key="open-settings-account">' + esc(tr('检查账号设置', 'Check account settings')) + '</button>'
+          + '<button type="button" class="ht-button ht-quiet" data-action="close" data-focus-key="close-offline">' + esc(tr('离线继续', 'Continue offline')) + '</button>'
+          + '</div></div>';
+      }
+      return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    }
     var main = '';
     if (!model.status.signedIn) {
       main = authMarkup();
@@ -1318,8 +1346,9 @@
     }
     if (localBotsError) return '<div class="ht-local-bots"><p class="ht-error-copy">' + esc(localBotsError) + '</p><button type="button" class="ht-button ht-quiet" data-action="load-local-bots" data-focus-key="local-bot-retry">' + esc(tr('重试', 'Retry')) + '</button></div>';
     if (!localBotList.length) return '<p class="ht-help">' + esc(tr('当前设备没有可绑定的本机 Bot。', 'No local Bot is available on this device.')) + '</p>';
+    var chosenLocalBotId = localBotSelectionTouched ? (model.selectedLocalBotId || '') : (model.selectedLocalBotId || model.localBoundBotId || '');
     return '<div class="ht-local-bots"><p class="ht-help">' + esc(personalMode ? tr('绑定只关联你本人在小组的成员身份，不会自动向任何房间分享 Bot。私人聊天、记忆和密钥不会复制给其他成员。', 'Binding links the Bot only to your membership. It does not share it with any room. Private chats, memory, and keys are not copied to other members.') : tr('绑定只作用于你自己的成员身份，不会自动共享 Bot 凭据或私人记忆。', 'Binding applies to your own membership. It does not share Bot credentials or private memory.')) + '</p>' +
-      '<label class="ht-field"><span>' + esc(tr('本机 Bot', 'Local Bot')) + '</span><select data-change="local-bot" data-focus-key="local-bot-select"><option value="">' + esc(tr('选择 Bot', 'Choose a Bot')) + '</option>' + localBotList.map(function (bot) { return '<option value="' + esc(bot.id) + '"' + (bot.id === model.localBoundBotId ? ' selected' : '') + '>' + esc(bot.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="ht-field"><span>' + esc(tr('本机 Bot', 'Local Bot')) + '</span><select data-change="local-bot" data-focus-key="local-bot-select"><option value="">' + esc(tr('选择 Bot', 'Choose a Bot')) + '</option>' + localBotList.map(function (bot) { return '<option value="' + esc(bot.id) + '"' + (bot.id === chosenLocalBotId ? ' selected' : '') + '>' + esc(bot.name) + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" class="ht-button ht-quiet" data-action="bind-local-bot" data-focus-key="bind-local-bot">' + esc(tr('绑定到本人', 'Bind to me')) + '</button></div>';
   }
   function renderInviteAccept() {
@@ -1572,13 +1601,38 @@
     if (secureStorageBlocked || secureStorageRetrying) return Promise.resolve(null);
     var request = ++statusEpoch;
     return call('status').then(function (status) {
+      var directoryRead = status && status.signedIn ? call('networkDirectory').catch(function () { return null; }) : Promise.resolve(null);
+      return directoryRead.then(function (directory) {
+      if (directory && directory.readOnly === true) status.networkDirectory = directory;
       if (!live(ticket) || request !== statusEpoch) return status;
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
-      var previousAccountId = model.status && model.status.user && model.status.user.id;
+      var previousAccountId = model.status?.user?.id || model.state?.account?.id;
       var nextAccountId = status && status.user && status.user.id;
       var personalIdentityChanged = wasSignedIn !== !!(status && status.signedIn) || previousAccountId !== nextAccountId;
+      var replacedAccount = !!(status.signedIn && previousAccountId && nextAccountId && previousAccountId !== nextAccountId);
       model.status = status;
+      if (replacedAccount) {
+        stateEpoch++;
+        messageEpoch++;
+        employeeListEpoch++;
+        stateLoading = messageLoading = employeesLoading = false;
+        model.state = model.messages = null;
+        messagesRoomId = '';
+        selectedRoomId = '';
+        mentionMemberId = '';
+        botbarMention = null;
+        invitePreview = createdInvite = null;
+        draft = Object.create(null);
+        selectTeam('');
+        activePane = 'team';
+        if (!personalMode) accountPanel = '';
+        employees = [];
+        employeesLoaded = employeesTruncated = false;
+        employeesError = employeeResetTarget = employeeBindingPendingEmail = '';
+        employeeAssignmentOperationId = employeeAssignmentSignature = '';
+        setStatus('', '');
+      }
       if (!personalMode) syncSSOProviders(ticket, status);
       syncAuthCapabilities(ticket, status);
       if (!status.signedIn) {
@@ -1612,7 +1666,7 @@
         model.messages = null;
         messagesRoomId = '';
       } else if (personalMode) {
-        if (personalIdentityChanged) {
+        if (personalIdentityChanged && !replacedAccount) {
           stateEpoch++;
           messageEpoch++;
           stateLoading = false;
@@ -1628,8 +1682,9 @@
         employeesLoading = false;
       }
       updateHeader();
-      if ((!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
+      if (replacedAccount || (!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
       return status;
+      });
     });
   }
   function refreshState(ticket, options) {
@@ -1648,7 +1703,7 @@
         var navigation = botbarNavigation; botbarNavigation = null;
         var navigationRoom = rooms().find(function (room) { return room.id === navigation.roomId && room.teamId === navigation.teamId; });
         if (navigation.accountId === next.account.id && navigationRoom) {
-          selectTeam(navigation.teamId); selectedRoomId = navigationRoom.id; activePane = 'chat'; accountPanel = ''; mentionMemberId = '';
+          selectTeam(navigation.teamId); selectedRoomId = navigationRoom.id; activePane = 'chat'; accountPanel = personalMode ? 'collaboration' : ''; mentionMemberId = '';
           botbarMention = navigation.digital ? navigation : null;
         } else setStatus(tr('团队账号或会话已改变，请重新选择。', 'The account or conversation changed. Choose it again.'), 'error');
       }
@@ -1794,6 +1849,11 @@
       if (!live(ticket) || requestedTeam !== selectedTeamId) return;
       localBotList = Array.isArray(response.bots) ? response.bots : [];
       model.localBoundBotId = response.boundBotId || '';
+      var hasValidSelection = localBotSelectionTouched && (!model.selectedLocalBotId || localBotList.some(function (bot) { return bot && bot.id === model.selectedLocalBotId; }));
+      if (!hasValidSelection) {
+        model.selectedLocalBotId = localBotList.some(function (bot) { return bot && bot.id === model.localBoundBotId; }) ? model.localBoundBotId : '';
+        localBotSelectionTouched = false;
+      }
       localBotsLoaded = true;
       localBotsError = '';
       render();
@@ -1809,6 +1869,7 @@
     localBotsLoaded = false;
     localBotsError = '';
     localBotList = [];
+    localBotSelectionTouched = false;
     model.localBoundBotId = '';
     model.selectedLocalBotId = '';
     catalogEpoch++;
@@ -2348,6 +2409,7 @@
       return;
     }
     if (target.dataset.change === 'local-bot') {
+      localBotSelectionTouched = true;
       model.selectedLocalBotId = target.value;
       return;
     }
@@ -2422,7 +2484,18 @@
     }
     if (target.dataset.personalSection) { selectPersonalSection(target.dataset.personalSection); return; }
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
-    if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
+    if (target.dataset.action === 'refresh-devices') {
+      var deviceTicket = lifeEpoch;
+      setStatus('', '');
+      var deviceRefresh = refreshStatus(deviceTicket);
+      var deviceStatusEpoch = statusEpoch;
+      deviceRefresh.catch(function (error) {
+        if (live(deviceTicket) && deviceStatusEpoch === statusEpoch && accountPanel === 'devices') {
+          setStatus(tr('无法刷新设备：', 'Could not refresh devices: ') + safeError(error), 'error');
+        }
+      });
+      return;
+    }
     if (target.dataset.action === 'connect-device') {
       // The pool connection completes before this receipt returns, so the
       // readiness projection can be fetched right away instead of waiting for
@@ -2495,6 +2568,10 @@
     }
     if (target.dataset.pane) {
       if (activePane !== target.dataset.pane) setStatus('', '');
+      if (activePane === 'chat' && target.dataset.pane !== 'chat') {
+        messageEpoch++;
+        messageLoading = false;
+      }
       activePane = target.dataset.pane;
       render();
       if (activePane === 'chat' && selectedRoomId) refreshMessages(selectedRoomId, lifeEpoch, { force: true }).catch(function () {});
@@ -2523,6 +2600,23 @@
       return;
     }
     if (target.dataset.action === 'resend-code') { sendCode(); return; }
+    if (target.dataset.action === 'retry-status') {
+      setStatus('', '');
+      render();
+      dom.close.focus();
+      refreshAll(lifeEpoch, true);
+      return;
+    }
+    if (target.dataset.action === 'open-settings-account') {
+      if (dom.close) dom.close.click();
+      var sBtn = document.getElementById('btn-settings');
+      if (sBtn) sBtn.click();
+      return;
+    }
+    if (target.dataset.action === 'close') {
+      if (dom.close) dom.close.click();
+      return;
+    }
     if (target.dataset.action === 'retry-state') { refreshState(lifeEpoch, { force: true }).catch(function () {}); return; }
     if (target.dataset.action === 'open-local-bot-binding') {
       activePane = 'team';
@@ -2554,7 +2648,7 @@
     if (target.dataset.action === 'load-catalog') { loadCatalog(); return; }
     if (target.dataset.action === 'load-local-bots') { loadLocalBots(); return; }
     if (target.dataset.action === 'bind-local-bot') {
-      var botId = model.selectedLocalBotId || '';
+      var botId = localBotSelectionTouched ? (model.selectedLocalBotId || '') : (model.selectedLocalBotId || model.localBoundBotId || '');
       if (!botId) { setStatus(tr('请先选择本机 Bot。', 'Choose a local Bot first.'), 'error'); return; }
       mutate('bindLocalBot', { teamId: selectedTeamId, botId: botId }, personalMode ? tr('本机 Bot 已绑定到你的小组身份。分享范围以各房间的授权状态为准。', 'Local Bot bound to your group membership. Each room keeps its own sharing setting.') : tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
       return;
@@ -2606,15 +2700,18 @@
       cancel.type = 'button'; cancel.className = 'ht-button ht-quiet'; cancel.dataset.cancelRemoveMember = memberId; cancel.dataset.focusKey = 'cancel-remove-' + memberId;
       cancel.textContent = tr('取消', 'Cancel');
       target.parentNode.insertBefore(cancel, confirm.nextSibling);
+      cancel.focus();
       return;
     }
     if (target.dataset.cancelRemoveMember) {
-      var removalId = target.dataset.cancelRemoveMember;
       var row = target.closest('.ht-list-end');
       if (row) {
-        var original = row.querySelector('[data-remove-member="' + removalId + '"]');
-        var confirmation = row.querySelector('[data-confirm-remove-member="' + removalId + '"]');
-        if (original) original.hidden = false;
+        var original = row.querySelector('[data-remove-member]');
+        var confirmation = row.querySelector('[data-confirm-remove-member]');
+        if (original) {
+          original.hidden = false;
+          original.focus();
+        }
         if (confirmation) confirmation.remove();
       }
       target.remove();
@@ -2670,13 +2767,23 @@
     if (!initialized) init({ bridge: root.OpenBotBridge || root.grokbot || null });
     options = options || {};
     if (options.roomId && options.teamId && options.accountId) botbarNavigation = options;
-    if (open) { if (botbarNavigation) refreshAll(lifeEpoch, true); if (dom.close) dom.close.focus(); return; }
+    if (open) {
+      if (botbarNavigation) {
+        if (personalMode) accountPanel = 'collaboration';
+        refreshAll(lifeEpoch, true);
+      }
+      if (dom.close) dom.close.focus();
+      return;
+    }
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement;
     open = true;
     lifeEpoch++;
     setBusy(false);
-    if (personalMode) accountPanel = '';
+    if (personalMode) accountPanel = botbarNavigation ? 'collaboration' : '';
     resetSSOProviders();
+    resetAuthCapabilities();
+    employeeListEpoch++;
+    employeesLoading = false;
     authMode = 'employee';
     statusEpoch++;
     stateEpoch++;
@@ -2701,6 +2808,10 @@
     setBusy(false);
     catalogEpoch++;
     catalogLoading = false;
+    employeeListEpoch++;
+    employeesLoading = false;
+    authCapabilitiesEpoch++;
+    authCapabilitiesLoading = false;
     statusEpoch++;
     stateEpoch++;
     messageEpoch++;

@@ -221,18 +221,25 @@
     var header = node('header', 'multi-home-header');
     var heading = node('div', 'multi-home-heading');
     var titleRow = node('div', 'multi-home-title-row');
-    var title = node('h3', '', tr('Codex 多账号', 'Codex accounts'));
+    var title = node('h3', 'multi-home-brand-title');
     title.id = 'multi-codex-home-title';
+    if (root.OpenBotAgentBrand && typeof root.OpenBotAgentBrand.createLogo === 'function') {
+      var codexLogo = root.OpenBotAgentBrand.createLogo(document, 'codex', { className: 'multi-home-heading-mark', size: 20 });
+      if (codexLogo) title.appendChild(codexLogo);
+    }
+    title.appendChild(document.createTextNode(tr('Codex 多账号', 'Codex accounts')));
     els.status = node('span', 'multi-home-status', tr('尚未读取', 'Not checked'));
     els.status.id = 'multi-codex-home-status';
     els.status.setAttribute('role', 'status');
     els.status.setAttribute('aria-live', 'polite');
     els.status.dataset.state = 'idle';
-    els.refresh = button(tr('刷新', 'Refresh'), 'refresh', '', 'refresh');
+    els.refresh = button(tr('刷新连接', 'Refresh connections'), 'refresh', '', 'refresh');
+    els.refresh.id = 'multi-codex-home-refresh';
+    els.refresh.setAttribute('aria-label', tr('刷新 Codex 与 ChatGPT 订阅连接状态', 'Refresh Codex and ChatGPT plan connection status'));
     titleRow.append(title, els.status, els.refresh);
     var description = node('p', 'multi-home-description', tr(
-      '每个 Home 使用独立账号与配置；每个 Home 的 Codex App Server 可单独启动和停止。',
-      'Each Home keeps its own account and configuration. Its Codex App Server can be started and stopped separately.'
+      'Codex Home 与 ChatGPT 订阅账号分别授权，可为每个 Bot 选择执行通道。',
+      'Codex Homes and ChatGPT plan accounts use separate authorization. Choose a source for each Bot.'
     ));
     heading.append(titleRow, description);
     header.appendChild(heading);
@@ -245,9 +252,57 @@
     els.message.setAttribute('aria-atomic', 'true');
     host.appendChild(els.message);
 
+    els.connectionDetails = node('details', 'multi-home-connection-details');
+    els.connectionDetails.id = 'multi-codex-home-connection-details';
+    var detailsSummary = node('summary', '', tr('连接详情', 'Connection details'));
+    detailsSummary.id = 'multi-codex-home-connection-details-summary';
+    els.connectionDetailsBody = node('div', 'multi-home-connection-details-body');
+    els.managerInfo = node('p', 'multi-home-meta multi-home-manager-info');
+    els.managerInfo.id = 'multi-codex-home-manager-info';
     els.meta = node('p', 'multi-home-meta');
     els.meta.id = 'multi-codex-home-meta';
-    host.appendChild(els.meta);
+    els.connectionDetailsBody.append(els.managerInfo, els.meta);
+    els.connectionDetails.append(detailsSummary, els.connectionDetailsBody);
+
+    // Independent subscription registrations live here, not inside a Codex
+    // Home. Load only when this settings page is actually visible.
+    if (root.OpenBotDirectPlanAccounts && typeof root.OpenBotDirectPlanAccounts.mount === 'function') {
+      var directHost = node('div', '');
+      directHost.id = 'direct-plan-accounts-root';
+      var appsSlot = document.getElementById('set-apps-plan-slot');
+      var modelSlot = document.getElementById('set-model-plan-slot');
+      if (appsSlot && modelSlot) {
+        directHost.dataset.setting = 'ChatGPT 订阅账号';
+        directHost.dataset.settingKeywords = 'ChatGPT 登录 订阅 授权 知道了 用量 选择模型 sign in login subscription account plan';
+        directHost.dataset.settingControl = directHost.id;
+        document.addEventListener('openbot:settings-section-change', function (event) {
+          var detail = event.detail || {};
+          if (detail.searching) return;
+          var destination = detail.section === 'model' ? modelSlot : appsSlot;
+          if (directHost.parentNode !== destination) {
+            destination.appendChild(directHost);
+            state.directPanel?.redraw();
+          }
+        });
+      }
+      (appsSlot || host).appendChild(directHost);
+      els.directHost = directHost;
+      state.directPanel = root.OpenBotDirectPlanAccounts.mount(directHost, {
+        invoke: function (request) { return callAction(request.action, request.input); }, translate: tr, showRefresh: false,
+        isVisible: directVisible,
+        supported: !!apiMethod('multiCodexHomeAction'),
+        onRendered: function (section) { root.OpenBotPlanNavigation?.syncBinding?.(section); },
+        onUseAccount: function (providerId) {
+          root.OpenBotPlanNavigation?.create(providerId);
+        },
+        linkedBots: function (providerId) { return root.OpenBotPlanNavigation?.linkedBots(providerId) || []; },
+        onOpenBot: function (providerId, botId) { root.OpenBotPlanNavigation?.open(providerId, botId); },
+        onLoginReady: function () {
+          if (!directVisible()) root.OpenBotPlanNavigation?.signedIn();
+        }
+      });
+    }
+    host.appendChild(els.connectionDetails);
 
     els.homesTitle = node('h4', 'multi-home-section-title', tr('Homes', 'Homes'));
     els.homeList = node('ul', 'multi-home-list');
@@ -262,11 +317,12 @@
     buildEditor(host);
 
     els.refresh._mcDisabled = function () { return !apiMethod('multiCodexHomeAction'); };
-    els.refresh.addEventListener('click', function () { refreshStatus(false); });
+    els.refresh.addEventListener('click', function () {
+      refreshStatus(false);
+      if (state.directPanel) state.directPanel.refresh();
+    });
     renderStatus();
-    setMessage(apiMethod('multiCodexHomeAction')
-      ? tr('打开此页时读取本机 Codex 状态；不会自动启动服务或登录。', 'Local Codex status is read when this page opens. Services and sign-in are never started automatically.')
-      : tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'),
+    setMessage(apiMethod('multiCodexHomeAction') ? '' : tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'),
       apiMethod('multiCodexHomeAction') ? 'idle' : 'error');
     updateControls();
     subscribeChanges();
@@ -373,6 +429,7 @@
     try {
       var unsubscribe = subscribe.call(root.grokbot, function () {
         if (state.visible && !state.busy) refreshStatus(true);
+        if (state.directPanel) state.directPanel.refresh(true);
       });
       if (typeof unsubscribe === 'function') {
         state.unsubscribe = unsubscribe;
@@ -388,6 +445,10 @@
     state.unsubscribe = null;
   }
 
+  function directVisible() {
+    return !!(els.directHost && !document.hidden && !els.directHost.closest('[hidden], #set-mask.hidden'));
+  }
+
   function watchVisibility() {
     var panel = document.getElementById('set-panel-apps');
     var mask = document.getElementById('set-mask');
@@ -395,6 +456,14 @@
     if (!panel) return;
     function onChange() {
       var visible = isVisible();
+      var showAccounts = directVisible();
+      if (state.directPanel && showAccounts !== state.showAccounts) {
+        state.showAccounts = showAccounts;
+        if (showAccounts) {
+          state.directPanel.redraw();
+          state.directPanel.refresh(true);
+        } else state.directPanel.pause();
+      }
       if (visible === state.visible) return;
       state.visible = visible;
       if (visible) {
@@ -406,17 +475,19 @@
       }
     }
     document.addEventListener('visibilitychange', onChange);
+    document.addEventListener('openbot:settings-section-change', onChange);
+    root.addEventListener('focus', function () {
+      if (state.directPanel && directVisible()) state.directPanel.refresh(true);
+    });
     if (typeof root.MutationObserver === 'function') {
       var observer = new root.MutationObserver(onChange);
       observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+      var modelPanel = document.getElementById('set-panel-model');
+      if (modelPanel) observer.observe(modelPanel, { attributes: true, attributeFilter: ['hidden'] });
       if (mask) observer.observe(mask, { attributes: true, attributeFilter: ['class', 'hidden'] });
       if (section) observer.observe(section, { attributes: true, attributeFilter: ['hidden'] });
     }
-    state.visible = isVisible();
-    if (state.visible) {
-      refreshStatus(false);
-      schedulePoll();
-    }
+    onChange();
   }
 
   function isVisible() {
@@ -467,8 +538,7 @@
       if (!result.status || typeof result.status !== 'object') throw new Error(tr('Codex Home 状态无效。', 'Codex Home returned an invalid status.'));
       state.status = result.status;
       renderStatus();
-      if (!quiet) setMessage(tr('状态已刷新。', 'Status refreshed.'), 'ok');
-      else if (state.messageState === 'pending') setMessage('', 'idle');
+      if (!state.status.error && state.messageState === 'pending') setMessage('', 'idle');
     }).catch(function (error) {
       if (request !== state.statusRequest || !state.visible) return;
       setMessage(error.message || tr('无法读取 Codex Home 状态。', 'Could not read Codex Home status.'), 'error');
@@ -491,6 +561,7 @@
     if (!status) {
       els.status.textContent = tr('尚未读取', 'Not checked');
       els.status.dataset.state = 'idle';
+      els.managerInfo.textContent = '';
       els.meta.textContent = '';
       renderHomes();
       updateControls();
@@ -499,18 +570,27 @@
     if (status.error) {
       els.status.textContent = tr('需要处理', 'Needs attention');
       els.status.dataset.state = 'error';
+      setMessage(errorText(status.error, tr('Codex Home 状态需要处理。', 'Codex Home status needs attention.')), 'error');
     } else if (status.available === false) {
-      els.status.textContent = tr('CodexHome Manager 不可用', 'CodexHome Manager unavailable');
+      els.status.textContent = tr('不可用', 'Unavailable');
       els.status.dataset.state = 'error';
+      setMessage(tr('Codex Home 管理服务当前不可用。', 'Codex Home management is currently unavailable.'), 'error');
     } else if (status.available === true) {
-      els.status.textContent = status.version
-        ? tr('CodexHome Manager {version}', 'CodexHome Manager {version}', { version: status.version })
-        : tr('CodexHome Manager 可用', 'CodexHome Manager available');
+      els.status.textContent = tr('就绪', 'Ready');
       els.status.dataset.state = 'ready';
+      if (state.messageState === 'error' || state.messageState === 'pending' || state.messageState === 'ok') setMessage('', 'idle');
     } else {
       els.status.textContent = tr('状态已读取', 'Status read');
       els.status.dataset.state = 'idle';
+      if (state.messageState === 'pending' || state.messageState === 'ok') setMessage('', 'idle');
     }
+    els.managerInfo.textContent = status.version
+      ? tr('CodexHome Manager {version}', 'CodexHome Manager {version}', { version: status.version })
+      : status.available === true
+        ? tr('CodexHome Manager 可用', 'CodexHome Manager available')
+        : status.available === false
+          ? tr('CodexHome Manager 不可用', 'CodexHome Manager unavailable')
+          : tr('Codex Home 状态已读取', 'Codex Home status checked');
     var meta = [];
     if (status.registryPath) meta.push(tr('Home 注册表：{path}', 'Home registry: {path}', { path: status.registryPath }));
     meta.push(codexRuntimeSummary(status.runtime));
@@ -583,6 +663,8 @@
     row.dataset.homeId = home.id;
     var heading = node('div', 'multi-home-row-heading');
     var name = node('h5', 'multi-home-name', home.label || home.alias || home.id);
+    var mark = root.OpenBotAgentBrand?.createClientMark?.(document, home.authKind === 'chatgpt-plan' ? 'openai' : 'codex', {size:20});
+    if (mark) heading.appendChild(mark);
     append(heading, name);
     if (home.alias && home.label && home.alias !== home.label) {
       heading.appendChild(node('span', 'multi-home-alias', tr('别名：{alias}', 'Alias: {alias}', { alias: home.alias })));
@@ -1034,6 +1116,14 @@
       : tr('服务正在停止。', 'The server is stopping.');
   }
 
+  function bindingIdentity(bot, showName) {
+    var current = root.botById?.(bot.id);
+    return root.OpenBotAgentBrand?.createBotAgentIdentity?.(document, {
+      bot: { id: bot.id, name: bot.name || bot.id, avatar: current?.avatar || bot.avatar, color: current?.color || bot.color },
+      showBotName: showName !== false
+    });
+  }
+
   function renderBinding(home, index) {
     var block = node('section', 'multi-home-binding');
     var authKind = home.authKind || 'native-codex';
@@ -1047,9 +1137,13 @@
     block.appendChild(title);
     var bots = state.status && Array.isArray(state.status.bots) ? state.status.bots : [];
     var boundBots = bots.filter(function (bot) { return bot && bot.binding && bot.binding.codexHomeId === home.id; });
-    block.appendChild(node('p', 'multi-home-bound-list', boundBots.length
-      ? tr('当前绑定：{bots}', 'Currently bound: {bots}', { bots: boundBots.map(function (bot) { return bot.name || bot.id; }).join('、') })
-      : tr('尚无 BOT 使用此 Home。', 'No BOT is bound to this Home.')));
+    var bound = node('p', 'multi-home-bound-list', boundBots.length
+      ? tr('已绑定 ', 'Bound to ') : tr('尚无 Bot 使用此账号。', 'No Bots use this account yet.'));
+    boundBots.forEach(function (bot, n) {
+      if (n) bound.appendChild(document.createTextNode(tr('、', ', ')));
+      bound.appendChild(bindingIdentity(bot) || document.createTextNode(bot.name || bot.id));
+    });
+    block.appendChild(bound);
 
     var fields = node('div', 'multi-home-binding-fields');
     var select = document.createElement('select');
@@ -1124,6 +1218,7 @@
       state.bindingDrafts[home.id] = { botId: select.value || '', model: model.value };
       if (!selected) {
         preview.hidden = true;
+        previewText.replaceChildren();
         bindButton.disabled = true;
         return;
       }
@@ -1136,6 +1231,8 @@
         : tr('确认后，{bot} 将改用此 Home 的 Codex 执行器，并重置当前执行会话。模型：{model}。',
           'Confirming switches {bot} to a Codex executor using this Home and resets its current execution session. Model: {model}.',
           { bot: selected.name || selected.id, model: modelName });
+      var avatar = bindingIdentity(selected, false);
+      if (avatar) previewText.prepend(avatar, document.createTextNode(' '));
       var sameBinding = selected.binding && selected.binding.codexHomeId === home.id && (selected.binding.model || '') === model.value.trim();
       var validPlanModel = !planHome || planCanSelect && planModels.some(function (item) { return item.id === model.value; });
       bindButton.disabled = !!state.busy || unavailable || !validPlanModel || !home.available || !state.status || state.status.available !== true ||
@@ -1367,13 +1464,14 @@
   function scanHomes() {
     if (state.busy || els.kind.value !== 'import') return;
     state.busy = 'scan';
+    renderCandidates([]);
     setMessage(tr('正在扫描可导入的 Home…', 'Looking for Homes to import…'), 'pending');
     updateControls();
     callAction('scan').then(function (result) {
       resultOrThrow(result, tr('无法扫描 Home。', 'Could not scan Homes.'));
       renderCandidates(Array.isArray(result.candidates) ? result.candidates : []);
       setMessage(result.candidates && result.candidates.length
-        ? tr('选择一个候选项后仍需预览并确认。', 'Choose a candidate, then preview and confirm it.')
+        ? tr('请选择账号，预览后确认导入。', 'Choose an account, then review the import.')
         : tr('没有发现可导入的 Home。', 'No importable Homes were found.'), 'ok');
     }).catch(function (error) {
       setMessage(error.message || tr('无法扫描 Home。', 'Could not scan Homes.'), 'error');
@@ -1391,21 +1489,25 @@
     var select = document.createElement('select');
     select.id = 'multi-codex-home-candidate';
     select.dataset.mcFocusKey = 'candidate';
-    select.appendChild(makeOption('', tr('选择发现的 Home…', 'Choose a discovered Home…')));
+    select.appendChild(makeOption('', tr('选择本机账号…', 'Choose a local account…')));
     candidates.forEach(function (candidate, index) {
       var item = makeOption(String(index), (candidate.label || candidate.id || candidate.path) + ' — ' + candidate.path);
       select.appendChild(item);
     });
     label.htmlFor = select.id;
-    label.append(node('span', '', tr('发现的 Home', 'Discovered Homes')), select);
+    var caption = node('span', 'multi-home-candidate-caption', tr('本机 Codex 账号', 'Local Codex accounts'));
+    var logo = root.OpenBotAgentBrand?.createClientMark?.(document, 'codex', {size:16});
+    if (logo) caption.prepend(logo, document.createTextNode(' '));
+    label.append(caption, select);
     select.addEventListener('change', function () {
+      if (select.value === '') return;
       var candidate = candidates[Number(select.value)];
       if (!candidate) return;
       els.path.value = candidate.path || '';
       if (!els.alias.value.trim()) els.alias.value = candidate.id || candidate.label || '';
       if (!els.label.value.trim()) els.label.value = candidate.label || candidate.alias || '';
       clearPlan();
-      setMessage(tr('候选路径已填入；预览后再确认导入。', 'Candidate path added. Preview it before confirming the import.'), 'ok');
+      setMessage(tr('已填入路径，预览后确认导入。', 'Path added. Review it before importing.'), 'ok');
     });
     els.scanResults.appendChild(label);
   }

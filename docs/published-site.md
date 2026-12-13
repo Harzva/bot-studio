@@ -6,7 +6,28 @@ GitHub Pages publishes the frozen static files in `site-published/` at
 allowing for the Pages base, repository links, and the documentation describing
 those paths.
 
-## Current release · 0.1.24
+## Current release · 0.1.25
+
+The website, download center, usage guide, product status and changelog document
+**BotStudio 1.0.39** (unified account & login management with immediate
+post-sign-in model selection, cross-session recall, standalone MCP Activity HUD,
+queued-task review separation, Mika/WeMika preflight & recovery, first-start
+onboarding, optional signed plugins, and the product comparison hub). The public
+Apple Silicon download is **v1.0.39** (`Bot.Studio-1.0.39-arm64.dmg`,
+414,600,416 bytes, SHA-256
+`e53c6641fcd24373e73013b0445834bb7755941246ced6fe201c02a3552f2de7`).
+
+- Website source: `103fc050f9074b1b19a442fa1381a2421c43648c`.
+- Pages snapshot: 780 files, 61,485,710 bytes.
+- Artifact map SHA-256: `3f387db10b72f4568fc98687776308e161fe1f53d8a80f6e554ece7bba4c71a3`.
+- Manifest SHA-256: `00a990eed8668449087c968c3f92c0d5508c6dfe2f0147723d750b015f4f6b3e`.
+- Wave release: `docs-0.1.25-20261213-botstudio-1.0.39-103fc050`.
+
+The embedded interactive preview is built directly from the 1.0.39 renderer
+(553 files, 25,984,180 bytes, source SHA-256
+`e0a2ffd75be2bffb287cb4d1f0df262caac3183e4d53cc89406d7f4d89917f3d`).
+
+## Previous release · 0.1.24
 
 The usage guide, runtime and data guide, product status, architecture report
 and changelog describe desktop 1.0.37 task reflection and RsiBot consultation.

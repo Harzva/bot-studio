@@ -91,25 +91,54 @@
   function markup(id,tone,opts){
     opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office','peer','task-peer'].indexOf(opts.size)>=0?opts.size:'list';
     var display=displayFor(opts.identity?.artwork || key),isFamily=FAMILY_IDS.indexOf(display)>=0;
-    var graphic=isFamily?family.svg(display.slice(4),{state:familyState(opts.pose),withStyle:false}):'<img src="assets/openbot-mark.svg" alt="">';
-    if(AGENT_IDS.indexOf(display)>=0){
-      var asset='assets/agent-hud/'+display.slice(6);
-      graphic='<img class="ob-agent-light" src="'+asset+'-light.png" alt="" draggable="false"><img class="ob-agent-dark" src="'+asset+'-dark.png" alt="" draggable="false">';
-    }else if(STUDIO_IDS.indexOf(display)>=0&&studio){
-      var studioFile=studio.fileFor(display);
-      if(studioFile)graphic='<img class="ob-studio-avatar" src="assets/bot-studio/'+studioFile+'" alt="" draggable="false">';
+    var registry=root.OpenBotSkinRegistry;
+    var skin=registry&&typeof registry.normalizeMaterial==='function'?registry.normalizeMaterial(opts.skin):'vector';
+    var palette=registry&&typeof registry.normalizePalette==='function'?registry.normalizePalette(opts.palette):'auto';
+    var baseTone=(META[display]&&META[display].tone)||safeTone(tone,key);
+    var sizeTier=(size==='list'||size==='header'||size==='mini'||size==='peer'||size==='task-peer')?'small':'large';
+    var matUri=(skin!=='vector'&&registry&&typeof registry.resolveMaterialAsset==='function')?registry.resolveMaterialAsset(display,skin,sizeTier):null;
+    var resolvedSkin=matUri?skin:'vector';
+    var pColors=(palette!=='auto'&&registry&&typeof registry.resolvePaletteColors==='function')?registry.resolvePaletteColors(palette,baseTone):null;
+    var graphic='';
+    var extraStyle='';
+    if(matUri){
+      var matFilter=(palette!=='auto'&&registry&&typeof registry.computePaletteFilter==='function')?registry.computePaletteFilter(palette,baseTone):'';
+      graphic='<img class="ob-material-avatar" src="'+matUri+'" alt="" draggable="false" loading="lazy" decoding="async"'+(matFilter?' style="filter:'+matFilter+'"':'')+'>';
+    }else{
+      graphic=isFamily?family.svg(display.slice(4),{state:familyState(opts.pose),withStyle:false}):'<img src="assets/openbot-mark.svg" alt="">';
+      if(isFamily&&pColors){
+        extraStyle+=';--ob-avatar-body-fill:'+pColors.body+';--ob-avatar-detail-fill:'+pColors.deep+';--ob-avatar-shadow-fill:'+pColors.deep;
+      }
+      if(AGENT_IDS.indexOf(display)>=0){
+        var asset='assets/agent-hud/'+display.slice(6);
+        var agentFilter=(palette!=='auto'&&registry&&typeof registry.computePaletteFilter==='function')?registry.computePaletteFilter(palette,baseTone):'';
+        var agentStyle=agentFilter?' style="filter:'+agentFilter+'"':'';
+        graphic='<img class="ob-agent-light" src="'+asset+'-light.png" alt="" draggable="false"'+agentStyle+'><img class="ob-agent-dark" src="'+asset+'-dark.png" alt="" draggable="false"'+agentStyle+'>';
+      }else if(STUDIO_IDS.indexOf(display)>=0&&studio){
+        var inlineStudio=(pColors&&typeof studio.svg==='function')?studio.svg(display,{body:pColors.body,deep:pColors.deep,soft:pColors.soft}):null;
+        if(inlineStudio){
+          graphic=inlineStudio;
+        }else{
+          var studioFile=studio.fileFor(display);
+          if(studioFile)graphic='<img class="ob-studio-avatar" src="assets/bot-studio/'+studioFile+'" alt="" draggable="false">';
+        }
+      }
     }
     var identity=opts.identity?.colors && opts.identity;
-    var style='--ob-accent:'+safeTone(tone,key);
+    var style='--ob-accent:'+safeTone(tone,key)+extraStyle;
     if(identity){
       style+=';--sidebar-identity-ink:'+identity.colors[0]+';--sidebar-identity-wash:'+identity.colors[1];
       graphic+='<span class="sidebar-avatar-letter">'+identity.letter+'</span>';
     }
-    return '<span class="avatar ob-avatar '+(identity?'sidebar-avatar-variant ':'')+'ob-avatar--'+display+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'" style="'+style+'" aria-hidden="true">'+graphic+'</span>';
+    var skinAttr=resolvedSkin!=='vector'?' data-skin="'+resolvedSkin+'"':'';
+    var paletteAttr=palette!=='auto'?' data-palette="'+palette+'"':'';
+    return '<span class="avatar ob-avatar '+(identity?'sidebar-avatar-variant ':'')+'ob-avatar--'+display+' ob-avatar--'+size+((isFamily&&!matUri)?' ob-avatar--family':'')+(matUri?' ob-avatar--material':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'"'+skinAttr+paletteAttr+' style="'+style+'" aria-hidden="true">'+graphic+'</span>';
   }
-  function picker(current,tone){
+  function picker(current,tone,opts){
+    opts=opts||{};
     var selected=displayFor(current);
-    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="'+tr('选择'+meta.name+'：'+meta.desc, 'Choose '+meta.name+': '+meta.desc)+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
+    var skin=opts.skin||'vector',palette=opts.palette||'auto';
+    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="'+tr('选择'+meta.name+'：'+meta.desc, 'Choose '+meta.name+': '+meta.desc)+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed,skin:skin,palette:palette})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
     return '<div class="avatar-family-options" role="group" aria-label="'+tr('机器人头像','Bot avatars')+'">'+(STUDIO_IDS.length?'<div class="avatar-group-label">'+tr('Bot Studio 角色','Bot Studio characters')+'</div>'+options(STUDIO_IDS):'')+(AGENT_IDS.length?'<div class="avatar-group-label">'+tr('Agent 机器人','Agent robots')+'</div>'+options(AGENT_IDS):'')+'<div class="avatar-group-label">'+tr('伙伴角色','Companion characters')+'</div>'+options(FAMILY_IDS)+'</div>';
   }
   function setExpression(element,value){

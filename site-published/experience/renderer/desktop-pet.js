@@ -37,6 +37,250 @@
   }
   var $=function(id){return document.getElementById(id);};
   var panel=$('pet-panel'),details=$('pet-details'),more=$('pet-more'),moreToggle=$('pet-more-toggle');
+  var meetingEl=$('pet-meeting'),meetingToggle=$('pet-meeting-toggle'),meetingMsgTimer=null;
+  var meetingTargetsData=null,meetingTargetsSig='',meetingModeChoice='copilot',meetingBusy=false;
+  var meetingTargetsRequest=null,lastMeetingError=null;
+  function isMeetingOpen(){return Boolean(view&&view.meeting&&view.meeting.panelOpen===true);}
+  function isMeetingBusyPanel(){return Boolean(view&&view.meeting&&(view.meeting.panelOpen||view.meeting.active));}
+  function setMeetingFeedback(el,msg,isError){
+    if(!el)return;
+    if(el.textContent!==msg)el.textContent=msg;
+    if(msg&&isError)el.dataset.tone='error';
+    else delete el.dataset.tone;
+  }
+  function showMeetingMsg(msg,isError,working){
+    var el=$('pet-meeting-msg');
+    clearTimeout(meetingMsgTimer);
+    meetingEl?.querySelectorAll('[aria-invalid="true"]').forEach(function(field){
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    });
+    setMeetingFeedback(el,msg||'',isError);
+    if(msg&&!isError&&!working)meetingMsgTimer=setTimeout(function(){setMeetingFeedback(el,'');},4500);
+  }
+  function requestMeeting(method,...args){
+    return Promise.resolve().then(function(){
+      if(typeof api?.[method]!=='function')throw new Error();
+      return api[method](...args);
+    });
+  }
+  function meetingReceipt(result,valid){
+    if(valid?valid(result):result?.ok===true)return result;
+    throw Object.assign(new Error(),{code:result?.code});
+  }
+  function runMeetingAction(control,request,complete,failed){
+    if(control?.disabled)return;
+    if(control){
+      control.disabled=true;
+      control.setAttribute('aria-busy','true');
+    }
+    return Promise.resolve().then(request).then(complete).catch(failed).finally(function(){
+      if(control){
+        control.disabled=false;
+        control.removeAttribute('aria-busy');
+      }
+    });
+  }
+  function meetingRecovery(error,fallback){
+    switch(error?.code){
+      case 'VOICE_WINDOW_NOT_READY':return tr('通话窗口还没准备好。打开 Bot Studio 主窗口后再试。','Open the Bot Studio main window, then try calling again.');
+      case 'VOICE_BOT_UNAVAILABLE':
+      case 'MEETING_BOT_NOT_FOUND':
+      case 'MEETING_BOT_UNAVAILABLE':return tr('这个伙伴暂时不可用。请刷新并重新选择。','This partner is unavailable. Refresh and select a partner again.');
+      case 'MEETING_TARGET_INVALID':
+      case 'MEETING_TM_NOT_RUNNING':return tr('请先打开会议窗口，然后刷新列表。','Open the meeting window, then refresh the list.');
+      case 'MEETING_OUTPUT_DEVICE_REQUIRED':return tr('请先连接并选择一个虚拟麦克风。','Connect and select a virtual microphone first.');
+      case 'MEETING_SESSION_BUSY':return tr('已有参会会话。请结束当前会话后再试。','End the current meeting session before joining another.');
+      case 'MEETING_NO_SESSION':return tr('当前没有参会会话。请先开始参会。','Join a meeting to use this action.');
+      case 'MEETING_PLAYBOOK_NOT_FOUND':return tr('找不到会议讲稿。准备好讲稿后再试。','The meeting script is missing. Prepare a script and try again.');
+      case 'TMEET_AUTH_FAILED':
+      case 'TMEET_NOT_CONFIGURED':
+      case 'TMEET_CLI_NOT_LOGGED_IN':return tr('请在设置的「应用连接」中完成腾讯会议授权。','Authorize Tencent Meeting in Settings → App connections.');
+      default:return fallback;
+    }
+  }
+  function showMeetingFailure(error,fallback){
+    showMeetingMsg(meetingRecovery(error,fallback),true);
+  }
+  function refreshMeetingState(){
+    return requestMeeting('state').then(function(next){if(next?.meeting)render(next);}).catch(function(){});
+  }
+  function populateSelect(selectEl,items,getVal,getLabel,preferredVal){
+    if(!selectEl)return;
+    var current=selectEl.value;
+    selectEl.textContent='';
+    if(!items.length){
+      var emptyOpt=document.createElement('option');
+      emptyOpt.value='';emptyOpt.textContent=tr('暂无可用选项','None available');
+      selectEl.appendChild(emptyOpt);return;
+    }
+    var chosen='';
+    items.forEach(function(item){
+      var val=String(getVal(item));
+      var opt=document.createElement('option');
+      opt.value=val;opt.textContent=getLabel(item);
+      selectEl.appendChild(opt);
+      if(val===current)chosen=current;
+    });
+    if(!chosen&&preferredVal){
+      var found=items.find(function(item){return String(getVal(item))===String(preferredVal);});
+      if(found)chosen=String(preferredVal);
+    }
+    if(chosen)selectEl.value=chosen;
+  }
+  function renderMeetingTargets(data){
+    if(!data)return;
+    meetingTargetsData=data;
+    var sig=JSON.stringify({
+      b:(data.bots||[]).map(function(x){return x.id+':'+x.name;}),
+      a:(data.apps||[]).map(function(x){return x.pid+':'+x.name;}),
+      d:(data.outputDevices||[]).map(function(x){return x.uid+':'+x.isVirtual;})
+    });
+    if(sig!==meetingTargetsSig){
+      meetingTargetsSig=sig;
+      var bots=Array.isArray(data.bots)?data.bots:[];
+      var prefBotId=view?.bot?.id;
+      populateSelect($('pet-meeting-bot'),bots,function(b){return b.id;},function(b){return b.name;},prefBotId);
+      populateSelect($('pet-meeting-live-bot'),bots,function(b){return b.id;},function(b){return b.name;},(view&&view.meeting&&view.meeting.botId)||prefBotId);
+      var apps=Array.isArray(data.apps)?data.apps:[];
+      var prefApp=apps.find(function(a){return /tencent|wemeet|腾讯会议/i.test((a.name||'')+' '+(a.bundleId||''));})||apps.find(function(a){return /feishu|lark|飞书|zoom|meet/i.test((a.name||'')+' '+(a.bundleId||''));})||apps[0];
+      populateSelect($('pet-meeting-app'),apps,function(a){return a.pid;},function(a){return a.name||a.bundleId||String(a.pid);},prefApp&&prefApp.pid);
+      var devs=Array.isArray(data.outputDevices)?data.outputDevices:[];
+      var prefDev=devs.find(function(d){return d.isVirtual&&/wemeet|腾讯/i.test(d.name||'');})||devs.find(function(d){return d.isVirtual;})||devs[0];
+      populateSelect($('pet-meeting-mic'),devs,function(d){return d.uid;},function(d){return d.name+(d.isVirtual?tr('（虚拟麦）',' (Virtual)'):'');},prefDev&&prefDev.uid);
+    }
+    var noteEl=$('pet-meeting-note');
+    if(noteEl){
+      var note=data.screenPermission===false
+        ? tr('请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 Bot Studio。','Enable Screen & System Audio Recording for Bot Studio in System Settings.')
+        : '';
+      if(noteEl.textContent!==note)noteEl.textContent=note;
+    }
+    var grantBtn=$('pet-meeting-grant-screen');
+    if(grantBtn)grantBtn.hidden=data.screenPermission!==false;
+  }
+  function refreshMeetingTargets(){
+    if(meetingTargetsRequest)return meetingTargetsRequest;
+    var status=tr('正在查找会议窗口…','Looking for meeting windows…');
+    if(isMeetingOpen())showMeetingMsg(status,false,true);
+    meetingTargetsRequest=runMeetingAction($('pet-meeting-refresh'),function(){
+      return requestMeeting('meetingTargets').then(meetingReceipt);
+    },function(res){
+      renderMeetingTargets(res);
+      if(isMeetingOpen()&&$('pet-meeting-msg')?.textContent===status)showMeetingMsg('');
+      return res;
+    },function(error){
+      if(isMeetingOpen())showMeetingFailure(error,tr('无法刷新会议窗口。确认会议软件已打开后重试。','Could not refresh meeting windows. Make sure the meeting app is open and retry.'));
+      return null;
+    }).finally(function(){
+      meetingTargetsRequest=null;
+    });
+    return meetingTargetsRequest;
+  }
+  function syncMeetingSetupMode(){
+    var copBtn=$('pet-meeting-mode-copilot'),parBtn=$('pet-meeting-mode-participant'),micRow=$('pet-meeting-mic-row');
+    var isPart=meetingModeChoice==='participant';
+    if(copBtn)copBtn.setAttribute('aria-pressed',isPart?'false':'true');
+    if(parBtn)parBtn.setAttribute('aria-pressed',isPart?'true':'false');
+    if(micRow)micRow.hidden=!isPart;
+  }
+  function renderMeetingSection(next){
+    var isPrimary=!next.slot||next.slot==='primary';
+    var m=isPrimary&&next.meeting&&typeof next.meeting==='object'?next.meeting:null;
+    var open=Boolean(m&&m.panelOpen===true);
+    var active=Boolean(m&&m.active===true);
+    var wasOpen=document.body.dataset.meetingOpen==='true';
+    document.body.dataset.meetingOpen=open?'true':'false';
+    document.body.dataset.meetingActive=active?'true':'false';
+    if(meetingToggle){
+      meetingToggle.hidden=!isPrimary;
+      meetingToggle.setAttribute('aria-expanded',open?'true':'false');
+      meetingToggle.textContent=open?tr('收起','Close'):tr('参会','Meet');
+      meetingToggle.setAttribute('aria-label',open?tr('收起会议助手','Close meeting assistant'):tr('打开会议助手','Open meeting assistant'));
+    }
+    if($('pet-menu-meeting'))$('pet-menu-meeting').hidden=!isPrimary;
+    if(!meetingEl)return;
+    meetingEl.hidden=!open;
+    if(!open)return;
+    if($('pet-meeting-setup'))$('pet-meeting-setup').hidden=active;
+    if($('pet-meeting-live'))$('pet-meeting-live').hidden=!active;
+    var needsCheck=Boolean(active&&m.lastError&&m.phase!=='stopping');
+    $('pet-meeting-check').hidden=!needsCheck;
+    if(!wasOpen){
+      setMeetingFeedback($('pet-meeting-panel-feedback'),'');
+      refreshMeetingTargets();
+    }
+    if(m.lastError!==lastMeetingError){
+      lastMeetingError=m.lastError||null;
+      if(lastMeetingError)showMeetingFailure({code:lastMeetingError},tr('参会遇到问题。请检查会议窗口与权限，再试一次。','Check the meeting window and permissions, then try again.'));
+    }
+    if(!active){
+      syncMeetingSetupMode();
+      return;
+    }
+    var liveBotSel=$('pet-meeting-live-bot');
+    if(liveBotSel&&m.botId&&liveBotSel.value!==m.botId)liveBotSel.value=m.botId;
+    var phaseLabels={
+      listening:function(){return tr('正在旁听','Listening');},
+      thinking:function(){return tr('生成提词中','Thinking');},
+      speaking:function(){return tr('语音回应中','Speaking');},
+      demoing:function(){return tr('现场演示中','Live Demo');},
+      stopping:function(){return tr('正在保存纪要','Saving recap');}
+    };
+    var phaseEl=$('pet-meeting-phase');
+    if(phaseEl){
+      var labelFn=phaseLabels[m.phase];
+      var status=needsCheck?tr('需要检查','Needs attention'):(labelFn?labelFn():tr('参会中','In Meeting'));
+      var phaseText=(m.botName?m.botName+' · ':'')+status;
+      phaseEl.dataset.needsCheck=String(needsCheck);
+      if(phaseEl.textContent!==phaseText)phaseEl.textContent=phaseText;
+    }
+    var switchBtn=$('pet-meeting-switch-mode');
+    if(switchBtn){
+      switchBtn.textContent=m.mode==='participant'?tr('切回静默提词','Switch to Cue Only'):tr('切到点名开麦','Switch to Spoken');
+    }
+    var cueTextEl=$('pet-meeting-cue-text');
+    if(cueTextEl){
+      cueTextEl.textContent=m.latestCue&&m.latestCue.answer
+        ? m.latestCue.answer
+        : tr('等待会议发言或直接提问获取提词…','Waiting for speech or ask directly for a cue…');
+    }
+    var linksEl=$('pet-meeting-links');
+    if(linksEl){
+      var urls=[];
+      if(m.latestCue&&Array.isArray(m.latestCue.links))m.latestCue.links.forEach(function(u){if(urls.indexOf(u)<0)urls.push(u);});
+      if(Array.isArray(m.sharedLinks))m.sharedLinks.forEach(function(item){if(item&&item.url&&urls.indexOf(item.url)<0)urls.push(item.url);});
+      linksEl.textContent='';
+      linksEl.hidden=urls.length===0;
+      urls.slice(0,4).forEach(function(u){
+        var chip=document.createElement('button');
+        chip.type='button';chip.className='pet-meeting-link-chip';
+        chip.title=u;chip.textContent=tr('复制：','Copy: ')+u.replace(/^https?:\/\//,'');
+        chip.addEventListener('click',function(){
+          runMeetingAction(chip,function(){
+            return requestMeeting('meetingShareLink',{url:u,channel:'clipboard'}).then(meetingReceipt);
+          },function(){
+            showMeetingMsg(tr('已复制链接','Link copied'));
+          },function(error){
+            showMeetingFailure(error,tr('无法复制链接。请重试。','Could not copy the link. Try again.'));
+          });
+        });
+        linksEl.appendChild(chip);
+      });
+    }
+    var transEl=$('pet-meeting-transcript');
+    if(transEl){
+      transEl.textContent='';
+      var rows=Array.isArray(m.transcripts)?m.transcripts.slice(-3):[];
+      rows.forEach(function(row){
+        var div=document.createElement('div');
+        div.className='pet-meeting-transcript-row';
+        div.dataset.addressed=row.addressed?'true':'false';
+        div.textContent=String(row.text||'');
+        transEl.appendChild(div);
+      });
+    }
+  }
   var validEdges=['free','top','bottom','left','right'];
   var statusText={
     idle:function(){return tr('待命','Ready');},
@@ -124,17 +368,21 @@
     $('pet-name').textContent=bot?bot.name:'Bot Studio';
     $('pet-name').title=(bot?bot.name+' · ':'')+tr('拖动这里移动伙伴','Drag here to move your companion');
     var effectiveAvatar=bot?bot.avatar:'';
-    if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
-      effectiveAvatar=agentToPetMap[effectiveAvatar];
-    }else if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
-      var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
-      for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
-      effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
+    var skin=bot&&bot.avatarSkin?String(bot.avatarSkin):'vector';
+    var palette=bot&&bot.avatarPalette?String(bot.avatarPalette):'auto';
+    if(skin==='vector'){
+      if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
+        effectiveAvatar=agentToPetMap[effectiveAvatar];
+      }else if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+        var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
+        for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
+        effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
+      }
     }
-    var avatar=bot?[bot.id,effectiveAvatar,bot.color].join(':'):'';
+    var avatar=bot?[bot.id,effectiveAvatar,skin,palette,bot.color].join(':'):'';
     if($('pet-avatar').dataset.key!==avatar){
       $('pet-avatar').dataset.key=avatar;
-      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion'}):'';
+      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion',skin:skin,palette:palette}):'';
       reactionUntil=0;
     }
     var secondBot=view.secondaryBot&&view.secondaryBot.id?view.secondaryBot:null;
@@ -147,17 +395,21 @@
       secondTouch.disabled=!showInlineSecond;
       if(showInlineSecond){
         var secondAvatar=secondBot.avatar||'orbit';
-        if(typeof secondAvatar==='string'&&agentToPetMap[secondAvatar]){
-          secondAvatar=agentToPetMap[secondAvatar];
-        }else if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
-          var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
-          for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
-          secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
+        var secondSkin=secondBot.avatarSkin?String(secondBot.avatarSkin):'vector';
+        var secondPalette=secondBot.avatarPalette?String(secondBot.avatarPalette):'auto';
+        if(secondSkin==='vector'){
+          if(typeof secondAvatar==='string'&&agentToPetMap[secondAvatar]){
+            secondAvatar=agentToPetMap[secondAvatar];
+          }else if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+            var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
+            for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
+            secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
+          }
         }
-        var secondKey=[secondBot.id,secondAvatar,secondBot.color].join(':');
+        var secondKey=[secondBot.id,secondAvatar,secondSkin,secondPalette,secondBot.color].join(':');
         if(secondHolder.dataset.key!==secondKey){
           secondHolder.dataset.key=secondKey;
-          secondHolder.innerHTML=window.OpenBotAvatars?window.OpenBotAvatars.markup(secondAvatar,secondBot.color,{size:'companion'}):'';
+          secondHolder.innerHTML=window.OpenBotAvatars?window.OpenBotAvatars.markup(secondAvatar,secondBot.color,{size:'companion',skin:secondSkin,palette:secondPalette}):'';
         }
         secondTouch.setAttribute('aria-label',tr('摸摸','Pet ')+secondBot.name);
         var secondStatus=typeof secondBot.status==='string'?secondBot.status:'idle';
@@ -191,6 +443,7 @@
       renderReminders();
     }
     panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('Bot Studio 桌面伙伴','Bot Studio Companion'));
+    renderMeetingSection(view);
   }
   function botStatusBubble(botObj,statusStr,actObj,idleText){
     if(!botObj)return null;
@@ -207,42 +460,42 @@
     if(statusStr==='waiting'||waiting>0){
       return {
         tone:'waiting',
-        title:'⚠️ '+title,
+        title:title,
         sub:tr('待审批'+(waiting>1?' ('+waiting+')':'')+' · 点击跳转到会话','Approval needed · Click to open')
       };
     }
     if(statusStr==='error'||statusStr==='interrupted'){
       return {
         tone:'error',
-        title:'❗ '+title,
-        sub:detail||(isCat?tr('🐱 抓到小Bug已被按住 · 点击查看','Caught bug · Click to inspect'):tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
+        title:title,
+        sub:detail||(isCat?tr('发现异常状态 · 点击查看详情','Issue detected · Click to inspect'):tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
       };
     }
     if(statusStr==='working'||statusStr==='running'||active>0){
       return {
         tone:'working',
-        title:'⚡ '+title,
-        sub:detail||tr('已运行命令 · 正在执行中…','Running commands…')
+        title:title,
+        sub:detail||tr('正在执行任务 · 点击查看进度','Running commands…')
       };
     }
     if(statusStr==='thinking'){
       return {
         tone:'thinking',
-        title:'💭 '+title,
+        title:title,
         sub:detail||tr('正在思考回复 · 点击进入会话','Thinking… · Click to open')
       };
     }
     if(statusStr==='queued'||tasks>0){
       return {
         tone:'working',
-        title:'⏳ '+title,
+        title:title,
         sub:detail||tr('任务排队中 · 点击进入会话','Queued · Click to open')
       };
     }
     if(statusStr==='done'){
       return {
         tone:'done',
-        title:'✅ '+title,
+        title:title,
         sub:detail||tr('任务已完成 · 点击查看会话','Done! · Click to view')
       };
     }
@@ -349,7 +602,8 @@
       return;
     }
     var pStatus=view.presence&&typeof view.presence.status==='string'?view.presence.status:'idle';
-    var textA=idleA!==undefined?idleA:(bubbleState.activeText||'');
+    var meetingActiveCompact=Boolean(view.meeting&&view.meeting.active&&!view.meeting.panelOpen);
+    var textA=idleA!==undefined?idleA:(bubbleState.activeText||(meetingActiveCompact?tr('正在旁听会议 · 点击「参会」查看提词','Meeting active · Open Meet for cues'):''));
     var b1=botStatusBubble(view.bot,pStatus,view.activity,textA);
     applyBubbleElement($('pet-bubble-primary'),$('pet-bubble-title'),$('pet-bubble-sub'),b1,view.bot.id);
     var second=view.secondaryBot&&view.secondaryBot.id&&!view.separateWindows?view.secondaryBot:null;
@@ -364,10 +618,10 @@
     var badgeEl=$('pet-interact-badge');
     if(badgeEl){
       var partnerNearby=Boolean(second||(view.partner&&view.partner.nearby));
-      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'⚡':pStatus==='done'?'✨':'');
+      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'...':pStatus==='done'?'OK':(meetingActiveCompact?'LIVE':''));
       // A single pet has no partner, but explicit interaction feedback
       // (poke / fidget / feeding / dizzy) still deserves its badge.
-      var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge);
+      var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge)||meetingActiveCompact;
       if((partnerNearby||hasExplicitBadge)&&effectiveBadge){
         if(badgeEl.hidden)badgeEl.hidden=false;
         if(badgeEl.textContent!==effectiveBadge)badgeEl.textContent=effectiveBadge;
@@ -382,6 +636,7 @@
     }
   }
   function requestExpansion(expanded,manual){
+    if(isMeetingOpen()&&!manual)return;
     if(manual)setManualExpanded(expanded);
     if(!api||typeof api.expand!=='function'){
       showError(tr('主窗口尚未提供展开操作。','The main window does not support expanding the companion yet.'));
@@ -431,6 +686,7 @@
   function focusWithin(){return panel.contains(document.activeElement);}
   function maybeCollapse(){
     window.setTimeout(function(){
+      if(isMeetingOpen())return;
       if(!hovered&&!focusWithin()&&manualExpanded!==true)requestExpansion(false,false);
     },0);
   }
@@ -579,14 +835,14 @@
         m.kick();
       }
       sound.chime();
-      renderReminders(tr('✨ 伸个大懒腰！随时待命~','✨ Big stretch! Ready to help~'),tr('✨ 精神饱满！','✨ Fully charged!'),'✨');
+      renderReminders(tr('伸个大懒腰！随时待命~','Big stretch! Ready to help~'),tr('精神饱满！','Fully charged!'),'');
     }
   }
   var mochiLines=[
     function(){return tr('噗叽~ 软乎乎糯米团子！','Squishy mochi companion!');},
-    function(){return tr('咕啾 ♥ 再揉揉我嘛~','So soft! Rub me again~');},
+    function(){return tr('咕啾~ 再揉揉我嘛~','So soft! Rub me again~');},
     function(){return tr('唔~ 软软糯糯好舒服呀','Mmm~ Soft and cozy!');},
-    function(){return tr('Q弹充能完毕 ✨ 干劲满满','Bouncy & recharged ✨');}
+    function(){return tr('Q弹充能完毕，干劲满满！','Bouncy & recharged!');}
   ];
   // Restore the neutral pose when motion is switched off. The spring used to
   // just drop its data attribute, leaving the last inline squish/tilt frozen
@@ -724,7 +980,7 @@
         if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(partnerHolderEl.querySelector('.ob-avatar'),'done');
       }
       var isPrimaryTouch=touchEl.id==='pet-touch';
-      renderReminders(isPrimaryTouch?'♥ '+mochiText:tr('👏 好耶！一起加油~','👏 Yay! Let’s go~'),!isPrimaryTouch?'♥ '+mochiText:tr('👏 贴贴！元气满满~','👏 Nuzzle! Full of energy~'),'♥');
+      renderReminders(isPrimaryTouch?mochiText:tr('好耶！一起加油~','Yay! Let’s go~'),!isPrimaryTouch?mochiText:tr('贴贴！元气满满~','Nuzzle! Full of energy~'),'');
       clearTimeout(reactionTimer);
       reactionTimer=setTimeout(function(){render();},r.ttl+10);
     });
@@ -789,7 +1045,7 @@
         mochi.vsy=-0.18;
         mochi.kick();
         sound.boop();
-        renderReminders(tr('💫 晕乎乎~ 别转啦！','💫 Dizzy~ Stop spinning!'),tr('💫 呜哇好晕呀~','💫 So dizzy!'),'💫');
+        renderReminders(tr('晕乎乎~ 别转啦！','Dizzy~ Stop spinning!'),tr('呜哇好晕呀~','So dizzy!'),'');
         setTimeout(function(){
           delete touchEl.dataset.dizzy;
         },2400);
@@ -857,8 +1113,8 @@
             reactionUntil=Date.now()+1800;
             touchEl.dataset.pose='pet';
             if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
-            var petText=isCatPet?(isChin?tr('🐱 呼噜呼噜… 挠下巴最舒服啦~','🐱 Purr purr... Chin scratch feels best~'):tr('🐾 踩奶踩奶！元气充能完毕~','🐾 Kneading! Full of cat energy~')):(isChin?tr('♥ 挠挠下巴，软乎乎好舒服~','♥ Chin rubs, so soft and cozy~'):tr('♥ 唔~ 软乎乎好舒服呀~','♥ Mmm~ Soft and cozy~'));
-            renderReminders(petText,tr('✨ 伙伴被摸头啦，超开心~','✨ Partner is petted, so happy~'),'♥');
+            var petText=isCatPet?(isChin?tr('呼噜呼噜… 挠下巴最舒服啦~','Purr purr... Chin scratch feels best~'):tr('踩奶踩奶！元气充能完毕~','Kneading! Full of cat energy~')):(isChin?tr('挠挠下巴，软乎乎好舒服~','Chin rubs, so soft and cozy~'):tr('唔~ 软乎乎好舒服呀~','Mmm~ Soft and cozy~'));
+            renderReminders(petText,tr('伙伴被摸头啦，超开心~','Partner is petted, so happy~'),'');
             clearTimeout(reactionTimer);
             reactionTimer=setTimeout(function(){render();},1850);
           }
@@ -1021,11 +1277,12 @@
     maybeCollapse();
   });
   panel.addEventListener('focusin',function(e){
-    if(e.target===moreToggle||e.target===$('pet-touch')||e.target===$('pet-touch-secondary'))return;
-    if(manualExpanded!==false)requestExpansion(true,false);
+    if(e.target===moreToggle||e.target===$('pet-touch')||e.target===$('pet-touch-secondary')||e.target===meetingToggle||(meetingEl&&meetingEl.contains(e.target)))return;
+    if(!isMeetingOpen()&&manualExpanded!==false)requestExpansion(true,false);
   });
   panel.addEventListener('focusout',maybeCollapse);
   more.addEventListener('toggle',function(){
+    if(isMeetingOpen())return;
     if(more.open){requestExpansion(true,false);return;}
     if(manualExpanded===false)requestExpansion(false,false);
     else maybeCollapse();
@@ -1062,10 +1319,409 @@
       }
     });
   }
+  function toggleMeetingPanel(explicitOpen){
+    var nextOpen=typeof explicitOpen==='boolean'?explicitOpen:!isMeetingOpen();
+    var panelFeedback=$('pet-meeting-panel-feedback');
+    setMeetingFeedback(panelFeedback,'');
+    var action=runMeetingAction(meetingToggle,function(){
+      return requestMeeting('meetingPanel',nextOpen).then(function(next){
+        return meetingReceipt(next,function(v){return v?.ok!==false&&v?.meeting?.panelOpen===nextOpen;});
+      });
+    },function(next){
+      showMeetingMsg('');
+      render(next);
+    },function(){
+      var fallback=nextOpen
+        ? tr('会议助手未打开。请再次点击「参会」重试。','Could not open the meeting assistant. Select Meet again to retry.')
+        : tr('会议助手未关闭。请重试。','Could not close the meeting assistant. Try again.');
+      if(isMeetingOpen())showMeetingMsg(fallback,true);
+      else setMeetingFeedback(panelFeedback,fallback,true);
+    });
+    return action?.then(function(){
+      (isMeetingOpen()?$('pet-meeting-title'):meetingToggle)?.focus({preventScroll:true});
+    });
+  }
+  meetingToggle?.addEventListener('click',function(){toggleMeetingPanel();});
+  $('pet-menu-meeting')?.addEventListener('click',function(){
+    more.open=false;
+    toggleMeetingPanel(true);
+  });
+  $('pet-meeting-refresh')?.addEventListener('click',refreshMeetingTargets);
+  $('pet-meeting-grant-screen')?.addEventListener('click',function(){
+    if(api&&typeof api.openPermissionGuide==='function'){
+      Promise.resolve(api.openPermissionGuide('screen_capture')).catch(function(){});
+    }
+  });
+  if(api&&typeof api.onSystemPermissionsChanged==='function'){
+    api.onSystemPermissionsChanged(function(snapshot){
+      var sc=(snapshot&&Array.isArray(snapshot.items))?snapshot.items.find(function(i){return i&&i.id==='screen_capture';}):null;
+      if(sc&&sc.granted){
+        var grantBtn=$('pet-meeting-grant-screen');
+        if(grantBtn)grantBtn.hidden=true;
+        refreshMeetingTargets();
+      }
+    });
+  }
+  $('pet-meeting-mode-copilot')?.addEventListener('click',function(){
+    meetingModeChoice='copilot';syncMeetingSetupMode();showMeetingMsg('');
+  });
+  $('pet-meeting-mode-participant')?.addEventListener('click',function(){
+    meetingModeChoice='participant';syncMeetingSetupMode();showMeetingMsg('');
+  });
+  function readMeetingSetup(){
+    return {
+      botId:$('pet-meeting-bot')?.value,
+      outputDeviceUid:$('pet-meeting-mic')?.value||null,
+      agenda:$('pet-meeting-agenda')?.value.trim()||''
+    };
+  }
+  function missingMeetingSelection(controlId,message){
+    var field=$(controlId);
+    showMeetingMsg(message,true);
+    field?.setAttribute('aria-invalid','true');
+    field?.setAttribute('aria-describedby','pet-meeting-msg');
+    field?.focus();
+  }
+  ['pet-meeting-bot','pet-meeting-app','pet-meeting-mic'].forEach(function(id){
+    $(id)?.addEventListener('change',function(){
+      if(this.hasAttribute('aria-invalid'))showMeetingMsg('');
+      this.removeAttribute('aria-invalid');
+      this.removeAttribute('aria-describedby');
+    });
+  });
+  function joinMeeting(control,setup,method,valid,pending,failure,success){
+    if(meetingBusy||control.disabled)return;
+    meetingBusy=true;
+    $('pet-meeting-setup').setAttribute('aria-busy','true');
+    showMeetingMsg(pending,false,true);
+    runMeetingAction(control,function(){
+      return requestMeeting(method,setup).then(function(result){
+        return meetingReceipt(result,valid);
+      });
+    },function(){
+      showMeetingMsg(success||'');
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,failure);
+    }).finally(function(){
+      meetingBusy=false;
+      $('pet-meeting-setup').removeAttribute('aria-busy');
+    });
+  }
+  $('pet-meeting-start')?.addEventListener('click',function(){
+    var setup=readMeetingSetup();
+    var pid=Number($('pet-meeting-app')?.value);
+    var appObj=(meetingTargetsData?.apps||[]).find(function(a){return a.pid===pid;});
+    if(!appObj){
+      missingMeetingSelection('pet-meeting-app',tr('请先打开会议窗口，并刷新后选择。','Open the meeting window, refresh, then select it.'));
+      return;
+    }
+    if(!setup.botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择参会伙伴。','Select a partner first.'));
+      return;
+    }
+    if(meetingModeChoice==='participant'&&!setup.outputDeviceUid){
+      missingMeetingSelection('pet-meeting-mic',tr('点名开麦需要选择虚拟麦克风。','Select a virtual microphone for spoken replies.'));
+      return;
+    }
+    joinMeeting(this,{...setup,target:appObj,mode:meetingModeChoice},'meetingStart',function(res){
+      return res?.active===true&&res.ok!==false;
+    },tr('正在接入会议…','Joining the meeting…'),tr('暂时无法接入会议。请检查会议窗口与系统录音权限。','Check the meeting window and system recording permission, then try again.'));
+  });
+  $('pet-meeting-switch-mode')?.addEventListener('click',function(){
+    if(!view?.meeting?.active)return;
+    var nextMode=view.meeting.mode==='participant'?'copilot':'participant';
+    runMeetingAction(this,async function(){
+      var uid=null;
+      if(nextMode==='participant'){
+        uid=view.meeting.outputDeviceUid||$('pet-meeting-mic')?.value;
+        if(!uid){
+          var data=await refreshMeetingTargets();
+          var devs=Array.isArray(data?.outputDevices)?data.outputDevices:[];
+          var preferred=devs.find(function(x){return x.isVirtual&&/wemeet|腾讯/i.test(x.name||'');})||devs.find(function(x){return x.isVirtual;})||devs[0];
+          uid=preferred?.uid||null;
+        }
+      }
+      var result=await requestMeeting('meetingMode',nextMode,uid);
+      return meetingReceipt(result,function(res){return res?.active===true&&res.mode===nextMode&&res.ok!==false;});
+    },refreshMeetingState,function(error){
+      showMeetingFailure(error,tr('无法切换参会方式。请检查虚拟麦克风并重试。','Check the virtual microphone and try switching the meeting mode again.'));
+    });
+  });
+  $('pet-meeting-check')?.addEventListener('click',function(){
+    runMeetingAction(this,refreshMeetingTargets,function(info){
+      if(!info||!view?.meeting?.active)return;
+      var targetPid=view.meeting.target?.pid;
+      if(info.screenPermission===false){
+        var grantBtn=$('pet-meeting-grant-screen');
+        if(grantBtn)grantBtn.hidden=false;
+        showMeetingMsg(tr('请先在系统设置中允许录屏与系统录音，再检查会议窗口。','Allow Screen & System Audio Recording in System Settings, then check again.'),true);
+      }else if(targetPid&&!info.apps?.some(function(app){return app.pid===targetPid;})){
+        showMeetingMsg(tr('找不到当前会议窗口。请打开原会议窗口，然后再次检查。','Reopen the meeting window and check again.'),true);
+      }else{
+        showMeetingMsg(tr('会议窗口与权限已检查。若语音仍中断，可先结束并保存纪要，再重新参会。','Window and permissions checked. If audio is still interrupted, end the session and save the recap, then join again.'));
+      }
+    },function(){
+      showMeetingFailure(null,tr('暂时无法检查会议窗口。请稍后重试。','Could not check the meeting window. Try again.'));
+    });
+  });
+  $('pet-meeting-stop-takeover')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      return requestMeeting('meetingStopTakeover').then(meetingReceipt);
+    },function(res){
+      showMeetingMsg(res.interrupted?tr('已停止接管','Takeover stopped'):tr('当前没有需要停止的接管','There is no active takeover'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('无法停止接管。请重试。','Could not stop the takeover. Try again.'));
+    });
+  });
+  function triggerAskCue(){
+    var input=$('pet-meeting-prompt');
+    var q=input?.value.trim()||'';
+    runMeetingAction($('pet-meeting-ask'),function(){
+      showMeetingMsg(tr('正在生成提词…','Preparing a cue…'),false,true);
+      return requestMeeting('meetingAskCue',q).then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&Boolean(result.cue?.answer);});
+      });
+    },function(){
+      showMeetingMsg('');
+      if(input&&input.value.trim()===q)input.value='';
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('没有收到提词。请确认伙伴已连接模型，再试一次。','No cue was returned. Check the partner’s model connection and try again.'));
+    });
+  }
+  $('pet-meeting-ask')?.addEventListener('click',triggerAskCue);
+  $('pet-meeting-prompt')?.addEventListener('keydown',function(e){
+    if(e.key==='Enter'&&!e.isComposing){
+      e.preventDefault();
+      triggerAskCue();
+    }
+  });
+  function triggerShareLink(channel,control){
+    var raw=$('pet-meeting-prompt')?.value.trim()||'';
+    var urlMatch=raw.match(/https?:\/\/[^\s)\]>'"\x60]+/);
+    var url=urlMatch?.[0]||view?.meeting?.latestCue?.links?.[0]||view?.meeting?.sharedLinks?.at(-1)?.url;
+    if(!url){
+      showMeetingMsg(tr('请先输入链接，或生成一条带链接的提词。','Enter a link or generate a cue with a link first.'),true);
+      $('pet-meeting-prompt')?.focus();
+      return;
+    }
+    var title=urlMatch?raw.replace(urlMatch[0],'').trim():view?.bot?.name||'';
+    runMeetingAction(control,function(){
+      return requestMeeting('meetingShareLink',{url:url,title:title,channel:channel}).then(meetingReceipt);
+    },function(res){
+      if(channel==='feishu'&&res.channel!=='feishu'){
+        showMeetingMsg(tr('链接已复制。请检查飞书连接后再发送。','Link copied. Check the Feishu connection before sending.'),true);
+      }else{
+        showMeetingMsg(channel==='feishu'?tr('已发送到飞书','Sent to Feishu'):tr('已复制链接','Link copied'));
+      }
+      return refreshMeetingState();
+    },function(error){
+      var fallback=channel==='feishu'
+        ? tr('无法发送到飞书。请检查伙伴的飞书连接，或复制链接手动发送。','Check the Feishu connection, or copy the link to send it manually.')
+        : tr('无法复制链接。请重试。','Could not copy the link. Try again.');
+      showMeetingFailure(error,fallback);
+    });
+  }
+  $('pet-meeting-share-clip')?.addEventListener('click',function(){triggerShareLink('clipboard',this);});
+  $('pet-meeting-share-feishu')?.addEventListener('click',function(){triggerShareLink('feishu',this);});
+  $('pet-meeting-quick-attach')?.addEventListener('click',function(){
+    var setup=readMeetingSetup();
+    if(!setup.botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择参会伙伴。','Select a partner first.'));
+      return;
+    }
+    joinMeeting(this,{...setup,mode:'participant',wantSubtitles:true,wantYuanbao:true},'meetingQuickAttach',function(res){
+      return res?.ok===true&&res.attached===true&&res.session?.active===true;
+    },tr('正在接入腾讯会议…','Connecting to Tencent Meeting…'),tr('未能接入腾讯会议。请确认已进入会议，再重试。','Join the meeting in Tencent Meeting before trying again.'),tr('已接入腾讯会议','Connected to Tencent Meeting'));
+  });
+  $('pet-meeting-voice-call')?.addEventListener('click',function(){
+    var botId=$('pet-meeting-bot')?.value;
+    if(!botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择通话伙伴。','Select a partner to call.'));
+      return;
+    }
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在打开通话窗口…','Opening the call window…'),false,true);
+      return requestMeeting('meetingVoiceCall',botId).then(meetingReceipt);
+    },function(){
+      showMeetingMsg(tr('通话请求已交给 Bot Studio 主窗口','Call request sent to the Bot Studio main window'));
+    },function(error){
+      showMeetingFailure(error,tr('未能发起语音通话。请打开 Bot Studio 主窗口后重试。','Could not start the call. Open the Bot Studio main window and retry.'));
+    });
+  });
+  $('pet-meeting-live-bot')?.addEventListener('change',function(e){
+    var nextId=e.target?.value;
+    var currentId=view?.meeting?.botId;
+    if(!nextId||nextId===currentId)return;
+    var select=this;
+    runMeetingAction(select,function(){
+      return requestMeeting('meetingSwitchBot',nextId).then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&result.botId===nextId;});
+      });
+    },refreshMeetingState,function(error){
+      select.value=view?.meeting?.botId||currentId||'';
+      showMeetingFailure(error,tr('未能切换参会伙伴。请重新选择后再试。','Could not switch meeting partners. Select a partner and try again.'));
+    });
+  });
+  $('pet-meeting-playbook-demo')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在按讲稿演示…','Presenting from the script…'),false,true);
+      return requestMeeting('meetingPlaybookDemo',{}).then(meetingReceipt);
+    },function(res){
+      showMeetingMsg(res.aborted?tr('演示已停止','Presentation stopped'):tr('讲稿演示已完成','Scripted presentation finished'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('讲稿演示未完成。请检查讲稿与音频设备后重试。','Check the script and audio device, then retry the presentation.'));
+    });
+  });
+  $('pet-meeting-demo')?.addEventListener('click',function(){
+    var text=$('pet-meeting-prompt')?.value.trim()||view?.meeting?.latestCue?.question||tr('请现场演示当前目标应用的使用方式','Demonstrate the target app live');
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在启动现场演示…','Starting live presentation…'),false,true);
+      return requestMeeting('meetingLiveDemo',{instruction:text}).then(meetingReceipt);
+    },function(){
+      showMeetingMsg(tr('现场演示已完成','Live presentation finished'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('现场演示未完成。请确认目标应用和操作权限后重试。','Check the target app and permissions, then retry the presentation.'));
+    });
+  });
+  $('pet-meeting-stop')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在结束参会…','Ending the meeting session…'),false,true);
+      return requestMeeting('meetingStop').then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&result.session?.active===false;});
+      });
+    },function(res){
+      showMeetingMsg(res.recapSaved?tr('参会已结束，纪要已写入伙伴对话','Meeting ended and recap saved'):tr('参会已结束，未保存纪要','Meeting ended without a saved recap'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('未能结束参会。请重试。','Could not end the meeting session. Try again.'));
+    });
+  });
+  function formatIsoWithLocalOffset(ms){
+    var d=new Date(ms),pad=function(n){return String(n).padStart(2,'0');};
+    var off=-d.getTimezoneOffset(),sign=off>=0?'+':'-',abs=Math.abs(off);
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+sign+pad(Math.floor(abs/60))+':'+pad(abs%60);
+  }
+  var cloudBusy=false,cloudFeedbackRev=0;
+  function setCloudStatus(text,isError){
+    setMeetingFeedback($('pet-cloud-status'),text||'',isError);
+  }
+  function meetingCloud(action,args){
+    return requestMeeting('meetingCloud',{action:action,...args}).then(meetingReceipt);
+  }
+  function syncCloudAuthVisibility(){
+    var revision=cloudFeedbackRev;
+    return meetingCloud('status').then(function(st){
+      $('pet-cloud-auth-btn').hidden=st.ready===true;
+      if(revision!==cloudFeedbackRev)return;
+      setCloudStatus(st.ready===true?'':tr('授权后可查询日程与创建会议。','Authorize Tencent Meeting to view the schedule and create meetings.'));
+    }).catch(function(){
+      $('pet-cloud-auth-btn').hidden=false;
+      if(revision===cloudFeedbackRev)setCloudStatus(tr('未能确认腾讯会议的授权状态。请重试或打开授权页。','Could not check authorization. Try again or open the authorization page.'),true);
+    });
+  }
+  function runCloudAction(control,request,complete,fallback){
+    if(cloudBusy||control.disabled)return;
+    cloudBusy=true;
+    cloudFeedbackRev+=1;
+    $('pet-meeting-cloud').setAttribute('aria-busy','true');
+    runMeetingAction(control,request,complete,function(error){
+      if(['TMEET_AUTH_FAILED','TMEET_NOT_CONFIGURED','TMEET_CLI_NOT_LOGGED_IN'].includes(error?.code)){
+        $('pet-cloud-auth-btn').hidden=false;
+      }
+      setCloudStatus(meetingRecovery(error,fallback),true);
+    }).finally(function(){
+      cloudBusy=false;
+      $('pet-meeting-cloud').removeAttribute('aria-busy');
+    });
+  }
+  $('pet-meeting-cloud')?.addEventListener('toggle',function(){
+    if(this.open)syncCloudAuthVisibility();
+  });
+  $('pet-cloud-auth-btn')?.addEventListener('click',function(){
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在打开授权页…','Opening the authorization page…'));
+      return meetingCloud('open-auth-page');
+    },function(){
+      setCloudStatus(tr('授权页已打开。完成后在「设置 → 应用连接」中保存令牌。','Authorization page opened. Save the token in Settings → App connections.'));
+    },tr('无法打开授权页。请检查网络，或在「设置 → 应用连接」中重试。','Check the connection, or open the authorization page in Settings → App connections.'));
+  });
+  function renderCloudMeetings(res){
+    var items=Array.isArray(res.meetings)?res.meetings:[];
+    var listEl=$('pet-cloud-list');
+    listEl.textContent='';
+    listEl.hidden=items.length===0;
+    if(!items.length){
+      setCloudStatus(tr('近期没有已预约的会议','No upcoming meetings'));
+      return;
+    }
+    setCloudStatus(tr('选择会议以填入议程。有入会链接时也会复制。','Select a meeting to load its agenda and copy its link, if available.'));
+    items.slice(0,8).forEach(function(item){
+      if(!item||typeof item!=='object')return;
+      var btn=document.createElement('button');
+      btn.type='button';btn.className='pet-cloud-item';
+      var title=document.createElement('span');
+      title.textContent=item.subject||tr('腾讯会议','Tencent Meeting');
+      btn.append(title);
+      if(item.meetingCode){
+        var code=document.createElement('small');
+        code.textContent=tr('会议号 ','Code ')+item.meetingCode;
+        btn.append(code);
+      }
+      btn.addEventListener('click',function(){
+        var agendaInput=$('pet-meeting-agenda');
+        if(agendaInput&&item.subject)agendaInput.value=item.subject;
+        if(!item.joinUrl){
+          setCloudStatus(tr('已填入议程','Agenda loaded'));
+          return;
+        }
+        runCloudAction(btn,function(){
+          setCloudStatus(tr('已填入议程，正在复制入会链接…','Agenda loaded. Copying the join link…'));
+          return requestMeeting('meetingShareLink',{url:item.joinUrl,title:item.subject||'',channel:'clipboard'}).then(meetingReceipt);
+        },function(){
+          setCloudStatus(tr('已填入议程并复制入会链接','Agenda loaded and join link copied'));
+        },tr('已填入议程，入会链接未复制。再次选择该会议可重试。','Agenda loaded, but the link could not be copied. Select the meeting again to retry.'));
+      });
+      listEl.append(btn);
+    });
+  }
+  $('pet-cloud-list-btn')?.addEventListener('click',function(){
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在读取腾讯会议日程…','Loading the Tencent Meeting schedule…'));
+      return meetingCloud('list-meetings');
+    },renderCloudMeetings,tr('未能读取会议日程。请检查网络和腾讯会议授权，再重试。','Check the network and Tencent Meeting authorization, then try loading the schedule again.'));
+  });
+  $('pet-cloud-create-btn')?.addEventListener('click',function(){
+    var subject=$('pet-cloud-subject')?.value.trim()||$('pet-meeting-agenda')?.value.trim()||tr('临时讨论会议','Quick Meeting');
+    var startMs=Date.now()+60000;
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在创建腾讯会议…','Creating a Tencent Meeting…'));
+      return meetingCloud('create-meeting',{
+        subject:subject,
+        startTime:formatIsoWithLocalOffset(startMs),
+        endTime:formatIsoWithLocalOffset(startMs+30*60000)
+      });
+    },function(res){
+      var agendaInput=$('pet-meeting-agenda');
+      if(agendaInput)agendaInput.value=res.subject||subject;
+      var note=tr('会议已创建','Meeting created');
+      if(res.meetingCode)note+=' · '+tr('会议号 ','Code ')+res.meetingCode;
+      setCloudStatus(note);
+    },tr('未能确认会议已创建。请先查看日程，再决定是否重试。','Could not confirm creation. Check your schedule before trying again.'));
+  });
   document.addEventListener('keydown',function(e){
     markUserActivity();
     if(e.key!=='Escape')return;
     if(more.open){more.open=false;moreToggle.focus();e.preventDefault();return;}
+    if(isMeetingOpen()){
+      toggleMeetingPanel(false);
+      e.preventDefault();
+      return;
+    }
     if(view&&view.layout&&view.layout.expanded===true){
       setManualExpanded(false);
       requestExpansion(false,false);
@@ -1213,7 +1869,7 @@
     // hidden or the window loses focus, so maybeCollapse() is never called and
     // the details stay expanded forever. Do it synchronously here: the 0ms
     // timer used by maybeCollapse() is throttled on hidden pages anyway.
-    if(manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true){
+    if(!isMeetingOpen()&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true){
       requestExpansion(false,false);
     }
   }
@@ -1233,7 +1889,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='waiting';
         mochi.targetRot=-14;mochi.targetSy=1.12;mochi.targetTy=-5;mochi.kick();
-        renderReminders(tr('🤧 阿嚏！谁在悄悄想我啦？','🤧 Achoo! Who is thinking of me?'),'','🤧');
+        renderReminders(tr('阿嚏！谁在悄悄想我啦？','Achoo! Who is thinking of me?'),'','');
         fidgetTimeout(function(){
           mochi.targetRot=16;mochi.targetSy=0.80;mochi.targetTy=7;
           mochi.vsy=-0.30;mochi.kick();
@@ -1252,7 +1908,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='idle';
         mochi.targetSy=1.16;mochi.targetTy=-7;mochi.targetRot=3;mochi.targetTx=0;mochi.kick();
-        renderReminders(tr('🥱 嗷呜~ 伸个小懒腰，活力值+1！','🥱 Yawn~ Big stretch, energy +1!'),'','🥱');
+        renderReminders(tr('嗷呜~ 伸个小懒腰，活力值+1！','Yawn~ Big stretch, energy +1!'),'','');
         fidgetTimeout(function(){
           mochi.targetSy=1;mochi.targetTy=0;mochi.targetRot=0;mochi.vsy=0.12;mochi.kick();
         },1200);
@@ -1264,7 +1920,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='pet';
         if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
-        renderReminders(tr('🐾 呼噜呼噜洗脸中，保持帅气！','🐾 Washing face & grooming!'),'','🐾');
+        renderReminders(tr('呼噜呼噜洗脸中，保持帅气！','Washing face & grooming!'),'','');
         sound.purr();
         var tick=0;
         var washTimer=fidgetInterval(function(){
@@ -1284,7 +1940,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.trick='flip';
         sound.chime();
-        renderReminders(tr('🤸 芜湖！后空翻帅不帅？','🤸 Whoosh! Backflip acrobat!'),'','🤸');
+        renderReminders(tr('芜湖！后空翻帅不帅？','Whoosh! Backflip acrobat!'),'','');
         mochi.targetSy=0.72;mochi.targetTy=6;mochi.kick();
         fidgetTimeout(function(){
           mochi.targetSy=1;mochi.vsy=-0.28;mochi.vty=5;mochi.kick();
@@ -1302,7 +1958,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.trick='shake';
         sound.boop();
-        renderReminders(tr('✨ 抖抖精神！干劲十足！','✨ Shake shake! High energy!'),'','✨');
+        renderReminders(tr('抖抖精神！干劲十足！','Shake shake! High energy!'),'','');
         fidgetTimeout(function(){
           delete touchEl.dataset.trick;
           touchEl.dataset.pose='idle';
@@ -1315,7 +1971,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='waiting';
         mochi.targetRot=10;mochi.targetSy=1.05;mochi.lx=3.5;mochi.ly=-4.0;mochi.kick();
-        renderReminders(tr('💭 悄悄发呆放空三秒钟…','💭 Daydreaming for 3 seconds...'),'','💭');
+        renderReminders(tr('悄悄发呆放空三秒钟…','Daydreaming for 3 seconds...'),'','');
         fidgetTimeout(function(){
           mochi.targetRot=0;mochi.targetSy=1;mochi.lx=0;mochi.ly=0;mochi.kick();
           touchEl.dataset.pose='idle';
@@ -1329,7 +1985,7 @@
         touchEl.dataset.pose='pet';
         mochi.targetSy=1.08;mochi.targetTy=-4;mochi.kick();
         sound.pop();
-        renderReminders(tr('✊ 笃笃笃~ 主人写代码别忘喝水哦！','✊ Tap tap~ Remember to drink water!'),'','✊');
+        renderReminders(tr('笃笃笃~ 主人写代码别忘喝水哦！','Tap tap~ Remember to drink water!'),'','');
         fidgetTimeout(function(){
           mochi.vty=4;mochi.kick();sound.pop();
         },350);
@@ -1347,7 +2003,7 @@
         if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
         sound.chime();
         mochi.targetTy=-6;mochi.targetSy=1.06;mochi.kick();
-        renderReminders(tr('🍪 分你半块能量饼干！一起加油~','🍪 Shared a lucky cookie! Keep it up~'),'','🍪');
+        renderReminders(tr('分你半块能量饼干！一起加油~','Shared a lucky cookie! Keep it up~'),'','');
         fidgetTimeout(function(){
           mochi.targetTy=0;mochi.targetSy=1;mochi.kick();
           touchEl.dataset.pose='idle';
@@ -1396,58 +2052,58 @@
 
   var characterDialogues = {
     clawd: [
-      tr('☕ 今天也是高效 Coding 的一天！', '☕ Efficient coding day ahead!'),
-      tr('✨ 代码写累了？摸摸我休息片刻~', '✨ Tired of coding? Pat me for a quick break~'),
-      tr('💻 终端运行井井有条，随时为你待命！', '💻 Terminal running smooth, ready to assist!'),
-      tr('🔍 遇到难解的 Bug 别慌，深呼吸~', '🔍 Don\'t panic over bugs, take a deep breath~'),
-      tr('🚀 逻辑结构很清晰，干得漂亮！', '🚀 Elegant logic structure, great job!'),
-      tr('🐾 像素爪爪时刻守护你的工程代码', '🐾 Pixel paws guarding your project codebase')
+      tr('今天也是高效 Coding 的一天！', 'Efficient coding day ahead!'),
+      tr('代码写累了？摸摸我休息片刻~', 'Tired of coding? Pat me for a quick break~'),
+      tr('终端运行井井有条，随时为你待命！', 'Terminal running smooth, ready to assist!'),
+      tr('遇到难解的问题别慌，深呼吸~', 'Don\'t panic over tough bugs, take a deep breath~'),
+      tr('逻辑结构很清晰，干得漂亮！', 'Elegant logic structure, great job!'),
+      tr('像素爪爪时刻守护你的工程代码', 'Pixel paws guarding your project codebase')
     ],
     whale: [
-      tr('🌊 正在思维的深海中遨游探索...', '🌊 Navigating the deep sea of thought...'),
-      tr('🧠 慢思考，出好活！思维链展开中~', '🧠 Deep thinking yields fine work! Reasoning chain unfolding~'),
-      tr('🐋 大海深处有最优雅的算法解法', '🐋 In the ocean depths lie the most elegant algorithms'),
-      tr('✨ 复杂问题理清脉络后，其实很简单', '✨ Complex problems become simple once unraveled'),
-      tr('🌊 保持专注，灵感如潮水般涌来', '🌊 Stay focused, inspiration flows like ocean waves')
+      tr('正在思维的深海中遨游探索...', 'Navigating the deep sea of thought...'),
+      tr('慢思考，出好活！思维链展开中~', 'Deep thinking yields fine work! Reasoning chain unfolding~'),
+      tr('大海深处有最优雅的算法解法', 'In the ocean depths lie the most elegant algorithms'),
+      tr('复杂问题理清脉络后，其实很简单', 'Complex problems become simple once unraveled'),
+      tr('保持专注，灵感如潮水般涌来', 'Stay focused, inspiration flows like ocean waves')
     ],
     spark: [
-      tr('✨ 灵感小火花为你持续闪耀！', '✨ Creative spark shining for you!'),
-      tr('💡 想要探索新思路吗？随时找我聊聊', '💡 Exploring new ideas? Chat with me anytime'),
-      tr('🌟 愿你的每一行代码都充满智慧与美感', '🌟 May every line of your code sparkle with beauty'),
-      tr('🎨 逻辑与创意的碰撞，总能诞生奇迹', '🎨 When logic meets creativity, miracles happen')
+      tr('灵感小火花为你持续闪耀！', 'Creative spark shining for you!'),
+      tr('想要探索新思路吗？随时找我聊聊', 'Exploring new ideas? Chat with me anytime'),
+      tr('愿你的每一行代码都充满智慧与美感', 'May every line of your code sparkle with beauty'),
+      tr('逻辑与创意的碰撞，总能诞生奇迹', 'When logic meets creativity, miracles happen')
     ],
     saturn: [
-      tr('🪐 宇宙的终极答案会是 42 吗？', '🪐 Could the answer to the universe be 42?'),
-      tr('🚀 好奇心是探索未来最棒的飞船！', '🚀 Curiosity is the best vessel to explore the future!'),
-      tr('⚡ 换个角度看，这个逻辑其实特别有趣', '⚡ From another angle, this logic is quite fascinating'),
-      tr('🌌 星环旋转，数据流在引力中穿梭', '🌌 Rings spinning, data streams drifting through gravity')
+      tr('宇宙的终极答案会是 42 吗？', 'Could the answer to the universe be 42?'),
+      tr('好奇心是探索未来最棒的飞船！', 'Curiosity is the best vessel to explore the future!'),
+      tr('换个角度看，这个逻辑其实特别有趣', 'From another angle, this logic is quite fascinating'),
+      tr('星环旋转，数据流在引力中穿梭', 'Rings spinning, data streams drifting through gravity')
     ],
     kimi: [
-      tr('⭐ 超长上下文已就位，细节尽在掌握', '⭐ Long context engaged, every detail remembered'),
-      tr('📜 无论多长的文档，都能为你条分缕析', '📜 However long the doc, I can parse it cleanly'),
-      tr('🌟 记忆星河浩瀚，为你锁住每一个关键点', '🌟 Vast memory river, locking every crucial detail')
+      tr('超长上下文已就位，细节尽在掌握', 'Long context engaged, every detail remembered'),
+      tr('无论多长的文档，都能为你条分缕析', 'However long the doc, I can parse it cleanly'),
+      tr('记忆星河浩瀚，为你锁住每一个关键点', 'Vast memory river, locking every crucial detail')
     ],
     qwen: [
-      tr('💎 如宝石般精炼的回复，随时为你送上', '💎 Crisp gem-like answers, ready when you need'),
-      tr('🏮 融汇万千知识，助你一臂之力', '🏮 Blending knowledge from afar to empower your craft'),
-      tr('✨ 举一反三，融会贯通，写代码冲呀！', '✨ Connect the dots, master the art, let\'s code!')
+      tr('如宝石般精炼的回复，随时为你送上', 'Crisp gem-like answers, ready when you need'),
+      tr('融汇万千知识，助你一臂之力', 'Blending knowledge from afar to empower your craft'),
+      tr('举一反三，融会贯通，写代码冲呀！', 'Connect the dots, master the art, let\'s code!')
     ],
     cat: [
-      tr('🐾 喵呜~ 蹭蹭你的手腕，写代码加油！', '🐾 Meow~ Nuzzling your wrist, keep coding!'),
-      tr('🐱 呼噜呼噜... 晒太阳的小憩时光真好', '🐱 Purr purr... Sunshine naps are the best'),
-      tr('🐟 偷偷闻一闻：今天的代码有小鱼干味吗？', '🐟 Sniff sniff: does today\'s code smell like fish?'),
-      tr('🐾 尾巴轻轻摇摆，把所有的 Bug 扫光光！', '🐾 Swishing tail to sweep away all the bugs!'),
-      tr('😴 困了就趴在回车键上眯一会儿~', '😴 If sleepy, just nap on the Enter key~')
+      tr('喵呜~ 蹭蹭你的手腕，写代码加油！', 'Meow~ Nuzzling your wrist, keep coding!'),
+      tr('呼噜呼噜... 晒太阳的小憩时光真好', 'Purr purr... Sunshine naps are the best'),
+      tr('偷偷闻一闻：今天的代码有小鱼干味吗？', 'Sniff sniff: does today\'s code smell like fish?'),
+      tr('尾巴轻轻摇摆，把所有疑难杂症扫光光！', 'Swishing tail to sweep away all the tricky issues!'),
+      tr('困了就趴在回车键上眯一会儿~', 'If sleepy, just nap on the Enter key~')
     ],
     dog: [
-      tr('🐶 汪汪！时刻守护主人的桌面与代码！', '🐶 Woof! Always guarding your desktop and code!'),
-      tr('🎾 摇尾巴~ 随时准备为主人物色灵感！', '🎾 Wagging tail~ Ready to fetch fresh ideas!'),
-      tr('🐕 精神饱满！今天也是元气满满的一天汪！', '🐕 Fully pumped! Full of energy today, woof!')
+      tr('汪汪！时刻守护主人的桌面与代码！', 'Woof! Always guarding your desktop and code!'),
+      tr('摇尾巴~ 随时准备为主人物色灵感！', 'Wagging tail~ Ready to fetch fresh ideas!'),
+      tr('精神饱满！今天也是元气满满的一天汪！', 'Fully pumped! Full of energy today, woof!')
     ],
     general: [
-      tr('✨ 安静守护桌面中，有事随时唤我~', '✨ Peacefully guarding desktop, call me anytime~'),
-      tr('💧 深呼吸一下，写代码记得喝口温水哦', '💧 Deep breath, remember to drink some warm water~'),
-      tr('🌙 你专心创作，我默默陪着你', '🌙 Focus on creating, I\'m right beside you')
+      tr('安静守护桌面中，有事随时唤我~', 'Peacefully guarding desktop, call me anytime~'),
+      tr('深呼吸一下，写代码记得喝口温水哦', 'Deep breath, remember to drink some warm water~'),
+      tr('你专心创作，我默默陪着你', 'Focus on creating, I\'m right beside you')
     ]
   };
 
@@ -1561,8 +2217,8 @@
         applyDesktopStep($('pet-avatar-secondary'), $('pet-touch-secondary'), sleepStep, idleTick);
       }
       var botName = (view.bot && view.bot.name) || 'Bot';
-      var sleepText = tr('💤 ' + botName + ' · 呼噜小憩中… (点击唤醒)', '💤 ' + botName + ' · Snoozing peacefully... (click to wake)');
-      renderReminders(sleepText, tr('💤 呼噜小憩中…', '💤 Snoozing...'), '💤');
+      var sleepText = tr(botName + ' · 小憩中…（点击唤醒）', botName + ' · Snoozing… (click to wake)');
+      renderReminders(sleepText, tr('小憩中…', 'Snoozing…'), '');
       scheduleNextTick(2200);
       return;
     }
@@ -1599,8 +2255,8 @@
           sx: beat % 2 === 0 ? 0.92 : 1.07, sy: beat % 2 === 0 ? 1.08 : 0.93,
           lx: 4.5 * dirToPartner, ly: -1.5
         };
-        var chaseLine = isLeader ? tr('💨 略略略~ 追不上我！', '💨 Catch me if you can!') : tr('🏃 别跑！等等我呀~', '🏃 Don\'t run! Wait for me~');
-        triggerCharacterSpeech(chaseLine, '⚡', 5000);
+        var chaseLine = isLeader ? tr('略略略~ 追不上我！', 'Catch me if you can!') : tr('别跑！等等我呀~', 'Don\'t run! Wait for me~');
+        triggerCharacterSpeech(chaseLine, '', 5000);
       } else if (partner && scene === 'roughhouse') {
         touch.dataset.pose = 'pet';
         touch.dataset.gait = 'hop';
@@ -1612,8 +2268,8 @@
           sx: 0.90, sy: 1.12, lx: 0, ly: -2.0
         };
         sound.giggle();
-        var roughLine = tr('💥 扑倒！抓到你啦~ 哈哈打闹！', '💥 Tag! Caught you~ Rolling & tumbling!');
-        triggerCharacterSpeech(roughLine, '🎉', 4500);
+        var roughLine = tr('扑倒！抓到你啦~ 哈哈打闹！', 'Tag! Caught you~ Rolling & tumbling!');
+        triggerCharacterSpeech(roughLine, '', 4500);
       } else if (partner && scene === 'highfive') {
         var lunge = (beat % 2 === 0);
         baseStep = {
@@ -1637,7 +2293,7 @@
         };
 
         // Occasional organic roaming locomotion (walking, sliding, inching)
-        if (!hovered && !dragState && edge === 'free' && api && typeof api.move === 'function' && stepIdx % 6 === 0) {
+        if (!hovered && !dragState && !isMeetingBusyPanel() && edge === 'free' && api && typeof api.move === 'function' && stepIdx % 6 === 0) {
           var roamDx = (stepIdx % 12 === 0) ? 14 : -14;
           var roamDy = Math.round(Math.cos(stepIdx * 0.3) * 4);
           var gait = getPetLocomotionStyle(view.bot && view.bot.avatar);
@@ -1660,7 +2316,7 @@
       if (now >= bubbleState.nextAllowedTime) {
         if (Math.random() < 0.22) {
           var randomLine = pickRandomLineForCurrentPet();
-          triggerCharacterSpeech(randomLine, '✨');
+          triggerCharacterSpeech(randomLine, '');
         } else {
           bubbleState.nextAllowedTime = now + 4000;
         }
@@ -1749,9 +2405,9 @@
       }
     }
 
-    var eatingLine = tr('😋 嚼嚼嚼~ 收到《' + fileName + '》！正在飞速阅读消化中...',
-                        '😋 Om nom nom~ Got "' + fileName + '"! Reading & digesting now...');
-    triggerCharacterSpeech(eatingLine, '🍖', 9000);
+    var eatingLine = tr('嚼嚼嚼~ 收到《' + fileName + '》！正在飞速阅读消化中...',
+                        'Om nom nom~ Got "' + fileName + '"! Reading & digesting now...');
+    triggerCharacterSpeech(eatingLine, '', 9000);
     render();
 
     if (api && typeof api.feedFile === 'function') {
@@ -1820,6 +2476,12 @@
     }
   }, 95);
 
+  window.addEventListener('openbot-skin-materials-changed', function () {
+    delete $('pet-avatar').dataset.key;
+    var secondary = $('pet-avatar-secondary');
+    if (secondary) delete secondary.dataset.key;
+    render();
+  });
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){

@@ -1,0 +1,585 @@
+/* Keep permission choices readable as settings rows instead of cards. */
+#set-mask #set-bot-permission-section .ob-perm-policy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 28px;
+  margin: 10px 0 8px;
+}
+
+/* Keep the two independent Bot defaults together, using the panel width on
+   desktop and returning to a clear single column on narrow screens. */
+#set-mask #set-bot-permission-section .ob-permission-switches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 24px;
+  min-width: 0;
+  margin: 5px 0 3px;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switches > .preference-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 5px 12px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 7px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switches .preference-switch-main {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switches .preference-switch-title {
+  grid-column: 1 / -1;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  grid-column: 1;
+  min-width: 0;
+  max-width: 18ch;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target:empty {
+  display: none;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target .ob-agent-bot-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target .ob-agent-bot-avatar,
+#set-mask #set-bot-permission-section .ob-permission-switch-target .ob-agent-bot-avatar .ob-avatar {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target .ob-agent-bot-avatar .ob-avatar :is(svg, img) {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switch-target .ob-agent-bot-name {
+  min-width: 0;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#set-mask #set-bot-permission-section .ob-permission-switches .preference-switch-note {
+  grid-column: 2;
+  max-width: none;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+#set-mask #set-bot-permission-section #set-auto-relay-status:not(:empty) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 900px) {
+  #set-mask #set-bot-permission-section .ob-permission-switches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 3px;
+  border: 0;
+  border-bottom: 1px solid var(--settings-line, var(--border-soft));
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:hover {
+  border: 0;
+  background: color-mix(in srgb, var(--bg-hover) 52%, transparent);
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:has(input:checked) {
+  border: 0;
+  background: transparent;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-copy {
+  display: grid;
+  grid-template-columns: minmax(112px, 0.62fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:has(input:checked) .ob-perm-policy-title {
+  color: var(--text);
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-rec {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-desc {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:has(input:checked) .ob-perm-policy-desc {
+  color: var(--text-2);
+}
+
+#set-mask #set-bot-permission-section .ob-perm-policy-card:last-child {
+  border-bottom: 0;
+}
+
+@media (min-width: 1200px) {
+  #set-mask #set-bot-permission-section .ob-perm-policy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #set-mask #set-bot-permission-section .ob-perm-policy-card:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  #set-mask #set-bot-permission-section .ob-perm-policy-card {
+    padding-inline: 1px;
+  }
+
+  #set-mask #set-bot-permission-section .ob-perm-policy-copy {
+    grid-template-columns: minmax(96px, 0.52fr) minmax(0, 1fr);
+    column-gap: 8px;
+  }
+}
+
+@media (min-width: 521px) {
+  #set-mask #set-bot-permission-section .ob-perm-policy-copy {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+/* Keep bulk updates secondary and put feedback next to the relevant action. */
+#set-mask #set-bot-permission-section .ob-perm-policy-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 8px 0 2px;
+}
+
+#set-mask #set-perm-apply-all,
+#set-mask #set-perm-cancel,
+#set-mask #set-perm-retry {
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+#set-mask #set-perm-apply-all:hover:not(:disabled),
+#set-mask #set-perm-cancel:hover:not(:disabled),
+#set-mask #set-perm-retry:hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover);
+}
+
+#set-mask #set-perm-apply-all:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+#set-mask #set-perm-overrides {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--settings-muted, var(--text-2));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-perm-overrides:empty,
+#set-mask #set-perm-status:empty,
+#set-mask #set-perm-retry[hidden] {
+  display: none;
+}
+
+#set-mask #set-perm-confirm {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--settings-line, var(--border-soft));
+}
+
+#set-mask #set-perm-confirm[hidden] {
+  display: none;
+}
+
+#set-mask #set-perm-confirm-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--settings-muted, var(--text-2));
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-perm-status:not(:empty) {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-auto-relay-note:empty,
+#set-mask #set-auto-relay-status:empty {
+  display: none;
+}
+
+/* Consent consequences stay visible even when explanatory copy is collapsed. */
+#set-mask[data-settings-detail="compact"] #set-bot-permission-section #set-auto-relay-row.is-route-bound #set-auto-relay-note:not(:empty) {
+  display: block;
+}
+
+/* Flatten the system permission rows while preserving their live status colors. */
+#set-mask #set-system-permissions-section .ob-sysperm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 2px 0 6px;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-summary {
+  display: flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-head-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-inline-start: 0;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-bundle {
+  color: var(--settings-muted, var(--text-3));
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+#set-mask[data-settings-detail="compact"] #set-bot-permission-section > .sidebar-views-intro,
+#set-mask[data-settings-detail="compact"] #set-system-permissions-section > .sidebar-views-intro,
+#set-mask[data-settings-detail="compact"] #set-system-permissions-section .ob-sysperm-bundle {
+  display: none;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-head-actions,
+#set-mask #set-system-permissions-section .ob-sysperm-row-actions {
+  gap: 4px 8px;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-list {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-row {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr) 184px;
+  align-items: start;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--settings-line, var(--border-soft));
+  background: transparent;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-row:last-child {
+  border-bottom: 0;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-copy {
+  display: contents;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-title-row {
+  display: grid;
+  grid-column: 1;
+  grid-template-columns: 100px max-content;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-desc {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-pill {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-row-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-content: flex-end;
+  align-self: start;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-btn {
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-btn:hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-head-actions > .ob-sysperm-btn:first-child:not(:last-child) {
+  background: var(--accent);
+  color: #fff;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-row-actions .ob-sysperm-btn.primary {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-row-actions .ob-sysperm-btn.primary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-repair-btn.is-armed {
+  background: color-mix(in srgb, var(--danger, #c6362c) 10%, transparent);
+  color: var(--danger, #c6362c);
+  font-weight: 600;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-restart-bar {
+  gap: 8px 14px;
+  padding: 9px 0;
+  border: 0;
+  border-block: 1px solid var(--settings-line, var(--border-soft));
+  border-radius: 0;
+  background: transparent;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-restart-text {
+  flex: 1 1 280px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+#set-mask #set-system-permissions-section .ob-sysperm-status:empty,
+#set-mask #set-system-permissions-section .ob-sysperm-status[hidden] {
+  display: none;
+}
+
+#set-mask #set-system-permissions-section :is(.ob-sysperm-btn, .btn):focus-visible,
+#set-mask #set-bot-permission-section :is(.ob-perm-policy-actions .btn, .ob-perm-policy-card):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (min-width: 681px) and (max-width: 1000px) {
+  #set-mask #set-system-permissions-section .ob-sysperm-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-copy {
+    display: grid;
+    grid-template-columns: minmax(184px, 0.48fr) minmax(0, 1fr);
+    gap: 4px 12px;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-title-row {
+    display: grid;
+    grid-column: 1;
+    grid-row: 1;
+    grid-template-columns: 104px max-content;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-desc {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-row-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 680px) {
+  #set-mask #set-system-permissions-section .ob-sysperm-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-copy {
+    display: grid;
+    grid-template-columns: minmax(108px, 0.46fr) minmax(0, 1fr);
+    gap: 4px 9px;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-title-row {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-desc {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  #set-mask #set-system-permissions-section .ob-sysperm-row-actions {
+    grid-column: 1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+}
+
+@media (pointer: coarse) {
+  #set-mask #set-bot-permission-section .ob-perm-policy-actions .btn,
+  #set-mask #set-system-permissions-section .ob-sysperm-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #set-mask #set-bot-permission-section .ob-perm-policy-card {
+    transition: none;
+  }
+}

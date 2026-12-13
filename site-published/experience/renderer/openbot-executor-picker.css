@@ -60,9 +60,9 @@
   width: 28px;
   height: 28px;
   overflow: hidden;
-  border: 1px solid var(--border-soft, var(--border));
-  border-radius: 8px;
-  background: var(--bg-hover);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 #modal-mask .executor-current-logo-image,
@@ -94,23 +94,6 @@
 
 #modal-mask .executor-option-logo img[hidden] {
   display: none;
-}
-
-#modal-mask .executor-logo-plain {
-  display: none;
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 35% 35%, var(--text-3) 0 1.7px, transparent 2px),
-    radial-gradient(circle at 65% 35%, var(--text-3) 0 1.7px, transparent 2px),
-    radial-gradient(circle at 35% 65%, var(--text-3) 0 1.7px, transparent 2px),
-    radial-gradient(circle at 65% 65%, var(--text-3) 0 1.7px, transparent 2px);
-  opacity: .75;
-}
-
-#modal-mask .executor-current-logo-image.is-fallback .executor-logo-plain,
-#modal-mask .executor-option-logo.is-fallback .executor-logo-plain {
-  display: block;
 }
 
 #modal-mask .executor-current-name {
@@ -226,7 +209,9 @@
   flex: 0 0 27px;
   width: 27px;
   height: 27px;
-  border-radius: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 #modal-mask .executor-option-logo img {
@@ -260,7 +245,7 @@
   border: 1px solid var(--border-soft, var(--border));
   border-radius: 999px;
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.15;
   white-space: nowrap;
 }

@@ -48,12 +48,13 @@
   border: 1px solid var(--border-soft, var(--border));
   border-radius: 9px;
 }
-.ob-desktop-frame img { display: block; width: 100%; height: auto; max-height: 430px; object-fit: contain; cursor: crosshair; }
+.ob-desktop-frame img { display: block; width: 100%; height: auto; max-height: 430px; object-fit: contain; cursor: default; }
+.ob-desktop-frame img[data-ob-desktop-interactive] { cursor: crosshair; }
 .ob-desktop-frame[data-busy="true"] { cursor: progress; }
 .ob-desktop-placeholder { max-width: 390px; padding: 26px; color: var(--text-3); font-size: 12px; line-height: 1.65; text-align: center; }
 .ob-desktop-placeholder strong { display: block; color: var(--text-2); font-size: 13px; margin-bottom: 6px; }
 .ob-desktop-meta { justify-content: space-between; gap: 8px; min-height: 17px; color: var(--text-3); font-size: 11px; }
-.ob-desktop-meta .error { color: #f2b8b4; }
+.ob-desktop-meta .error { color: var(--danger, #bd332c); }
 .ob-desktop-controls { gap: 6px; flex-wrap: wrap; }
 .ob-desktop-input-row { display: flex; gap: 6px; }
 .ob-desktop-input-row textarea { flex: 1; min-width: 0; min-height: 34px; max-height: 72px; resize: vertical; background: var(--bg-side); border: 1px solid var(--border); border-radius: 7px; padding: 7px 8px; color: var(--text); font: inherit; font-size: 11.5px; outline: none; }

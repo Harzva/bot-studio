@@ -794,10 +794,11 @@
     syncViewSwitch();
     close.addEventListener('click',closeDialog);
     newButton.addEventListener('click',function(){
-      // “新建” is a workspace-management action. If the Profile editor is
-      // open, preserve its draft by space and leave the editor before showing
-      // the creation form; otherwise the profile branch in renderMain would
-      // correctly keep winning over the requested form.
+      // “新建” is a workspace-management action. If the Profile editor or
+      // Instance settings panel is open, preserve its draft and leave it
+      // before showing the creation form; otherwise those branches in
+      // renderMain would keep winning over the requested form.
+      if(assetsUi.open)clearAssetsUi();
       if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}
       showCreate=true; renderMain(); focusCreateName();
     });
@@ -1031,7 +1032,11 @@
     var panel=el('section','org-workspaces-profile-panel');panel.id='org-workspaces-profile-panel';panel.dataset.profileSpaceId=space.id;panel.setAttribute('aria-labelledby','org-workspaces-profile-title');
     var top=el('div','org-workspaces-profile-top');var heading=el('div','org-workspaces-profile-heading');heading.appendChild(el('h3','org-workspaces-profile-title','Workspace Profile'));heading.appendChild(el('p','org-workspaces-profile-subtitle',space.name+tr(' · 这个空间自己的目标、角色和验收标准'," · Goals, roles, and acceptance criteria for this space")));var actions=el('div','org-workspaces-profile-actions');
     var back=button('org-workspaces-profile-back','', tr('返回对话',"Back to chat"));back.addEventListener('click',closeProfileEditor);var template=button('org-workspaces-profile-template','', tr('数据分析模板',"Data analysis template"));template.title=tr('加载通用数据分析 AutoResearch 草稿',"Load a general data analysis AutoResearch draft");template.addEventListener('click',function(){captureProfileForm();var base=Number.isSafeInteger(draft.baseRevision)?draft.baseRevision:(profileUi.record&&Number.isSafeInteger(profileUi.record.revision)?profileUi.record.revision:0);profileUi.draft=profileTemplate(space.name);profileUi.draft.baseRevision=base;profileDrafts[space.id]=profileUi.draft;renderProfilePanel();setStatus(tr('模板已加载到草稿，保存后才会写入空间。',"Template loaded into the draft. Save to apply it to this space."),'ok');});
-    var importButton=button('org-workspaces-profile-import','', tr('导入 JSON',"Import JSON"));importButton.addEventListener('click',importProfileDraft);var exportButton=button('org-workspaces-profile-export','', tr('导出已保存',"Export saved Profile"));exportButton.addEventListener('click',exportSavedProfile);actions.append(back,template,importButton,exportButton);top.append(heading,actions);panel.appendChild(top);
+    var importButton=button('org-workspaces-profile-import','', tr('导入 JSON',"Import JSON"));importButton.addEventListener('click',importProfileDraft);
+    var scopedExport = typeof root.OpenBotProfilePackageExport === 'function';
+    var exportButton=button('org-workspaces-profile-export','', scopedExport ? tr('导出 Profile…',"Export Profile…") : tr('导出已保存',"Export saved Profile"));
+    if (scopedExport) exportButton.setAttribute('aria-haspopup', 'dialog');
+    exportButton.addEventListener('click',exportSavedProfile);actions.append(back,template,importButton,exportButton);top.append(heading,actions);panel.appendChild(top);
     var note=el('p','org-workspaces-profile-note',tr('仅保存空间配置；不会携带聊天、文件、密钥、运行历史或实际权限。GPU 与预算字段只是需求声明，当前聊天仍是一轮一 Bot，不会自动申请设备或启动并行调度。',"Only space configuration is saved. Chats, files, secrets, run history, and actual permissions are excluded. GPU and budget fields declare requirements only. Chat still uses one Bot per turn and does not request hardware or schedule parallel work automatically."));panel.appendChild(note);
     panel.appendChild(profileField(tr('名称',"Name"),'name',draft.name,'input',tr('例如：数据分析 AutoResearch',"e.g. Data analysis AutoResearch")));
     panel.appendChild(profileField(tr('目标',"Goal"),'goal',draft.goal,'textarea',tr('这个空间要解决什么问题？',"What should this space accomplish?")));
@@ -1064,7 +1069,10 @@
   function importProfileDraft(){
     var space=currentSpace();if(!space)return;captureProfileForm();var targetSpaceId=space.id,ticket=++profileTicket,life=lifeEpoch;setStatus(tr('正在选择 Profile 文件…',"Choosing a Profile file…"));apiCall('orgWorkspaceProfileImport',{spaceId:targetSpaceId}).then(function(result){if(!open||life!==lifeEpoch||ticket!==profileTicket||!profileUi.open||profileUi.spaceId!==targetSpaceId||!currentSpace()||currentSpace().id!==targetSpaceId)return;if(result&&result.canceled){setStatus(tr('已取消导入。',"Import canceled."));return;}applyImportedProfile(result);}).catch(function(error){if(open&&life===lifeEpoch&&ticket===profileTicket&&profileUi.spaceId===targetSpaceId)setStatus(tr('导入失败：',"Import failed: ")+safeText(error&&error.message,error),'error');});
   }
-  function exportSavedProfile(){
+  function exportSavedProfile(event){
+    var selected = currentSpace();
+    if (selected && typeof root.OpenBotProfilePackageExport === 'function' &&
+        root.OpenBotProfilePackageExport({ spaceId:selected.id }, event.currentTarget)) return;
     var space=currentSpace();if(!space)return;var ticket=lifeEpoch;setStatus(tr('正在导出已保存的 Profile…',"Exporting saved Profile…"));apiCall('orgWorkspaceProfileExport',{spaceId:space.id}).then(function(result){if(!open||ticket!==lifeEpoch)return;setStatus(result&&result.path?tr('已导出：',"Exported: ")+result.path:tr('Profile 已导出。',"Profile exported."),'ok');}).catch(function(error){if(open&&ticket===lifeEpoch)setStatus(tr('导出失败：',"Export failed: ")+safeText(error&&error.message,error),'error');});
   }
   function assetRelease(version){
@@ -1344,10 +1352,16 @@
     var active=document.activeElement;if(!active||!active.closest||!active.closest('#org-workspaces-instance-panel')||!active.id)return null;
     return {id:active.id,start:typeof active.selectionStart==='number'?active.selectionStart:null,end:typeof active.selectionEnd==='number'?active.selectionEnd:null,direction:active.selectionDirection||'none'};
   }
+  function focusInstanceStatus(){
+    var status=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-instance-status');
+    if(status&&(typeof status.getClientRects!=='function'||status.getClientRects().length)&&typeof status.focus==='function'){
+      try{status.focus({preventScroll:true});}catch(_){status.focus();}
+    }
+  }
   function restoreInstanceFocus(snapshot){
     var target=snapshot&&dom.assetsPanel&&dom.assetsPanel.querySelector('#'+snapshot.id);
     if(target&&target.getClientRects().length&&!target.disabled){target.focus({preventScroll:true});if(snapshot.start!==null&&typeof target.setSelectionRange==='function'){try{target.setSelectionRange(snapshot.start,snapshot.end,snapshot.direction);}catch(_){}}return;}
-    var status=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-instance-status');if(status&&status.getClientRects().length)status.focus({preventScroll:true});
+    focusInstanceStatus();
   }
   function instanceFormField(field,kind,value,options){
     options=options||{};var wrapper=el('div','org-workspaces-instance-field'),label=el('label','',instanceFieldLabel(field));label.htmlFor='org-workspaces-instance-'+field;
@@ -1413,6 +1427,20 @@
     var form=el('form','org-workspaces-instance-form');form.id='org-workspaces-instance-form';form.setAttribute('aria-busy',String(instanceUi.saving||instanceUi.refreshing));form.addEventListener('submit',function(event){event.preventDefault();saveWorkspaceInstance();});
     var primary=el('div','org-workspaces-instance-primary-fields');[['name','input',instanceUi.draft.name,{maxLength:40}],['persona','textarea',instanceUi.draft.persona,{rows:4,maxLength:8000}],['role','input',instanceUi.draft.role,{maxLength:80}],['style','textarea',instanceUi.draft.style,{rows:3,maxLength:8000}]].forEach(function(spec){if(instanceEditable(spec[0]))primary.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});if(!instanceUi.editableFields.length)primary.appendChild(el('p','org-workspaces-instance-help',tr('当前宿主没有提供可编辑字段。','The host has not provided editable fields.')));form.appendChild(primary);
     var advanced=document.createElement('details');advanced.id='org-workspaces-instance-advanced';advanced.className='org-workspaces-instance-advanced';advanced.open=instanceUi.advancedOpen;advanced.appendChild(el('summary','',tr('高级属性','Advanced properties')));advanced.addEventListener('toggle',function(){instanceUi.advancedOpen=advanced.open;persistInstanceDraft();});var advancedBody=el('div','org-workspaces-instance-advanced-body');
+    if(root.OpenBotInspector&&root.grokbot?.botTaskReflection){
+      var reflection=el('div','org-workspaces-instance-field');
+      reflection.innerHTML=root.OpenBotInspector.taskReflectionMarkup(true,'org');
+      advancedBody.appendChild(reflection);
+      var target=instanceUi.instance, key=instanceUi.key;
+      var request=function(input){return root.grokbot.botTaskReflection(input);};
+      queueMicrotask(function(){
+        if(!reflection.isConnected||instanceUi.key!==key)return;
+        root.OpenBotInspector.mountTaskReflection(reflection,{id:target.botId},{
+          prefix:'org',toggle:advanced,spaceId:target.spaceId,instanceId:target.instanceId,request:request,
+          isCurrent:function(){return instanceUi.key===key;}
+        });
+      });
+    }
     [['title','input',instanceUi.draft.title,{maxLength:80}],['section','input',instanceUi.draft.section,{maxLength:80}]].forEach(function(spec){if(instanceEditable(spec[0]))advancedBody.appendChild(instanceFormField(spec[0],spec[1],spec[2],spec[3]));});
     if(instanceEditable('avatar')){var avatarField=el('div','org-workspaces-instance-field');avatarField.appendChild(el('span','org-workspaces-instance-label',instanceFieldLabel('avatar')));if(root.OpenBotAvatars&&typeof root.OpenBotAvatars.picker==='function'){var avatarPicker=el('div','org-workspaces-instance-avatar-picker');avatarPicker.innerHTML=root.OpenBotAvatars.picker(instanceUi.draft.avatar,instanceUi.draft.color);avatarPicker.addEventListener('click',function(event){var option=event.target.closest&&event.target.closest('.avatar-option');if(!option)return;var chosen=option.getAttribute('data-avatar');if(!chosen)return;instanceEdit('avatar',chosen);avatarPicker.querySelectorAll('.avatar-option').forEach(function(item){var selected=item===option;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected));});});avatarField.appendChild(avatarPicker);}advancedBody.appendChild(avatarField);}
     if(instanceEditable('color')){var colorField=el('div','org-workspaces-instance-field'),colorLabel=el('label','',instanceFieldLabel('color')),colorInput=el('input');colorInput.id='org-workspaces-instance-color';colorInput.type='color';colorInput.dataset.instanceField='color';colorInput.value=safeColor(instanceUi.draft.color);colorInput.disabled=instanceUi.loading;colorLabel.htmlFor=colorInput.id;colorInput.addEventListener('input',function(){instanceEdit('color',colorInput.value);});colorField.append(colorLabel,colorInput);advancedBody.appendChild(colorField);}
@@ -1630,6 +1658,7 @@
     control.id='org-workspaces-experience-'+key;label.htmlFor=control.id;control.value=safeText(experienceUi.draft&&experienceUi.draft[key]);
     if(options.rows)control.rows=options.rows;if(options.maxLength)control.maxLength=options.maxLength;if(options.placeholder)control.placeholder=options.placeholder;
     control.disabled=experienceControlDisabled(experienceCurrentCandidate());
+    control.readOnly=Boolean(experienceCurrentCandidate()?.reflection);
     control.addEventListener('input',function(){experienceUi.draft[key]=control.value;if(key==='title'||key==='scope'||key==='criteria')experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
     wrapper.append(label,control);if(options.help)wrapper.appendChild(el('p','org-workspaces-experience-help',options.help));parent.appendChild(wrapper);return control;
   }
@@ -1646,12 +1675,13 @@
       first.setAttribute('aria-label',knowledge?tr('知识标题','Knowledge title'):tr('技能名称','Skill name'));
       var second=el('textarea');second.rows=knowledge?3:2;second.maxLength=8000;second.value=safeText(item&&item[knowledge?'text':'desc']);second.disabled=experienceControlDisabled(candidate);
       second.setAttribute('aria-label',knowledge?tr('知识正文','Knowledge text'):tr('技能说明','Skill description'));
+      first.readOnly=second.readOnly=Boolean(candidate?.reflection);
       first.addEventListener('input',function(){experienceUi.draft[key][index][knowledge?'title':'name']=first.value;experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
       second.addEventListener('input',function(){experienceUi.draft[key][index][knowledge?'text':'desc']=second.value;experienceUi.reviewAck=false;captureExperienceDraft();updateExperienceMessage();});
       fields.append(first,second);row.appendChild(fields);
       var remove=button('', 'org-workspaces-instance-remove',tr('移除','Remove'));remove.disabled=experienceControlDisabled(candidate);remove.setAttribute('aria-label',tr('移除第 '+(index+1)+' 项', 'Remove item '+(index+1)));
       remove.addEventListener('click',function(){experienceUi.draft[key].splice(index,1);experienceUi.reviewAck=false;captureExperienceDraft();renderMain({captureAssets:false});});
-      row.appendChild(remove);list.appendChild(row);
+      if(!candidate?.reflection)row.appendChild(remove);list.appendChild(row);
     });
     if(!items.length)list.appendChild(el('p','org-workspaces-muted',knowledge?tr('还没有知识条目。','No knowledge entries yet.'):tr('还没有技能条目。','No skills yet.')));
     section.appendChild(list);
@@ -1661,7 +1691,7 @@
       experienceUi.reviewAck=false;captureExperienceDraft();renderMain({captureAssets:false});
       var target=dom.assetsPanel&&dom.assetsPanel.querySelectorAll('.org-workspaces-experience-item-fields input')[index];if(knowledge&&target)target.focus();
     });
-    section.appendChild(add);parent.appendChild(section);
+    if(!candidate?.reflection)section.appendChild(add);parent.appendChild(section);
   }
   function renderExperienceEvidence(parent,source,candidate){
     var binding=candidate&&candidate.source||{},fields=[
@@ -1672,6 +1702,9 @@
       [tr('实例 ID','Instance ID'),source&&source.instanceId||binding.instanceId],
       [tr('实例修订','Instance revision'),source&&source.instanceRevision!==undefined?source.instanceRevision:binding.instanceRevision],
       [tr('准确输出摘要','Exact output digest'),source&&source.outputDigest||binding.outputDigest],
+      [tr('独立验收回执','Independent review receipt'),candidate?.reflection?.verification.receiptId],
+      [tr('类技能基线版本','Class skill baseline version'),candidate?.reflection?.plan.baseVersion],
+      [tr('目标技能 ID','Target skill ID'),candidate?.reflection?.plan.skillId],
       [tr('候选摘要','Candidate digest'),candidate&&candidate.digest]
     ].filter(function(field){return field[1]!==undefined&&field[1]!==null&&field[1]!=='';});
     if(!fields.length)return;
@@ -1756,7 +1789,8 @@
           if(!saved||!saved.id)return;delete experienceSavedScope(assetsUi.key).editors['candidate:'+String(saved.id)];experienceEditorFor('candidate',saved.id);
           experienceUi.draft.reviewNote='';experienceUi.draft.reviewDecision='accepted';experienceUi.notice=tr('候选已保存，旧人工验收已失效；请重新核对原始输出与标准。','Candidate saved. The previous human review is invalid; review the original output and criteria again.');
         });
-      },true);save.id='org-workspaces-experience-update';editActions.appendChild(save);parent.appendChild(editActions);
+      },true);save.id='org-workspaces-experience-update';
+      if(!candidate.reflection){editActions.appendChild(save);parent.appendChild(editActions);}
       renderExperienceReviewRecord(parent,candidate);
       var reviewSection=el('section','org-workspaces-experience-review-form');reviewSection.appendChild(el('h4','',tr('人工验收','Human review')));
       reviewSection.appendChild(el('p','org-workspaces-experience-help',tr('请先查看上方完整原始输出，并按候选中的验收标准核对。此记录来自人工判断，不代表自动质量评分或已验证的持续改进。','Read the full original output above and check it against the candidate’s acceptance criteria. This records a human judgment; it is not an automatic quality score or proof of ongoing improvement.')));
@@ -2094,7 +2128,7 @@
     dashboardSnapshot={loading:true};
     setStatus(tr('正在读取 Bot 数据…',"Loading Bot data…"));
     if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot);
-    var healthRequest = typeof bridge.botHealthSnapshot === 'function'
+    var healthRequest = bridge && typeof bridge.botHealthSnapshot === 'function'
       ? apiCall('botHealthSnapshot').catch(function(error){
         return {ok:false,message:safeText(error&&error.message,error)||tr('健康数据暂不可用',"Health data is unavailable")};
       })
@@ -2139,6 +2173,7 @@
       // only when the user deliberately pressed “新建” with existing spaces.
       // The organization view has its own empty state and must never be
       // replaced by the chat creation form.
+      if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();renderMain({captureAssets:false});setStatus('');return value;}
       if(profileUi.open){captureProfileForm();renderMain();setStatus('');return value;}
       if(!model.spaces.length && view==='chart'){showCreate=false;renderMain();setStatus('');}
       else if(!model.spaces.length){showCreate=true;renderMain();setStatus(tr('先创建一个空间，再开始群聊。',"Create a space to start a group chat."));}
@@ -2147,7 +2182,7 @@
       else if(view==='chart')renderMain();
       else {renderConversation(true);loadCurrentView(ticket);}
       return value;
-    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;var message=tr('读取工作空间失败：',"Failed to load spaces: ")+safeText(error && error.message,error);model={revision:0,bots:[],spaces:[],instances:[],error:message};pane=null;renderSpaces();if(profileUi.open){captureProfileForm();renderMain();setStatus(message,'error');}else if(view==='chart'){showCreate=false;destroyChart();renderMain();setStatus(message,'error');}else{showCreate=true;renderMain();setStatus(message,'error');}});
+    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;var message=tr('读取工作空间失败：',"Failed to load spaces: ")+safeText(error && error.message,error);model={revision:0,bots:[],spaces:[],instances:[],error:message};pane=null;renderSpaces();if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();renderMain({captureAssets:false});setStatus(message,'error');}else if(profileUi.open){captureProfileForm();renderMain();setStatus(message,'error');}else if(view==='chart'){showCreate=false;destroyChart();renderMain();setStatus(message,'error');}else{showCreate=true;renderMain();setStatus(message,'error');}});
   }
   function sendMessage(){
     if(!dom.composer||!current.spaceId||activeUnsupported()||sendBusy[conversationKey()]||activeRun())return;var text=dom.composer.value.trim();if(!text)return;var key=conversationKey(),ticket=lifeEpoch,requestId=uuid(),selection={spaceId:current.spaceId,botId:current.botId,mode:current.mode};drafts[key]='';dom.composer.value='';sendBusy[key]=true;updateComposerControls();setStatus(tr('已提交，等待空间 Bot 响应…',"Submitted. Waiting for the space Bot…"));
@@ -2261,7 +2296,7 @@
     if(inlineResume){var resume=inlineResume;inlineResume=null;mountInline(resume);}
   }
   function handleChanged(){
-    if(!open)return;if(composing){refreshQueued=true;return;}if(profileUi.open)captureProfileForm();rememberComposer();if(view==='dashboard'){loadDashboardSnapshot(lifeEpoch);return;}var assetLife=lifeEpoch,assetTicket=assetsTicket,assetKey=assetsUi.key;loadState().then(function(){if(assetsUi.open&&assetsIsCurrent(assetLife,assetTicket,assetKey))loadAssetsPanel(assetLife,assetTicket,assetKey);});
+    if(!open)return;if(composing){refreshQueued=true;return;}if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();}if(profileUi.open)captureProfileForm();rememberComposer();if(view==='dashboard'){loadDashboardSnapshot(lifeEpoch);return;}var assetLife=lifeEpoch,assetTicket=assetsTicket,assetKey=assetsUi.key;loadState().then(function(){if(assetsUi.open&&assetsIsCurrent(assetLife,assetTicket,assetKey))loadAssetsPanel(assetLife,assetTicket,assetKey);});
   }
   function init(options){
     if(initialized)return root.OpenBotOrgWorkspaces;initialized=true;
@@ -2270,7 +2305,7 @@
     onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
     onStateChange=config&&typeof config.onStateChange==='function'?config.onStateChange:onStateChange;
     onSelectionChange=config&&typeof config.onSelectionChange==='function'?config.onSelectionChange:onSelectionChange;
-    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||event.target.closest('.ob-bot-drag__dialog')||(document.getElementById('ob-health-dialog')&&!document.getElementById('ob-health-dialog').hidden))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||document.getElementById('profile-package-dialog')?.open||event.target.closest('.ob-bot-drag__dialog')||(document.getElementById('ob-health-dialog')&&!document.getElementById('ob-health-dialog').hidden))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }

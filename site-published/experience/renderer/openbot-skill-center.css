@@ -1,0 +1,176 @@
+/* Independent skill catalog and workflow reference dialog. */
+#ob-skill-center-dialog,
+#ob-skill-center-dialog *{box-sizing:border-box}
+#ob-skill-center-dialog[hidden]{display:none!important}
+#ob-skill-center-dialog [hidden]{display:none!important}
+#ob-skill-center-dialog{
+  position:fixed;inset:0;z-index:84;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(0,0,0,.48);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+  color:var(--text,#222226);font:12px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+}
+#ob-skill-center-dialog .ob-skill-center-window{
+  display:flex;flex-direction:column;width:min(1180px,calc(100vw - 40px));height:min(830px,calc(100vh - 40px));min-height:0;
+  overflow:hidden;border:1px solid var(--border,#d3d3d9);border-radius:14px;background:var(--bg-panel,#fafafa);color:var(--text,#222226);
+  box-shadow:0 18px 56px rgba(0,0,0,.26);
+}
+#ob-skill-center-dialog .ob-skill-center-header{display:flex;align-items:flex-start;gap:14px;flex:0 0 auto;padding:18px 22px 11px}
+#ob-skill-center-dialog .ob-skill-center-heading{flex:1;min-width:0}
+#ob-skill-center-dialog .ob-skill-center-title{margin:0;color:var(--text,#222226);font-size:17px;line-height:1.35;font-weight:620;letter-spacing:-.01em}
+#ob-skill-center-dialog .ob-skill-center-subtitle{margin:4px 0 0;color:var(--text-3,#686871);font-size:12px;line-height:1.45}
+#ob-skill-center-dialog .ob-skill-center-close,
+#ob-skill-center-dialog .ob-skill-center-button,
+#ob-skill-center-dialog .ob-skill-center-issue-toggle{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:29px;padding:5px 10px;
+  border:1px solid var(--border,#d3d3d9);border-radius:7px;background:var(--mac-control,#fff);color:var(--text-2,#51515a);
+  font:inherit;font-size:11px;line-height:1.3;white-space:nowrap;cursor:pointer;
+}
+#ob-skill-center-dialog .ob-skill-center-close{flex:0 0 auto}
+#ob-skill-center-dialog .ob-skill-center-close:hover,
+#ob-skill-center-dialog .ob-skill-center-button:hover:not(:disabled),
+#ob-skill-center-dialog .ob-skill-center-issue-toggle:hover{background:var(--bg-hover,#e9e9ed);color:var(--text,#222226)}
+#ob-skill-center-dialog .ob-skill-center-tabs{
+  display:flex;align-items:center;gap:3px;flex:0 0 auto;min-height:34px;margin:0 22px;padding:3px;
+  border-radius:9px;background:color-mix(in srgb,var(--bg-hover,#e9e9ed) 82%,transparent);
+}
+#ob-skill-center-dialog .ob-skill-center-tab{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 12px;
+  border:1px solid transparent;border-radius:7px;background:transparent;color:var(--text-3,#686871);font:inherit;font-size:11.5px;cursor:pointer;
+}
+#ob-skill-center-dialog .ob-skill-center-tab:hover{color:var(--text-2,#51515a)}
+#ob-skill-center-dialog .ob-skill-center-tab.is-active{border-color:var(--border-soft,#e0e0e5);background:var(--mac-control,#fff);color:var(--text,#222226);font-weight:580;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+#ob-skill-center-dialog .ob-skill-center-toolbar{
+  display:flex;align-items:center;gap:8px;flex:0 0 auto;min-height:48px;padding:9px 22px 8px;
+}
+#ob-skill-center-dialog .ob-skill-center-instance-wrap{display:flex;align-items:center;gap:7px;min-width:0;flex:0 0 auto}
+#ob-skill-center-dialog .ob-skill-center-control-label{color:var(--text-3,#686871);font-size:11px;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-instance-select,
+#ob-skill-center-dialog .ob-skill-center-search,
+#ob-skill-center-dialog .ob-skill-center-link-select{
+  min-height:30px;padding:5px 9px;border:1px solid var(--border-soft,var(--border,#d3d3d9));border-radius:7px;
+  background:var(--mac-control,#fff);color:var(--text,#222226);font:inherit;font-size:11.5px;
+}
+#ob-skill-center-dialog .ob-skill-center-instance-select{width:min(230px,22vw);min-width:130px}
+#ob-skill-center-dialog .ob-skill-center-search{width:230px;min-width:140px;flex:0 1 230px}
+#ob-skill-center-dialog .ob-skill-center-search::placeholder{color:var(--text-3,#686871)}
+#ob-skill-center-dialog .ob-skill-center-issue-toggle{background:transparent;border-color:transparent;color:var(--text-3,#686871)}
+#ob-skill-center-dialog .ob-skill-center-issue-toggle.is-active{border-color:color-mix(in srgb,var(--accent,#0866d5) 25%,transparent);background:color-mix(in srgb,var(--accent,#0866d5) 9%,transparent);color:var(--accent,#0866d5)}
+#ob-skill-center-dialog .ob-skill-center-meta{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex:1;color:var(--text-3,#686871);font-size:10.5px;text-align:right}
+#ob-skill-center-dialog .ob-skill-center-coverage,
+#ob-skill-center-dialog .ob-skill-center-checked{white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-message{flex:0 0 auto;margin:0;padding:0 22px 5px;color:var(--text-3,#686871);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-message[hidden]{display:none}
+#ob-skill-center-dialog .ob-skill-center-message[data-tone="error"]{color:var(--danger,#bd332c)}
+#ob-skill-center-dialog .ob-skill-center-message[data-tone="warning"]{color:#94620a}
+#ob-skill-center-dialog .ob-skill-center-message[data-tone="success"]{color:var(--accent,#0866d5)}
+#ob-skill-center-dialog .ob-skill-center-link-warning{flex:0 0 auto;margin:0 22px 6px;padding:6px 9px;border:1px solid rgba(196,128,18,.2);border-radius:7px;background:rgba(196,128,18,.08);color:#8a5a08;font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-link-warning[hidden]{display:none}
+#ob-skill-center-dialog .ob-skill-center-body{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 22px 22px}
+#ob-skill-center-dialog .ob-skill-center-split{display:grid;grid-template-columns:minmax(285px,.83fr) minmax(0,1.27fr);gap:12px;min-height:100%;align-items:stretch}
+#ob-skill-center-dialog .ob-skill-center-split.is-empty{grid-template-columns:minmax(0,1fr)}
+#ob-skill-center-dialog .ob-skill-center-list-pane,
+#ob-skill-center-dialog .ob-skill-center-detail-pane{min-width:0;min-height:0;border:1px solid var(--border-soft,#e0e0e5);border-radius:10px;background:color-mix(in srgb,var(--bg-panel,#fafafa) 90%,var(--bg-hover,#e9e9ed))}
+#ob-skill-center-dialog .ob-skill-center-list-pane{display:flex;flex-direction:column;overflow:hidden}
+#ob-skill-center-dialog .ob-skill-center-split.is-empty .ob-skill-center-list-pane{border:0;border-radius:0;background:transparent}
+#ob-skill-center-dialog .ob-skill-center-split.is-empty .ob-skill-center-section-head{padding-inline:0}
+#ob-skill-center-dialog .ob-skill-center-split.is-empty .ob-skill-center-item-list{padding-inline:0}
+#ob-skill-center-dialog .ob-skill-center-section-head{display:flex;align-items:center;gap:7px;min-height:37px;padding:8px 11px;border-bottom:1px solid var(--border-soft,#e0e0e5)}
+#ob-skill-center-dialog .ob-skill-center-section-head h3{min-width:0;flex:1;margin:0;color:var(--text-2,#51515a);font-size:11.5px;line-height:1.35;font-weight:600}
+#ob-skill-center-dialog .ob-skill-center-chip{display:inline-flex;align-items:center;justify-content:center;max-width:180px;min-height:20px;overflow:hidden;padding:2px 7px;border-radius:999px;background:var(--bg-hover,#e9e9ed);color:var(--text-2,#51515a);font-size:10px;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-chip.is-muted{color:var(--text-3,#686871)}
+#ob-skill-center-dialog .ob-skill-center-chip.is-info{background:color-mix(in srgb,var(--accent,#0866d5) 10%,transparent);color:var(--accent,#0866d5)}
+#ob-skill-center-dialog .ob-skill-center-chip.is-active{background:color-mix(in srgb,var(--accent,#0866d5) 10%,transparent);color:var(--accent,#0866d5)}
+#ob-skill-center-dialog .ob-skill-center-chip.is-warn{background:rgba(196,128,18,.13);color:#8a5a08}
+#ob-skill-center-dialog .ob-skill-center-chip.is-bad{background:rgba(189,51,44,.12);color:var(--danger,#9d2b25)}
+#ob-skill-center-dialog .ob-skill-center-item-list{flex:1;min-height:0;overflow:auto;padding:4px 8px 9px}
+#ob-skill-center-dialog .ob-skill-center-skill-row,
+#ob-skill-center-dialog .ob-skill-center-workflow-row{
+  display:flex;align-items:center;gap:9px;width:100%;min-width:0;margin:2px 0;padding:9px 8px;border:1px solid transparent;border-bottom-color:var(--border-soft,#e0e0e5);
+  border-radius:7px;background:transparent;color:var(--text,#222226);font:inherit;text-align:left;cursor:pointer;
+}
+#ob-skill-center-dialog .ob-skill-center-skill-row:hover,
+#ob-skill-center-dialog .ob-skill-center-workflow-row:hover{background:var(--bg-hover,#e9e9ed)}
+#ob-skill-center-dialog .ob-skill-center-skill-row.is-selected,
+#ob-skill-center-dialog .ob-skill-center-workflow-row.is-selected{border-color:color-mix(in srgb,var(--accent,#0866d5) 26%,var(--border-soft,#e0e0e5));background:color-mix(in srgb,var(--accent,#0866d5) 7%,var(--bg-panel,#fafafa))}
+#ob-skill-center-dialog .ob-skill-center-skill-main,
+#ob-skill-center-dialog .ob-skill-center-workflow-copy{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+#ob-skill-center-dialog .ob-skill-center-skill-top{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+#ob-skill-center-dialog .ob-skill-center-skill-name,
+#ob-skill-center-dialog .ob-skill-center-workflow-copy strong{min-width:0;overflow:hidden;color:var(--text,#222226);font-size:12px;line-height:1.35;font-weight:590;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-slug,
+#ob-skill-center-dialog .ob-skill-center-workflow-copy code,
+#ob-skill-center-dialog .ob-skill-center-reference-copy code,
+#ob-skill-center-dialog .ob-skill-center-manual-copy code{min-width:0;overflow:hidden;color:var(--text-3,#686871);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-row-meta{color:var(--text-3,#686871);font-size:10.5px;line-height:1.35}
+#ob-skill-center-dialog .ob-skill-center-detail-pane{padding:13px 14px;overflow:auto}
+#ob-skill-center-dialog .ob-skill-center-detail-head,
+#ob-skill-center-dialog .ob-skill-center-workflow-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0;padding:1px 0 10px;border-bottom:1px solid var(--border-soft,#e0e0e5)}
+#ob-skill-center-dialog .ob-skill-center-detail-copy{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+#ob-skill-center-dialog .ob-skill-center-detail-copy h2{margin:0;color:var(--text,#222226);font-size:15px;line-height:1.35;font-weight:620;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-summary{margin:8px 0 0;color:var(--text-2,#51515a);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-runtime-line{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:8px}
+#ob-skill-center-dialog .ob-skill-center-label{margin-right:2px;color:var(--text-3,#686871);font-size:10.5px}
+#ob-skill-center-dialog .ob-skill-center-detail-section{margin-top:12px;padding-top:1px}
+#ob-skill-center-dialog .ob-skill-center-detail-section>.ob-skill-center-section-head{min-height:28px;padding:4px 0 6px;border-bottom:1px solid var(--border-soft,#e0e0e5)}
+#ob-skill-center-dialog .ob-skill-center-detail-section.is-issue{padding:7px 9px 8px;border:1px solid rgba(196,128,18,.24);border-radius:8px;background:rgba(196,128,18,.07)}
+#ob-skill-center-dialog .ob-skill-center-issue-list{display:grid;gap:3px;margin:6px 0 0;padding-left:18px;color:#8a5a08;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-bot-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+#ob-skill-center-dialog .ob-skill-center-bot-state-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:31px;border-bottom:1px solid var(--border-soft,#e0e0e5)}
+#ob-skill-center-dialog .ob-skill-center-bot-name{min-width:0;overflow:hidden;color:var(--text-2,#51515a);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-muted-copy{margin:7px 0 1px;color:var(--text-3,#686871);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+#ob-skill-center-dialog .ob-skill-center-reference-list,
+#ob-skill-center-dialog .ob-skill-center-declared-list,
+#ob-skill-center-dialog .ob-skill-center-manual-list{display:flex;flex-direction:column;gap:3px;margin-top:5px}
+#ob-skill-center-dialog .ob-skill-center-reference-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:6px 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text-2,#51515a);font:inherit;text-align:left;cursor:pointer}
+#ob-skill-center-dialog .ob-skill-center-reference-row:hover{border-color:var(--border-soft,#e0e0e5);background:var(--bg-hover,#e9e9ed)}
+#ob-skill-center-dialog .ob-skill-center-reference-row.is-static{cursor:default}
+#ob-skill-center-dialog .ob-skill-center-reference-copy{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+#ob-skill-center-dialog .ob-skill-center-reference-copy strong,
+#ob-skill-center-dialog .ob-skill-center-manual-copy strong{overflow:hidden;color:var(--text-2,#51515a);font-size:11px;line-height:1.35;font-weight:550;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-reference-copy span{overflow:hidden;color:var(--text-3,#686871);font-size:10px;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-inline-note{margin:6px 10px 0;color:#8a5a08;font-size:10.5px;line-height:1.4}
+#ob-skill-center-dialog .ob-skill-center-workflow-list-pane .ob-skill-center-section-head{flex-wrap:wrap}
+#ob-skill-center-dialog .ob-skill-center-workflow-row{align-items:flex-start}
+#ob-skill-center-dialog .ob-skill-center-workflow-copy code{font-size:9.5px}
+#ob-skill-center-dialog .ob-skill-center-workflow-meta{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;gap:4px}
+#ob-skill-center-dialog .ob-skill-center-detail-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;flex-wrap:wrap;gap:6px}
+#ob-skill-center-dialog .ob-skill-center-primary{border-color:var(--accent,#0866d5);background:var(--accent,#0866d5);color:var(--accent-ink,#fff)}
+#ob-skill-center-dialog .ob-skill-center-primary:hover:not(:disabled){background:var(--accent,#0866d5);color:var(--accent-ink,#fff);opacity:.92}
+#ob-skill-center-dialog .ob-skill-center-button:disabled{opacity:.48;cursor:default}
+#ob-skill-center-dialog .ob-skill-center-instance-health{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:9px;color:var(--text-3,#686871);font-size:10.5px}
+#ob-skill-center-dialog .ob-skill-center-declared-row,
+#ob-skill-center-dialog .ob-skill-center-manual-row{display:flex;align-items:center;gap:9px;min-width:0;padding:6px 7px;border-bottom:1px solid var(--border-soft,#e0e0e5)}
+#ob-skill-center-dialog .ob-skill-center-declared-copy,
+#ob-skill-center-dialog .ob-skill-center-manual-copy{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+#ob-skill-center-dialog .ob-skill-center-declared-copy strong{overflow:hidden;color:var(--text-2,#51515a);font-size:11px;font-weight:560;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-declared-copy code{overflow:hidden;color:var(--text-3,#686871);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;text-overflow:ellipsis;white-space:nowrap}
+#ob-skill-center-dialog .ob-skill-center-danger-quiet{color:var(--danger,#bd332c)}
+#ob-skill-center-dialog .ob-skill-center-link-form{display:flex;align-items:center;gap:7px;margin-top:9px}
+#ob-skill-center-dialog .ob-skill-center-link-select{flex:1;min-width:0}
+#ob-skill-center-dialog .ob-skill-center-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:140px;padding:22px;color:var(--text-3,#686871);font-size:11px;line-height:1.5;text-align:center}
+#ob-skill-center-dialog .ob-skill-center-empty strong{color:var(--text-2,#51515a);font-size:12.5px;font-weight:570}
+#ob-skill-center-dialog .ob-skill-center-empty span{max-width:420px;overflow-wrap:anywhere}
+#ob-skill-center-dialog :is(button,input,select):focus-visible{outline:2px solid var(--accent,#0866d5);outline-offset:2px;z-index:1}
+
+@media(max-width:820px){
+  #ob-skill-center-dialog{padding:12px}
+  #ob-skill-center-dialog .ob-skill-center-window{width:calc(100vw - 24px);height:calc(100dvh - 24px)}
+  #ob-skill-center-dialog .ob-skill-center-toolbar{flex-wrap:wrap}
+  #ob-skill-center-dialog .ob-skill-center-meta{flex-basis:100%;justify-content:flex-start}
+  #ob-skill-center-dialog .ob-skill-center-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(180px,.75fr) minmax(0,1.25fr)}
+  #ob-skill-center-dialog .ob-skill-center-split.is-empty{grid-template-rows:minmax(180px,1fr)}
+}
+@media(max-width:560px){
+  #ob-skill-center-dialog{padding:8px}
+  #ob-skill-center-dialog .ob-skill-center-window{width:calc(100vw - 16px);height:calc(100dvh - 16px);border-radius:10px}
+  #ob-skill-center-dialog .ob-skill-center-header{padding:14px 14px 9px}
+  #ob-skill-center-dialog .ob-skill-center-tabs{margin:0 14px}
+  #ob-skill-center-dialog .ob-skill-center-toolbar{gap:6px;padding:8px 14px}
+  #ob-skill-center-dialog .ob-skill-center-body{padding:0 14px 14px}
+  #ob-skill-center-dialog .ob-skill-center-message{padding:0 14px 5px}
+  #ob-skill-center-dialog .ob-skill-center-link-warning{margin-right:14px;margin-left:14px}
+  #ob-skill-center-dialog .ob-skill-center-search{flex:1;min-width:120px}
+  #ob-skill-center-dialog .ob-skill-center-instance-wrap{flex:1}
+  #ob-skill-center-dialog .ob-skill-center-instance-select{width:auto;flex:1;min-width:0}
+  #ob-skill-center-dialog .ob-skill-center-detail-pane{padding:10px}
+  #ob-skill-center-dialog .ob-skill-center-bot-list{grid-template-columns:minmax(0,1fr)}
+}

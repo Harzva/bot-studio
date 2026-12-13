@@ -113,16 +113,17 @@
           return room && !chatBusy && chat.canMergeRooms(active.roomId, room.dataset.sidebarChatId)
             ? {node: room, anchor: room.dataset.sidebarChatId, position: 'merge-rooms'} : null;
         }
-        var home = node.closest('[data-sidebar-sort-zone="group"]');
-        return home && home.dataset.groupId !== active.row.dataset.sidebarRoomHome
-          ? {node: home, position: 'inside', groupId: home.dataset.groupId} : null;
+        var home = node.closest('#sidebar-bottom-rooms,[data-sidebar-sort-zone="group"]');
+        var targetHome = home ? (home.dataset.groupId || '') : null;
+        return home && targetHome !== active.row.dataset.sidebarRoomHome
+          ? {node: home, position: 'inside', groupId: targetHome} : null;
       }
       if (active.intent === 'chat') {
         if (!active.chatEnabled) return null;
         if (room) return chatTarget(room, room.dataset.sidebarChatId, 'add');
         return row ? chatTarget(row, row.dataset.id, 'merge') : null;
       }
-      if (room) return null;
+      if (room || node.closest('#sidebar-bottom-rooms')) return null;
       var zone = node.closest('[data-sidebar-sort-zone]');
       if (!zone) return null;
       if (!row) return {zone: zone, node: zone, position: 'inside'};
@@ -217,7 +218,7 @@
         if (active.intent === 'chat' && place.position === 'merge-rooms' && !chatBusy && chat.canMergeRooms(roomId, place.anchor)) {
           return commitChat(place, roomId, active.requestId);
         }
-        if (active.intent === 'sort' && place.position === 'inside' && place.node.dataset.groupId === place.groupId) {
+        if (active.intent === 'sort' && place.position === 'inside' && (place.node.dataset.groupId || '') === place.groupId) {
           finish();
           return chat.moveRoom(roomId, place.groupId);
         }

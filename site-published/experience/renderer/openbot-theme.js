@@ -2,6 +2,13 @@
 (function () {
   'use strict';
   function tr(zh, en) { return window.OpenBotI18n ? window.OpenBotI18n.t(zh, en) : zh; }
+  function appearanceFeedback(element, text, visibleInCompact = true) {
+    if (!element) return;
+    element.removeAttribute('data-i18n-zh');
+    element.removeAttribute('data-i18n-en');
+    element.toggleAttribute('data-setting-feedback', visibleInCompact);
+    element.textContent = text;
+  }
   function mount() {
     var theme = document.getElementById('set-theme');
     var themeStatus = document.getElementById('set-theme-status');
@@ -26,9 +33,13 @@
     var savedFont = 'system', savedFontSize = 14, typographyBusy = false;
     var savedSidebarAvatarSize = 'medium', sidebarAvatarSizeBusy = false;
     var themeBusy = false, languageBusy = false;
+    var appearanceReady = false, languageSaveFailed = false;
     if (!theme || !themeStatus) return;
+    [themeStatus, languageStatus, typographyStatus, sidebarAvatarSizeStatus].forEach(function (element) {
+      element?.setAttribute('data-setting-note', '');
+    });
     if (!bridge || !bridge.getAppearance || !bridge.setAppearance) {
-      themeStatus.textContent = tr('当前界面跟随系统外观；桌面版可单独选择。', 'This page follows the system theme. Choose a theme in the desktop app.');
+      appearanceFeedback(themeStatus, tr('当前界面跟随系统外观；桌面版可单独选择。', 'This page follows the system theme. Choose a theme in the desktop app.'));
       return;
     }
     function applyTypography(font, size) {
@@ -79,82 +90,90 @@
       if (sidebarAvatarSizeBusy || !validSidebarAvatarSize(size) || !bridge || !bridge.setSidebarAvatarSize) return;
       var previousSize = savedSidebarAvatarSize;
       var wasFocused = sidebarAvatarSizeButtons.includes(document.activeElement);
-      sidebarAvatarSizeBusy = true;
-      sidebarAvatarSizeButtons.forEach(function (button) { button.disabled = true; });
-      if (sidebarAvatarSizeOptions) sidebarAvatarSizeOptions.dataset.ready = 'false';
+      setSidebarAvatarSizeBusy(true);
       syncSidebarAvatarSize(size);
-      if (sidebarAvatarSizeStatus) sidebarAvatarSizeStatus.textContent = tr('正在保存…', 'Saving…');
+      appearanceFeedback(sidebarAvatarSizeStatus, tr('正在保存…', 'Saving…'));
       bridge.setSidebarAvatarSize(size).then(function (result) {
-        if (!result || !result.ok || !validSidebarAvatarSize(result.sidebarAvatarSize)) {
-          throw new Error(result && result.message || tr('头像大小保存失败，请重试。', 'Could not save the avatar size. Try again.'));
+        if (result?.ok !== true || !validSidebarAvatarSize(result.sidebarAvatarSize)) {
+          throw new Error();
         }
         syncSidebarAvatarSize(result.sidebarAvatarSize);
-        if (sidebarAvatarSizeStatus) sidebarAvatarSizeStatus.textContent = tr('已保存在本机。', 'Saved on this device.');
-      }).catch(function (error) {
+        appearanceFeedback(sidebarAvatarSizeStatus, tr('已保存在本机。', 'Saved on this device.'));
+      }).catch(function () {
         savedSidebarAvatarSize = previousSize;
         syncSidebarAvatarSize(savedSidebarAvatarSize);
-        if (sidebarAvatarSizeStatus) sidebarAvatarSizeStatus.textContent = error.message;
+        appearanceFeedback(sidebarAvatarSizeStatus, tr('无法保存头像大小，请重试。', 'Could not save the avatar size. Try again.'));
       }).finally(function () {
         setSidebarAvatarSizeBusy(false);
-        if (wasFocused) {
+        if (wasFocused && (document.activeElement === document.body || sidebarAvatarSizeOptions?.contains(document.activeElement))) {
           var selectedButton = sidebarAvatarSizeButtons.find(function (button) { return button.dataset.avatarSizeOption === savedSidebarAvatarSize; });
-          if (selectedButton && !selectedButton.disabled) selectedButton.focus();
+          if (selectedButton?.getClientRects().length && !selectedButton.disabled) selectedButton.focus();
         }
       });
     }
     function syncLanguageStatus(value) {
-      if (languageStatus) languageStatus.textContent = value.requiresRestart
+      appearanceFeedback(languageStatus, value.requiresRestart
         ? tr('重启 Bot Studio 后应用新的界面语言；正在执行的任务不会因选择语言而重启。', 'Restart Bot Studio to apply your language choice. Selecting a language does not restart active work.')
-        : tr('只改变界面语言，保留 Bot 名称、对话、记忆和文件原文。', 'Changes the interface only. Bot names, conversations, memories, and files stay as written.');
+        : tr('只改变界面语言，保留 Bot 名称、对话、记忆和文件原文。', 'Changes the interface only. Bot names, conversations, memories, and files stay as written.'), Boolean(value.requiresRestart));
     }
-    function sync(value) {
-      if (!value) return;
-      if (!themeBusy && ['system', 'light', 'dark'].includes(value.theme)) { savedTheme = value.theme; theme.value = savedTheme; }
-      if (language && !languageBusy && ['system', 'zh-CN', 'en'].includes(value.language)) { savedLanguage = value.language; language.value = savedLanguage; }
+    function acceptAppearance(value) {
+      if (!value || !['system', 'light', 'dark'].includes(value.theme)) return;
+      if (!themeBusy) { savedTheme = value.theme; theme.value = savedTheme; }
+      if (language && !languageBusy && ['system', 'zh-CN', 'en'].includes(value.language)) {
+        if (value.language !== savedLanguage) languageSaveFailed = false;
+        savedLanguage = value.language;
+        language.value = savedLanguage;
+      }
       if (!typographyBusy) syncTypography(value);
       if (!sidebarAvatarSizeBusy) syncSidebarAvatarSize(value.sidebarAvatarSize || 'medium');
-      syncLanguageStatus(value);
-    }
-    bridge.getAppearance().then(function (value) {
-      sync(value); theme.disabled = false;
+      if (!languageBusy && !languageSaveFailed) syncLanguageStatus(value);
+      if (appearanceReady) return;
+      appearanceReady = true;
+      theme.disabled = false;
       if (language && bridge.setLanguage) language.disabled = false;
       if (chatFont && chatFontSize && bridge.setChatTypography) chatFont.disabled = chatFontSize.disabled = false;
       setSidebarAvatarSizeBusy(false);
-    }).catch(function () { themeStatus.textContent = tr('无法读取外观偏好，请重新打开应用。', 'Could not read appearance preferences. Reopen the app.'); });
-    if (bridge.onAppearanceChanged) bridge.onAppearanceChanged(sync);
+      appearanceFeedback(themeStatus, tr('立即生效，并记住本机选择。', 'Applies immediately and remembers this device’s choice.'), false);
+    }
+    bridge.getAppearance().then(function (value) {
+      if (!appearanceReady) acceptAppearance(value);
+    }).catch(function () {
+      if (!appearanceReady) appearanceFeedback(themeStatus, tr('无法读取外观偏好，请重新打开应用。', 'Could not read appearance preferences. Reopen the app.'));
+    });
+    if (bridge.onAppearanceChanged) bridge.onAppearanceChanged(acceptAppearance);
     theme.addEventListener('change', function () {
       if (themeBusy) return;
       themeBusy = true; theme.disabled = true;
-      themeStatus.textContent = tr('正在保存主题…', 'Saving theme…');
+      appearanceFeedback(themeStatus, tr('正在保存主题…', 'Saving theme…'));
       bridge.setAppearance(theme.value).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('主题保存失败，请重试。', 'Could not save the theme. Try again.'));
+        if (result?.ok !== true) throw new Error();
         savedTheme = result.theme; theme.value = savedTheme;
-        themeStatus.textContent = tr('立即生效，并记住本机选择。', 'Applies immediately and is saved on this device.');
-        syncLanguageStatus(result);
-      }).catch(function (error) { theme.value = savedTheme; themeStatus.textContent = error.message; })
+        appearanceFeedback(themeStatus, tr('已保存主题。', 'Theme saved.'));
+        if (!languageBusy && !languageSaveFailed) syncLanguageStatus(result);
+      }).catch(function () { theme.value = savedTheme; appearanceFeedback(themeStatus, tr('无法保存主题，请重试。', 'Could not save the theme. Try again.')); })
         .finally(function () { themeBusy = false; theme.disabled = false; });
     });
     if (language && bridge.setLanguage) language.addEventListener('change', function () {
       if (languageBusy) return;
-      languageBusy = true; language.disabled = true;
-      languageStatus.textContent = tr('正在保存语言…', 'Saving language…');
+      languageBusy = true; languageSaveFailed = false; language.disabled = true;
+      appearanceFeedback(languageStatus, tr('正在保存语言…', 'Saving language…'));
       bridge.setLanguage(language.value).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('语言保存失败，请重试。', 'Could not save the language. Try again.'));
+        if (result?.ok !== true) throw new Error();
         savedLanguage = result.language; language.value = savedLanguage; syncLanguageStatus(result);
-      }).catch(function (error) { language.value = savedLanguage; languageStatus.textContent = error.message; })
+      }).catch(function () { languageSaveFailed = true; language.value = savedLanguage; appearanceFeedback(languageStatus, tr('无法保存语言，请重试。', 'Could not save the language. Try again.')); })
         .finally(function () { languageBusy = false; language.disabled = false; });
     });
     function saveTypography() {
       if (typographyBusy) return;
       typographyBusy = true; chatFont.disabled = chatFontSize.disabled = true;
-      typographyStatus.textContent = tr('正在保存聊天文字…', 'Saving chat typography…');
+      appearanceFeedback(typographyStatus, tr('正在保存聊天文字…', 'Saving chat typography…'));
       bridge.setChatTypography({ chatFont: chatFont.value, chatFontSize: Number(chatFontSize.value) }).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('聊天文字保存失败，请重试。', 'Could not save chat typography. Try again.'));
+        if (result?.ok !== true) throw new Error();
         syncTypography(result);
-        typographyStatus.textContent = tr('已保存，立即应用于对话和输入框。', 'Saved. Applies immediately to messages and the composer.');
-      }).catch(function (error) {
+        appearanceFeedback(typographyStatus, tr('已保存，立即应用于对话和输入框。', 'Saved. Applies immediately to messages and the composer.'));
+      }).catch(function () {
         chatFont.value = savedFont; chatFontSize.value = String(savedFontSize);
-        typographyStatus.textContent = error.message;
+        appearanceFeedback(typographyStatus, tr('无法保存聊天文字，请重试。', 'Could not save chat text preferences. Try again.'));
       }).finally(function () { typographyBusy = false; chatFont.disabled = chatFontSize.disabled = false; });
     }
     if (chatFont && chatFontSize && typographyStatus && bridge.setChatTypography) {
@@ -180,7 +199,7 @@
       });
       if (!bridge || !bridge.setSidebarAvatarSize) {
         setSidebarAvatarSizeBusy(false);
-        if (sidebarAvatarSizeStatus) sidebarAvatarSizeStatus.textContent = tr('此选项仅在桌面版中可用。', 'This option is available in the desktop app.');
+        appearanceFeedback(sidebarAvatarSizeStatus, tr('此选项仅在桌面版中可用。', 'This option is available in the desktop app.'));
       }
     }
   }

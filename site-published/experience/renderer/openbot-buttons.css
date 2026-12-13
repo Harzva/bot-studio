@@ -1,0 +1,16 @@
+/* App-owned action surfaces use their existing fill and text for pointer states.
+ * The reset also covers feature styles that set a border on hover or selection. */
+:where(button, [role="button"], input:is([type="button"], [type="submit"], [type="reset"])) {
+  border: 0 !important;
+}
+
+:is(button, [role="button"], input:is([type="button"], [type="submit"], [type="reset"])):focus-visible {
+  outline: 2px solid var(--accent, CanvasText);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :is(button, [role="button"], input:is([type="button"], [type="submit"], [type="reset"])):focus-visible {
+    outline-color: CanvasText !important;
+  }
+}

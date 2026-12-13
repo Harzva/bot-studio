@@ -94,6 +94,11 @@
     doc.body.append(menu);
     const accountGroup = el('div', 'ob-account-menu-account');
     accountGroup.setAttribute('role', 'group');
+    const heading = el('div', 'ob-account-menu-heading');
+    heading.setAttribute('aria-hidden', 'true');
+    const headingName = el('strong', '');
+    const headingMeta = el('span', '');
+    heading.append(headingName, headingMeta);
     const actionSeparator = el('div', 'ob-account-menu-separator');
     actionSeparator.setAttribute('role', 'separator');
     const actionGroup = el('div', 'ob-account-menu-actions');
@@ -110,8 +115,15 @@
       button.dataset.accountAction = button.id;
       button.setAttribute('role', 'menuitem');
       button.tabIndex = -1;
-      const caption = button.querySelector(':scope > .ob-action-label');
-      if (caption) {
+      let caption = button.querySelector(':scope > .ob-action-label');
+      if (!caption) {
+        caption = el('span', 'ob-action-label', button.textContent.trim());
+        const icon = button.querySelector(':scope > .ob-icon');
+        button.replaceChildren();
+        if (icon) button.append(icon);
+        button.append(caption);
+      }
+      if (button.id !== 'btn-hidden-bots') {
         caption.setAttribute('data-i18n-zh', zh);
         caption.setAttribute('data-i18n-en', en);
       }
@@ -120,13 +132,13 @@
       actionGroup.append(button);
     });
     let view = { state: 'loading' }, sequence = 0, pendingRefresh = null, avatarReady = false;
-    let menuItems = [];
+    let accountItems = [];
 
     function hide(restoreFocus) {
       if (menu.hidden) return;
       menu.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
-      menuItems = [];
+      accountItems = [];
       accountGroup.replaceChildren();
       if (restoreFocus && trigger.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
     }
@@ -134,7 +146,7 @@
     function paint(next) {
       const identityChanged = next.state !== view.state || next.id !== view.id;
       const changed = next.state !== view.state || next.id !== view.id || next.provider !== view.provider || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
-      if (changed) hide(menu.contains(doc.activeElement));
+      if (view.state !== 'loading' && (identityChanged || next.provider !== view.provider)) hide(menu.contains(doc.activeElement));
       view = next;
       if (identityChanged && onIdentityChange) {
         const detail = next.state === 'connected' ? { connected: true, account: { id: next.id } }
@@ -162,6 +174,18 @@
       meta.textContent = subtitle;
       trigger.title = [title, subtitle].filter(Boolean).join(' · ');
       trigger.setAttribute('aria-label', trigger.title);
+      if (changed && !menu.hidden) {
+        const focused = doc.activeElement;
+        const hadMenuFocus = menu.contains(focused);
+        if (identityChanged) renderAccountItems();
+        updateMenuHeading();
+        place();
+        if (hadMenuFocus && !focused.isConnected) {
+          const items = visibleItems();
+          const replacement = items.find(control => control.dataset.accountAction === focused.dataset.accountAction) || items[0];
+          replacement?.focus();
+        }
+      }
     }
     async function refresh(force = false) {
       if ((!force && pendingRefresh) || !target.isConnected) return;
@@ -203,7 +227,7 @@
         control.disabled = true;
         control.setAttribute('aria-disabled', 'true');
       } else {
-        menuItems.push(control);
+        accountItems.push(control);
         control.addEventListener('click', action);
       }
       accountGroup.append(control);
@@ -222,20 +246,21 @@
       menu.style.maxHeight = Math.max(45, below ? down : up) + 'px';
       menu.style.top = (below ? rect.bottom + 5 : Math.max(8, rect.top - menu.offsetHeight - 5)) + 'px';
     }
-    function show(last = false) {
-      if (!menu.hidden) return;
-      accountGroup.replaceChildren();
+    function updateMenuHeading() {
       const methods = view.state === 'signed-out';
-      const title = methods ? tr('登入方式', 'Sign-in method') : tr('Bot Studio 账号', 'Bot Studio account');
-      menu.setAttribute('aria-label', title);
-      accountGroup.setAttribute('aria-label', methods ? tr('登入方式', 'Sign-in method') : tr('Bot Studio 账号', 'Bot Studio account'));
+      const title = methods ? tr('登入方式', 'Sign-in method') : name.textContent;
+      headingName.textContent = title;
+      headingMeta.textContent = methods ? '' : meta.textContent;
+      headingMeta.hidden = !headingMeta.textContent;
+      menu.setAttribute('aria-label', [title, headingMeta.textContent].filter(Boolean).join(' · '));
+      accountGroup.setAttribute('aria-label', title);
       actionGroup.setAttribute('aria-label', tr('应用操作', 'App actions'));
-      const heading = el('div', 'ob-account-menu-heading');
-      heading.setAttribute('aria-hidden', 'true');
-      if (view.state === 'connected') heading.append(el('strong', '', name.textContent), el('span', '', meta.textContent));
-      else heading.textContent = title;
-      accountGroup.append(heading);
-      if (methods) {
+    }
+
+    function renderAccountItems() {
+      accountItems = [];
+      accountGroup.replaceChildren(heading);
+      if (view.state === 'signed-out') {
         item('github', 'GitHub', () => openAccount('github'), { github: true });
         item('wechat', tr('微信', 'WeChat'), () => openAccount('wechat'));
         item('google', 'Google', null, { disabled: true, note: tr('稍后支持', 'Coming later') });
@@ -246,25 +271,29 @@
       } else {
         item('account', tr('查看账号状态', 'View account status'), () => openAccount());
       }
+    }
+
+    function visibleItems() {
+      return accountItems.concat(sidebarActions.map(({ button }) => button))
+        .filter(control => !control.hidden && !control.disabled && control.getClientRects().length > 0);
+    }
+
+    function show(last = false) {
+      if (!menu.hidden) return;
+      renderAccountItems();
+      updateMenuHeading();
       sidebarActions.forEach(({ button, zh, en }) => {
-        if (button.hidden) return;
+        if (button.id === 'btn-hidden-bots') return;
         const label = tr(zh, en);
-        const caption = button.querySelector(':scope > .ob-action-label');
-        if (caption) caption.textContent = label;
-        else {
-          const iconNode = button.querySelector(':scope > .ob-icon');
-          button.replaceChildren();
-          if (iconNode) button.append(iconNode);
-          button.append(el('span', 'ob-action-label', label));
-        }
+        button.querySelector(':scope > .ob-action-label').textContent = label;
         button.title = label;
         button.setAttribute('aria-label', label);
-        menuItems.push(button);
       });
       menu.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
       place();
-      (last ? menuItems.at(-1) : menuItems[0])?.focus({ preventScroll: true });
+      const items = visibleItems();
+      (last ? items.at(-1) : items[0])?.focus();
     }
     trigger.addEventListener('click', () => menu.hidden ? show() : hide(true));
     trigger.addEventListener('keydown', event => {
@@ -281,9 +310,14 @@
       if (event.key === 'Tab') { hide(true); return; }
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault(); event.stopPropagation();
-      const index = menuItems.indexOf(doc.activeElement);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuItems.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length;
-      menuItems[next]?.focus({ preventScroll: true });
+      const items = visibleItems();
+      if (!items.length) return;
+      const index = items.indexOf(doc.activeElement);
+      let next = 0;
+      if (event.key === 'End' || (event.key === 'ArrowUp' && index < 0)) next = items.length - 1;
+      else if (event.key === 'ArrowDown') next = (index + 1) % items.length;
+      else if (event.key === 'ArrowUp') next = (index - 1 + items.length) % items.length;
+      items[next].focus();
     });
     doc.addEventListener('pointerdown', event => {
       if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) hide(false);
@@ -291,7 +325,18 @@
     doc.addEventListener('focusin', event => {
       if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) hide(false);
     });
-    doc.addEventListener('openbot:platform-account-status', event => { ++sequence; paint(accountView(event.detail)); });
+    doc.addEventListener('openbot:platform-account-status', event => {
+      ++sequence;
+      pendingRefresh = null;
+      const next = accountView(event.detail);
+      const account = event.detail?.account;
+      if (next.state === 'connected' && next.id === view.id && next.provider === view.provider &&
+          !Object.hasOwn(account, 'avatarDataUrl') && !Object.hasOwn(account, 'avatarUrl')) {
+        // The account dialog emits a public identity projection without photo fields.
+        next.avatarUrl = view.avatarUrl;
+      }
+      paint(next);
+    });
     doc.addEventListener('openbot:platform-account-closed', () => void refresh(true));
     root.addEventListener('resize', place);
     if (root.ResizeObserver && sidebar) new root.ResizeObserver(place).observe(sidebar);

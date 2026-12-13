@@ -126,7 +126,7 @@
   overflow-wrap: anywhere;
 }
 #human-team-dialog .od-row-meta {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 #human-team-dialog .od-source-field {
   max-width: 540px;
@@ -270,7 +270,7 @@
 }
 #human-team-dialog .od-preview-message strong {
   color: var(--text-3, #686871);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 #human-team-dialog .od-preview-message p {
