@@ -1,4 +1,4 @@
-/* Read-only capability details. The composer owns the explicit per-run choice. */
+/* Read-only capability details. The Bot inspector owns the explicit per-run choice. */
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -41,11 +41,55 @@
       [tr('远程观看与接管', 'Remote viewing and takeover'), stateName(value.remoteDesktop && value.remoteDesktop.state) + ' — ' + note(value.remoteDesktop)]
     ];
     entries.forEach(function (entry) { add('dt', list, entry[0]); add('dd', list, entry[1]); });
+    if (value.cuaComputer && typeof value.cuaComputer === 'object') {
+      var cua = value.cuaComputer;
+      var cuaState = value.nativeCuaSupported === true
+        ? tr('执行时核查', 'Checked when used') : stateName(cua.state);
+      var cuaRow = add('p', details, undefined, 'cfg-note');
+      cuaRow.setAttribute('role', 'status');
+      add('strong', cuaRow, tr('本机应用（CUA）', 'Local apps (CUA)'));
+      add('span', cuaRow, ' · ' + cuaState + ' — ' + note(cua));
+    }
     add('p', details, value.permissionMode === 'per-turn'
-      ? tr('在输入区为本轮选择浏览器，再逐步批准动作。保留已绑定执行器的登录环境与权限设置。此信息本身不会授权。', 'Choose browser use for this turn, then approve each action. The bound executor keeps its login environment and permission settings. Viewing these details grants no access.')
+      ? tr('在“工具与权限”里选择下一条消息的电脑操作方式，再逐步批准动作。保留已绑定执行器的登录环境与权限设置。此信息本身不会授权。', 'Choose a computer control mode for the next message under Tools and permissions, then approve each action. The bound executor keeps its login environment and permission settings. Viewing these details grants no access.')
       : value.requestRequired
-      ? tr('开始对话前，在输入框旁为本轮选择使用浏览器；仍需已有工具权限。此信息不会更改权限。', 'Choose browser use beside the message box for this run. Existing tool permissions still apply. Viewing these details does not change permissions.')
+      ? tr('在“工具与权限”里选择下一条消息的电脑操作方式；仍需相应工具权限。此信息不会更改权限。', 'Choose a computer control mode for the next message under Tools and permissions. The relevant tool permissions still apply. Viewing these details does not change permissions.')
       : tr('工具开关与每步授权继续生效。此信息不会更改权限。', 'The tool setting and action approvals still apply. Viewing these details does not change permissions.'), 'cfg-note');
+
+    var bridge = options && options.bridge;
+    var needsPermBanner = Boolean(
+      bridge && typeof bridge.getSystemPermissions === 'function' &&
+      root && root.OpenBotSystemPermissions &&
+      ((value.macComputer && ['MAC_PERMISSION_DENIED', 'MAC_PERMISSION_UNCHECKED'].includes(value.macComputer.code)) ||
+       (value.cuaComputer && value.cuaComputer.code === 'CUA_PERMISSION_UNCHECKED'))
+    );
+    if (needsPermBanner) {
+      var permBox = add('div', container, undefined, 'ob-compcap-sysperm');
+      permBox.hidden = true;
+      var renderLive = function (snap) {
+        if (!permBox.isConnected || !root.OpenBotSystemPermissions) return;
+        root.OpenBotSystemPermissions.renderCompactBanner(permBox, snap, {
+          tr: tr,
+          bridge: bridge,
+          hideWhenAllGranted: true,
+          onRefresh: refreshLive,
+        });
+      };
+      var refreshLive = function () {
+        if (!permBox.isConnected) return;
+        Promise.resolve().then(function () { return bridge.getSystemPermissions(); }).then(renderLive).catch(function () {});
+      };
+      if (typeof bridge.onSystemPermissionsChanged === 'function') {
+        var unsub = bridge.onSystemPermissionsChanged(function (snap) {
+          if (!permBox.isConnected) {
+            if (typeof unsub === 'function') unsub();
+            return;
+          }
+          renderLive(snap);
+        });
+      }
+      refreshLive();
+    }
     return { overview: overview, details: details };
   }
   return { render: render };

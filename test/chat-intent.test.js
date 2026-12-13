@@ -10,13 +10,20 @@ function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   const slice = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert(a >= 0 && b > a); return source.slice(a, b); };
   const code = slice('function modelContextOptions(', 'var bridge =') + '\n' +
+    slice('function smartRouteDiagnoseErrorText(', 'function executorReviewNeeded(') + '\n' +
+    slice('function pendingFinalizedInBot(', 'function ensurePendingUi(') + '\n' +
+    slice('function clearNativeComputerChoice(', 'function nativeComputerReady(') + '\n' +
     slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopReceiptConfirmed(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
   const bots = [{ id: 'a', model: 'a-model', messages: [{ id: 'user-a', role: 'user', text: 'task a' }] },
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
-  const context = { tr, console, Math, nativeBrowserBotId:null, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
-    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
+  const context = { tr, console, Math, window: {}, pendingChatFailureIds: new Set(), nativeBrowserBotId:null, nativeComputerSnapshotKey:null,
+    brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
+    // Browser button rendering is outside save/dispatch ordering; choice clearing
+    // still executes the actual renderer function included above.
+    syncNativeBrowserChoice() {},
+    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, syncExecutorReview() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
     CTX: require('../src/context'),
     nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },
       executionHost: { id: 'local_owned_intent', name: 'Owned intent host', platform: process.platform } }, execution: null },
@@ -65,7 +72,12 @@ async function run() {
   await test('当前轮保存失败如实报告且不派发，其他Bot仍能继续', async () => {
     const f = fixture(); f.startReal(f.bots[0]); f.startReal(f.bots[1]); const other = f.pending.get('b').id;
     f.saves[0].resolve({ ok: false, message: 'disk full' }); await turn(); assert(!f.pending.has('a')); assert.equal(f.pending.get('b').id, other);
-    assert(f.failures.some(item => typeof item === 'string' && item === 'disk full')); assert.equal(f.calls.length, 0);
+    assert.deepEqual(f.failures, [tr('本轮没有完成', 'This turn did not finish')]);
+    const failure = f.bots[0].messages.at(-1);
+    assert.equal(failure.role, 'error');
+    assert.equal(failure.errorSourceMessageId, 'user-a');
+    assert.equal(failure.text, tr('调用失败：', 'Request failed: ') + 'disk full');
+    assert.equal(f.calls.length, 0);
     f.saves[1].resolve({ ok: true }); await turn(); assert.equal(f.calls[0].botId, 'b'); f.acks[0].resolve({ ok: true }); await turn();
   });
   await test('带旧streamId的迟到事件不会回退到同Bot新轮，只有无streamId事件兼容Bot归属', async () => {

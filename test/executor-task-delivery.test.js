@@ -90,6 +90,23 @@ test('a staged result without a committed completion receipt remains interrupted
   assert.equal(board.get(x.task.id).status, 'interrupted'); board.pump(); assert.equal(x.calls(), 0);
 });
 
+test('supervised API output and runtime metrics survive recovery between stage and finish', () => {
+  const task = { ...running(), executorKind: 'api', transport: 'api', supervisionMissionId: 'mission-test' };
+  const metrics = { model: 'observed-model', turnDurationMs: 38, usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 } };
+  let saved;
+  stage(task, { text: 'API stage evidence', taskReceiptMetrics: metrics }, { save() {
+    saved = structuredClone(task);
+  } });
+  assert.equal(saved.status, 'running');
+  assert.deepEqual(saved.taskReceiptMetrics, metrics);
+  saved.status = 'interrupted';
+  const bot = { id: saved.botId, executorState: { status: 'idle', runId: saved.runId,
+    receipt: { runId: saved.runId, outcome: 'completed', output: hash(saved.output) } } };
+  assert.deepEqual(recover([saved], { getBot: () => bot, save() {} }), [saved.id]);
+  assert.equal(saved.status, 'done');
+  assert.deepEqual(saved.taskReceiptMetrics, metrics);
+});
+
 test('save failure escapes the lease into unknown, even if the staged task reached disk', async t => {
   const x = fixture(t), failure = Object.assign(Error('save readback failed'), { code: 'FIXTURE_SAVE_FAILED' });
   await assert.rejects(x.service.run({ botId: 'bot_a', runId: x.task.runId }, () => stage(x.task, { text: 'uncertain save' }, {
@@ -163,4 +180,16 @@ test('synchronous host saves and plain validated inputs are required; remote sta
   assert.throws(() => recover([value.task], { getBot: () => value.bot, save: async () => true }), { code: 'EXECUTOR_TASK_HOST_REQUIRED' });
   assert.deepEqual(value.task, old);
   assert.throws(() => recover([value.task], { getBot: async () => value.bot, save() {} }), { code: 'EXECUTOR_TASK_HOST_REQUIRED' });
+});
+
+test('AG-UI delivery and crash recovery reuse receipt proof without accepting malformed task descriptors', () => {
+  const task = { ...newTask({ id: 'task-agui', botId: 'bot_a', transport: 'agui', executorKind: 'agui',
+    aguiExecution: { id: '0123456789abcdef', revision: 2 } }), status: 'running' };
+  stage(task, { text: 'external answer', completion: { status: 'confirmed' } }, { save() {} });
+  task.status = 'interrupted';
+  const bot = { id: task.botId, executorState: { status: 'idle', runId: task.id,
+    receipt: { runId: task.id, outcome: 'completed', output: hash(task.output) } } };
+  const malformed = structuredClone(task); delete malformed.aguiExecution;
+  assert.deepEqual(recover([malformed], { getBot: () => bot, save() {} }), []);
+  assert.deepEqual(recover([task], { getBot: () => bot, save() {} }), [task.id]); assert.equal(task.status, 'done');
 });

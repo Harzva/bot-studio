@@ -5,24 +5,22 @@
     {
       "id": "doudizhu",
       "name": "斗地主",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "doudizhu/1",
       "seats": {
         "min": 3,
         "max": 3
       },
       "packageName": "@openbot-games/doudizhu",
-      "packageFile": "packages/doudizhu-0.1.0.tgz",
-      "packageSha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
-      "downloadBytes": 240339,
-      "installedBytes": 633757,
+      "packageFile": "packages/doudizhu-0.1.1.tgz",
+      "packageSha256": "dd9da9f1da25c95a4366d6267e5c10d267f6759efe62ae53b5980bdaedf6a837",
+      "downloadBytes": 240336,
+      "installedBytes": 633799,
       "files": 71,
       "icon": "icons/doudizhu.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -30,29 +28,33 @@
           "src/game-plugin/engine.cjs": "b12318acc43c3260ad49f4af736f67d40317534f0d2935b541687afda4820dc8"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "27f3c269e7c8de3d685384c7477cd52cb09e2aee7fd6415237f4c19ecdcb511f",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
+        "bundleSha256": "0151f3e6b3a18175bdcb0aa781eb3e7eb61f665ddbb983d3fd81485f8cfae88f"
       }
     },
     {
       "id": "mahjong",
       "name": "麻将",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "mahjong/1",
       "seats": {
         "min": 4,
         "max": 4
       },
       "packageName": "@openbot-games/mahjong",
-      "packageFile": "packages/mahjong-0.1.0.tgz",
-      "packageSha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
-      "downloadBytes": 67540,
-      "installedBytes": 568940,
+      "packageFile": "packages/mahjong-0.1.1.tgz",
+      "packageSha256": "cbe447eabf7a951c3daa39434fd2ddc3dc92dad8c11a6681f24208078fc7e83b",
+      "downloadBytes": 67526,
+      "installedBytes": 568982,
       "files": 51,
       "icon": "icons/mahjong.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -60,29 +62,33 @@
           "src/game-plugin/engine.cjs": "b12318acc43c3260ad49f4af736f67d40317534f0d2935b541687afda4820dc8"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "afcafb607667770f8938fcb8613c97727ac9fbfaa602a4942984420a9e5a55a0",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
+        "bundleSha256": "74a80db579d63a81b49e41f94a822228670649bc4d3af9b9c6224b66eec877bd"
       }
     },
     {
       "id": "sealed-bid",
       "name": "暗标拍卖会",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "sealed-bid/1",
       "seats": {
         "min": 2,
         "max": 6
       },
       "packageName": "@openbot-games/sealed-bid",
-      "packageFile": "packages/sealed-bid-0.1.0.tgz",
-      "packageSha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
-      "downloadBytes": 21537,
-      "installedBytes": 50156,
+      "packageFile": "packages/sealed-bid-0.1.1.tgz",
+      "packageSha256": "19a9a4bb5a678049ce6e9d570987c1b923e19c1fda7df9b34b4c070d2b4b5a46",
+      "downloadBytes": 21525,
+      "installedBytes": 50198,
       "files": 21,
       "icon": "icons/sealed-bid.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -90,29 +96,33 @@
           "src/game-plugin/games/sealed-bid/engine.cjs": "b7efd2f24d09b29b39bc0067d9bae6ea14dfa32de8ce5f83e78f16ae97acb440"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "4ec9b64be6d2bced9c0209e3c3a11b0e99915e1fab5529bb070d6908855148f6",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
+        "bundleSha256": "83512d7a30abf1e78dc1b750ee2539b073f47c9ad2c479f0618d2eff716c1e04"
       }
     },
     {
       "id": "caravan",
       "name": "驿路通商",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "caravan/1",
       "seats": {
         "min": 3,
         "max": 5
       },
       "packageName": "@openbot-games/caravan",
-      "packageFile": "packages/caravan-0.1.0.tgz",
-      "packageSha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
-      "downloadBytes": 24748,
-      "installedBytes": 62049,
+      "packageFile": "packages/caravan-0.1.1.tgz",
+      "packageSha256": "44bf84f3f5561539f5967ae95402a2ab0a75d74b01144b7cf3da05de94e69469",
+      "downloadBytes": 24735,
+      "installedBytes": 62088,
       "files": 22,
       "icon": "icons/caravan.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-caravan-space",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -121,29 +131,33 @@
           "src/game-plugin/games/caravan/map.cjs": "7467e31a5e3c1f9525b77c5ae795fc32f25741452fbf9724070f4e08038cd68d"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "7f82e031cd9b9f60adeb29d94e8b6dad3ab859758db3a0694cacf15d1dd66dd2",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
+        "bundleSha256": "3e5c09c1dfc1a20d733177511b79a97a1fa397cc7f0a34cbca87d5729207dd58"
       }
     },
     {
       "id": "lantern-watch",
       "name": "灯塔守夜",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "lantern-watch/1",
       "seats": {
         "min": 3,
         "max": 6
       },
       "packageName": "@openbot-games/lantern-watch",
-      "packageFile": "packages/lantern-watch-0.1.0.tgz",
-      "packageSha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
-      "downloadBytes": 20953,
-      "installedBytes": 50941,
+      "packageFile": "packages/lantern-watch-0.1.1.tgz",
+      "packageSha256": "5b5c73aa60a95bd79d259319e7ddcfba0dd0469c77b7e6524f98913174994b3f",
+      "downloadBytes": 20952,
+      "installedBytes": 50983,
       "files": 21,
       "icon": "icons/lantern-watch.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-quire",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -151,29 +165,33 @@
           "src/game-plugin/games/lantern-watch/engine.cjs": "cac8fb99aba23709a50fe2e81dc4175c951d1ad7057e22db4b9f2c7604141a6a"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "b97998ca9dd72a2e7890ece5d3c079b0074973d7e1f99c5d03a1b91784597642",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
+        "bundleSha256": "a2e74181b3751765ccf33922fc14c2f39d01a5f8b287d039b1d72179202d8063"
       }
     },
     {
       "id": "rails",
       "name": "铁道计划",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "1.0.0",
       "seats": {
         "min": 2,
         "max": 4
       },
       "packageName": "@openbot-games/rails",
-      "packageFile": "packages/rails-0.1.0.tgz",
-      "packageSha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
-      "downloadBytes": 24339,
-      "installedBytes": 64364,
+      "packageFile": "packages/rails-0.1.1.tgz",
+      "packageSha256": "d1fb6d8b8cb584f22b42730fea1fe2f95dd983709ff0a00f15544a7337e196bb",
+      "downloadBytes": 24309,
+      "installedBytes": 64406,
       "files": 29,
       "icon": "icons/rails.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-rails",
         "head": "1de62390dcbac39d6d0993a71e844b983bdf65fd",
         "sourceDirty": true,
         "originalFiles": {
@@ -183,29 +201,33 @@
           "src/game-rails/policy-baseline.cjs": "e198cadb08ad6579f715febf65aed9547958e86cce6be4ddc5789ce6b4075aa2"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "58cea8423ab4cdd80f111826dcc18089f8296d7472dcd6a28fdf001a2c4d3c4e",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
+        "bundleSha256": "9e3cc2233cb5e67dcc495b1a1a6a2f54d97f91a471641b7b2263c26743d5f06b"
       }
     },
     {
       "id": "magictower",
       "name": "魔塔·救公主",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "mt1",
       "seats": {
         "min": 1,
         "max": 1
       },
       "packageName": "@openbot-games/magictower",
-      "packageFile": "packages/magictower-0.1.0.tgz",
-      "packageSha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",
-      "downloadBytes": 38535,
-      "installedBytes": 104492,
+      "packageFile": "packages/magictower-0.1.1.tgz",
+      "packageSha256": "db2e5294ed0dd2f6890a53bcea4db596ad3c274eb2b5fb853c176aeb450a398c",
+      "downloadBytes": 38517,
+      "installedBytes": 104534,
       "files": 18,
       "icon": "icons/magictower.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "workspace:work/native-game-space",
         "head": "2ab79ea7fa0f78943320b71ee07db87f649a3254",
         "sourceDirty": true,
         "originalFiles": {
@@ -214,29 +236,33 @@
           "plugins/magic-tower/policy-baseline.cjs": "608c355b9d48a0f70020315449893356227d6f7093617c6ae3c47f196be0599e"
         },
         "snapshot": "stable two-read per file; independent copy, source not modified"
+      },
+      "bundleSha256": "3c0c4149af6590df1844825ad2cce3e7d6a153a1259538571cd1213a78ed6d06",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",
+        "bundleSha256": "e680406ee040e418e66bc8cbdf7542a737cf33b693013eef2abebe4ec0305301"
       }
     },
     {
       "id": "zuma",
       "name": "祖玛·遗迹弹珠",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "rulesVersion": "zuma/1",
       "seats": {
         "min": 1,
         "max": 1
       },
       "packageName": "@openbot-games/zuma",
-      "packageFile": "packages/zuma-0.1.0.tgz",
-      "packageSha256": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
-      "downloadBytes": 24663,
-      "installedBytes": 76973,
+      "packageFile": "packages/zuma-0.1.1.tgz",
+      "packageSha256": "418c55b9852641c9cd285648b2c991ce9a3e6d185ae03dff0bf51c59d126856a",
+      "downloadBytes": 24627,
+      "installedBytes": 76948,
       "files": 28,
       "icon": "icons/zuma.svg",
       "license": "MIT",
-      "repository": null,
-      "publication": "local-catalog-unpublished",
+      "publication": "github-release-asset",
       "provenance": {
-        "sourceRoot": "/Volumes/酷狼/构建产物/OpenBot-Games/20261022T153633Z-5da98336215d49cda6c4a4b3c856d405/zuma/0.1.0",
         "sourceArchive": "openbot-dsh-game-zuma-0.1.0.tgz",
         "sourceArchiveBytes": 21354,
         "sourceArchiveSha256": "342301c3c26919310eed6ad84e78b6ff765f9dfd25b99da54a0df0cf05082d89",
@@ -260,7 +286,14 @@
           "ui/style.css": "fcee46e72c1166272665b840dbfafe419eccab377685ec08a67da36c724f69ef"
         },
         "snapshot": "fixed frozen delivery only; upstream bytes preserved; rules-preview adapter only"
+      },
+      "bundleSha256": "4d321e4fc432b17c02010fdc83a97491d14ebca45472d3030e716965476a63ed",
+      "previousRelease": {
+        "version": "0.1.0",
+        "packageSha256": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+        "bundleSha256": "202a31024b0175d1e108be8f742f36bbd4e4b7877a97397200f2e879ba1e2cdc"
       }
     }
-  ]
+  ],
+  "distribution": "github-release"
 }

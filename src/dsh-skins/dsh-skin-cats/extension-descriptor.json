@@ -1,0 +1,16 @@
+{
+  "schema": "openbot.extension-descriptor/1",
+  "id": "openbot.skin.cats",
+  "packageName": "@openbot/dsh-skin-cats",
+  "version": "1.0.0",
+  "hostApiVersion": "1.2.0",
+  "runtimeKind": "static-skin",
+  "skinManifest": "./skin.manifest.json",
+  "extensionPoints": [
+    {
+      "kind": "skin-pack",
+      "id": "openbot.skin.cats",
+      "manifest": "./skin.manifest.json"
+    }
+  ]
+}

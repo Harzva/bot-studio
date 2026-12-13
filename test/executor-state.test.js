@@ -23,3 +23,33 @@ test('settings tool cannot bypass switch but unrelated settings stay available',
   assert.doesNotThrow(() => assertExecutorSettingsPatch(bot, { name: 'New name', model: 'm' }));
   assert.doesNotThrow(() => assertExecutorSettingsPatch({ harness: 'dsh' }, { harness: 'pi' }));
 });
+
+test('AG-UI conversation is host-owned through stale saves and cannot be minted by imports', () => {
+  const current = { bots: [{ id: 'a', aguiConversation: { turns: ['host'] } }] };
+  const incoming = { bots: [{ id: 'a', aguiConversation: { turns: ['forged'] } }, { id: 'b', aguiConversation: { turns: ['import'] } }] };
+  const out = protectExecutorState(incoming, current);
+  assert.deepEqual(out.bots[0].aguiConversation, { turns: ['host'] }); assert.equal(out.bots[1].aguiConversation, undefined);
+});
+
+test('renderer/import snapshots cannot mint or change execution location and host pins', () => {
+  const current = { bots: [{ id: 'a', executionLocation: 'local', nodeHostId: 'old-pin', executorBinding: { executorId: 'agui:0123456789abcdef' }, harness: 'agui:0123456789abcdef' },
+    { id: 'b', executionLocation: 'node', nodeHostId: '' }] };
+  const incoming = { bots: [{ ...current.bots[0], executionLocation: 'node', nodeHostId: 'spoof' },
+    { ...current.bots[1], executionLocation: 'local', nodeHostId: 'spoof' }, { id: 'new', executionLocation: 'node', nodeHostId: 'spoof', harness: 'agui:0123456789abcdef' }] };
+  const result = protectExecutorState(incoming, current);
+  assert.equal(result.bots[0].executionLocation, 'local'); assert.equal(result.bots[0].nodeHostId, 'old-pin');
+  assert.equal(result.bots[1].executionLocation, 'node'); assert.equal(result.bots[1].nodeHostId, '');
+  assert.equal(result.bots[2].executionLocation, 'local'); assert.equal(result.bots[2].nodeHostId, undefined);
+  assert.throws(() => assertExecutorSettingsPatch(current.bots[0], { executionLocation: 'node' }), { code: 'EXECUTION_LOCATION_CHANGE_REQUIRED' });
+  assert.throws(() => protectExecutorState(incoming, current, { allowLocationChange: true }), { code: 'AGUI_LOCAL_REQUIRED' });
+  const hostResult = protectExecutorState({ bots: [{ ...current.bots[1], executionLocation: 'local' }] }, current, { allowLocationChange: true });
+  assert.equal(hostResult.bots[0].executionLocation, 'local'); // Host-only option; never read from renderer JSON.
+});
+
+test('profile injection cannot turn a legacy Node without executorBinding into AG-UI', () => {
+  const current = { bots: [{ id: 'a', executionLocation: 'node', harness: 'legacy' }] };
+  assert.throws(() => protectExecutorState({ bots: [{ ...current.bots[0], harness: 'agui:0123456789abcdef' }] }, current), { code: 'AGUI_LOCAL_REQUIRED' });
+  const mixed = { bots: [{ id: 'a', executionLocation: 'node', harness: 'agui:0123456789abcdef', executorState: { status: 'unknown', runId: 'old' } }] };
+  const preserved = protectExecutorState(structuredClone(mixed), mixed);
+  assert.deepEqual(preserved.bots[0].executorState, mixed.bots[0].executorState, 'Existing invalid state can remain visible until explicit local recovery');
+});

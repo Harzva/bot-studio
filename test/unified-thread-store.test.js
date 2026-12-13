@@ -61,6 +61,7 @@ test('Codex history opt-in persists explicit booleans, stays scope-local, and de
   store.savePreferences({ ...input, operationId: 'history-on', patch: { codexHistoryEnabled: true } });
   const opened = reopen();
   assert.equal(opened.preferences(input).codexHistoryEnabled, true);
+  assert.equal(opened.preferences(input).showNativeHistoryInSessionList, undefined);
   assert.equal(opened.preferences({ spaceId: 'team' }).codexHistoryEnabled, false);
   for (const [i, value] of ['true', 1, null, {}].entries()) {
     assert.throws(() => opened.savePreferences({ ...input, operationId: 'invalid-history-' + i, patch: { codexHistoryEnabled: value } }), { code: 'UW_INVALID_INPUT' });
@@ -69,6 +70,55 @@ test('Codex history opt-in persists explicit booleans, stays scope-local, and de
   opened.savePreferences({ ...input, operationId: 'history-off', patch: { codexHistoryEnabled: false } });
   assert.equal(reopen().preferences(input).codexHistoryEnabled, false);
   assert.equal(reopen().preferences(input).navigationView, 'projects');
+  opened.savePreferences({ ...input, operationId: 'fresh-defaults', patch: { firstStartComplete: true, showNativeHistoryInSessionList: false } });
+  const saved = reopen();
+  assert.equal(saved.preferences(input).firstStartComplete, true);
+  assert.equal(saved.preferences(input).showNativeHistoryInSessionList, false);
+  assert.equal(saved.preferences({ spaceId: 'team' }).firstStartComplete, undefined);
+  assert.equal(saved.preferences({ spaceId: 'team' }).showNativeHistoryInSessionList, undefined);
+  assert.throws(() => saved.savePreferences({ ...input, operationId: 'invalid-start', patch: { firstStartComplete: 'yes' } }), { code: 'UW_INVALID_INPUT' });
+  assert.throws(() => saved.savePreferences({ ...input, operationId: 'invalid-visibility', patch: { showNativeHistoryInSessionList: 1 } }), { code: 'UW_INVALID_INPUT' });
+  assert.throws(() => saved.savePreferences({ ...input, operationId: 'erase-visibility', patch: { showNativeHistoryInSessionList: undefined } }), { code: 'UW_INVALID_INPUT' });
+  assert.equal(reopen().preferences(input).showNativeHistoryInSessionList, false);
+});
+
+test('experimental perspective and related-section disclosure persist independently per space', t => {
+  const { store, reopen } = setup(t, { authorize: () => true });
+  store.savePreferences({
+    ...input,
+    operationId: 'experimental-perspective',
+    patch: {
+      experimentalMainPerspective: 'projects',
+      experimentalCollapsedSections: { tasks: true, files: false }
+    }
+  });
+  store.savePreferences({
+    ...input,
+    spaceId: 'team',
+    operationId: 'team-experimental-perspective',
+    patch: { experimentalMainPerspective: 'files', experimentalCollapsedSections: { bots: true } }
+  });
+
+  const opened = reopen();
+  assert.equal(opened.preferences(input).experimentalMainPerspective, 'projects');
+  assert.deepEqual(opened.preferences(input).experimentalCollapsedSections, { tasks: true, files: false });
+  assert.equal(opened.preferences({ spaceId: 'team' }).experimentalMainPerspective, 'files');
+  assert.deepEqual(opened.preferences({ spaceId: 'team' }).experimentalCollapsedSections, { bots: true });
+  assert.equal(opened.preferences(input).navigationView, 'bots');
+
+  for (const [i, patch] of [
+    { experimentalCollapsedSections: { projects: true } },
+    { experimentalCollapsedSections: { tasks: 'yes' } },
+    { experimentalMainPerspective: 'tasks' }
+  ].entries()) {
+    assert.throws(() => opened.savePreferences({
+      ...input,
+      operationId: 'invalid-experimental-' + i,
+      patch
+    }), { code: 'UW_INVALID_INPUT' });
+  }
+  assert.equal(opened.preferences(input).experimentalMainPerspective, 'projects');
+  assert.deepEqual(opened.preferences({ spaceId: 'team' }).experimentalCollapsedSections, { bots: true });
 });
 
 test('interleaved project pins, root and directory disclosure saves survive reopen without replacing sibling categories', t => {
@@ -84,6 +134,7 @@ test('interleaved project pins, root and directory disclosure saves survive reop
   const opened = reopen();
   assert.deepEqual(opened.preferences(input), {
     navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' }, codexHistoryEnabled: false, agentHistoryEnabled: false, pinnedProjectIds: ['project1'],
+    experimentalMainPerspective: 'bots', experimentalCollapsedSections: {},
     expanded: { projects: { project1: true }, roots: { root1: false }, dirs: { 'root1:src': true } }
   });
   const beforeReplay = opened.preferences(input), revision = opened.revision;
@@ -108,4 +159,103 @@ test('Codex-only opt-in does not silently opt into other agent histories',t=>{
  store.savePreferences({...input,operationId:'explicit-agents-opt-in',patch:{agentHistoryEnabled:true}});
  assert.equal(reopen().preferences(input).agentHistoryEnabled,true);
  assert.throws(()=>store.savePreferences({...input,operationId:'invalid-agent-pref',patch:{agentHistoryEnabled:'yes'}}),{code:'UW_INVALID_INPUT'});
+});
+
+test('saveDraft stores compact receipts, caps draft receipts at 64, and preserves append/preferences/pin receipts', t => {
+  const { store, reopen } = setup(t, { authorize: () => true });
+  store.append({ ...input, operationId: 'keep-append', messages: [message] });
+  store.savePreferences({ ...input, operationId: 'keep-pref', patch: { navigationView: 'files' } });
+  store.setProjectPin({ ...input, operationId: 'keep-pin', projectId: 'proj1', pinned: true });
+
+  const big = 'x'.repeat(16 * 1024);
+  for (let i = 0; i < 20; i++) {
+    const res = store.saveDraft({ ...input, operationId: 'big-draft-' + i, draft: { text: big + i } });
+    assert.equal(res.ok, true);
+    assert.equal(res.draft.text.length, big.length + String(i).length);
+  }
+  store.saveDraft({ ...input, operationId: 'clear-draft', draft: { text: '' } });
+  assert.equal(store.read(input).drafts.text.text, '');
+  const sizeAfterClear = fs.statSync(store.file).size;
+  assert(sizeAfterClear < 16 * 1024, `expected transcripts.json < 16 KiB after draft clear, got ${sizeAfterClear}`);
+
+  // Push past 64 draft receipts and verify non-draft receipts are never pruned
+  for (let i = 0; i < 75; i++) {
+    store.saveDraft({ ...input, operationId: 'cap-draft-' + i, draft: { text: 'd' + i } });
+  }
+  const reopened = reopen();
+  const snap = reopened.snapshot();
+  const opKeys = Object.keys(snap.operations);
+  assert.equal(opKeys.filter(k => snap.operations[k].kind === 'draft').length, 64);
+  assert.equal(reopened.append({ ...input, operationId: 'keep-append', messages: [message] }).duplicate, true);
+  assert.equal(reopened.savePreferences({ ...input, operationId: 'keep-pref', patch: { navigationView: 'files' } }).duplicate, true);
+  assert.equal(reopened.setProjectPin({ ...input, operationId: 'keep-pin', projectId: 'proj1', pinned: true }).duplicate, true);
+  assert.equal(reopened.saveDraft({ ...input, operationId: 'cap-draft-74', draft: { text: 'd74' } }).duplicate, true);
+});
+
+test('legacy oversized store with bloated draft receipts self-heals atomically while non-draft oversize fails closed', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uw-legacy-heal-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'transcripts.json');
+  const maxBytes = 16 * 1024;
+  const legacyOps = {
+    [JSON.stringify(['personal', 'append-1'])]: {
+      fingerprint: 'fp-append',
+      result: { ok: true, messageIds: ['msg1'], threadRevision: 1, revision: 1 },
+      at: 100
+    }
+  };
+  for (let i = 0; i < 8; i++) {
+    const bigText = 'legacy-draft-' + i + '-' + 'a'.repeat(4096);
+    legacyOps[JSON.stringify(['personal', 'legacy-draft-' + i])] = {
+      fingerprint: 'fp-' + i,
+      result: { ok: true, draft: { text: bigText, selectionStart: 0, selectionEnd: 0, scrollTop: 0 }, revision: i + 2 },
+      at: 200 + i
+    };
+  }
+  const legacyDoc = {
+    schema: 'openbot.unified-transcripts/1',
+    revision: 10,
+    threads: {
+      [JSON.stringify(['personal', 'one'])]: {
+        spaceId: 'personal',
+        threadId: 'one',
+        revision: 2,
+        messages: [message],
+        drafts: { text: { text: 'current-draft', selectionStart: 0, selectionEnd: 0, scrollTop: 0 } }
+      }
+    },
+    preferences: { [JSON.stringify(['personal', ''])]: { navigationView: 'files' } },
+    operations: legacyOps
+  };
+  fs.writeFileSync(file, JSON.stringify(legacyDoc), { mode: 0o600 });
+  assert(fs.statSync(file).size > maxBytes);
+
+  const healed = openUnifiedThreadStore({ dir, authorize: () => true, maxBytes });
+  assert(fs.statSync(file).size <= maxBytes, 'self-healed file must be <= maxBytes');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(healed.read({ spaceId: 'personal', threadId: 'one' }).messages[0].text, '重复内容');
+  assert.equal(healed.read({ spaceId: 'personal', threadId: 'one' }).drafts.text.text, 'current-draft');
+  assert.equal(healed.preferences({ spaceId: 'personal' }).navigationView, 'files');
+
+  // Non-draft oversized store still fails closed with UW_RECOVERY_REQUIRED
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'uw-oversize-nondraft-'));
+  t.after(() => fs.rmSync(dir2, { recursive: true, force: true }));
+  const file2 = path.join(dir2, 'transcripts.json');
+  const bigMsgDoc = {
+    schema: 'openbot.unified-transcripts/1',
+    revision: 1,
+    threads: {
+      [JSON.stringify(['personal', 'one'])]: {
+        spaceId: 'personal',
+        threadId: 'one',
+        revision: 1,
+        messages: [{ id: 'm1', role: 'user', text: 'z'.repeat(24 * 1024), ts: 1 }],
+        drafts: {}
+      }
+    },
+    preferences: {},
+    operations: {}
+  };
+  fs.writeFileSync(file2, JSON.stringify(bigMsgDoc), { mode: 0o600 });
+  assert.throws(() => openUnifiedThreadStore({ dir: dir2, authorize: () => true, maxBytes }), { code: 'UW_RECOVERY_REQUIRED' });
 });

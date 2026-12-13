@@ -9,7 +9,7 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 
 // Real renderer state/event code with a minimal DOM and deferred IPC receipts.
 // This verifies ordering and failure handling; it is not visual acceptance.
-function fixture() {
+function fixture(options = {}) {
   const requests = [], elements = new Map();
   const timers = new Map();
   let nextTimer = 0, repaints = 0;
@@ -47,10 +47,10 @@ function fixture() {
     { window, document, setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
       clearTimeout(id) { timers.delete(id); }, console });
   const api = window.OpenBotDesktop, state = api.stateFor('owned');
-  const frame = (extra = {}) => ({ ok: true, botId: 'owned', hostId: 'owned_node', screenDriverId: 'linux-desktop',
+  const frame = (extra = {}) => ({ ok: true, previewSupported: true, botId: 'owned', hostId: 'owned_node', screenDriverId: 'linux-desktop',
     screenId: 'desktop_owned', generation: 2, inputRevision: 3, dataUrl: 'data:image/png;base64,b3duZWQ=', ...extra });
   Object.assign(state, frame(), { running: true, owner: 'human', available: true, desktopEnabled: true,
-    statusAt: Date.now(), shot: frame(), files: [{ name: 'owned.txt', size: 1 }], draftText: '保留草稿', taskDraft: 'owned task' });
+    statusAt: Date.now(), previewSupported: options.previewSupported !== false, shot: frame(), files: [{ name: 'owned.txt', size: 1 }], draftText: '保留草稿', taskDraft: 'owned task' });
   element('control').dataset.obDesktopControl = 'release';
   const repaint = () => {
     repaints++; elements.clear(); card = newCard();
@@ -60,8 +60,9 @@ function fixture() {
   };
   const bind = () => api.bind(root, { id: 'owned', executionLocation: 'node' }, { rerender: repaint });
   bind();
-  const fireTimer = delay => {
-    const entry = [...timers].find(([, timer]) => timer.delay === delay);
+  const fireTimer = (delay, occurrence) => {
+    const matches = [...timers].filter(([, timer]) => timer.delay === delay);
+    const entry = matches[occurrence === undefined ? matches.length - 1 : occurrence];
     if (!entry) return false;
     timers.delete(entry[0]); entry[1].fn(); return true;
   };
@@ -260,7 +261,7 @@ test('pending double click pauses new captures and sends just one double-click i
   await capture;
   f.element('img').emit('click', { detail: 2 });
   await turn();
-  assert.equal(f.fireTimer(500), false);
+  assert.deepEqual(f.timers, [500], 'double click removes only its own timer, not background preview');
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].body.action.clickCount, 2);
 });
@@ -337,7 +338,7 @@ test('a lost connection removes stale input authority and recovers by status the
   assert.equal(f.state.recoveryNeeded, false);
   assert.equal(f.state.shot.generation, 4);
   assert.deepEqual(f.requests.map(r => r.operation), ['capture', 'status', 'capture']);
-  assert.deepEqual(f.timers, [2000], 'only the active card owns one polling timer');
+  assert.deepEqual(f.timers, [500], 'only the active card owns one low-frame-rate preview timer');
 });
 
 test('recovery backs off, pauses when hidden and does not reopen a stopped remote session', async () => {
@@ -485,7 +486,7 @@ test('an idle card discovers a remotely started desktop using status before capt
   assert.equal(f.state.running, true);
   assert.equal(f.state.shot.generation, 4);
   assert.deepEqual(f.requests.map(r => r.operation), ['status', 'capture']);
-  assert.deepEqual(f.timers, [2000]);
+  assert.deepEqual(f.timers, [500]);
 });
 
 test('idle polling stays read-only and pauses while the card is hidden', async () => {
@@ -540,4 +541,153 @@ test('missing and malformed task receipts remain unconfirmed while explicit fail
   f.element('dispatch').emit(); await turn();
   f.requests[0].resolve({ ok: false, message: 'explicit denial' }); await turn();
   assert.equal(f.state.taskNotice, 'explicit denial');
+});
+
+test('running desktops schedule one 500ms read-only preview after each receipt without disabling input', async () => {
+  const f = fixture(); await turn();
+  assert.deepEqual(f.timers, [500]);
+  assert.equal(f.fireTimer(500, 0), true); await turn();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].operation, 'preview');
+  assert.equal(f.requests[0].body.inputRevision, 3);
+  assert.equal(f.state.previewPending, true);
+  assert.equal(f.state.loading, false);
+  assert.doesNotMatch(f.api.html({ bot: { id: 'owned', executionLocation: 'node' } }), /data-ob-desktop-send-key disabled/);
+  await f.api.preview(f.state); await turn();
+  assert.equal(f.requests.length, 1, 'a card never queues a second physical preview');
+  assert.equal(f.fireTimer(500), false, 'the next delay starts only after the current frame settles');
+  f.requests[0].resolve(f.frame({ dataUrl: 'preview-1', previewSequence: 1, capturedAt: Date.now() }));
+  await turn(); await turn();
+  assert.equal(f.state.shot.dataUrl, 'preview-1');
+  assert.equal(f.state.previewSequence, 1);
+  assert.equal(f.state.previewPending, false);
+  assert.equal(f.state.loading, false);
+  assert.deepEqual(f.timers, [500]);
+  assert.equal(f.requests.filter(request => request.operation === 'capture').length, 0);
+});
+
+test('duplicate sequences and changed preview identities cannot overwrite the current frame', async () => {
+  for (const changed of [{ previewSequence: 7 }, { previewSequence: 8, generation: 3 },
+    { previewSequence: 8, inputRevision: 4 }, { previewSequence: 8, hostId: 'other_node' }]) {
+    const f = fixture(); f.state.previewSequence = 7;
+    const original = f.state.shot, pending = f.api.preview(f.state, f.repaint);
+    await turn();
+    f.requests[0].resolve(f.frame({ dataUrl: 'stale-preview', ...changed })); await pending;
+    assert.equal(f.state.shot, original);
+    assert.equal(f.state.previewSequence, 7);
+    assert.equal(f.state.previewPending, false);
+    assert.equal(f.state.recoveryNeeded, false);
+    assert.equal(f.repaints, 0);
+  }
+});
+
+test('a formal capture re-bases preview sequence so a restarted node can begin at one', async () => {
+  const f = fixture(); f.state.previewSequence = 19;
+  const formal = f.api.capture(f.state); await turn();
+  f.requests[0].resolve(f.frame({ dataUrl: 'recovered-capture' })); await formal;
+  assert.equal(f.state.previewSequence, 0);
+  const watching = f.api.preview(f.state); await turn();
+  f.requests[1].resolve(f.frame({ dataUrl: 'restarted-node-frame', previewSequence: 1 })); await watching;
+  assert.equal(f.state.previewSequence, 1);
+  assert.equal(f.state.shot.dataUrl, 'restarted-node-frame');
+});
+
+test('input and its formal capture fence a preview dispatched before the mutation', async () => {
+  const f = fixture(), old = f.api.preview(f.state, f.repaint);
+  await turn();
+  f.element('send-key').emit(); await turn();
+  assert.equal(f.requests[1].operation, 'input');
+  f.requests[1].resolve(f.frame({ inputRevision: 4 })); await turn();
+  assert.equal(f.requests[2].operation, 'capture', 'post-input observation remains a formal capture');
+  f.requests[0].resolve(f.frame({ dataUrl: 'pre-input-preview', previewSequence: 1 })); await old;
+  assert.notEqual(f.state.shot?.dataUrl, 'pre-input-preview');
+  assert.equal(f.state.inputRevision, 4);
+  f.requests[2].resolve(f.frame({ inputRevision: 4, dataUrl: 'post-input-capture' })); await turn();
+  assert.equal(f.state.shot.dataUrl, 'post-input-capture');
+});
+
+test('hidden and disposed cards ignore late previews and resume through status then formal capture', async () => {
+  const f = fixture(), original = f.state.shot, old = f.api.preview(f.state, f.repaint);
+  await turn();
+  f.document.hidden = true; f.document.emit('visibilitychange');
+  f.requests[0].resolve(f.frame({ dataUrl: 'hidden-preview', previewSequence: 1 })); await old;
+  assert.equal(f.state.shot, original);
+  assert.equal(f.repaints, 0);
+  assert.deepEqual(f.timers, []);
+  f.document.hidden = false; f.document.emit('visibilitychange'); await turn();
+  assert.equal(f.requests[1].operation, 'status');
+  f.requests[1].resolve(f.frame()); await turn();
+  assert.equal(f.requests[2].operation, 'capture');
+  f.requests[2].resolve(f.frame({ dataUrl: 'visible-capture' })); await turn();
+  assert.equal(f.state.shot.dataUrl, 'visible-capture');
+  const late = f.api.preview(f.state); await turn();
+  f.root.querySelector().__obDesktopBinding.dispose();
+  f.requests[3].resolve(f.frame({ dataUrl: 'disposed-preview', previewSequence: 2 })); await late;
+  assert.equal(f.state.shot.dataUrl, 'visible-capture');
+});
+
+test('a preview receipt does not repaint away a pending click and failure recovers without replaying input', async () => {
+  const f = fixture(), old = f.api.preview(f.state, f.repaint);
+  await turn();
+  f.element('img').emit('click', { detail: 1, clientX: 45, clientY: 67 });
+  f.requests[0].resolve(f.frame({ previewSequence: 1 })); await old;
+  assert.equal(f.repaints, 0);
+  assert.equal(f.fireTimer(500), true); await turn();
+  assert.equal(f.requests.filter(request => request.operation === 'input').length, 1);
+  const g = fixture(); await turn(); assert.equal(g.fireTimer(500, 0), true); await turn();
+  g.requests[0].reject(new Error('preview connection lost')); await turn(); await turn();
+  assert.equal(g.state.recoveryNeeded, true);
+  assert.equal(g.state.shot, null);
+  assert.equal(g.fireTimer(4000), true); await turn();
+  assert.equal(g.requests[1].operation, 'status');
+  g.requests[1].resolve(g.frame()); await turn();
+  assert.equal(g.requests[2].operation, 'capture');
+  assert(!g.requests.some(request => ['open', 'control', 'input'].includes(request.operation)));
+});
+
+
+test('old Nodes without preview capability keep the 2s status/capture path and current frame', async () => {
+  for (const capability of [undefined, false]) {
+    const f = fixture({ previewSupported: false }); await turn();
+    assert.deepEqual(f.timers, [2000]);
+    const shot = f.state.shot;
+    assert.equal(f.fireTimer(2000), true); await turn();
+    assert.equal(f.requests[0].operation, 'capture');
+    assert.equal(f.state.shot, shot, 'polling must preserve the existing valid frame until a receipt');
+    f.requests[0].resolve(f.frame({ dataUrl: 'old-node-fresh-frame', previewSupported: capability })); await turn(); await turn();
+    assert.equal(f.state.shot.dataUrl, 'old-node-fresh-frame');
+    assert.equal(f.state.recoveryNeeded, false);
+    assert.deepEqual(f.timers, [2000]);
+    await f.api.preview(f.state); await turn();
+    assert.equal(f.requests.filter(r => r.operation === 'preview').length, 0);
+  }
+});
+
+test('a status without capability clears a previously supported Node before rescheduling', async () => {
+  const f = fixture(); await turn();
+  f.document.hidden = true; f.document.emit('visibilitychange');
+  f.document.hidden = false; f.document.emit('visibilitychange'); await turn();
+  assert.equal(f.requests[0].operation, 'status');
+  f.requests[0].resolve(f.frame({ running: true, available: true, previewSupported: undefined })); await turn(); await turn();
+  assert.equal(f.state.previewSupported, false);
+  assert.equal(f.requests[1].operation, 'capture');
+  f.requests[1].resolve(f.frame()); await turn(); await turn();
+  assert.deepEqual(f.timers, [2000]);
+});
+
+
+test('an explicit supported status switches the legacy timer to read-only preview', async () => {
+  const f = fixture({ previewSupported: false }); await turn();
+  f.document.hidden = true; f.document.emit('visibilitychange');
+  f.document.hidden = false; f.document.emit('visibilitychange'); await turn();
+  assert.equal(f.requests[0].operation, 'status');
+  f.requests[0].resolve(f.frame({ running: true, available: true, previewSupported: true })); await turn(); await turn();
+  assert.equal(f.state.previewSupported, true);
+  assert.equal(f.requests[1].operation, 'capture');
+  f.requests[1].resolve(f.frame()); await turn(); await turn();
+  assert.deepEqual(f.timers, [500]);
+  assert.equal(f.fireTimer(500), true); await turn();
+  assert.equal(f.requests[2].operation, 'preview');
+  f.requests[2].resolve(f.frame({ previewSequence: 1 })); await turn(); await turn();
+  assert.equal(f.state.recoveryNeeded, false);
 });

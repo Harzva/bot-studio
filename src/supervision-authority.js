@@ -10,9 +10,15 @@ function createSupervisionAuthority({getState,commitState,onRevoke=()=>{},change
   const get=({botId})=>{if(validBotId(botId)&&!getState().bots.some(b=>b.id===botId))return{botId,enabled:false,revision:0,eligible:false,reason:'BOT已移除'};const b=bot(botId),reason=blocked.has(botId)?'权限保存未确认，当前进程已封闭监督执行，请核查后重新授权':eligibility(b);return{botId,enabled:!blocked.has(botId)&&b.supervisionEnabled===true,revision:revisionOf(b),eligible:!reason,reason};};
   const workerReason=b=>['node','remote'].includes(b.executionLocation)?'仅支持本机执行BOT':b.orgSpaceId||b.spaceId||b.instanceId?'组织实例不能作为个人监督worker':b.workspaceBinding?'绑定的原生工作空间暂不作为监督worker':'';
   const assertWorker=id=>{const b=bot(id),reason=workerReason(b);if(reason)throw error(reason);return b;};
+  const assertPlanner = id => {
+    const b = assertWorker(id);
+    const reason = eligibility(b);
+    if (reason || b.workspaceInstanceId || blocked.has(id)) throw error(reason || '此 Bot 当前不能参与本机规划');
+    return b;
+  };
   const assertOwner=id=>{const b=bot(id),p=get({botId:id});if(!p.eligible||!p.enabled||b.toolsEnabled!==true)throw error(p.reason||'需要显式监督授权并开启工具');return b;};
   return {
-    get,assertOwner,assertWorker,
+    get,assertOwner,assertWorker,assertPlanner,
     set(input){
       if(!input||Object.keys(input).some(k=>!['botId','enabled','expectedRevision'].includes(k))||typeof input.enabled!=='boolean'||!Number.isSafeInteger(input.expectedRevision))throw error('监督授权参数无效','SUPERVISION_PERMISSION_INVALID');
       const current=bot(input.botId);if(revisionOf(current)!==input.expectedRevision)throw error('权限已变化，请刷新后重新确认','SUPERVISION_PERMISSION_CONFLICT');
@@ -33,8 +39,8 @@ function createSupervisionAuthority({getState,commitState,onRevoke=()=>{},change
     personalScope(id,{guard=()=>{}}={}){bot(id);const token=Object.freeze({});scopes.set(token,{id,revision:revisionOf(bot(id)),guard});return token;},
     assertScope(token,id){const value=token&&scopes.get(token);if(!value||value.id!==id)throw error('监督工具仅在宿主个人API会话开放');value.guard();const b=assertOwner(id);if(revisionOf(b)!==value.revision)throw error('监督授权版本已变化');return b;},
     workers(token,id){this.assertScope(token,id);return getState().bots.filter(b=>b.id!==id).map(b=>({id:b.id,name:b.name,eligible:!workerReason(b),reason:workerReason(b)}));},
-    issueDispatch(req,ctx,owner){const token=Object.freeze({});permits.set(token,{req:JSON.stringify(req),id:ctx.supervisionDispatchId,owner});return token;},
-    consumeDispatch(token,req,ctx,owner){const value=token&&permits.get(token);if(!value)return false;permits.delete(token);if(value.owner!==owner||value.id!==ctx.supervisionDispatchId||value.req!==JSON.stringify(req))throw error('监督派单身份不符');assertOwner(owner);return true;}
+    issueDispatch(req,ctx,owner,{ team = false } = {}){const token=Object.freeze({});permits.set(token,{req:JSON.stringify(req),id:ctx.supervisionDispatchId,owner,team});return token;},
+    consumeDispatch(token,req,ctx,owner){const value=token&&permits.get(token);if(!value)return false;permits.delete(token);if(value.owner!==owner||value.id!==ctx.supervisionDispatchId||value.req!==JSON.stringify(req))throw error('监督派单身份不符');(value.team ? assertPlanner : assertOwner)(owner);return true;}
   };
 }
 module.exports={createSupervisionAuthority,SUPERVISION_TOOLS};

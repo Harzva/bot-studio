@@ -24,7 +24,7 @@ async function observeUi() {
       window.__stageUiEvents.push({ type, at: Date.now(), trusted: event.isTrusted, key: event.key || null,
         focus: node?.dataset.opcFocus || node?.dataset.pwFocus || null,
         value: node?.tagName === 'SELECT' ? node.value : null,
-        projectId: document.querySelector('[data-opc-focus="project-picker"]')?.value,
+        projectId: document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId || '',
         watchId: document.querySelector('.pw-root')?.dataset.pwWatchId });
     }, true);
   });
@@ -37,7 +37,7 @@ async function sameWatch(watchId, status) {
   await h.ensureEngineering(h.seeded.alpha.id);
   await h.page.waitForFunction(({ projectId, watchId, status }) => {
     const root = document.querySelector('.pw-root');
-    return document.querySelector('[data-opc-focus="project-picker"]')?.value === projectId &&
+    return document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === projectId &&
       root?.dataset.pwProjectId === projectId && root?.dataset.pwWatchId === watchId &&
       (!status || root.innerText.includes(status));
   }, { projectId: h.seeded.alpha.id, watchId, status });

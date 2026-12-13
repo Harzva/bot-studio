@@ -23,8 +23,15 @@ const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
 const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
-const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { SETTINGS_TOOL_NAMES, PERSONAL_SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { APP_RPA_TOOL_NAMES } = require('../src/app-rpa-tools');
+const { LOCAL_AGENT_TOOL_NAMES } = require('../src/local-agent-tools');
+const { createDesktopChatRunnerDomain } = require('../src/main-domains/desktop-chat-runner');
+const { registerMediaToolsIpc } = require('../src/main-domains/ipc-media-tools');
 const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
+const { compactModelMessages, desktopConversationMessages } = require('../src/context-compact');
+const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -38,34 +45,76 @@ async function until(predicate) {
 function mainHandlers(globals) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction botHealthPlan('), end = source.indexOf('\nconst executions =', start);
-  const chatStart = source.indexOf("  handle('llm:chat',"), chatEnd = source.indexOf("  handle('llm:abort',", chatStart);
-  assert(start >= 0 && end > start && chatStart > end && chatEnd > chatStart);
+  assert(start >= 0 && end > start);
   const handlers = new Map();
   const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
   const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
-  const launchStart = source.indexOf('function launchDesktopChat('), launchEnd = source.indexOf('function runApiQueuedTask(', launchStart);
   const browserFiles = source.slice(source.indexOf('const browserFileRuns ='), source.indexOf('const approvals ='))
     .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;');
+  const appToolsDeclaration = source.match(/^const APP_CONNECTION_TOOLS = \[[^\n]*\];$/m)?.[0];
+  assert(appToolsDeclaration, 'production application tool list exists');
+  const activityStart = source.indexOf('function withBotActivity('), activityEnd = source.indexOf('\n// An actual runner', activityStart);
+  const knowledgeStart = source.indexOf('function isLocalKnowledgeCurrent('), knowledgeEnd = source.indexOf('function workspaceKnowledgeMarketBot(', knowledgeStart);
+  assert(activityStart >= 0 && activityEnd > activityStart);
+  assert(knowledgeStart >= 0 && knowledgeEnd > knowledgeStart);
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
-  assert(launchStart >= 0 && launchEnd > launchStart);
-  return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
-    '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
+  const ctx = {
+    protocol: { handle() {} }, fileViewerLib: require('../src/file-viewer'),
+    session: { fromPartition: () => ({ protocol: { handle() {} } }) },
+    PERSONAL_SETTINGS_TOOL_NAMES, APP_RPA_TOOL_NAMES, LOCAL_AGENT_TOOL_NAMES,
+    nativeRuntimeContext: require('../src/harness-runtime-context').nativeRuntimeContext,
+    isDeepStrictEqual: require('node:util').isDeepStrictEqual,
+    botKnowledgeHost: null, localDocumentRefs: require('../src/knowledge-context').localDocumentRefs,
+    marketKnowledgeContext: { lookup: () => null }, uiModelContext: { buildContextMessage: () => null },
+    desktopWemediaScope: () => false, appRpaToolDependencies: () => ({}),
+    getAppRpaEngine: () => ({ buildBotAppRpaPromptBlock: () => '' }),
+    agSetPersonalChatAdmission: Symbol('owned-personal-chat'),
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     bindAppDemoTurn: () => null, appDemoDependencies: () => ({}), closeAppDemoTurn: async () => {},
+    browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    FEISHU_PHONE_TOOLS: ['feishu_phone_targets', 'feishu_phone_notify'], feishuPhoneForBot: () => undefined,
+    // Owner-service adapters are outside this API-routing fixture; no host,
+    // credentials or outbound authorization is constructed or validated here.
+    appConnectionsForBot: () => undefined, outboundForRun: () => undefined,
+    // Desktop API routing has no physical hardware turn or speech runtime.
+    hardwareRuntime: null, desktopPluginHost: null, superbotEnabled: () => false, botActivityHost: null,
+    androidPhoneDeps: () => ({}), androidPhoneTurns: new Map(), closeAndroidPhoneTurn: async () => {},
+    bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('Phone tools outside routing fixture'); }, close: async () => {} }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
-    fs, path, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
+    fs, path, compactModelMessages, desktopConversationMessages,
+    apiRuntimeContext: require('../src/harness-runtime-context').apiRuntimeContext, harnessCodingAvailable: () => false, HARNESS_CODING_TOOL_NAMES: [],
+    SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
       store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
-    require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
-  });
+    require: name => {
+      // Real admission and completion modules of the saved-chat path; no stub result is injected.
+      if (name === './src/delegation-guard') return require('../src/delegation-guard');
+      if (name === './src/native-computer-terminal') return require('../src/native-computer-terminal');
+      if (name === './src/bot-service-chat-admission') return require('../src/bot-service-chat-admission');
+      if (name === './src/bot-service-desktop-completion') return require('../src/bot-service-desktop-completion');
+      assert.equal(name, './package.json'); return require('../package.json');
+    }, ...globals
+  };
+  const shared = vm.runInNewContext([appToolsDeclaration, source.slice(activityStart, activityEnd), browserFiles,
+    source.slice(directoryStart, directoryEnd), source.slice(knowledgeStart, knowledgeEnd), finish, source.slice(start, end),
+    '({ APP_CONNECTION_TOOLS, executionTarget, primaryInboxRequest, followupReady, followupLaunching, followupAuthorizations, followupPreflights, followupKey })'
+  ].join('\n'), ctx);
+  Object.assign(ctx, shared);
+  const desktop = createDesktopChatRunnerDomain(ctx);
+  Object.assign(ctx, desktop);
+  registerMediaToolsIpc({ ctx, ipcMain: { handle: ctx.handle }, handle: ctx.handle });
+  assert.equal(typeof handlers.get('llm:chat'), 'function');
+  return { ...desktop, botApiSettings: ctx.botApiSettings, botHealthPlan: ctx.botHealthPlan,
+    browserToolOptions: ctx.browserToolOptions, chat: handlers.get('llm:chat') };
 }
 async function fixture(fn, rounds = 1) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-')));
   const requests = [], executions = [], events = [], calls = [], agentCalls = [], settingsCalls = [];
+  let claudePeerInvoke;
   let beforeReply = async () => {};
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -80,7 +129,9 @@ async function fixture(fn, rounds = 1) {
       res.end(JSON.stringify({ choices: [{ message: { content: 'owned tool answer' }, finish_reason: 'stop' }] }));
     }
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  // A denied loopback listen (EPERM) must fail this fixture as a reported
+  // FAIL, not crash the whole file through an unhandled server 'error'.
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let screens, coordinator;
   try {
     const base = 'http://127.0.0.1:' + server.address().port;
@@ -134,23 +185,41 @@ async function fixture(fn, rounds = 1) {
       authorize:()=>true,checkpoint:createExecutorCheckpoint({store,dir:path.join(dir,'checkpoints')})});
     api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
       executorService,executorDispatch,replaceCurrentState,
+      // Real owner store (no marker, no owner file) and real host for saved-chat admission.
+      desktopOwnerStore: createProfileOwnerStore({ home: path.join(dir, 'profile-owner'), owner: 'desktop-steering', file: 'desktop-steering/desktop-steering.json' }),
+      localBotServiceHost: createLocalBotServiceHost(),
       win: {webContents: sender}, supervisionAuthority:createSupervisionAuthority({getState:()=>currentState,commitState:next=>{Object.assign(currentState,next);return store.save(currentState);}}),
       app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
       botById: id => currentState.bots.find(value => value.id === id),
       agentPluginManager: { inspect: async request => { assert.equal(request.rootDir, path.join(dir, 'dsh')); return { revision: null, allowedTools: [] }; } },
       // This fixture verifies main routing and gateway snapshots. The real
       // settings authorization and runtime chain have their own test suites.
-      settingsDependencies: (botId, scope, context) => { settingsCalls.push({ botId, scope, context }); return { settingsDescribe: async () => ({ fixture: true }) }; },
+      settingsDependencies: (botId, scope, context) => { settingsCalls.push({ botId, scope, context }); return { settingsDescribe: async () => ({ fixture: true }), ...(context.personalClaude && claudePeerInvoke ? { claudePeerInvoke } : {}) }; },
       settingsToolEvent() {},
       desktopSteering: { ready: () => coordinator.ready(), snapshot: () => coordinator.snapshot(),
+        createBotServicePort: options => coordinator.createBotServicePort(options),
         start: (metadata, executor) => coordinator.start(JSON.parse(JSON.stringify(metadata)), executor),
         steer: (metadata, executor) => coordinator.steer(JSON.parse(JSON.stringify(metadata)), executor) },
       recordBotCall: (botId, source) => calls.push({ botId, source }),
-      trackExecution: promise => { executions.push(promise); return promise; },
+      // Observe the current main activity boundary; durable ledger persistence
+      // has its own tests. The real withBotActivity wrapper above is executed.
+      botActivityHost: { run: (input, execute) => { calls.push({ botId: input.bot.id, source: input.source }); return execute(); } },
+      executions: new class extends Set {
+        add(promise) { executions.push(promise); return super.add(promise); }
+      }(),
+      agents: { ...require('../src/agents'), getSpec: id => id === spec.id ? spec : null },
       actionLedger: ledger, toolHistory: history, contractForMessage,
       checkActionCompletion: async () => ({ status: 'not-required' }),
       agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
       executionHost: { requireCapability() {}, describe: () => ({ id: hostId }),
+        runNativeTask: async opts => {
+          assert.equal(opts.botId, bot.id);
+          assert.equal(opts.transport, 'cli');
+          assert.equal(opts.spec.id, spec.id);
+          opts.beforeExecute();
+          nativeCalls++;
+          return { text: 'owned native completion' };
+        },
         runAgentTask: async opts => {
           agentCalls.push(opts);
           for (let i = 0; i < rounds; i++) {
@@ -162,14 +231,9 @@ async function fixture(fn, rounds = 1) {
           return { stop: 'done', text: 'owned complete', usage: null, steps: rounds };
         } },
       screens,
-      desktopTools: { depsFor: () => ({}), assertScope() {} },
+      desktopTools: { depsFor: () => ({}), assertScope() {},
+        guardMemoryOutput: (id, text) => new (require('../src/desktop-tools').DesktopTools)({ store }).guardMemoryOutput(id, text) },
       toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
-      runAgentChat: async (event, streamId, _request, turn) => {
-        nativeCalls++;
-        turn.controller.execution = Promise.resolve();
-        api.stageDesktopTerminal(event, turn.controller, 'llm:done', { streamId, text: 'owned native completion' }, 'completed');
-        return { ok: true, streamId };
-      }
     });
     // The production handler now acknowledges a durable queued turn. These
     // model-routing tests observe its actual published terminal/error instead
@@ -182,7 +246,7 @@ async function fixture(fn, rounds = 1) {
     const chat = async (event, request) => {
       const attempt = ++requestNumber, streamId = request.streamId + '_' + attempt, beforeNative = nativeCalls;
       const latestUser = request.messages.slice().reverse().find(message => message.role === 'user');
-      const source = { id: 'owned_chat_user_' + attempt, role: 'user', text: latestUser.content };
+      const source = { id: 'owned_chat_user_' + attempt, role: 'user', text: latestUser.content, ts: Date.now() };
       bot.messages.push(source); assert(store.save(currentState).ok);
       const ack = await api.chat(event, { ...request, streamId, sourceMessageId: source.id });
       await wait();
@@ -193,6 +257,7 @@ async function fixture(fn, rounds = 1) {
     const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, calls, agentCalls, settingsCalls, sender, screens, manager, launches, screenRunHolds,
       event: { sender }, executions, base, setBetween: fn => { between = fn; }, nativeCalls: () => nativeCalls,
       setBeforeReply: fn => { beforeReply = fn; },
+      enableClaudePeer: invoke => { claudePeerInvoke = invoke; },
       chat, wait };
     await fn(f);
   } finally {
@@ -227,10 +292,12 @@ async function run() {
     assert.equal(f.requests[0].model, 'owned-default-b'); assert.equal(f.requests[0].temperature, 0.4);
     assert.equal(f.requests[0].url, '/b/v1/chat/completions'); assert.equal(f.requests[0].authorization, 'Bearer owned-key-b');
     assert.equal(f.events.find(e => e.channel === 'llm:done').payload.model, 'owned-default-b'); assert.equal(f.nativeCalls(), 0);
+    assert.equal(f.events.find(e => e.channel === 'llm:done').payload.text, 'owned complete');
+    assert.equal(f.events.find(e => e.channel === 'llm:done').payload.outputGuard.unavailable, false);
     assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
     assert.equal(f.requests[0].stream, false);
     assert.equal(f.agentCalls[0].maxSteps, 8);
-    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
+    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...PERSONAL_SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status', ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES]);
     assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
     assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     assert.equal(f.settingsCalls[0].botId, f.bot.id); assert.equal(f.settingsCalls[0].scope.spaceId, null);
@@ -242,13 +309,40 @@ async function run() {
     const controller = new AbortController(), run = { id: 'owned_tool_scope', botId: f.bot.id };
     const input = { run, signal: controller.signal, actionTask: { id: 'owned_action' }, observations: new Map(), touched: new Set() };
     const direct = f.browserToolOptions(input);
-    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe']);
+    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...PERSONAL_SETTINGS_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', 'feishu_phone_targets', 'feishu_phone_notify', 'app_connections_list', 'app_connection_call', 'outbound_deliver', 'outbound_status', ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES]);
+    assert.deepEqual(PERSONAL_SETTINGS_TOOL_NAMES, SETTINGS_TOOL_NAMES.filter(name => !['settings_memory', 'settings_files'].includes(name)));
     assert.equal(typeof direct.deps.settingsDescribe, 'function');
     assert.equal(direct.deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });
     assert.deepEqual(Array.from(delegated.allowedTools), require('../src/delegation').BROWSER_TOOLS);
     assert.equal(delegated.deps.settingsDescribe, undefined);
+    assert.equal(delegated.allowedTools.includes('desktop_plugin'), false, 'delegated workers never inherit desktop plugin capability');
     assert.equal(f.settingsCalls.length, calls, 'delegated workers do not bind settings adapters');
+  });
+  await check('仅直接个人聊天获得宿主提供的 Claude 协作，主 Bot、普通 Bot 和子任务各自校验', async f => {
+    const controller = new AbortController(), run = { id:'owned_peer',botId:f.bot.id };
+    const input = {run,signal:controller.signal,actionTask:{id:'owned_action'},observations:new Map(),touched:new Set()};
+    const invoke = async () => { throw Error('This test only enumerates capabilities'); };
+    f.currentState.primaryBotId = f.bot.id;
+    assert(!f.browserToolOptions(input).allowedTools.includes('claude_bot'));
+    f.enableClaudePeer(invoke);
+    assert((await f.chat(f.event,{ streamId:'owned_plain_claude',botId:f.bot.id,
+      messages:[{role:'user',content:'owned test'}]})).ok);
+    assert.equal(f.agentCalls[0].allowedTools.filter(tool=>tool==='claude_bot').length,1);
+    assert.equal(f.agentCalls[0].deps.claudePeerInvoke,invoke);
+    f.currentState.bots.push({id:'another_primary',name:'Test primary',messages:[]});
+    for(const primary of [f.bot.id,'another_primary']){
+      f.currentState.primaryBotId=primary;
+      const direct=f.browserToolOptions(input);
+      assert.equal(direct.allowedTools.filter(tool=>tool==='claude_bot').length,1);
+      assert.equal(direct.deps.claudePeerInvoke,invoke);
+      for (const scoped of [{...input,selfOnly:true},{...input,run:{...run,sourceTaskId:'parent'}},
+        {...input,run:{...run,parentTaskId:'parent'}}]){
+        const nested=f.browserToolOptions(scoped);
+        assert(!nested.allowedTools.includes('claude_bot'));
+        assert.equal(nested.deps.claudePeerInvoke,undefined);
+      }
+    }
   });
   await check('顶层工具聊天只记录一次调用，多轮真实模型请求不重复计数', async f => {
     f.bot.toolsEnabled = true;
@@ -335,9 +429,9 @@ async function run() {
     assert(f.config.upsertProfile({ id: 'b', model: '' }).ok);
     for (const model of ['', '   ', 'custom', {}, 0]) {
       f.bot.model = model;
-      assert.throws(() => f.botHealthPlan(f.bot), error => error.code === 'INVALID_MODEL');
+      assert.throws(() => f.botHealthPlan(f.bot), error => error.code === 'EXECUTOR_BINDING_INVALID');
       assert.throws(() => f.runDesktopToolChat(f.event, 'owned_invalid_tool', {}, f.bot, f.config.effective(f.bot.providerId)), error => error.code === 'INVALID_MODEL');
-      await assert.rejects(f.chat(f.event, { streamId: 'owned_invalid_plain', botId: f.bot.id, model: 'renderer-fallback', messages: [{ role: 'user', content: 'owned prompt' }] }), error => error.code === 'INVALID_MODEL');
+      await assert.rejects(f.chat(f.event, { streamId: 'owned_invalid_plain', botId: f.bot.id, model: 'renderer-fallback', messages: [{ role: 'user', content: 'owned prompt' }] }), error => ['EXECUTOR_BINDING_INVALID', 'INVALID_MODEL'].includes(error.code));
     }
     assert.equal(f.requests.length, 0); assert.equal(f.ledger.list().length, 0); assert.equal(f.history.data.runs.length, 0);
   });

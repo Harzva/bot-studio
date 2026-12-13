@@ -4,11 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { fingerprintInputs } from '../src/build-fingerprint.js';
 
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
-  'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/', 'plugins/desktop-capture/'];
+  'bin/openbot', 'bin/openbot-mcp', 'bin/openbot-office.cjs',
+  'native/browser-ocr.swift', 'native/app-audio-bridge.swift', 'native/app-rpa-helper.swift',
+  'mobile-web/index.html', 'mobile-web/styles.css', 'mobile-web/app.js',
+  'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md', 'docs/published-site.md']);
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/', 'services/team-identity/', 'sdk/cli/', 'web-replica/',
+  ...['algorithm-lab', 'asset-evolution', 'botbar', 'contextstudio', 'desktop-capture', 'form-draft',
+    'game-market', 'mac-computer', 'n8n-workflows', 'nas', 'obsidian', 'openscreen', 'optional-packs',
+    'proactive-review', 'project-media', 'skin-materials', 'superterminal', 'team-planner', 'virtual-office']
+    .map(id => `plugins/${id}/`)];
+const LOCAL_ONLY = new Set(['scripts/supervisor-market-receipt.js', 'scripts/run-native-handoff-electron-fixture.zsh',
+  'web-replica/verify/step0-probe.js']);
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -19,18 +29,26 @@ const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
   'integrations/android-preview/web/app.js', 'integrations/android-preview/web/index.html', 'integrations/android-preview/web/styles.css',
   'integrations/channels/delivery-store.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/weixin.mjs',
   'integrations/teamai/package.json', 'integrations/teamai/package-lock.json', 'integrations/teamai/PROVENANCE.json', 'integrations/teamai/TEAMAI-LICENSE.txt',
+  'integrations/channels/feishu-group.mjs', 'integrations/channels/feishu-phone.mjs',
+  'integrations/gitops/README.md', 'integrations/gitops/config.example.json',
+  'integrations/gitops/events.cjs', 'integrations/gitops/feishu-webhook.cjs',
+  'integrations/gitops/github-actions/README.md', 'integrations/gitops/github-actions/generate_workflow.py',
+  'integrations/gitops/github-actions/gitops-event-relay.yml', 'integrations/gitops/github-actions/relay.py',
+  'integrations/gitops/github-actions/test_relay.py', 'integrations/gitops/nginx.locations.conf.example',
+  'integrations/gitops/openbot-gitops.service.example', 'integrations/gitops/run.cjs',
+  'integrations/gitops/server.cjs', 'integrations/voice-call/host.cjs',
+  'integrations/voice-call/openbot-voice.locations.conf', 'integrations/voice-call/server.cjs',
+  'integrations/voice-call/start.cjs', 'integrations/voice-call/web/admin.html',
+  'integrations/voice-call/web/admin.js', 'integrations/voice-call/web/app.js',
+  'integrations/voice-call/web/call.html', 'integrations/voice-call/web/style.css',
   'integrations/client.mjs', 'integrations/mcp.mjs', 'integrations/package-lock.json', 'integrations/package.json']);
-const PRODUCT_DOCS = new Set(['quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
+const PRODUCT_DOCS = new Set(['brand', 'cloud-resource-dedupe', 'plugin-standardization', 'quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
   'cloud-onboarding', 'agent-runtime', 'dsh-runtime-integration', 'external-integrations', 'app-authorizations',
   'meta-profile', 'upgrading', 'self-host', 'computer-tools', 'cloud-desktop', 'chat-navigation-polish',
   'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist', 'company-pilot', 'human-team', 'human-team-workspaces'].map(name => `docs/${name}.md`));
 // Add only screenshots explicitly reviewed for the current product snapshot.
 const APPROVED_SCREENSHOTS = new Set(['website/public/screens/chat.png', 'website/public/screens/matrix.png']);
-const RUNTIME_PATHS = {
-  desktop: ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources', 'vendor'],
-  node: ['package.json', 'package-lock.json', 'src', 'node', 'vendor']
-};
-const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|py|java|xml|html|css|swift|jxa|yml|yaml|svg|mts|conf|service|example|dockerignore)|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
+const TEXT = /(?:\.(?:[cm]?js|jsx|tsx?|json|md|txt|sh|zsh|command|patch|vue|py|java|xml|html|css|swift|jxa|yml|yaml|svg|mts|conf|service|example|dockerignore)|^bin\/openbot(?:-mcp)?|(?:^|\/)Dockerfile|(?:^|\/)\.(?:gitignore|gitattributes))$/i;
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 function stop(code, details) { const e = new Error(code); e.code = code; e.details = details; throw e; }
 function git(source, args) { return execFileSync('git', ['-C', source, ...args], { maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }); }
@@ -45,11 +63,12 @@ function assertPlainParents(target, root) {
   }
 }
 function selected(name) {
+  if (LOCAL_ONLY.has(name)) return false;
   if (/(?:^|\/)(?:screens|screenshots)\//.test(name) && /\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(name) && !APPROVED_SCREENSHOTS.has(name)) return false;
   if (/(?:^|\/)(?:node_modules|\.config|\.git|dist|outputs|verification|archive)(?:\/|$)/.test(name)) return false;
   if (/(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|id_rsa|id_ed25519)$/.test(name) && !/\.env\.example$/.test(name)) return false;
   if (/\.(?:pem|p12|pfx|key)$/i.test(name)) return false;
-  if (/(?:^|\/)(?:WORKLOG|WORKBUDDY|OPENBOT-CURRENT|OPENBOT-COORDINATION|mainline)(?:\.|$)/i.test(name)) return false;
+  if (/(?:^|\/)(?:WORKLOG|WORKBUDDY|OPENBOT-CURRENT|OPENBOT-COORDINATION|mainline)(?:\.|$)/i.test(name) && !/\.(?:svg|png|webp|ico)$/i.test(name)) return false;
   if (/(?:-verification|-deployment|-prior-attempts)\.json$/.test(name)) return false;
   return ROOT_FILES.has(name) || INTEGRATION_FILES.has(name) || PRODUCT_DOCS.has(name) || APPROVED_SCREENSHOTS.has(name) || PREFIXES.some(p => name.startsWith(p));
 }
@@ -99,9 +118,20 @@ function portableTest(name, text, changes) {
   return next;
 }
 function sanitizeGuide(name, text, files, changes) {
+  // These upstream READMEs are not part of the signed native payload. Keep
+  // runtime files and provenance intact, and make the public source links
+  // resolve inside this repository instead of the upstream monorepo.
+  if (/^plugins\/mac-computer\/native\/README(?:\.zh)?\.md$/.test(name)) {
+    const next = text.replaceAll('](../../cua/src/protocol.ts)', '](protocol.schema.json)')
+      .replaceAll('](../README.zh.md)', '](../README.md)');
+    if (next !== text) changes.push({path: name, kind: 'vendored-documentation-links',
+      sourceSha256: sha(text), exportedSha256: sha(next)});
+    return next;
+  }
   const androidGuide = name === 'integrations/android-preview/README.md';
   if (!PRODUCT_DOCS.has(name) && !['CHANGELOG.md', 'README.md', 'README.zh-CN.md'].includes(name) && !androidGuide) return text;
   const original = text;
+  if (name === 'docs/brand.md') text = text.split('## 历史设计记录')[0].trimEnd() + '\n';
   if (androidGuide) {
     text = text.replace(/^(# [^\n]+\n\n)[^\n]+/, '$1这是实验性的 Android WebView 壳与同源手机页面，需要单独配置 Hub、Android 工具链和设备授权。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装；它不是完整移动端发行版，不附带模型、执行框架或服务器密钥。');
     text = text.replace(/^## 本次工具来源[\s\S]*?(?=^## 配套手机页面)/m,
@@ -111,7 +141,7 @@ function sanitizeGuide(name, text, files, changes) {
       '## LAN HTTPS\n\n预览壳会区分证书未信任、地址不符、日期无效和连接失败；所有 SSL 错误仍直接取消。开发启动器支持显式 IPv4 和 TLS，证书 CLI 支持单独导出 DER 公钥。LAN 与 USB 的开发 home 独立，不自动迁移账号或同步已安装 App。构建成功、USB 连接或网络可达均不等于真实手机通过同 Wi-Fi 联调。\n');
   }
   if (name === 'docs/upgrading.md') text = text.replace(/^## 本机最新安装[^\n]*\n[\s\S]*?(?=^## 先核对实际构建)/m, '');
-  if (name === 'docs/quickstart.md') text = text.replace(/从\[发布清单\]\([^)]*\)登记的本地目录选择实际安装包或源码归档，并核对校验值。/, '从[GitHub Releases](https://github.com/Harzva/openbot/releases)选择已公开的安装包，并核对对应版本的校验值；尚无对应安装包时可从源码启动。');
+  if (name === 'docs/quickstart.md') text = text.replace(/从\[发布清单\]\([^)]*\)登记的本地目录选择实际安装包或源码归档，并核对校验值。/, '从[GitHub Releases](https://github.com/Harzva/bot-studio/releases)选择已公开的安装包，并核对对应版本的校验值；尚无对应安装包时可从源码启动。');
   text = text.replace(/私有 runtime/g, '随附 runtime');
   text = text.replace('；0.9.1已在wave-aliyun真实Linux双浏览器验收', '');
   let fenced = false;
@@ -141,16 +171,18 @@ function sanitizeGuide(name, text, files, changes) {
   if (next !== original) changes.push({ path: name, kind: 'product-guide-without-internal-receipt-links' });
   return next;
 }
-function runtimeFingerprint(files, kind, hashes) {
+function runtimeFingerprint(files, kind, hashes, pkg, tracked) {
+  const { paths, skipExternalizedCua } = fingerprintInputs(kind, pkg, name => tracked.has(name), name => files.has(name));
   const result = {};
   function visit(prefix) {
+    if (skipExternalizedCua && prefix === 'vendor/cua-driver/cua-driver') return;
     if (files.has(prefix)) { result[prefix] = hashes.get(prefix); return; }
     const nested = [...files].filter(name => name.startsWith(prefix + '/'));
     if (!nested.length) stop('MISSING_RUNTIME_INPUT', { path: prefix });
     const children = [...new Set(nested.map(name => name.slice(prefix.length + 1).split('/')[0]))].sort();
     for (const child of children) visit(prefix + '/' + child);
   }
-  for (const name of RUNTIME_PATHS[kind]) visit(name);
+  for (const name of paths) visit(name);
   return { scope: `${kind}-source-v1`, inputs: Object.keys(result).length, sha256: sha(JSON.stringify(result)) };
 }
 function scan(name, data) {
@@ -175,6 +207,10 @@ function localLinks(name, data, files) {
     // VitePress root-relative links are routes, validated by the site's artifact check.
     if (name.startsWith('website/') && raw.startsWith('/')) continue;
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), raw));
+    // VitePress copies public/ to the site's root. A relative link may
+    // target one of these exact, tracked files instead of a Markdown page.
+    if (name.startsWith('website/') && target.startsWith('website/') &&
+        files.has('website/public/' + target.slice('website/'.length))) continue;
     if (!files.has(target) && !files.has(target + '.md') && ![...files].some(f => f.startsWith(target + '/'))) findings.push({ path: name, target, kind: 'missing-local-link' });
   }
   return findings;
@@ -192,10 +228,13 @@ try {
   if (inside(source, out) || fs.existsSync(out)) stop('OUTPUT_MUST_BE_NEW_EXTERNAL_DIRECTORY');
   assertPlainParents(path.dirname(out), path.parse(out).root);
   const sourceHead = git(source, ['rev-parse','HEAD']).trim();
-  const entries = git(source, ['ls-files','--stage','-z']).split('\0').filter(Boolean).map(line => {
+  const index = git(source, ['ls-files','--stage','-z']).split('\0').filter(Boolean).map(line => {
     const match = /^(\d+) ([a-f0-9]+) (\d)\t(.+)$/.exec(line); if (!match || match[3] !== '0') stop('UNMERGED_OR_INVALID_INDEX');
     return { name: match[4], mode: match[1] };
-  }).filter(entry => selected(entry.name));
+  });
+  const entries = index.filter(entry => selected(entry.name));
+  const tracked = new Set(index.map(entry => entry.name));
+  for (const entry of index) tracked.add(entry.name.split('/')[0]);
   const files = new Set(entries.map(e => e.name)), sourceHashes = new Map(), exportedHashes = new Map(), changes = [], buffers = new Map();
   for (const {name, mode} of entries) {
     if (path.isAbsolute(name) || name.split('/').includes('..') || name.includes('\\') || !['100644','100755'].includes(mode)) stop('UNSUPPORTED_TRACKED_FILE', { path: name });
@@ -205,14 +244,20 @@ try {
     if (TEXT.test(name)) data = Buffer.from(sanitizeGuide(name,portableTest(name,raw.toString('utf8'),changes),files,changes));
     buffers.set(name,data); exportedHashes.set(name,sha(data));
   }
+  if (!files.has('package.json')) stop('MISSING_RUNTIME_INPUT', { path: 'package.json' });
+  const pkg = JSON.parse(buffers.get('package.json'));
+  for (const name of Object.values(typeof pkg.bin === 'string' ? [pkg.bin] : pkg.bin || {})) {
+    const entry = path.posix.normalize(name);
+    if (!files.has(entry)) stop('MISSING_PACKAGE_BIN', { path: entry });
+  }
   const runtime = Object.fromEntries(['desktop','node'].map(kind => {
-    const original = runtimeFingerprint(files,kind,sourceHashes), exported = runtimeFingerprint(files,kind,exportedHashes);
+    const original = runtimeFingerprint(files,kind,sourceHashes,pkg,tracked), exported = runtimeFingerprint(files,kind,exportedHashes,pkg,tracked);
     if (original.sha256 !== exported.sha256) stop('RUNTIME_CHANGED_BY_EXPORT', { kind }); return [kind,exported];
   }));
   if (options['--expect-node-sha256'] && runtime.node.sha256 !== options['--expect-node-sha256']) stop('UNEXPECTED_NODE_FINGERPRINT', { actual: runtime.node.sha256 });
   const findings = [...buffers].flatMap(([name,data]) => [...scan(name,data), ...localLinks(name,data,files)]);
   if (findings.length) stop('PUBLICATION_REVIEW_REQUIRED', { findings });
-  const dirtySelected = git(source, ['diff', '--name-only', '-z', 'HEAD']).split('\0').filter(name => name && files.has(name));
+  const dirtySelected = git(source, ['diff', '--name-only', '-z', 'HEAD']).split('\0').filter(name => name && selected(name));
   if (dirtySelected.length) stop('SELECTED_SOURCE_NOT_COMMITTED', { paths: dirtySelected });
   if (git(source,['rev-parse','HEAD']).trim() !== sourceHead) stop('SOURCE_CHANGED_DURING_EXPORT');
   for (const {name} of entries) { assertPlainParents(path.join(source,name),source); if (sha(fs.readFileSync(path.join(source,name))) !== sourceHashes.get(name)) stop('SOURCE_CHANGED_DURING_EXPORT', { path: name }); }
@@ -224,7 +269,7 @@ try {
       files:Object.fromEntries([...INTEGRATION_FILES].filter(name=>files.has(name)).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
     desktopRuntimeInputs:{scope:'desktop-runtime-source-v1',inputs:[...files].filter(name=>name.startsWith('desktop-runtime/')).length,
       files:Object.fromEntries([...files].filter(name=>name.startsWith('desktop-runtime/')).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
-    managedPrefixes:PREFIXES,managedRootFiles:[...ROOT_FILES],managedIntegrationFiles:[...INTEGRATION_FILES],rootProductDocs:[...PRODUCT_DOCS],approvedScreenshots:[...APPROVED_SCREENSHOTS],preserveExisting:['AGENTS.md','.github/workflows/runtime-core.yml','published history and tags','public-only files outside managed paths'],
+    managedPrefixes:PREFIXES,localOnly:[...LOCAL_ONLY],managedRootFiles:[...ROOT_FILES],managedIntegrationFiles:[...INTEGRATION_FILES],rootProductDocs:[...PRODUCT_DOCS],approvedScreenshots:[...APPROVED_SCREENSHOTS],preserveExisting:['AGENTS.md','.github/workflows/runtime-core.yml','published history and tags','public-only files outside managed paths'],
     limitations:['Pattern scanning is not a proof of absence of secrets.','Archives and binary assets are copied byte-identically; their provenance and licenses require separate review.','Website root routes need the website artifact checks.','The exporter does not apply, commit, push or publish the snapshot.']};
   fs.writeFileSync(path.join(out,'public-export-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
   console.log(JSON.stringify({ok:true,files:entries.length,runtime,transformations:changes,manifest:'public-export-manifest.json'}));

@@ -1,0 +1,114 @@
+{
+  "schema": "openbot.optional-runtime-pack/1",
+  "id": "cua",
+  "name": "CUA Native Driver Runtime",
+  "description": "Externalized @trycua/cua-driver SDK and pinned cua-driver macOS daemon binary (deduplicates vendor/cua-driver + node_modules/@trycua).",
+  "version": "0.38.0",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <26",
+    "nativeAddons": true
+  },
+  "estimatedSavingsBytes": 146128212,
+  "packages": [
+    {
+      "name": "@trycua/cua-driver",
+      "version": "0.38.0",
+      "role": "sdk"
+    },
+    {
+      "name": "@trycua/cua-driver-darwin-arm64",
+      "version": "0.38.0",
+      "role": "native-addon"
+    },
+    {
+      "name": "cua-driver",
+      "version": "0.38.0",
+      "role": "daemon-binary"
+    }
+  ],
+  "deduplicates": [
+    "vendor/cua-driver",
+    "node_modules/@trycua/cua-driver",
+    "node_modules/@trycua/cua-driver-darwin-arm64"
+  ],
+  "sourceRoots": [
+    "vendor/cua-driver",
+    "node_modules/@trycua/cua-driver",
+    "node_modules/@trycua/cua-driver-darwin-arm64"
+  ],
+  "modules": {
+    "@trycua/cua-driver": {
+      "entry": "node_modules/@trycua/cua-driver/dist/index.js",
+      "format": "esm",
+      "bytes": 2039,
+      "sha256": "b8510a42f7e0bcbbd00fca0043ddb78b3a7d70dec22276c89765d95b309cb945"
+    },
+    "cua-driver": {
+      "entry": "bin/cua-driver",
+      "format": "binary",
+      "bytes": 80571376,
+      "sha256": "92067848d0eeb9de76929fbd06a137af801b0ff6caedbb3109bd7a6cc84a1f9f"
+    }
+  },
+  "pins": {
+    "binary": "92067848d0eeb9de76929fbd06a137af801b0ff6caedbb3109bd7a6cc84a1f9f",
+    "sdkDist": "a060d8f9fa3c498f30ea8ddabc80e636d938eaef068666eea13b0ad351bb57c7",
+    "library": "f627aa1c08544d954624b36ba2ddc76f08fea20f9b1d7ff0d0724c22c348354a",
+    "nodeRuntime": "67862e4fdeea00e5bc15495c709851eaad94d67aa7e679966e8c08001514903a"
+  },
+  "files": [
+    {
+      "path": "bin/cua-driver",
+      "bytes": 80571376,
+      "sha256": "92067848d0eeb9de76929fbd06a137af801b0ff6caedbb3109bd7a6cc84a1f9f",
+      "sourcePath": "vendor/cua-driver/cua-driver",
+      "executable": true,
+      "role": "daemon-binary"
+    },
+    {
+      "path": "node_modules/@trycua/cua-driver/package.json",
+      "bytes": 1345,
+      "sha256": "cd1ce097be536992cd66dcea60d8db3808f964bb7e12465e6e503cc86356b17c",
+      "sourcePath": "node_modules/@trycua/cua-driver/package.json",
+      "role": "package-manifest"
+    },
+    {
+      "path": "node_modules/@trycua/cua-driver/dist/index.js",
+      "bytes": 2039,
+      "sha256": "b8510a42f7e0bcbbd00fca0043ddb78b3a7d70dec22276c89765d95b309cb945",
+      "sourcePath": "node_modules/@trycua/cua-driver/dist/index.js",
+      "role": "module-entry"
+    },
+    {
+      "path": "node_modules/@trycua/cua-driver-darwin-arm64/package.json",
+      "bytes": 482,
+      "sha256": "011bf2de46da68be03c3f53bb07a499b153149d9d786693489fe5d3d7071358c",
+      "sourcePath": "node_modules/@trycua/cua-driver-darwin-arm64/package.json",
+      "role": "native-manifest"
+    },
+    {
+      "path": "node_modules/@trycua/cua-driver-darwin-arm64/libcua_driver_sdk.dylib",
+      "bytes": 62702912,
+      "sha256": "f627aa1c08544d954624b36ba2ddc76f08fea20f9b1d7ff0d0724c22c348354a",
+      "sourcePath": "node_modules/@trycua/cua-driver-darwin-arm64/libcua_driver_sdk.dylib",
+      "role": "native-library"
+    },
+    {
+      "path": "node_modules/@trycua/cua-driver-darwin-arm64/cua_driver_node_runtime.node",
+      "bytes": 1755088,
+      "sha256": "67862e4fdeea00e5bc15495c709851eaad94d67aa7e679966e8c08001514903a",
+      "sourcePath": "node_modules/@trycua/cua-driver-darwin-arm64/cua_driver_node_runtime.node",
+      "role": "native-addon"
+    }
+  ],
+  "installHint": "CUA 原生桌面控制运行时包尚未安装。请在设置 → 插件中下载安装 \"cua\" 运行时包，或将其部署到 <userData>/desktop-plugins-v1/packs/cua。 / Optional runtime pack \"cua\" is not installed."
+}

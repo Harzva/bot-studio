@@ -1,0 +1,22 @@
+{
+  "name": "@openbot/obsidian",
+  "version": "0.1.1",
+  "description": "Obsidian optional desktop plugin",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13 <26"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

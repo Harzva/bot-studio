@@ -1,0 +1,184 @@
+{
+  "$schema": "https://openbot.harzva.online/schemas/openbot.skin-pack-v1.json",
+  "schemaVersion": "openbot.skin-pack/1",
+  "id": "openbot.skin.bot-studio",
+  "seriesId": "bot-studio",
+  "name": "Bot Studio 官方家族 (向量/软陶/羊毛毡)",
+  "nameI18n": {
+    "zh-CN": "Bot Studio 官方家族 (向量/软陶/羊毛毡)",
+    "en-US": "Bot Studio Official Family"
+  },
+  "version": "1.0.0",
+  "badge": "🐍",
+  "category": "brand",
+  "official": true,
+  "license": "CC-BY-4.0",
+  "author": {
+    "name": "Bot Studio Open Assets",
+    "url": "https://github.com/Harzva/openbot/tree/bot-studio-assets"
+  },
+  "description": "Bot Studio 官方开源品牌与角色资产包：三大职能角色 + B-O-T-S-T-U-D-I-O 九字母，App 仅内置 48 KB 矢量 SVG，高清软陶与羊毛毡通过插件按需导入。",
+  "tags": [
+    "bot-studio",
+    "snake",
+    "roles",
+    "letters",
+    "clay",
+    "felt",
+    "open-source"
+  ],
+  "characters": [
+    "studio-kb",
+    "studio-support",
+    "studio-acceptance",
+    "studio-b",
+    "studio-o1",
+    "studio-t1",
+    "studio-s",
+    "studio-t2",
+    "studio-u",
+    "studio-d",
+    "studio-i",
+    "studio-o2"
+  ],
+  "characterMeta": {
+    "studio-kb": {
+      "id": "studio-kb",
+      "name": "知识库蛇",
+      "nameI18n": {
+        "zh-CN": "知识库蛇",
+        "en-US": "KB Snake"
+      },
+      "color": "#8FBA4B",
+      "note": "书环小蛇，整理与检索知识库",
+      "vector": "./avatars/roles/vector/role-knowledge.svg"
+    },
+    "studio-support": {
+      "id": "studio-support",
+      "name": "客服泡泡",
+      "nameI18n": {
+        "zh-CN": "客服泡泡",
+        "en-US": "Support Bubble"
+      },
+      "color": "#54BFF3",
+      "note": "佩戴耳机的对话气泡，负责客服与接待",
+      "vector": "./avatars/roles/vector/role-support.svg"
+    },
+    "studio-acceptance": {
+      "id": "studio-acceptance",
+      "name": "验收折页",
+      "nameI18n": {
+        "zh-CN": "验收折页",
+        "en-US": "Acceptance Card"
+      },
+      "color": "#A38AF7",
+      "note": "带绿色对勾的折角任务卡，专职验收核对",
+      "vector": "./avatars/roles/vector/role-acceptance.svg"
+    },
+    "studio-b": {
+      "id": "studio-b",
+      "name": "B · 双镜",
+      "nameI18n": {
+        "zh-CN": "B · 双镜",
+        "en-US": "B · Goggles"
+      },
+      "color": "#234A36",
+      "note": "Bot Studio 字母家族 B · 双镜 Bot",
+      "vector": "./avatars/letters/vector/letter-b.svg"
+    },
+    "studio-o1": {
+      "id": "studio-o1",
+      "name": "O · 镜头",
+      "nameI18n": {
+        "zh-CN": "O · 镜头",
+        "en-US": "O · Lens"
+      },
+      "color": "#4D91A0",
+      "note": "Bot Studio 字母家族 O · 镜头 Bot",
+      "vector": "./avatars/letters/vector/letter-o1.svg"
+    },
+    "studio-t1": {
+      "id": "studio-t1",
+      "name": "T · 工具",
+      "nameI18n": {
+        "zh-CN": "T · 工具",
+        "en-US": "T · Tool"
+      },
+      "color": "#E4AC78",
+      "note": "Bot Studio 字母家族 T · 工具 Bot",
+      "vector": "./avatars/letters/vector/letter-t1.svg"
+    },
+    "studio-s": {
+      "id": "studio-s",
+      "name": "S · 曲线",
+      "nameI18n": {
+        "zh-CN": "S · 曲线",
+        "en-US": "S · Curve"
+      },
+      "color": "#91B353",
+      "note": "Bot Studio 字母家族 S · 曲线精灵",
+      "vector": "./avatars/letters/vector/letter-s.svg"
+    },
+    "studio-t2": {
+      "id": "studio-t2",
+      "name": "T · 灯塔",
+      "nameI18n": {
+        "zh-CN": "T · 灯塔",
+        "en-US": "T · Beacon"
+      },
+      "color": "#69B7D0",
+      "note": "Bot Studio 字母家族 T · 灯塔",
+      "vector": "./avatars/letters/vector/letter-t2.svg"
+    },
+    "studio-u": {
+      "id": "studio-u",
+      "name": "U · 收纳",
+      "nameI18n": {
+        "zh-CN": "U · 收纳",
+        "en-US": "U · Basket"
+      },
+      "color": "#DE9B6B",
+      "note": "Bot Studio 字母家族 U · 收纳篮",
+      "vector": "./avatars/letters/vector/letter-u.svg"
+    },
+    "studio-d": {
+      "id": "studio-d",
+      "name": "D · 折页",
+      "nameI18n": {
+        "zh-CN": "D · 折页",
+        "en-US": "D · Fold"
+      },
+      "color": "#9C8BDD",
+      "note": "Bot Studio 字母家族 D · 折页",
+      "vector": "./avatars/letters/vector/letter-d.svg"
+    },
+    "studio-i": {
+      "id": "studio-i",
+      "name": "I · 信标",
+      "nameI18n": {
+        "zh-CN": "I · 信标",
+        "en-US": "I · Signal"
+      },
+      "color": "#55B5C2",
+      "note": "Bot Studio 字母家族 I · 信标",
+      "vector": "./avatars/letters/vector/letter-i.svg"
+    },
+    "studio-o2": {
+      "id": "studio-o2",
+      "name": "O · 轨道",
+      "nameI18n": {
+        "zh-CN": "O · 轨道",
+        "en-US": "O · Orbit"
+      },
+      "color": "#EBA562",
+      "note": "Bot Studio 字母家族 O · 轨道",
+      "vector": "./avatars/letters/vector/letter-o2.svg"
+    }
+  },
+  "packs": {
+    "vector": "./packs/bot-studio-vector.skin.json",
+    "clay": "./packs/bot-studio-clay.skin.json",
+    "felt": "./packs/bot-studio-felt.skin.json"
+  },
+  "defaultCharacterId": "studio-kb"
+}

@@ -73,6 +73,21 @@ test('changing the selected file while the dialog waits invalidates the displaye
   assert.deepEqual(f.runtime.registered, []); assert.equal(fs.existsSync(f.store.file), false);
 });
 
+test('a settings import whose authority is withdrawn during approval cannot write the catalog', async t => {
+  const f = fixture(t);
+  const approval = deferred();
+  let authorized = true;
+  const pending = f.store.importFile(f.source, () => approval.promise, () => {
+    if (!authorized) throw Object.assign(new Error('settings authority changed'), { code: 'SETTINGS_SCOPE_DENIED' });
+  });
+  authorized = false;
+  approval.resolve(true);
+  await assert.rejects(pending, { code: 'SETTINGS_SCOPE_DENIED' });
+  assert.equal(fs.existsSync(f.store.file), false);
+  assert.deepEqual(f.runtime.registered, []);
+  assert.equal(f.store.busy, false);
+});
+
 test('an identity registered during review is refused before a persistent catalog is written', async t => {
   const f = fixture(t), held = deferred(), pending = f.store.importFile(f.source, () => held.promise);
   f.runtime.registerAdapter(manifest()); held.resolve(true);

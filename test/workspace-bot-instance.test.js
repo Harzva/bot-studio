@@ -293,9 +293,17 @@ test('symlink, hardlink, public primary or backup and public home are rejected',
   assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' });
   fs.unlinkSync(file); fs.linkSync(target, file);
   assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' });
-  fs.unlinkSync(file); fs.writeFileSync(file, '{}', { mode: 0o644 });
+  fs.unlinkSync(file); fs.writeFileSync(file, '{}', { mode: 0o600 });
+  // Creation mode is masked by the runner's umask. Set and verify the
+  // deliberately public fixture without changing permissions process-wide.
+  fs.chmodSync(file, 0o644);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' });
   fs.unlinkSync(file); fs.symlinkSync(target, file + '.bak');
+  assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' });
+  fs.unlinkSync(file + '.bak');
+  fs.writeFileSync(file + '.bak', '{}', { mode: 0o600 });
+  fs.chmodSync(file + '.bak', 0o644);
   assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' });
   fs.unlinkSync(file + '.bak'); fs.chmodSync(dir, 0o755);
   assert.throws(() => openWorkspaceBotInstances({ home: dir }), { code: 'WORKSPACE_INSTANCE_UNSAFE_FILE' }); fs.chmodSync(dir, 0o700);

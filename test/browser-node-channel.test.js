@@ -183,13 +183,13 @@ test('task attachment validation rejects altered bytes and aggregate overflow be
   } finally { await n.close(); }
 });
 
-test('post-commit enqueue notification failure retains task request and immutable inputs', async () => {
+test('post-commit scheduler failure retains task request and immutable inputs', async () => {
   const n = await boot();
-  const board = n.runtime.execution.board, notify = board.notify;
+  const board = n.runtime.execution.board, pump = board.pump;
   try {
     const bot = n.runtime.state.bots[0]; bot.providerId = 'owned'; bot.harness = 'legacy';
     n.runtime.config.upsertProfile({ id: 'owned', name: 'Owned fixture', apiKey: 'owned-test-key', baseUrl: 'http://127.0.0.1:1/v1', model: 'owned' });
-    board.notify = () => { throw Error('owned notification failure'); };
+    board.pump = () => { throw Error('owned scheduler failure'); };
     const bytes = Buffer.from('durable task input'), request = { sessionId: n.sessionId, requestId: 'owned-commit-notify', botId: 'alpha',
       mode: 'browser', instruction: '输入最多1次；上传任务附件。',
       attachments: [{ name: 'input.txt', data: bytes.toString('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') }] };
@@ -201,7 +201,7 @@ test('post-commit enqueue notification failure retains task request and immutabl
     const retried = await n.call('tasks', request);
     assert.equal(retried.body.deduplicated, true); assert.equal(retried.body.task.id, board.tasks[0].id);
     assert.equal(board.live.size, 0); assert.equal(bot.files.length, 1);
-  } finally { board.notify = notify; await n.close(); }
+  } finally { board.pump = pump; await n.close(); }
 });
 
 test('download returns bounded bytes with integrity and rejects a different browser artifact', async () => {

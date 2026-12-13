@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="探索 Bot Studio 的接入方式。选择 Bot 的身份与使用场景，查看如何把它接进编码助手、聊天工具或业务流程。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Bot as Anything · BotStudio</title>
+  <link rel="icon" href="./openbot-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./showcase.css">
+  <script defer src="./scenarios.js"></script>
+  <script defer src="./showcase.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#connections">跳到接入场景</a>
+  <header class="topbar">
+    <div class="page-width mast">
+      <a class="identity" href="../index.html" data-site-path="index.html" aria-label="Bot Studio 产品首页"><img src="./openbot-mark.svg" width="36" height="24" alt=""><span>Bot Studio</span></a>
+      <nav aria-label="网站导航">
+        <a href="../index.html" data-site-path="index.html">产品首页</a>
+        <a href="../guide/quickstart.html" data-site-path="guide/quickstart.html">使用指南</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="page-title">
+      <div class="page-width hero-inner">
+        <div class="hero-copy">
+          <p class="series" lang="en">Bot as Anything</p>
+          <h1 id="page-title">让 Bot 去你<br>工作的地方。</h1>
+          <p class="intro">在 Codex 里找它帮忙，在聊天窗口和它对话，或把它接进日常流程。选一个使用场景，看看它支持哪些交互、怎样接入。</p>
+        </div>
+        <div class="illustration" aria-hidden="true">
+          <div class="orbits"><i></i><i></i><i></i></div>
+          <div class="device device-terminal"><i></i><b>›_</b></div>
+          <div class="bot-platform"></div>
+          <img class="hero-bot" src="./knowledge-bot.webp" width="192" height="192" alt="">
+          <div class="device device-chat"><i></i><i></i></div>
+        </div>
+      </div>
+    </section>
+    <section class="page-width connections" id="connections" aria-label="选择 Bot 的身份与使用场景" tabindex="-1">
+      <div class="modes">
+        <h2 id="as-title"><span lang="en">As</span> 用什么身份</h2>
+        <nav class="mode-list" id="mode-list" aria-labelledby="as-title"></nav>
+      </div>
+      <div class="targets">
+        <h2 id="for-title"><span lang="en">For</span> 接到哪里</h2>
+        <nav class="target-list" id="target-list" aria-labelledby="for-title"></nav>
+        <article class="scenario" id="scenario" aria-labelledby="scenario-title" hidden>
+          <div class="scenario-heading"><h3 id="scenario-title"></h3><span class="status" id="status"></span></div>
+          <p class="description" id="description"></p>
+          <dl class="details">
+            <div><dt>如何接入</dt><dd id="instruction"></dd></div>
+            <div><dt>可以怎样交互</dt><dd id="interaction"></dd></div>
+          </dl>
+        </article>
+        <p class="sr-only" id="announcement" aria-live="polite"></p>
+        <p id="load-error" hidden>接入场景暂未载入。你可以从<a href="../guide/quickstart.html" data-site-path="guide/quickstart.html">使用指南</a>继续。</p>
+        <noscript><p>启用 JavaScript 即可按场景浏览。你也可以先阅读<a href="../guide/quickstart.html">使用指南</a>。</p></noscript>
+      </div>
+    </section>
+  </main>
+  <footer><div class="page-width foot"><span>Bot Studio</span><p>桌面入口<span aria-hidden="true"> / </span><strong>设置 › 应用连接 › Bot as Anything</strong></p></div></footer>
+</body>
+</html>

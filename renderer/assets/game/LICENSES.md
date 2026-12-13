@@ -18,6 +18,21 @@ The author explicitly dedicates these designs to CC0 1.0. Generator software is 
 The original fine Diamond back is replaced by an original OpenBot green/ivory vector back
 that remains recognizable at native table size. Template scripts/game-art-templates/poker-back.svg,
 Copyright (c) 2026 OpenBot contributors, MIT License. The complete deck contains 55 files.
+
+Rails (铁道计划): the train cards, destination ticket, train piece and game icon are
+original OpenBot MIT vector artwork composed from primitive shapes. See rails/README.md
+for the method and manifest.json for per-file digests.
+
+Tycoon (大富翁): icons/tycoon.svg is original OpenBot MIT vector artwork. Board tiles,
+dice and player tokens are DOM-rendered from theme variables and ship no separate assets.
+
+Caravan Routes: the tea, silk, porcelain, jade and camel goods cards, card back and game
+icon are original OpenBot MIT flat-vector artwork. Per-file digests are recorded in
+manifest.json under `caravan` and `icons`.
+
+Lantern Watch: the four lighthouse towers, lamp, storm and game icon are original OpenBot
+MIT vector artwork. Per-file digests are recorded in manifest.json under `files` and `icons`.
+
 Two additional standalone game icons in icons/ are original OpenBot MIT artwork.
 
 Sealed-Bid Auction (暗标拍卖会): the seven files under lots/ and the third icon

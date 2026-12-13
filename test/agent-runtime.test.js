@@ -3,6 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('node:vm');
 const { AgentRuntime } = require('../src/agent-runtime');
 const FAKE = path.join(__dirname, 'fake-agent.js');
 const spec = { id: 'test', name: 'Fake', bin: process.execPath,
@@ -196,6 +197,31 @@ async function run() {
     assert.strictEqual(next.resumed, false);
   });
 
+  await check('主进程失败清理仅断开 ACP 连接并保留原生链接，显式重置仍能清除', async () => {
+    const f = fixture({ FAKE_AGENT_ACP_LOAD: '1' });
+    const first = await f.runtime.run(f.opts);
+    const bytes = fs.readFileSync(f.runtime.file, 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '../src/main-domains/window-lifecycle.js'), 'utf8');
+    const block = source.match(/^        closeSessions: (async \(id, \{ operation \} = \{\}\) => \{[\s\S]+?^        \}),$/m);
+    assert.ok(block);
+    const closeSessions = vm.runInNewContext('(' + block[1] + ')', {mainCtx:{
+      agentRuntime: f.runtime, sessionBotId: key => key.split(':')[1], codexHomeRuntime: null, superterminalManager: null,
+    }});
+    await closeSessions('a', { operation: 'cancel' });
+    assert.strictEqual(f.runtime.status(f.opts.sessionKey).active, false);
+    assert.strictEqual(fs.readFileSync(f.runtime.file, 'utf8'), bytes);
+    const next = await f.runtime.run({ ...f.opts, prompt: 'explicit next turn after cleanup' });
+    assert.strictEqual(next.sessionMode, 'loaded');
+    assert.strictEqual(next.sessionId, first.sessionId);
+    assert.strictEqual(f.events().filter(event => event.method === 'session/new').length, 1);
+    assert.strictEqual(f.events().filter(event => event.method === 'session/load').length, 1);
+    const draining = closeSessions('a', { operation: 'switch' });
+    const reset = f.runtime.reset(f.opts.sessionKey);
+    await Promise.all([draining, reset]);
+    assert.strictEqual(f.runtime.status(f.opts.sessionKey).sessionId, null);
+    assert.strictEqual(JSON.parse(fs.readFileSync(f.runtime.file, 'utf8')).sessions[f.opts.sessionKey], undefined);
+  });
+
   await check('运行时：活动任务取消后释放队列并可恢复', async () => {
     const f = fixture({ FAKE_AGENT_DELAY: '300', FAKE_AGENT_ACP_LOAD: '1' });
     const controller = new AbortController();
@@ -249,7 +275,7 @@ async function run() {
     const outcome = await settled;
     assert(outcome.error && /已停止/.test(outcome.error.message));
     assert.strictEqual(operation.signal.aborted, true);
-    assert.strictEqual(firstSignal.aborted, false);
+    assert.strictEqual(firstSignal.aborted, true, 'settled prior-turn approvals lose authority before the next turn');
     assert.strictEqual(f.runtime.status('chat:a').active, false);
   });
 
@@ -292,6 +318,114 @@ async function run() {
     await new Promise((resolve) => setTimeout(resolve, 100)); assert.strictEqual(settled, false);
     await rejected;
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  });
+
+  await check('运行时：openbot_mcp 跨轮次轮换 token 时保持 provider 一致并重载同一 ACP session (Omini A3)', async () => {
+    const dir = path.join(root, String(++count)); fs.mkdirSync(dir);
+    const clients = [];
+    const loaded = [];
+    class FakeMcpACP {
+      constructor(opts) { this.options = opts; this.onUpdate = opts.onUpdate; clients.push(this); }
+      async start() { this.started = true; }
+      async initialize() { return { agentCapabilities: { loadSession: true } }; }
+      async newSession() { return 'acp-mcp-sess-1'; }
+      async loadSession(id) { loaded.push(id); return id; }
+      async configureModel() {}
+      async prompt() { this.onUpdate({ text: 'ok' }); return {}; }
+      cancel() {}
+      async close() { this.closed = true; }
+    }
+    const runtime = new AgentRuntime({ dir, AcpClient: FakeMcpACP }); fixtures.push(runtime);
+    const makeOpts = (token, port) => ({
+      sessionKey: 'acp-openbot-mcp',
+      spec: { id: 'owned', name: 'owned', bin: process.execPath, acp: { args: [] } },
+      transport: 'acp',
+      prompt: 'turn',
+      cwd: dir,
+      mcpServers: [{
+        name: 'openbot_mcp',
+        command: process.execPath,
+        args: ['/app/bin/openbot-mcp'],
+        env: [
+          { name: 'OPENBOT_USER_DATA', value: dir },
+          { name: 'OPENBOT_DELEGATION_TOKEN', value: token },
+        ],
+      }],
+      openbotMcpSessionIdentity: { capability: 'openbot-mcp-v1', spaceId: 'personal', threadId: 't1', token, port },
+    });
+    const turn1Opts = makeOpts('obdel_' + '1'.repeat(43), 10001);
+    const first = await runtime.run(turn1Opts);
+    const provider1 = runtime.status('acp-openbot-mcp').provider;
+
+    // Simulate JSON serialization / structuredClone + rotated token & ephemeral port.
+    const turn2Opts = structuredClone(JSON.parse(JSON.stringify(makeOpts('obdel_' + '2'.repeat(43), 20002))));
+    const second = await runtime.run(turn2Opts);
+    const provider2 = runtime.status('acp-openbot-mcp').provider;
+
+    assert.strictEqual(provider2, provider1);
+    assert.strictEqual(second.sessionId, first.sessionId);
+    assert.strictEqual(second.sessionMode, 'loaded');
+    assert.deepStrictEqual(loaded, [first.sessionId]);
+    assert.strictEqual(clients.length, 2);
+    assert.strictEqual(clients[0].closed, true);
+    assert(clients[1].options.mcpServers[0].env.some(e => e.name === 'OPENBOT_DELEGATION_TOKEN' && e.value === 'obdel_' + '2'.repeat(43)));
+  });
+
+  await check('运行时：ACP 空回复保留 ACP_EMPTY_REPLY 不切模型重发，失效默认模型在派发前拒绝且显式模型可恢复', async () => {
+    const dir = path.join(root, String(++count)); fs.mkdirSync(dir);
+    const fakeKimi = path.join(dir, 'fake-kimi-empty.js');
+    const callsLog = path.join(dir, 'calls.log');
+    fs.writeFileSync(fakeKimi, `#!${process.execPath}
+const readline = require('node:readline');
+const fs = require('node:fs');
+const rl = readline.createInterface({ input: process.stdin });
+let currentModel = process.env.TEST_STALE_MODEL === '1' ? 'retired/old' : 'broken/default';
+const opts = [{ value: 'kimi-code/kimi-for-coding', name: 'Kimi' }, { value: 'broken/default', name: 'Broken' }];
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'session/prompt' || msg.method === 'session/set_config_option') {
+    fs.appendFileSync(${JSON.stringify(callsLog)}, msg.method + '\\n');
+  }
+  if (msg.method === 'initialize') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + '\\n');
+  } else if (msg.method === 'session/new') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'ses-k1', configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/set_config_option') {
+    currentModel = msg.params.value;
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/prompt') {
+    if (currentModel === 'kimi-code/kimi-for-coding') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'ses-k1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'EXPLICIT_OK' } } } }) + '\\n');
+    }
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }) + '\\n');
+  }
+});
+`, { mode: 0o755 });
+    const runtime = new AgentRuntime({ dir }); fixtures.push(runtime);
+    const kimiSpec = { id: 'kimi', name: 'Kimi', bin: fakeKimi, acp: { args: [] } };
+    let dispatches = 0;
+    await assert.rejects(
+      runtime.run({ sessionKey: 'chat:kimi', spec: kimiSpec, bin: fakeKimi, transport: 'acp', prompt: 'hello', cwd: dir,
+        env: { ...process.env, TEST_STALE_MODEL: '1' }, onDispatch: () => { dispatches++; } }),
+      err => err.code === 'AGENT_MODEL_INVALID'
+    );
+    assert.strictEqual(dispatches, 0);
+    assert.strictEqual(fs.existsSync(callsLog), false);
+
+    await assert.rejects(
+      runtime.run({ sessionKey: 'chat:kimi', spec: kimiSpec, bin: fakeKimi, transport: 'acp', prompt: 'hello', cwd: dir,
+        env: process.env, onDispatch: () => { dispatches++; } }),
+      err => err.code === 'ACP_EMPTY_REPLY' && err.outcomeUnknown === true && err.remediation?.category === 'outcome_unknown'
+    );
+    assert.strictEqual(dispatches, 1);
+    assert.strictEqual(runtime.status('chat:kimi').active, false);
+    assert.deepStrictEqual(fs.readFileSync(callsLog, 'utf8').trim().split('\n'), ['session/prompt']);
+
+    const recovered = await runtime.run({ sessionKey: 'chat:kimi', spec: kimiSpec, bin: fakeKimi, transport: 'acp',
+      model: 'kimi-code/kimi-for-coding', prompt: 'hello again', cwd: dir, env: process.env, onDispatch: () => { dispatches++; } });
+    assert.strictEqual(recovered.text, 'EXPLICIT_OK');
+    assert.strictEqual(dispatches, 2);
+    assert.deepStrictEqual(fs.readFileSync(callsLog, 'utf8').trim().split('\n'), ['session/prompt', 'session/set_config_option', 'session/prompt']);
   });
 
   fs.rmSync(root, { recursive: true, force: true });

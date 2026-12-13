@@ -1,0 +1,398 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "team-planner",
+  "name": "Team Planner",
+  "version": "0.2.0",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "team-planner.read",
+    "team-planner.dispatch",
+    "team-planner.stop"
+  ],
+  "requiredHostCapabilities": [
+    "team-planner.missions.v1"
+  ],
+  "contributions": {
+    "tools": [],
+    "actions": [
+      {
+        "id": "team-planner.prepare",
+        "title": "生成团队规划草稿",
+        "description": "生成规划请求。多名规划成员各提交一条建议后，可附上完整建议生成汇总请求。不授权或派发。",
+        "method": "prepare",
+        "input": {
+          "type": "object",
+          "properties": {
+            "spec": {
+              "type": "object",
+              "properties": {
+                "objective": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1500
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                },
+                "plannerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "workerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxRounds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "objective",
+                "criteria",
+                "plannerBotIds",
+                "workerBotIds"
+              ],
+              "additionalProperties": false
+            },
+            "proposals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "botId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "proposal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 650
+                  }
+                },
+                "required": [
+                  "botId",
+                  "proposal"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "maxItems": 8
+            }
+          },
+          "required": [
+            "spec"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "team-planner.validate-assignments",
+        "title": "核对任务分工草稿",
+        "description": "校验每个候选成员恰有一项任务；不执行。",
+        "method": "validate-assignments",
+        "input": {
+          "type": "object",
+          "properties": {
+            "spec": {
+              "type": "object",
+              "properties": {
+                "objective": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1500
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                },
+                "plannerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "workerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxRounds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "objective",
+                "criteria",
+                "plannerBotIds",
+                "workerBotIds"
+              ],
+              "additionalProperties": false
+            },
+            "assignments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "botId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "instruction": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1800
+                  }
+                },
+                "required": [
+                  "botId",
+                  "instruction"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 8
+            }
+          },
+          "required": [
+            "spec",
+            "assignments"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "team-planner.directory",
+        "title": "查看可用成员和我的团队任务",
+        "description": "只列出可参与本机执行的成员和当前 Bot 主持的任务。",
+        "method": "directory",
+        "input": {
+          "type": "object",
+          "properties": {
+            "memberOffset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "missionOffset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "team-planner.read"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "team-planner.inspect",
+        "title": "查看团队执行回执",
+        "description": "按轮次查看成员、任务状态、实际模型和已有用量。",
+        "method": "inspect",
+        "input": {
+          "type": "object",
+          "properties": {
+            "missionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": [
+            "missionId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "team-planner.read"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "team-planner.start",
+        "title": "确认并派发团队任务",
+        "description": "由当前 Bot 主持。确认目标、验收条件、成员和模型后派发，重试时使用原操作标识。",
+        "method": "start",
+        "input": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "spec": {
+              "type": "object",
+              "properties": {
+                "objective": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1500
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                },
+                "plannerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "workerBotIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "maxRounds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "objective",
+                "criteria",
+                "plannerBotIds",
+                "workerBotIds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operationId",
+            "spec"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "team-planner.dispatch"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "team-planner.stop",
+        "title": "停止团队任务",
+        "description": "停止继续分派并向运行中的成员发送取消请求。",
+        "method": "stop",
+        "input": {
+          "type": "object",
+          "properties": {
+            "missionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "required": [
+            "missionId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "team-planner.stop"
+        ],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

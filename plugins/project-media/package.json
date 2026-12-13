@@ -1,0 +1,23 @@
+{
+  "name": "@openbot/project-media",
+  "version": "0.1.1",
+  "description": "Project Media optional desktop plugin",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "workbench.html"
+  ],
+  "engines": {
+    "node": ">=22.13 <26"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

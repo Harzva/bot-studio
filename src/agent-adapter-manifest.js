@@ -16,6 +16,7 @@ const FEATURES = Object.freeze(['cli', 'acp', 'modelSelection', 'sessionLoad', '
 const BLOCKED_COMMANDS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'cmd', 'powershell', 'pwsh',
   'node', 'nodejs', 'deno', 'python', 'python3', 'ruby', 'perl', 'php', 'osascript',
   'env', 'eval', 'exec', 'npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bun', 'bunx', 'uv', 'uvx', 'pip', 'pip3', 'curl', 'wget']);
+const RESERVED_ADAPTER_IDS = new Set(['dsh', 'legacy', 'default', 'auto']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 function freeze(value) {
@@ -92,7 +93,7 @@ function normalizeManifest(input) {
     'packageVersion', 'compatibility', 'source', 'logo'], 'manifest');
   if (value.schema !== SCHEMA || value.version !== VERSION) throw fail('MANIFEST_VERSION_UNSUPPORTED', 'Unsupported adapter manifest schema or version');
   const id = string(value.id, 64, 'id');
-  if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)) throw fail('INVALID_MANIFEST', 'Invalid adapter ID');
+  if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || RESERVED_ADAPTER_IDS.has(id)) throw fail('INVALID_MANIFEST', 'Invalid or reserved adapter ID');
   const result = { schema: SCHEMA, version: VERSION, id, name: string(value.name, 100, 'name'), command: command(value.command), transports: {} };
   for (const key of ['vendor', 'description']) if (value[key] !== undefined) result[key] = string(value[key], key === 'vendor' ? 100 : 1000, key);
   if (value.homepage !== undefined) {
@@ -144,9 +145,8 @@ function fromLegacySpec(spec) {
   return normalizeManifest({ schema: SCHEMA, version: VERSION, id: spec.id, name: spec.name, command: spec.bin,
     ...(spec.vendor ? { vendor: spec.vendor } : {}), ...(spec.desc ? { description: spec.desc } : {}),
     ...(spec.site ? { homepage: spec.site } : {}), transports,
-    capabilities: { models: spec.id === 'codex' ? 'cli-flag' : 'native-default', sessions: spec.acp ? 'acp-load' : 'oneshot',
-      mcp: spec.id === 'codex' ? 'codex-cli' : spec.id === 'claude' ? 'claude-cli' : spec.acp ? 'acp' : 'none' },
-    ...(spec.id === 'codex' ? { modelFlag: '--model' } : {}) });
+    capabilities: { models: 'native-default', sessions: spec.acp ? 'acp-load' : 'oneshot',
+      mcp: spec.id === 'claude' ? 'claude-cli' : spec.acp ? 'acp' : 'none' } });
 }
 function toRuntimeSpec(input, { approvedExecutables = {} } = {}) {
   const manifest = normalizeManifest(input);
@@ -182,18 +182,21 @@ function createRegistry({ builtinSpecs = [], approvedExecutables = {} } = {}) {
   const executableMap = jsonCopy(approvedExecutables);
   fields(executableMap, Object.keys(executableMap), 'approved executable mapping');
   for (const [id, bin] of Object.entries(executableMap)) {
-    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || typeof bin !== 'string' || !path.isAbsolute(bin) || /[\u0000-\u001f\u007f]/.test(bin)) {
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || RESERVED_ADAPTER_IDS.has(id) || typeof bin !== 'string' || !path.isAbsolute(bin) || /[\u0000-\u001f\u007f]/.test(bin)) {
       throw fail('INVALID_EXECUTABLE_MAPPING', 'Approved executable mapping must bind an adapter ID to an absolute local path');
     }
     mappings[id] = bin;
   }
+  const appServerOnlyBuiltins = new Set();
   for (const spec of builtinSpecs) {
+    // App Server-only built-ins (Codex) have no CLI/ACP manifest transport; reserve their IDs.
+    if (spec && !spec.cli && !spec.acp && spec.appserver) { appServerOnlyBuiltins.add(spec.id); continue; }
     const manifest = fromLegacySpec(spec);
     if (manifests.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Duplicate built-in adapter: ' + manifest.id);
     manifests.set(manifest.id, manifest); legacy.set(manifest.id, structuredClone(spec));
   }
   const checkNew = (manifest, batch) => {
-    if (manifests.has(manifest.id) || batch?.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Adapter ID is already registered: ' + manifest.id);
+    if (manifests.has(manifest.id) || appServerOnlyBuiltins.has(manifest.id) || batch?.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Adapter ID is already registered: ' + manifest.id);
   };
   const registry = {
     get: id => manifests.get(id) || null,

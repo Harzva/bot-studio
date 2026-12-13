@@ -20,7 +20,8 @@ if (candidate && !validateConsolidatedCandidate(process.env.OPENBOT_E2E_APP,outp
 }
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-unified-ui-')));
 const home = path.join(owned, 'home'), data = path.join(owned, 'data'), bins = path.join(owned, 'bin');
-for (const folder of [home, data, bins, output]) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+const codexHome = path.join(home, '.codex');
+for (const folder of [home, codexHome, data, bins, output]) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 const report = { checks: [], screenshots: [], exits: [], errors: [], requests: 0, modelCalls: [],
   evidence: (candidate ? 'owned packaged App' : 'source Electron') + ' + local model/protocol fixtures; no real account' };
 let app, page, failure;
@@ -53,8 +54,26 @@ async function switchTo(executorId, model) {
   return result;
 }
 const server = http.createServer(async (req, res) => {
+  const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+  if (req.method === 'GET' && pathname === '/v1/models') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ object: 'list', data: [{ id: 'owned-model', object: 'model', owned_by: 'fixture' }] }));
+    return;
+  }
+  if (req.method !== 'POST' || pathname !== '/v1/chat/completions') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Unexpected owned fixture request' } }));
+    return;
+  }
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
-  const body = JSON.parse(Buffer.concat(chunks).toString()); report.requests++;
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString()); }
+  catch (_) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Invalid owned fixture JSON' } }));
+    return;
+  }
+  report.requests++;
   const user = [...body.messages].reverse().find(m => m.role === 'user');
   report.modelCalls.push({ model: body.model, text: String(user.content).slice(0, 160) });
   if (String(user.content).includes('OWNED_SLOW_')) return; // bounded by explicit stop/crash below
@@ -62,7 +81,7 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ id: 'owned-' + report.requests, model: body.model, choices: [{ finish_reason: 'stop',
     message: { role: 'assistant', content: 'Owned reply: ' + user.content } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
 });
-async function launch() {
+async function launch({ requireChat = true } = {}) {
   if (candidate) {
     const asar = await import('@electron/asar');
     const archive = path.join(candidate, 'Contents/Resources/app.asar');
@@ -74,15 +93,16 @@ async function launch() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
     ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
-  Object.assign(env, { OPENBOT_USERDATA: data, HOME: home, CODEX_HOME: path.join(home,'.codex'), PATH: bins + ':/usr/bin:/bin',
+  Object.assign(env, { OPENBOT_USERDATA: data, HOME: home, CODEX_HOME: codexHome, OPENBOT_CODEX_BIN: path.join(bins,'codex'), PATH: bins + ':/usr/bin:/bin',
     FAKE_AGENT_FAST: '1', FAKE_AGENT_ECHO: '1', FAKE_AGENT_ACP_CONFIG: '1', FAKE_AGENT_LOG: path.join(owned, 'native.jsonl') });
   app = await _electron.launch({ executablePath: candidate ? path.join(candidate,'Contents/MacOS/OpenBot') : require('electron'),
     args: candidate ? [] : [root], cwd: root, env, timeout: 40000 });
   app.process().stderr?.on('data', bytes => fs.appendFileSync(path.join(output,'stderr.log'), bytes));
   page = await app.firstWindow(); page.setDefaultTimeout(12000);
   await page.emulateMedia({colorScheme:null, reducedMotion:'reduce'});
-  page.on('pageerror', error => report.errors.push(error.message));
-  await page.locator('#chat-input').waitFor();
+  page.on('pageerror', error => report.errors.push(error.stack || error.message));
+  await page.locator('#chat-input').waitFor({ state: requireChat ? 'visible' : 'attached' });
+  if (!requireChat) await page.waitForFunction(() => window.grokbot && typeof window.grokbot.info === 'function');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1280, 850));
   const actual = await app.evaluate(({ app }) => ({ home: app.getPath('userData'), source: app.getAppPath(), packaged: app.isPackaged }));
   assert.deepEqual(actual, { home: data, source: candidate ? path.join(candidate,'Contents/Resources/app.asar') : root, packaged: !!candidate });
@@ -154,7 +174,9 @@ async function close() {
   assert(prompt > 0 && events.slice(0, prompt).some(event => event.method === 'session/set_config_option' && event.params.value === 'model-b'));
   pass('Real UI initialization sends no prompt; negotiated model is saved and confirmed before the actual ACP task');
   const before = (await inspect()).binding;
-  const missing = await page.evaluate(expectedRevision => window.grokbot.switchExecutor({botId:'switcher',executorId:'agent:workbuddy',expectedRevision,requestId:'missing'}), before.revision);
+  // WorkBuddy.app may be installed on the host, so this fixture uses a target
+  // that cannot appear in any real executor catalog.
+  const missing = await page.evaluate(expectedRevision => window.grokbot.switchExecutor({botId:'switcher',executorId:'agent:missing-executor-fixture',expectedRevision,requestId:'missing'}), before.revision);
   assert.equal(missing.ok,false); assert.deepEqual((await inspect()).binding,before); pass('Unavailable target leaves current binding untouched');
   await switchTo('agent:codex');
   // CLI fixture has a deterministic reply; validate through durable host state.
@@ -199,7 +221,7 @@ async function close() {
   const statePath = path.join(data,'bots.json');
   const intact = fs.readFileSync(statePath);
   fs.copyFileSync(statePath,statePath+'.bak'); fs.writeFileSync(statePath,'{owned-corrupt');
-  await launch();
+  await launch({ requireChat: false });
   assert.match((await page.evaluate(() => window.grokbot.info())).recoveryWarning, /bots.json/);
   const blocked = await page.evaluate(() => window.grokbot.switchExecutor({botId:'switcher', executorId:'pi', model:'owned-model', expectedRevision:0,requestId:'corrupt'}).then(r=>r,e=>({code:String(e)})));
   assert.match(blocked.code || blocked.message, /RECOVERY_REQUIRED|恢复/);
@@ -207,6 +229,7 @@ async function close() {
   assert.equal(report.requests, completedRequests, 'read-only recovery must not start a task or a background model request');
   pass('Corrupt host state may show backup read-only but cannot roll back an unknown effect into runnable idle');
   await close(); fs.writeFileSync(statePath,intact);
+  assert.deepEqual(report.errors, [], 'renderer page errors must stay empty');
 })().catch(async error => {
   failure=error; report.failure={message:error.message,stack:error.stack}; console.error(error);
   if (page) {

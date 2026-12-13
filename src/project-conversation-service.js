@@ -353,7 +353,7 @@ class ProjectConversationService {
             hostId: 'local',
             cwd: resolvedCwd,
             updatedAt: item.updatedAt || item.createdAt || null,
-            nativeResumeSupported: adapterId === 'codex' || adapterId === 'kimi' || adapterId === 'claude'
+            nativeResumeSupported: adapterId === 'codex' || adapterId === 'kimi' || adapterId === 'claude' || adapterId === 'agy'
           });
         };
         const collectReader = async (readerFn, fallbackAdapter) => {
@@ -533,18 +533,34 @@ class ProjectConversationService {
     string(input.operationId, 'operationId'); string(input.sourceId, 'sourceId', 512); string(input.sourceThreadId, 'sourceThreadId', 512);
     const kimi = input.sourceId.startsWith('kimi-source-');
     const claude = input.sourceId.startsWith('claude-source-');
+    const agy = input.sourceId.startsWith('agy-source-');
     if (kimi && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', 'Kimi 当前只支持继续原会话');
     if (claude && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', 'Claude Code 当前只支持继续原会话');
+    if (agy && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', 'Antigravity 当前只支持继续原会话');
     const locatorInput = { spaceId: input.spaceId, scopeRevision: input.scopeRevision, sourceId: input.sourceId, threadId: input.sourceThreadId };
     const source = kimi
       ? await this.workspace.kimiHistoryExecutionSource(locatorInput)
       : claude
       ? await this.workspace.claudeHistoryExecutionSource(locatorInput)
+      : agy
+      ? await this.workspace.agyHistoryExecutionSource(locatorInput)
       : await this.workspace.codexHistoryService(input.spaceId).executionSource(locatorInput);
     await this.project(input);
     const root = this.localProjectRoot(input, source.cwd);
     if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原会话的同一目录，才能继续原生工作');
-    const vaultAgentConnectionId = !kimi && !claude && this.workspace.agentConnections?.authorizationId(source.sourceId, source.home, source.homeIdentity);
+    if (agy) {
+      const conflicting = (this.workspace.repository?.listEntities({ spaceId: input.spaceId, type: 'Thread' }) || [])
+        .find(t => t && !t.deletedAt && !t.archivedAt &&
+          t.nativeContinuation?.adapterId === 'agy' &&
+          t.nativeContinuation.nativeThreadId === source.nativeThreadId &&
+          (t.nativeContinuation.sourceId !== source.sourceId ||
+            t.nativeContinuation.homeIdentity !== source.homeIdentity ||
+            (t.nativeContinuation.dbIdentity && source.dbIdentity && t.nativeContinuation.dbIdentity !== source.dbIdentity)));
+      if (conflicting) {
+        fail('OPERATION_CONFLICT', '同一 Antigravity 会话标识已绑定另一物理来源，已阻断以避免会话冲突');
+      }
+    }
+    const vaultAgentConnectionId = !kimi && !claude && !agy && this.workspace.agentConnections?.authorizationId(source.sourceId, source.home, source.homeIdentity);
     // Repeated explicit selections must not create competing local lanes for
     // one shared native session. Reconnection starts a new authorization.
     const operationId = vaultAgentConnectionId
@@ -553,19 +569,28 @@ class ProjectConversationService {
       ? 'pc-kimi-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
       : claude
       ? 'pc-claude-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
+      : agy
+      ? 'pc-agy-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
       : 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
     // Native history titles may come from long, multiline user messages.
     // Only the Studio display label is shortened. The source identity is exact.
     const importedTitle = typeof input.title === 'string'
       ? input.title.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
       : '';
+    const existingAgy = agy ? this.existing(input.spaceId, stableId('thread', operationId)) : null;
+    const agyTitle = existingAgy?.nativeContinuation?.adapterId === 'agy' &&
+      existingAgy.nativeContinuation.sourceId === source.sourceId &&
+      existingAgy.nativeContinuation.nativeThreadId === source.nativeThreadId &&
+      existingAgy.creationRequest?.title
+      ? existingAgy.creationRequest.title
+      : (importedTitle || 'Antigravity 原会话');
     const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
-      primaryProjectId: input.projectId, rootId: root.id, executionChoice: kimi ? 'agent:kimi' : claude ? 'agent:claude' : 'codex-appserver', requireNativeSource: true,
-      title: kimi ? 'Kimi 原会话' : claude ? (importedTitle || 'Claude Code 原会话') : vaultAgentConnectionId ? 'Codex 原会话' : importedTitle || 'Codex 接续' });
+      primaryProjectId: input.projectId, rootId: root.id, executionChoice: kimi ? 'agent:kimi' : claude ? 'agent:claude' : agy ? 'agent:agy' : 'codex-appserver', requireNativeSource: true,
+      title: kimi ? 'Kimi 原会话' : claude ? (importedTitle || 'Claude Code 原会话') : agy ? agyTitle : vaultAgentConnectionId ? 'Codex 原会话' : importedTitle || 'Codex 接续' });
     let entity = this.workspace.thread(input.spaceId, created.entity.id);
-    const selectionId = kimi || claude || vaultAgentConnectionId
+    const selectionId = kimi || claude || agy || vaultAgentConnectionId
       ? entity.nativeContinuation?.selectionEvidence?.operationId || input.operationId : input.operationId;
-    const continuation = { ...source, mode: input.mode, ...(kimi || claude || vaultAgentConnectionId ? { locatorRevision: root.locatorRevision } : {}),
+    const continuation = { ...source, mode: input.mode, ...(kimi || claude || agy || vaultAgentConnectionId ? { locatorRevision: root.locatorRevision } : {}),
       ...(vaultAgentConnectionId ? { vaultAgentConnectionId } : {}),
       selectionEvidence: { kind: 'explicit-owner-selection', operationId: selectionId } };
     if (entity.nativeContinuation) {

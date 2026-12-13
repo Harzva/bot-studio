@@ -488,7 +488,7 @@
   function currentChatTarget() { var space = currentSpace(); return space ? id(chatTargetBySpace[space.id]) : ''; }
   function currentChatActor() { var space = currentSpace(); return space ? id(chatActorBySpace[space.id]) : ''; }
   function currentChatBot() { return currentChatTarget() || currentChatActor(); }
-  function currentMemoryBot() { var space = currentSpace(); return space ? id(memoryBotBySpace[space.id]) : ''; }
+  function currentMemoryBot() { var space = currentSpace(); return space ? (id(memoryBotBySpace[space.id]) || id(space.leaderBotId)) : ''; }
   function chatContextMatches(ticket, source) { return !!source && live(ticket) && chatEpoch === source.epoch && selectedSpaceId === source.spaceId && currentChatBot() === (source.viewBotId || source.botId); }
   function memoryContextMatches(ticket, source) { return !!source && live(ticket) && memoryEpoch === source.epoch && selectedSpaceId === source.spaceId && currentMemoryBot() === source.botId; }
   function renderChat() {
@@ -563,13 +563,14 @@
     return row;
   }
   function loadMemory() {
-    var space = currentSpace(), botId = currentMemoryBot() || (space && space.leaderBotId); if (!open || !space || !botId) return;
+    var space = currentSpace(), botId = currentMemoryBot(); if (!open || !space || !botId) { if (memoryLoading) { memoryLoading = false; if (open) render(); } return; }
     var ticket = lifeEpoch, selected = space.id, selectedBot = botId, epoch = memoryEpoch, requestEpoch = ++memoryRequestEpoch; memoryLoading = true; render(); return call('orgWorkspaceView', { spaceId: selected, botId: selectedBot, mode: 'private' }).then(function (value) {
       if (!live(ticket) || requestEpoch !== memoryRequestEpoch || memoryEpoch !== epoch || selectedSpaceId !== selected || currentMemoryBot() !== selectedBot) return;
       memoryPane = normalizePane(value);
     }).catch(function (error) { if (live(ticket) && requestEpoch === memoryRequestEpoch && memoryEpoch === epoch && selectedSpaceId === selected && currentMemoryBot() === selectedBot) setStatus(tr('读取记忆失败：', 'Could not load memory: ') + safeError(error), 'error'); }).finally(function () {
+      if (requestEpoch === memoryRequestEpoch) memoryLoading = false;
       if (requestEpoch !== memoryRequestEpoch || memoryEpoch !== epoch || selectedSpaceId !== selected || currentMemoryBot() !== selectedBot) return;
-      memoryLoading = false; if (live(ticket)) render();
+      if (live(ticket)) render();
     });
   }
   function memoryCommand(space, botId, command, message) {

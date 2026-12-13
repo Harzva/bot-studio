@@ -36,7 +36,7 @@ function error(code) { return actual => actual?.code === code; }
 
 test('real sqlite schema, mandatory authorization, durable idempotent operations and source mapping', t => {
   const f = fixture(t);
-  assert.equal(SCHEMA_VERSION, 1);
+  assert.equal(SCHEMA_VERSION, 2);
   assert.throws(() => openUnifiedWorkspaceStore({ file: f.file }), error('INVALID_ARGUMENT'));
   const args = { spaceId: 'personal', operationId: 'stable-op', actorRef, entity: { type: 'Project', name: 'Untitled' }, sourceRef: source('same-native-id'), sourceRevision: 1 };
   const first = f.store.putEntity(args);
@@ -343,4 +343,136 @@ test('Run session link resolves only once and cannot drift to another session, t
   assert.throws(() => put(store, { ...fields(linked), nativeSessionId: 'session-two' }, { operationId: 'drift-native', expectedRevision: linked.revision }), error('INVALID_ARGUMENT'));
   const finished = put(store, { ...fields(linked), status: 'done', reportedModel: 'observed-model' }, { operationId: 'finish-linked-run', expectedRevision: linked.revision });
   assert.equal(finished.nativeSessionLinkId, linked.nativeSessionLinkId);
+});
+
+test('Thread persists immutable delegationChain & parentThreadRef, mutable openbotMcpEnabled, and keeps SCHEMA_VERSION=2', t => {
+  assert.equal(SCHEMA_VERSION, 2);
+  const f = fixture(t);
+  base(f.store);
+  // Pre-existing Thread without new fields defaults openbotMcpEnabled to undefined (falsy).
+  const rawThread = f.store.getEntity({ spaceId: 'personal', ref: { type: 'Thread', id: 't1' } });
+  assert.equal(Boolean(rawThread.openbotMcpEnabled), false);
+
+  const chain = [
+    { kind: 'bot', id: 'b1' },
+    { kind: 'session', id: 't2', adapterId: 'codex', rootId: 'r1' },
+  ];
+  const parentThreadRef = { kind: 'bot', id: 'b1', spaceId: 'personal' };
+  const created = put(f.store, {
+    type: 'Thread',
+    id: 't2',
+    kind: 'task',
+    title: 'Delegated Thread',
+    botRef: { type: 'BotInstanceRef', id: 'b1' },
+    delegationChain: chain,
+    parentThreadRef,
+    openbotMcpEnabled: true,
+    messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't2' },
+  }, { operationId: 'put-delegated-thread' });
+  assert.equal(created.openbotMcpEnabled, true);
+  assert.deepEqual(created.delegationChain, chain);
+  assert.deepEqual(created.parentThreadRef, parentThreadRef);
+
+  const reopened = f.reopen();
+  const persisted = reopened.getEntity({ spaceId: 'personal', ref: { type: 'Thread', id: 't2' } });
+  assert.deepEqual(persisted.delegationChain, chain);
+  assert.deepEqual(persisted.parentThreadRef, parentThreadRef);
+  assert.equal(persisted.openbotMcpEnabled, true);
+
+  const fields = value => Object.fromEntries(Object.entries(value).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
+
+  // openbotMcpEnabled is mutable.
+  const toggled = put(reopened, { ...fields(persisted), openbotMcpEnabled: false }, { operationId: 'toggle-mcp', expectedRevision: persisted.revision });
+  assert.equal(toggled.openbotMcpEnabled, false);
+
+  // delegationChain and parentThreadRef are immutable once set.
+  assert.throws(
+    () => put(reopened, { ...fields(toggled), delegationChain: [{ kind: 'bot', id: 'tampered' }] }, { operationId: 'tamper-chain', expectedRevision: toggled.revision }),
+    error('IMMUTABLE')
+  );
+  assert.throws(
+    () => put(reopened, { ...fields(toggled), parentThreadRef: { kind: 'thread', id: 'other' } }, { operationId: 'tamper-parent', expectedRevision: toggled.revision }),
+    error('IMMUTABLE')
+  );
+
+  // Invalid shapes fail with INVALID_ARGUMENT.
+  assert.throws(
+    () => put(reopened, { ...fields(toggled), openbotMcpEnabled: 'yes' }, { operationId: 'bad-bool', expectedRevision: toggled.revision }),
+    error('INVALID_ARGUMENT')
+  );
+  assert.throws(
+    () => put(reopened, { type: 'Thread', id: 't-bad', kind: 'task', title: 'bad', botRef: { type: 'BotInstanceRef', id: 'b1' }, delegationChain: ['bad'], messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't-bad' } }, { operationId: 'bad-chain' }),
+    error('INVALID_ARGUMENT')
+  );
+});
+
+test('findThreadsByNativeThreadId resolves Thread via nativeContinuation, NativeSessionLink, and Run (including archived) while respecting scope and tombstones', t => {
+  let denied = false;
+  const f = fixture(t, ({ spaceId, ref }) => !(denied && (spaceId === 'personal' && ref?.id === 't-run')));
+  base(f.store);
+  const nativeA = '11111111-1111-4111-8111-111111111111';
+  const nativeB = '22222222-2222-4222-8222-222222222222';
+  const nativeC = '33333333-3333-4333-8333-333333333333';
+
+  const tCont = put(f.store, {
+    type: 'Thread', id: 't-cont', kind: 'task', title: 'Native Cont',
+    botRef: { type: 'BotInstanceRef', id: 'b1' },
+    nativeContinuation: { nativeThreadId: nativeA },
+    delegationChain: [{ kind: 'bot', id: 'b1' }, { kind: 'session', id: 't-cont', adapterId: 'codex' }],
+    messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't-cont' },
+  }, { operationId: 'put-t-cont' });
+  // Archive t-cont — archived threads MUST still be returned so depth cannot reset!
+  f.store.archiveEntity({ spaceId: 'personal', operationId: 'arch-t-cont', actorRef, ref: { type: 'Thread', id: 't-cont' }, expectedRevision: tCont.revision });
+
+  put(f.store, {
+    type: 'Thread', id: 't-link', kind: 'task', title: 'Link Thread',
+    botRef: { type: 'BotInstanceRef', id: 'b1' },
+    messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't-link' },
+  }, { operationId: 'put-t-link' });
+  put(f.store, {
+    type: 'NativeSessionLink', id: 'link-b', threadId: 't-link', adapterId: 'codex', hostId: 'local', nativeSessionId: nativeB,
+  }, { operationId: 'put-link-b' });
+
+  put(f.store, {
+    type: 'Thread', id: 't-run', kind: 'task', title: 'Run Thread',
+    botRef: { type: 'BotInstanceRef', id: 'b1' },
+    messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't-run' },
+  }, { operationId: 'put-t-run' });
+  put(f.store, {
+    type: 'Run', id: 'run-c', threadId: 't-run', adapterId: 'codex', hostId: 'local', status: 'done', nativeSessionId: nativeC,
+  }, { operationId: 'put-run-c' });
+
+  const tTomb = put(f.store, {
+    type: 'Thread', id: 't-tomb', kind: 'task', title: 'Tombstoned',
+    botRef: { type: 'BotInstanceRef', id: 'b1' },
+    nativeContinuation: { nativeThreadId: nativeA },
+    messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 't-tomb' },
+  }, { operationId: 'put-t-tomb' });
+  f.store.tombstoneEntity({ spaceId: 'personal', operationId: 'tomb-t', actorRef, ref: { type: 'Thread', id: 't-tomb' }, expectedRevision: tTomb.revision });
+
+  const foundA = f.store.findThreadsByNativeThreadId({ spaceId: 'personal', nativeThreadId: nativeA });
+  assert.deepEqual(foundA.map(x => x.id), ['t-cont']);
+  assert.equal(foundA[0].delegationChain.length, 2);
+
+  assert.deepEqual(f.store.findThreadsByNativeThreadId({ spaceId: 'personal', nativeThreadId: nativeB }).map(x => x.id), ['t-link']);
+  assert.deepEqual(f.store.findThreadsByNativeThreadId({ spaceId: 'personal', nativeThreadId: nativeC }).map(x => x.id), ['t-run']);
+
+  denied = true;
+  assert.deepEqual(f.store.findThreadsByNativeThreadId({ spaceId: 'personal', nativeThreadId: nativeC }), []);
+});
+
+test('host-only Run review pages are bounded, deterministic and invalidated on workspace changes',t=>{
+  const {store}=fixture(t);const {run}=base(store);
+  const next={type:'Run',threadId:run.threadId,taskRef:run.taskRef,executorBotRef:run.executorBotRef,hostId:'local',adapterId:'codex',status:'running',requestedModel:'requested',resolvedModel:null};
+  const second=put(store,{...next,id:'r2'});
+  const third=put(store,{...next,id:'r3'});
+  const spaceId='personal',expectedRevision=store.getRevision({spaceId});
+  assert.throws(()=>store.openRunReviewScan({spaceId,expectedRevision,pageSize:17}),error('INVALID_ARGUMENT'));
+  const cursor=store.openRunReviewScan({spaceId,expectedRevision,pageSize:1});
+  const ids=[];let done=false;
+  while(!done){const page=cursor.next();assert.ok(page.rows.length<=1);ids.push(...page.rows.map(row=>row.id));done=page.done;}
+  assert.deepEqual(ids,[run.id,second.id,third.id]);
+  const stale=store.openRunReviewScan({spaceId,expectedRevision,pageSize:1});stale.next();
+  put(store,{type:'Project',id:'revision-change',name:'A later project'});
+  assert.throws(()=>stale.next(),error('STALE_REVISION'));assert.throws(()=>stale.next(),error('STALE_REVISION'));
 });

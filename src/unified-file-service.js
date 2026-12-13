@@ -1,9 +1,193 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
 const { EventEmitter } = require('node:events');
+
+const GIT_STATUS_CHAR_MAP = Object.freeze({
+  M: 'modified',
+  A: 'added',
+  D: 'deleted',
+  R: 'renamed',
+  C: 'copied',
+  T: 'typechange',
+  U: 'conflicted',
+});
+
+function runGit(execFileImpl, args, { timeoutMs = 5000, maxBuffer = 4 * 1024 * 1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    execFileImpl('git', ['--no-optional-locks', ...args], {
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      maxBuffer,
+      killSignal: 'SIGKILL',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_OPTIONAL_LOCKS: '0',
+        GCM_INTERACTIVE: 'Never',
+        LC_ALL: 'C',
+        LANG: 'C',
+      },
+    }, (error, stdout, stderr) => {
+      if (error) {
+        if (stderr !== undefined && error.stderr === undefined) error.stderr = stderr;
+        reject(error);
+      } else {
+        resolve(typeof stdout === 'string' ? stdout : String(stdout || ''));
+      }
+    });
+  });
+}
+
+function splitFieldsAndPath(token, spaceCount) {
+  let idx = 0;
+  for (let s = 0; s < spaceCount; s++) {
+    idx = token.indexOf(' ', idx);
+    if (idx < 0) return null;
+    idx++;
+  }
+  const fields = token.slice(0, idx - 1).split(' ');
+  return { fields, repoRelPath: token.slice(idx) };
+}
+
+function parsePorcelainV2Z(raw, { prefix = '', maxEntries = 500 } = {}) {
+  const tokens = typeof raw === 'string' ? raw.split('\0') : [];
+  if (tokens.length && tokens[tokens.length - 1] === '') tokens.pop();
+  const normalizedPrefix = prefix && !prefix.endsWith('/') ? prefix + '/' : prefix;
+  const stripPrefix = repoRelPath => {
+    if (typeof repoRelPath !== 'string' || !repoRelPath || repoRelPath.startsWith('/')) return null;
+    if (repoRelPath.split('/').includes('..')) return null;
+    if (!normalizedPrefix) return repoRelPath;
+    if (!repoRelPath.startsWith(normalizedPrefix)) return null;
+    const stripped = repoRelPath.slice(normalizedPrefix.length);
+    return stripped || null;
+  };
+  let branch = null;
+  let head = null;
+  let totalEntries = 0;
+  const entries = [];
+  const pushEntry = entry => {
+    totalEntries += 1;
+    if (entries.length < maxEntries) entries.push(entry);
+  };
+  const deriveXY = xy => {
+    const x = xy[0] || '.';
+    const y = xy[1] || '.';
+    const stagedStatus = x !== '.' && x !== '?' && x !== '!' ? (GIT_STATUS_CHAR_MAP[x] || 'modified') : null;
+    const unstagedStatus = y !== '.' && y !== '?' && y !== '!' ? (GIT_STATUS_CHAR_MAP[y] || 'modified') : null;
+    const staged = Boolean(stagedStatus);
+    const unstaged = Boolean(unstagedStatus);
+    const status = stagedStatus || unstagedStatus || 'modified';
+    return { status, staged, unstaged, stagedStatus, unstagedStatus };
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) continue;
+    if (token.startsWith('# branch.oid ')) {
+      head = token.slice('# branch.oid '.length) || null;
+      continue;
+    }
+    if (token.startsWith('# branch.head ')) {
+      branch = token.slice('# branch.head '.length) || null;
+      continue;
+    }
+    if (token.startsWith('# ')) continue;
+    if (token.startsWith('1 ')) {
+      const parsed = splitFieldsAndPath(token, 8);
+      if (!parsed) continue;
+      const xy = parsed.fields[1] || '..';
+      const rel = stripPrefix(parsed.repoRelPath);
+      if (!rel) continue;
+      pushEntry({ path: rel, previousPath: null, xy, ...deriveXY(xy) });
+    } else if (token.startsWith('2 ')) {
+      const origRaw = tokens[++i] ?? '';
+      const parsed = splitFieldsAndPath(token, 9);
+      if (!parsed) continue;
+      const xy = parsed.fields[1] || '..';
+      const rel = stripPrefix(parsed.repoRelPath);
+      if (!rel) continue;
+      const previousPath = stripPrefix(origRaw);
+      pushEntry({ path: rel, previousPath, xy, ...deriveXY(xy) });
+    } else if (token.startsWith('u ')) {
+      const parsed = splitFieldsAndPath(token, 10);
+      if (!parsed) continue;
+      const xy = parsed.fields[1] || 'UU';
+      const rel = stripPrefix(parsed.repoRelPath);
+      if (!rel) continue;
+      pushEntry({
+        path: rel,
+        previousPath: null,
+        xy,
+        status: 'conflicted',
+        staged: false,
+        unstaged: true,
+        stagedStatus: 'conflicted',
+        unstagedStatus: 'conflicted',
+      });
+    } else if (token.startsWith('? ')) {
+      const rel = stripPrefix(token.slice(2));
+      if (!rel) continue;
+      pushEntry({
+        path: rel,
+        previousPath: null,
+        xy: '??',
+        status: 'untracked',
+        staged: false,
+        unstaged: true,
+        stagedStatus: null,
+        unstagedStatus: 'untracked',
+      });
+    }
+  }
+  return {
+    isGitRepo: true,
+    branch,
+    head,
+    clean: totalEntries === 0,
+    entries,
+    truncated: totalEntries > entries.length,
+    totalEntries,
+  };
+}
+
+async function readWorktreeGitChanges({ canonicalPath, maxEntries = 500, execFileImpl = execFile }) {
+  let revStdout;
+  try {
+    revStdout = await runGit(execFileImpl, ['-C', canonicalPath, 'rev-parse', '--is-inside-work-tree', '--show-prefix']);
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return { isGitRepo: false, gitUnavailable: true, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0 };
+    }
+    const text = String(err?.stderr || err?.message || '');
+    if (err?.code === 128 || /not a git repository/i.test(text)) {
+      return { isGitRepo: false, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0 };
+    }
+    throw failure('GIT_STATUS_FAILED', err?.message || 'Git 仓库状态检查失败');
+  }
+  const firstNl = revStdout.indexOf('\n');
+  const firstLine = (firstNl >= 0 ? revStdout.slice(0, firstNl) : revStdout).replace(/\r$/, '').trim();
+  if (firstLine !== 'true') {
+    return { isGitRepo: false, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0 };
+  }
+  let prefix = firstNl >= 0 ? revStdout.slice(firstNl + 1).replace(/\r?\n$/, '') : '';
+  if (prefix && !prefix.endsWith('/')) prefix += '/';
+  let statusStdout;
+  try {
+    statusStdout = await runGit(execFileImpl, ['-C', canonicalPath, 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--', '.']);
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return { isGitRepo: false, gitUnavailable: true, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0 };
+    }
+    throw failure('GIT_STATUS_FAILED', err?.message || '读取工作树 Git 变更失败');
+  }
+  return parsePorcelainV2Z(statusStdout, { prefix, maxEntries });
+}
 
 function failure(code, message) { return Object.assign(new Error(message || code), { code }); }
 function identifier(value, name) {
@@ -15,11 +199,12 @@ function stamp(root) { return JSON.stringify([root.id, root.spaceId, root.hostId
 // No renderer supplied path reaches the worker. The host owns RootBinding and
 // supplies fresh authorization before dispatch AND before returning a result.
 class UnifiedFileService extends EventEmitter {
-  constructor({ dir, authorizeRoot, onChanged, watch = true, rescanIntervalMs = 30000, maxTextBytes = 8 * 1024 * 1024 } = {}) {
+  constructor({ dir, authorizeRoot, onChanged, watch = true, rescanIntervalMs = 30000, maxTextBytes = 8 * 1024 * 1024, execFileImpl = execFile } = {}) {
     super();
     if (!path.isAbsolute(dir || '') || typeof authorizeRoot !== 'function') throw failure('INVALID_CONFIGURATION');
     this.dir = dir; this.authorizeRoot = authorizeRoot; this.onChanged = onChanged;
     this.watchEnabled = watch; this.rescanIntervalMs = Math.max(1000, rescanIntervalMs); this.maxTextBytes = maxTextBytes;
+    this.execFileImpl = typeof execFileImpl === 'function' ? execFileImpl : execFile;
     this.pausedRoots = new Set(); this.indexJobs = new Map(); this.pending = new Map(); this.queries = new Map(); this.roots = new Map(); this.timers = new Map(); this.dirtyPaths = new Map(); this.sequence = 0; this.closed = false;
     this.initialized = this.initialize();
   }
@@ -140,6 +325,36 @@ class UnifiedFileService extends EventEmitter {
     if (token) Atomics.store(token, 0, 1);
     return { queryId, cancelled: !!token };
   }
+  async worktreeChanges(input) {
+    if (this.closed) throw failure('CLOSED');
+    if (!input || typeof input !== 'object' || Array.isArray(input) || ![Object.prototype, null].includes(Object.getPrototypeOf(input))) {
+      throw failure('INVALID_REQUEST');
+    }
+    const allowedKeys = ['spaceId', 'scopeRevision', 'rootId', 'maxEntries'];
+    if (Object.keys(input).some(key => !allowedKeys.includes(key))) throw failure('INVALID_REQUEST');
+    identifier(input.spaceId, 'spaceId');
+    identifier(input.rootId, 'rootId');
+    if (!Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) throw failure('INVALID_REQUEST', 'scopeRevision');
+    const maxEntries = input.maxEntries === undefined ? 500 : input.maxEntries;
+    if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 2000) throw failure('INVALID_REQUEST', 'maxEntries');
+    const before = await this.authorized(input.spaceId, input.rootId);
+    if (before.status === 'replaced') throw failure('ROOT_REPLACED');
+    const assertDir = targetPath => {
+      try {
+        const real = fsSync.realpathSync(targetPath);
+        if (real !== targetPath || !fsSync.statSync(real).isDirectory()) throw failure('ROOT_PATH_CHANGED');
+      } catch (err) {
+        if (err?.code?.startsWith('ROOT_')) throw err;
+        throw failure(err?.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE');
+      }
+    };
+    assertDir(before.path);
+    const result = await readWorktreeGitChanges({ canonicalPath: before.path, maxEntries, execFileImpl: this.execFileImpl });
+    const after = await this.authorized(input.spaceId, input.rootId);
+    if (stamp(before) !== stamp(after)) throw failure('SCOPE_CHANGED');
+    assertDir(after.path);
+    return { ok: true, spaceId: input.spaceId, scopeRevision: input.scopeRevision, rootId: before.id, ...result };
+  }
   async invalidateRoot({ spaceId, rootId }) {
     await this.ready(); identifier(spaceId, 'spaceId'); identifier(rootId, 'rootId');
     const key = spaceId + '\0' + rootId; this.roots.delete(key);
@@ -161,4 +376,4 @@ class UnifiedFileService extends EventEmitter {
     this.closed = true; await this.worker.terminate(); this.failPending(failure('CLOSED'));
   }
 }
-module.exports = { UnifiedFileService };
+module.exports = { UnifiedFileService, parsePorcelainV2Z, readWorktreeGitChanges };

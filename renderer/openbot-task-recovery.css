@@ -1,0 +1,83 @@
+.ob-recovery {
+  box-sizing:border-box;
+  min-width:0;
+  margin-block:8px;
+  padding:12px 14px;
+  border:1px solid var(--border-soft,var(--border,#dddfe3));
+  border-radius:8px;
+  background:var(--bg-panel,#fff);
+  color:var(--text,#23252a);
+  font-size:13px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.ob-recovery[hidden] { display:none; }
+.ob-recovery h3,.ob-recovery h4,.ob-recovery p { margin:0; }
+.ob-recovery h3 { font-size:14px; font-weight:650; }
+.ob-recovery h4 { font-size:12px; font-weight:650; }
+.ob-recovery-head {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 12px;
+}
+.ob-recovery-state { color:var(--text-2,#575c64); font-size:12px; font-weight:600; }
+.ob-recovery[data-recovery-state="blocked"] .ob-recovery-state,.ob-recovery-problem {
+  color:var(--danger,#a3332f);
+}
+.ob-recovery p.ob-recovery-goal { margin-block-start:4px; }
+.ob-recovery-live:not(:empty),.ob-recovery p.ob-recovery-problem { margin-block-start:6px; }
+.ob-recovery-facts {
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:3px 12px;
+  margin:8px 0 0;
+  min-width:0;
+}
+.ob-recovery-fact { display:contents; }
+.ob-recovery-fact > dt { color:var(--text-2,#575c64); }
+.ob-recovery-fact > dd { margin:0; min-width:0; white-space:pre-line; }
+.ob-recovery-progress { margin-block-start:10px; }
+.ob-recovery-steps { list-style:none; padding:0; margin:4px 0 0; }
+.ob-recovery-step {
+  display:flex;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:1px 12px;
+  padding-block:2px;
+}
+.ob-recovery-step-state,.ob-recovery-muted { color:var(--text-2,#575c64); font-size:12px; }
+.ob-recovery-step[data-evidence="confirmed"] .ob-recovery-step-state { color:var(--text,#23252a); font-weight:600; }
+.ob-recovery-evidence { margin-block-start:8px; color:var(--text-2,#575c64); }
+.ob-recovery-evidence summary { min-height:24px; cursor:pointer; }
+.ob-recovery-evidence .ob-recovery-facts { margin-block:2px 8px; }
+.ob-recovery-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+  margin-block-start:9px;
+}
+.ob-recovery-action {
+  min-height:28px;
+  padding:3px 8px;
+  border:1px solid var(--border-soft,var(--border,#dddfe3));
+  border-radius:5px;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  cursor:pointer;
+  white-space:normal;
+  text-align:start;
+}
+.ob-recovery-action:not(:disabled):hover { background:var(--bg-hover,#eeeff1); }
+.ob-recovery-primary { font-weight:650; border-color:var(--text-2,#575c64); }
+.ob-recovery-action:disabled { opacity:.55; cursor:default; }
+.ob-recovery :focus-visible,.chat-handoff-recovery-open:focus-visible {
+  outline:2px solid var(--accent,#0b66d6);
+  outline-offset:2px;
+}
+.chat-handoff-task-recovery { list-style:none; min-width:0; }
+.chat-handoff-task-recovery .ob-recovery { margin-block:0 5px; }
+.chat-handoff-recovery-open { color:var(--text-2,#575c64); font-weight:600; }

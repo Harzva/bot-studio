@@ -34,6 +34,14 @@
       "kind": "product-brand"
     },
     {
+      "brandId": "openai",
+      "file": "openai.svg",
+      "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz#package/icons/openai.svg",
+      "sha256": "a595df6b423920c67a7f8f73c063e4bfb72d415948097b6cac063a2366bb5186",
+      "license": "MIT",
+      "kind": "provider-brand"
+    },
+    {
       "brandId": "gemini",
       "file": "gemini.svg",
       "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz#package/icons/gemini-color.svg",
@@ -62,6 +70,14 @@
       "file": "grok.svg",
       "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz#package/icons/grok.svg",
       "sha256": "9175fc90c22655160231976c849f25a03b888d7cc0e04c5f1b987b659bb07c95",
+      "license": "MIT",
+      "kind": "product-brand"
+    },
+    {
+      "brandId": "openclaw",
+      "file": "openclaw.svg",
+      "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz#package/icons/openclaw-color.svg",
+      "sha256": "4123c0c75dda5b28e3e0d38075514085bf546178a620776344813c08fa41277c",
       "license": "MIT",
       "kind": "product-brand"
     },
@@ -138,6 +154,30 @@
       "kind": "product-brand"
     },
     {
+      "brandId": "hermes",
+      "file": "hermes.svg",
+      "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz#package/icons/hermesagent.svg",
+      "sha256": "02d43c0a91fc2ee41f2684fc39613ff6687de29a4b079665bace5303671dd63b",
+      "license": "MIT",
+      "kind": "product-brand"
+    },
+    {
+      "brandId": "workbuddy",
+      "file": "workbuddy.svg",
+      "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz#package/icons/workbuddy-color.svg",
+      "sha256": "dd8aa855627024a5217836cdaebecb8adf220e84cb6b50fec2dbac115abb326c",
+      "license": "MIT",
+      "kind": "product-brand"
+    },
+    {
+      "brandId": "muse",
+      "file": "muse.svg",
+      "source": "Local geometric emblem for Muse Code CLI",
+      "sha256": "cfbd0e4baf2a1e8d7c58ba1db08797bf15f21481f4063f62f4bd3681f5277997",
+      "license": "MIT",
+      "kind": "own-product"
+    },
+    {
       "brandId": "legacy",
       "file": "legacy.svg",
       "source": "../openbot-icon.svg (existing OpenBot asset)",
@@ -148,6 +188,7 @@
   ],
   "notes": [
     "Static local brand assets; no runtime CDN requests.",
+    "openai, openclaw, hermes, and workbuddy were added from @lobehub/icons-static-svg@1.107.0 (MIT); exact source filenames and SHA-256 values are recorded per asset.",
     "dsh uses the DeepSeek publisher mark; Codex uses its product-specific icon.",
     "Pi Agent and Pi CLI share the Earendil pi logo, not Inflection Pi.",
     "agy is the Antigravity CLI command; official repository identifies the product.",

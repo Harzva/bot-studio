@@ -28,6 +28,7 @@ async function render(page, variant='current') {
   await page.setContent('<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><style>body{display:block;min-width:0;margin:0;height:auto;overflow:auto;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,sans-serif}.acceptance-fixture{max-width:800px;margin:40px auto;padding:24px}.acceptance-fixture h1{font-size:15px;font-weight:500;color:var(--text);margin:0 0 30px}.acceptance-fixture #messages{display:flex;flex-direction:column;gap:24px;padding:0;margin:0;overflow:visible}.acceptance-fixture .msg{align-self:flex-end;padding:10px 14px;border-radius:8px;background:var(--bg-side);color:var(--text);font-size:14px}.acceptance-fixture footer{margin-top:32px;font-size:11px;color:var(--text-3)}</style></head><body><main class="acceptance-fixture"><h1>BOT 对接 · 隔离组件验收</h1><div id="messages"><div class="msg" data-chat-index="0">请给四位伙伴各派一项任务。</div></div><footer>使用合成任务；运行当前生产组件，未连接真实账号。</footer></main></body></html>');
   for(const file of ['openbot-brand.js','openbot-icons.js','openbot-produce-characters.js','openbot-characters.js','openbot-avatars.js'])await page.addScriptTag({content:read('renderer/'+file)});
   await page.addScriptTag({content:variant==='before'?fs.readFileSync(path.join(output,'before-openbot-chat-handoffs.js'),'utf8'):read('renderer/openbot-chat-handoffs.js')});
+  await page.addScriptTag({content:read('renderer/openbot-chat-message-actions.js')});
   await page.evaluate(({bots,groups})=>{
     window.calls=[];
     window.opts={botId:'brain',bots,groups,messages:[{ts:99}],onOpenBot:id=>calls.push(['bot',id]),onOpenTask:id=>calls.push(['task',id]),onCopyId:id=>calls.push(['copy',id]),onOpenExchange:(peerId,taskId)=>{
@@ -41,6 +42,115 @@ async function render(page, variant='current') {
   await page.locator('[data-handoff-toggle]').click();
 }
 async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1').click();await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});screenshots.push(name+'.png');}
+
+async function verifyRefreshRecovery(page) {
+  const failures = [];
+  async function verify(name, image, operation) {
+    try {
+      check(name, await operation());
+    } catch (error) {
+      failures.push(name + ': ' + error.message);
+      console.error('FAIL ' + name);
+    }
+    await page.screenshot({ path: path.join(output, image + '.png'), fullPage: true });
+    screenshots.push(image + '.png');
+  }
+  await render(page);
+  const firstTask = page.locator('[data-handoff-task="task_1"]');
+  await firstTask.locator('[data-handoff-open-bot="analysis"]').focus();
+  await verify('A disabled focused avatar returns focus to its task group', '08-unavailable-avatar-focus', async () => {
+    await page.evaluate(() => { opts.groups[0].items[0].deleted = true; remount(); });
+    return page.evaluate(() => document.activeElement.matches('[data-handoff-toggle]'));
+  });
+
+  await firstTask.locator('[data-handoff-open-exchange]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('[data-kind="result"] [data-handoff-exchange-task]').focus();
+  await verify('Exchange refresh preserves focus on the same result record', '09-exchange-result-focus', async () => {
+    await page.evaluate(() => OpenBotChatHandoffs.openExchange(exchangeOptions));
+    return page.evaluate(() => document.activeElement.closest('[data-kind]')?.dataset.kind === 'result');
+  });
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    const [item] = opts.groups[0].items;
+    opts.groups = [{ id: 'sent:single', direction: 'sent', at: 100, peerIds: [item.peerId],
+      taskIds: [item.taskId], items: [{ ...item, deleted: false }] }];
+    remount();
+  });
+  await page.locator('[data-handoff-toggle]').click();
+  await verify('Expanding a single task shows only one exchange action', '10-single-exchange-action', async () =>
+    page.locator('[data-handoff-direct-exchange]:visible, [data-handoff-open-exchange]:visible').count().then(count => count === 1));
+  await page.locator('[data-handoff-toggle]').click();
+
+  await page.locator('[data-handoff-direct-exchange]').focus();
+  await page.keyboard.press('Enter');
+  await verify('Closing exchange restores the corresponding task action after a direct opener changes', '11-replaced-exchange-opener', async () => {
+    await page.evaluate(() => {
+      const group = opts.groups[0];
+      group.items.push({ ...group.items[0], taskId: 'task_added', title: '追加任务' });
+      group.taskIds.push('task_added');
+      remount();
+    });
+    await page.keyboard.press('Escape');
+    return page.evaluate(() => document.activeElement.dataset.handoffOpenExchangeTask === 'task_1' &&
+      document.activeElement.closest('[data-handoff-details]').hidden === false);
+  });
+  assert.deepEqual(failures, [], 'Handoff recovery regressions');
+}
+
+async function verifyMessageActionRenderRecovery(page) {
+  await page.evaluate(()=>{
+    const host=document.createElement('div');host.id='message-actions-fixture';
+    host.style.cssText='position:relative;width:720px;min-height:140px;margin:24px;padding:24px;overflow:visible';
+    document.body.append(host);
+    const fixture={botId:'bot-a',messages:[
+      {id:'stable-message-id',role:'bot',text:'稳定的原始回复',sessionId:'session-a'},
+      {id:'other-message-id',role:'bot',text:'另一条回复',sessionId:'session-a'}
+    ]};
+    function markup(){return fixture.messages.map((message,index)=>'<div class="msg bot" data-chat-index="'+index+'" data-chat-bot-id="'+fixture.botId+'"><div class="msg-body">'+message.text+'</div>'+OpenBotChatMessageActions.markup(message,index,fixture.botId)+'</div>').join('');}
+    fixture.render=()=>{host.innerHTML=markup();};fixture.render();
+    OpenBotChatMessageActions.init(host,{resolveMessage:node=>fixture.messages[Number(node.dataset.chatIndex)],onCopy:text=>{window.__messageActionCopied=text;}});
+    window.__messageActionFixture=fixture;
+  });
+  const trigger=page.locator('#message-actions-fixture .msg[data-chat-index="0"] .chat-message-more');
+  async function open(){await trigger.focus();await page.keyboard.press('ArrowDown');await page.waitForFunction(()=>{
+    const node=document.querySelector('#message-actions-fixture .chat-message-menu');
+    return !!node&&!node.hidden&&document.activeElement?.dataset?.chatAction==='copy';
+  });}
+  async function rerender(){await page.evaluate(()=>window.__messageActionFixture.render());await page.waitForTimeout(25);}
+  await open();await rerender();
+  check('Same message id and exact text preserve an open message menu and its focused item after render',await page.evaluate(()=>{
+    const more=document.querySelector('#message-actions-fixture .chat-message-more');
+    const menu=document.querySelector('#message-actions-fixture .chat-message-menu');
+    return more?.getAttribute('aria-expanded')==='true'&&menu&&!menu.hidden&&document.activeElement?.dataset?.chatAction==='copy';
+  }));
+  await page.locator('h1').click();
+  check('Clicking chat whitespace closes the open message menu',await page.locator('#message-actions-fixture .chat-message-menu').first().evaluate(node=>node.hidden));
+  await open();
+  const otherTrigger=page.locator('#message-actions-fixture .msg[data-chat-index="1"] .chat-message-more');
+  await otherTrigger.focus();await page.keyboard.press('ArrowDown');
+  check('Opening another message closes the previous menu and focuses the new message action',await page.evaluate(()=>{
+    const menus=document.querySelectorAll('#message-actions-fixture .chat-message-menu');
+    const triggers=document.querySelectorAll('#message-actions-fixture .chat-message-more');
+    return menus[0].hidden&&triggers[1].getAttribute('aria-expanded')==='true'&&document.activeElement?.dataset?.chatAction==='copy';
+  }));
+  await page.keyboard.press('Escape');await open();await page.keyboard.press('Enter');
+  check('Reopening the original menu copies its exact text and restores focus',await page.evaluate(()=>
+    window.__messageActionCopied==='稳定的原始回复'&&document.activeElement?.closest('.msg')?.dataset.chatIndex==='0'));
+  await page.keyboard.press('Escape');await rerender();
+  const firstMessageMenu=page.locator('#message-actions-fixture .msg[data-chat-index="0"] .chat-message-menu');
+  check('Explicit Escape close stays closed through a later render',await firstMessageMenu.evaluate(node=>node.hidden));
+  await open();await page.evaluate(()=>{window.__messageActionFixture.botId='bot-b';window.__messageActionFixture.render();});await page.waitForTimeout(25);
+  check('Switching Bot never reopens the previous Bot menu',await firstMessageMenu.evaluate(node=>node.hidden));
+  await page.evaluate(()=>{window.__messageActionFixture.botId='bot-a';window.__messageActionFixture.render();});await open();
+  await page.evaluate(()=>{window.__messageActionFixture.messages[0].sessionId='session-b';window.__messageActionFixture.render();});await page.waitForTimeout(25);
+  check('Switching session never reopens the previous session menu',await firstMessageMenu.evaluate(node=>node.hidden));
+  await page.evaluate(()=>{window.__messageActionFixture.messages[0].sessionId='session-a';window.__messageActionFixture.render();});await open();
+  await page.evaluate(()=>{window.__messageActionFixture.messages[0].text='更新后的原始回复';window.__messageActionFixture.render();});await page.waitForTimeout(25);
+  check('Changed message text never reopens the stale menu',await firstMessageMenu.evaluate(node=>node.hidden));
+}
+
 (async()=>{
   const executablePath=process.env.OPENBOT_TEST_CHROMIUM || '/Users/mac/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
   const browser = await chromium.launch({executablePath,headless:true});
@@ -57,6 +167,10 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     const row=page.locator('[data-handoff-task="task_1"]');
     check('No avatar border/background or framed list after all production styles',await row.locator('[data-handoff-open-bot]').evaluateAll(nodes=>nodes.every(n=>{let s=getComputedStyle(n);return s.borderTopWidth==='0px'&&s.backgroundColor==='rgba(0, 0, 0, 0)'})) && await page.locator('[data-handoff-details]').evaluate(n=>getComputedStyle(n).borderTopWidth==='0px'&&getComputedStyle(n).boxShadow==='none'));
     check('Secondary controls hidden at rest; copy ID inside closed More',await row.locator('.chat-handoff-task-actions').evaluate(n=>getComputedStyle(n).opacity==='0') && !await row.locator('[data-handoff-copy-id]').isVisible());
+    check('Primary exchange is visible and clickable before hover',await row.locator('[data-handoff-open-exchange]').evaluate(button=>{
+      const r=button.getBoundingClientRect();
+      return getComputedStyle(button).opacity==='1' && button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }));
     await row.locator('[data-handoff-open-bot="brain"]').click();
     await row.locator('[data-handoff-open-bot="analysis"]').click();
     check('Both avatars open their exact BOT identities',JSON.stringify(await page.evaluate(()=>calls.slice(-2)))===JSON.stringify([['bot','brain'],['bot','analysis']]));
@@ -81,6 +195,15 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     check('More opens with keyboard',await row.locator('details').getAttribute('open')!==null);
     await page.evaluate(()=>{opts.groups[0].items[0].status='running';remount()});
     check('Live updates preserve open menu and keyboard focus',await row.locator('details').getAttribute('open')!==null && await page.evaluate(()=>document.activeElement.matches('summary')));
+    await page.evaluate(()=>{
+      const container=document.getElementById('messages');
+      const interaction=OpenBotChatHandoffs.captureInteraction?.(container);
+      // The chat renderer reconstructs the conversation on a new host snapshot.
+      container.querySelectorAll('[data-chat-handoff-section],[data-chat-handoff]').forEach(row=>row.remove());
+      OpenBotChatHandoffs.mount(container,{...opts,interaction});
+    });
+    check('A full conversation repaint preserves the exact open task menu and its keyboard focus',
+      await more.evaluate(el=>el.closest('details').open&&document.activeElement===el));
     await page.keyboard.press('Tab');await page.keyboard.press('Enter');
     check('Copy passes exact ID, closes menu and restores focus',JSON.stringify(await page.evaluate(()=>calls.at(-1)))==='["copy","task_1"]' && await row.locator('details').getAttribute('open')===null && await page.evaluate(()=>document.activeElement.matches('summary')));
     await more.click();await page.keyboard.press('Escape');
@@ -111,6 +234,14 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     await page.setViewportSize({width:390,height:720});await shot(page,'06-component-390-dark');
     check('Narrow component layout does not overflow',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.setViewportSize({width:980,height:760});await page.emulateMedia({colorScheme:'light'});
+    await more.focus();await page.keyboard.press('Enter');
+    check('An identical task in a different Bot cannot inherit the menu, expansion or focus',await page.evaluate(()=>{
+      const container=document.getElementById('messages');
+      const interaction=OpenBotChatHandoffs.captureInteraction(container);
+      container.querySelectorAll('[data-chat-handoff-section],[data-chat-handoff]').forEach(row=>row.remove());
+      OpenBotChatHandoffs.mount(container,{...opts,interaction,botId:'other'});
+      return interaction.openMenus.length===1&&!container.querySelector('details[open],[data-handoff-toggle][aria-expanded="true"]')&&!container.contains(document.activeElement);
+    }));
     await page.evaluate(()=>{document.documentElement.lang='zh-CN';opts.botId='analysis';opts.groups=[{...opts.groups[0],id:'received:fixture',direction:'received',peerIds:['brain'],taskIds:['task_1'],items:[{taskId:'task_1',peerId:'brain',title:'梳理登录流程',status:'running'}]}];remount()});
     await page.locator('[data-handoff-direct-exchange]').focus();await page.keyboard.press('Enter');
     check('Single incoming handoff still opens exchange directly',JSON.stringify(await page.evaluate(()=>calls.at(-1)))==='["exchange","brain","task_1"]');
@@ -130,6 +261,8 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     check('Touch More menu performs the exact action',JSON.stringify(await touch.evaluate(()=>calls.at(-1)))==='["copy","task_1"]');
     await touch.evaluate(()=>{getSelection().removeAllRanges();document.activeElement.blur()});
     await touch.screenshot({path:path.join(output,'07-component-touch-390.png'),fullPage:true});screenshots.push('07-component-touch-390.png');await touch.close();
+    await verifyRefreshRecovery(page);
+    await verifyMessageActionRenderRecovery(page);
     check('No renderer exceptions',errors.length===0);
     fs.writeFileSync(path.join(output,'component-results.json'),JSON.stringify({status:'passed',scope:'isolated production renderer component; not packaged App acceptance',checks,screenshots,errors,files:Object.fromEntries(['renderer/openbot-chat-handoffs.js','renderer/openbot-chat-handoffs.css'].map(f=>[f,crypto.createHash('sha256').update(read(f)).digest('hex')])),generatedAt:new Date().toISOString()},null,2)+'\n');
   }catch(error){if(page)await page.screenshot({path:path.join(output,'failure.png'),fullPage:true}).catch(()=>{});fs.writeFileSync(path.join(output,'component-failure.json'),JSON.stringify({error:String(error),checks,errors},null,2));throw error;}

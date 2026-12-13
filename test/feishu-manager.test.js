@@ -16,7 +16,7 @@ function event(id, user = 'ou_alice', chat = 'chat1', extra = {}) {
 }
 async function fixture(t, overrides = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-manager-'));
-  const f = { home, calls: [], replies: [], sockets: [], slow: [], managers: [] };
+  const f = { home, calls: [], replies: [], phones: [], notifications: [], sockets: [], slow: [], managers: [] };
   const model = http.createServer(async (req, res) => {
     const parts = []; for await (const p of req) parts.push(p);
     const body = JSON.parse(Buffer.concat(parts)); f.calls.push(body);
@@ -37,7 +37,10 @@ async function fixture(t, overrides = {}) {
     Client: class {
       constructor(options) { this.options = options;
         this.auth = { v3: { tenantAccessToken: { internal: async () => ({ code: 0, tenant_access_token: 'PRIVATE_TOKEN' }) } } };
-        this.im = { message: { reply: async params => { assert.equal(options.httpInstance !== undefined, true); f.replies.push(params); return { code: 0 }; } } };
+        this.im = { message: {
+          create: async params => { f.notifications.push(params); await f.afterNotification?.(); return { code: 0, data: { message_id: 'om_notification' } }; },
+          urgentPhone: async params => { f.phones.push(params); return { code: 0, data: { invalid_user_id_list: [] } }; },
+          reply: async params => { assert.equal(options.httpInstance !== undefined, true); f.replies.push(params); return { code: 0 }; } } };
       }
     },
     WSClient: class {
@@ -63,6 +66,97 @@ async function fixture(t, overrides = {}) {
   });
   return f;
 }
+
+test('phone manager scopes application and recipients, requires connected state, and persists dedup across restart', async t => {
+  const f = await fixture(t), id = await f.save();
+  const targets = f.manager.phoneTargets('support');
+  assert.equal(f.manager.phoneTargets('other').connections.length, 0);
+  assert(!JSON.stringify(targets).includes(secret));
+  const args = { connectionId: id, connectionRevision: targets.connections[0].connectionRevision,
+    requestId: 'phone-request-001', recipientOpenId: 'ou_alice', text: 'fixture reminder' };
+  await assert.rejects(f.manager.phoneNotify(args, { botId: 'support' }), { code: 'HTTP_403' });
+  await f.manager.connect({ id });
+  await assert.rejects(f.manager.phoneNotify(args, { botId: 'other' }), { code: 'FEISHU_PHONE_BOT_DENIED' });
+  await assert.rejects(f.manager.phoneNotify({ ...args, connectionRevision: 'changed' }, { botId: 'support' }), { code: 'FEISHU_PHONE_CONNECTION_CHANGED' });
+  await assert.rejects(f.manager.phoneNotify({ ...args, recipientOpenId: 'ou_unknown' }, { botId: 'support' }), { code: 'FEISHU_PHONE_RECIPIENT_DENIED' });
+  const result = await f.manager.phoneNotify(args, { botId: 'support' });
+  assert.equal(result.status, 'accepted'); assert.equal(f.phones.length, 1);
+  assert.equal(f.notifications.length, 1); assert.equal(f.calls.length, 0);
+  await f.manager.close(); f.manager = f.newManager(); await f.manager.connect({ id });
+  assert.equal((await f.manager.phoneNotify(args, { botId: 'support' })).duplicate, true);
+  assert.equal(f.phones.length, 1); assert.equal(f.notifications.length, 1);
+});
+
+test('manual pilot reads only one configured Feishu conversation and fences automatic or stale replies', async t => {
+  const f = await fixture(t);
+  const chatId = 'oc_owned', otherChat = 'oc_other';
+  const id = await f.save({ allowedGroups: [chatId], botOpenId:'ou_app' });
+  const manager = f.newManager({ manualPilotConnectionId:id });
+  const selection = {connectionId:id,botId:'support',chatId,operatorIds:['ou_alice'],customerIds:['ou_bob']};
+  await assert.rejects(manager.connect({id}), {code:'FEISHU_PILOT_MANUAL_ONLY'});
+  assert.equal(f.sockets.length,0);
+  assert.throws(()=>manager.manualPilotBinding({...selection,chatId:otherChat}), {code:'FEISHU_PILOT_SCOPE'});
+  assert.throws(()=>manager.manualPilotBinding({...selection,customerIds:['ou_alice']}), {code:'FEISHU_PILOT_SCOPE'});
+  assert.throws(()=>manager.manualPilotBinding({...selection,customerIds:['ou_unlisted']}), {code:'FEISHU_PILOT_SCOPE'});
+  const binding = manager.manualPilotBinding(selection);
+  const configuration = {spaceId:'personal',botId:'support',connectionId:id+':'+binding.version,chatId,mode:'live'};
+  const transport = manager.pilotTransport({getBinding:()=>binding});
+  const row = (id, who, chat=chatId, fields={}) => ({
+    message_id:id,chat_id:chat,msg_type:'text',create_time:'1794567000000',
+    sender:{id:who,id_type:'open_id',sender_type:'user'},body:{content:JSON.stringify({text:'message '+id})},...fields
+  });
+  const rows = [row('om_c','ou_bob'),row('om_h','ou_alice'),row('om_other','ou_bob',otherChat),
+    row('om_stranger','ou_unlisted'),row('om_thread','ou_bob',chatId,{thread_id:'thread_elsewhere'})];
+  const posts = [], pages = [];
+  let repeatToken = false, hitLimit = false;
+  f.sdk.Client = class {
+    constructor() {
+      this.im = {message:{
+        list:async ({params})=>{
+          pages.push(params);
+          assert.equal(params.container_id,chatId);
+          assert.match(params.start_time,/^\d+$/);
+          if (hitLimit) return {code:0,data:{items:[],has_more:true,page_token:'next_'+pages.length}};
+          return !params.page_token ? {code:0,data:{items:rows.slice(0,1),has_more:true,page_token:'next_1'}} :
+            {code:0,data:{items:rows.slice(1),has_more:repeatToken,page_token:'next_1'}};
+        },
+        get:async ({path})=>({code:0,data:{items:rows.filter(item=>item.message_id===path.message_id)}}),
+        reply:async args=>{posts.push(args);return {code:0,data:{chat_id:chatId,message_id:'om_sent'}};}
+      }};
+    }
+  };
+  assert.deepEqual((await transport.list({configuration})).map(r=>[r.id,r.actor]),[['om_c','customer'],['om_h','human']]);
+  assert.deepEqual(pages.map(p=>p.page_token),[undefined,'next_1']);
+  const customerOnly = manager.manualPilotBinding({...selection,operatorIds:[]});
+  const customerOnlyTransport = manager.pilotTransport({getBinding:()=>customerOnly});
+  assert.deepEqual((await customerOnlyTransport.list({configuration})).map(r=>[r.id,r.actor]),[['om_c','customer']]);
+  assert.throws(()=>manager.manualPilotBinding({...selection,operatorIds:[],customerIds:[]}), {code:'FEISHU_ALLOWLIST_REQUIRED'});
+  repeatToken = true;
+  await assert.rejects(transport.list({configuration}),{code:'FEISHU_PILOT_HISTORY_CURSOR'});
+  hitLimit = true;
+  const beforeLimit = pages.length;
+  await assert.rejects(transport.list({configuration}),{code:'FEISHU_PILOT_HISTORY_LIMIT'});
+  assert.equal(pages.length - beforeLimit,20);
+  const send = {configuration,anchorId:'om_c',anchorText:'message om_c',text:'explicit',operationId:'unique'};
+  await assert.rejects(transport.send({...send,anchorId:'om_h'}),{code:'FEISHU_PILOT_ANCHOR_STALE'});
+  await assert.rejects(transport.send({...send,anchorText:'before edit'}),{code:'FEISHU_PILOT_ANCHOR_STALE'});
+  await assert.rejects(transport.send({...send,beforeSend:()=>{throw Object.assign(Error('stale'),{code:'DRAFT_STALE'});}}),{code:'DRAFT_STALE'});
+  assert.equal(posts.length,0);
+  assert.deepEqual(await transport.send(send),{id:'om_sent'});
+  assert.deepEqual(posts,[{path:{message_id:'om_c'},data:{msg_type:'text',content:'{"text":"explicit"}',uuid:'unique'}}]);
+});
+
+test('disconnect while notification is in flight fences phone stage', async t => {
+  const f = await fixture(t), id = await f.save(); await f.manager.connect({ id });
+  const connectionRevision = f.manager.phoneTargets('support').connections[0].connectionRevision;
+  let stopping;
+  f.afterNotification = () => { stopping = f.manager.disconnect({ id }); };
+  const result = await f.manager.phoneNotify({ connectionId: id, connectionRevision,
+    requestId: 'phone-request-stop', recipientOpenId: 'ou_alice', text: 'fixture reminder' }, { botId: 'support' });
+  await stopping;
+  assert.equal(result.status, 'interrupted'); assert.equal(result.messageId, 'om_notification');
+  assert.equal(f.notifications.length, 1); assert.equal(f.phones.length, 0);
+});
 
 test('private settings, explicit allowlist, no autostart, probe leaks no credentials', async t => {
   const f = await fixture(t);

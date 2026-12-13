@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+'use strict';
+// Entry points live in bin/ (unpacked) while src/ stays inside app.asar in an
+// installed app, where plain node cannot require across the archive. When the
+// sibling ../src require fails inside an installed app, re-exec through the
+// bundled Electron in node mode — it reads ASAR natively. Repo checkouts use
+// the direct require path.
+let entry;
+try {
+  entry = require.resolve('../src/cli-bridge-mcp.js');
+} catch (error) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  if (!__dirname.includes(`${path.sep}app.asar.unpacked`)) throw error;
+  const macos = path.resolve(__dirname, '..', '..', '..', 'MacOS');
+  const candidates = [path.join(macos, 'Bot Studio'), path.join(macos, 'OpenBot')];
+  const appBin = candidates.find(file => fs.existsSync(file));
+  if (!appBin) throw error;
+  const asarEntry = path.resolve(__dirname, '..', '..', 'app.asar', 'src', 'cli-bridge-mcp.js');
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(appBin, [asarEntry, ...process.argv.slice(2)], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' });
+  process.exit(result.status ?? 1);
+}
+require(entry).main().catch(err => {
+  process.stderr.write(`Bot Studio MCP (botstudio-mcp) 启动失败：${err?.code ?? ''} ${err?.message ?? err}\n`);
+  process.exit(1);
+});

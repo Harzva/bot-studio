@@ -72,7 +72,8 @@ class AgentAdapterStore {
       throw fail('ADAPTER_DIRECTORY_UNSAFE', '适配器目录必须为本人私有目录');
     }
   }
-  async importFile(file, confirm) {
+  async importFile(file, confirm, assertCurrent = () => {}) {
+    assertCurrent();
     if (this.warning) throw fail('ADAPTER_RECOVERY_REQUIRED', this.warning);
     if (this.busy) throw fail('ADAPTER_IMPORT_BUSY', '已有适配器正在审核，请稍后重试');
     if (this.restartRequired) throw fail('ADAPTER_RESTART_REQUIRED', '适配包变更已保存，请正常重启后继续管理');
@@ -83,6 +84,7 @@ class AgentAdapterStore {
       assertHostCompatible(manifest);
       const current = this.records.find(record => record.manifest.id === manifest.id);
       if (current) return await this.replaceReviewed(manifest, current, confirm, () => {
+        assertCurrent();
         if (digest(normalizeManifest(readFile(file, MAX_MANIFEST_BYTES))) !== digest(manifest)) throw fail('ADAPTER_FILE_CHANGED', '适配器清单在审核期间变化，请重新导入');
       });
       const check = createRegistry({ builtinSpecs: this.runtime.CATALOG });
@@ -91,6 +93,7 @@ class AgentAdapterStore {
       const record = { manifest, sha256: digest(manifest) };
       const reviewed = await confirm(structuredClone(record));
       if (reviewed !== true) return { cancelled: true };
+      assertCurrent();
       const latest = normalizeManifest(readFile(file, MAX_MANIFEST_BYTES));
       if (digest(latest) !== record.sha256) throw fail('ADAPTER_FILE_CHANGED', '适配器清单在审核期间变化，请重新导入');
       // The confirmation cannot replace the manifest that was displayed.

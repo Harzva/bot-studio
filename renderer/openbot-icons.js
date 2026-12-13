@@ -27,6 +27,9 @@
     play: '<path d="m8 4 12 8-12 8V4Z"/>',
     external: '<path d="M13 4h7v7m0-7L10 14M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     minimize: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 16h8"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-6.5 6.5M3 21l6.5-6.5"/>',
+    focus: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+    microphone: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10.5V12a6 6 0 0 0 12 0v-1.5M12 18v3m-3 0h6"/>',
     refresh: '<path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="m3 3 18 18M10 5.2a11.6 11.6 0 0 1 2-.2c6.5 0 10 7 10 7a18 18 0 0 1-3.2 4.1M6.2 6.2A18.7 18.7 0 0 0 2 12s3.5 7 10 7a11.7 11.7 0 0 0 5.1-1.2M10 10a2.8 2.8 0 0 0 4 4"/>',
@@ -42,7 +45,13 @@
     plug: '<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/>',
     key: '<circle cx="8" cy="8" r="5"/><path d="m11.5 11.5 9 9M16 16l3-3m-6 0 3-3"/>',
     shield: '<path d="m12 3 8 3v6c0 4.5-4 7.8-8 9-4-1.2-8-4.5-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
-    document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
+    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/>',
+    pulse: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+    handoff: '<path d="M4 5h7m-7 5h5m-5 5h3m6-4 4 4-4 4m4-4h-6"/><path d="M4 2h14a2 2 0 0 1 2 2v6M2 5v15a2 2 0 0 0 2 2h7"/>',
+    history: '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/>',
+    document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>',
+    pin: '<path d="M9.5 3h5l-.8 4.6 3.3 2.9v1.5H7v-1.5l3.3-2.9L9.5 3Z"/><path d="M12 12v9"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M9.5 12h5"/>'
   };
   function svg(name, decorative) {
     if (name === 'openbot') return brand.svg('blue', undefined, decorative === true);
@@ -54,7 +63,10 @@
     var mappings = {
       'btn-cloud':'cloud', 'btn-agents':'terminal', 'btn-hidden-bots':'folder', 'btn-new-bot':'plus', 'empty-new':'plus',
       'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-space-mode':'folder', 'btn-settings':'settings', 'btn-more':'more', 'btn-bot-dashboard':'board', 'btn-meetings':'chat',
-      'menu-cloud':'cloud', 'menu-agents':'terminal', 'menu-app-settings':'settings',
+      'btn-pin-active-bot':'pin', 'btn-hide-active-bot':'archive',
+      'compact-bot-sessions':'chat', 'compact-bot-files':'document', 'compact-recent-projects':'folder',
+      'compact-organize':'organization', 'btn-bot-health':'pulse', 'btn-copy-thread':'copy', 'btn-recall':'history', 'menu-session-details':'handoff', 'menu-hide-bot':'archive',
+      'menu-chat-focus':'focus', 'menu-cloud':'cloud', 'menu-agents':'terminal', 'menu-app-settings':'settings', 'composer-voice-call-btn':'microphone',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',
       'set-fleet-export':'download', 'set-fleet-import':'upload', 'set-test':'plug', 'set-save':'check',
       'org-close':'close', 'ctx-close':'close', 'agent-refresh':'refresh',
@@ -81,7 +93,7 @@
         if (button.getAttribute('aria-label') !== accessible) button.setAttribute('aria-label', accessible);
         button.dataset.obLabel = 'generated';
       }
-      if (['btn-ctx','btn-settings','toggle-config','org-close'].includes(button.id)) {
+      if (['btn-ctx','toggle-config','org-close'].includes(button.id)) {
         if (!button.dataset.obOriginalTitle) button.dataset.obOriginalTitle = button.title || 'label';
         button.title = button.dataset.obOriginalTitle === 'label' ? label : button.dataset.obOriginalTitle;
       }
@@ -116,8 +128,17 @@
         decorateButton(toggle, controlState(toggle,'running',['关闭','关闭屏幕','Close','Close screen']) ? 'eyeOff' : 'eye');
         var send = doc.getElementById('btn-send');
         decorateButton(send, send && send.classList.contains('stop') ? 'stop' : 'arrowUp');
+        decorateButton(doc.getElementById('menu-input-size'),doc.body?.dataset?.inputExpanded==='true'?'minimize':'expand');
+        var compExpand = doc.getElementById('composer-expand');
+        decorateButton(compExpand, compExpand && compExpand.getAttribute('aria-expanded') === 'true' ? 'minimize' : 'expand');
+        var compFocus = doc.getElementById('composer-focus');
+        decorateButton(compFocus, 'focus');
         doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'board' ? 'board' : b.dataset.view === 'space' ? 'folder' : 'chat'); });
-        doc.querySelectorAll('.hint-action').forEach(function(b){ decorateButton(b, b.dataset.action === 'agent' ? 'terminal' : 'settings'); });
+        doc.querySelectorAll('.hint-action').forEach(function(b){
+          if (b.dataset.action==='claude' && b.querySelector('.ob-agent-brand-logo')) return;
+          var hintIcons={agent:'terminal','import-projects':'folder',personal:'chat',claude:'plug',setup:'plug'};
+          decorateButton(b,hintIcons[b.dataset.action] || 'settings');
+        });
         doc.querySelectorAll('[data-approval-allow]').forEach(function(b){ decorateButton(b, 'check'); });
         doc.querySelectorAll('[data-approval-deny],[data-approval-stop]').forEach(function(b){ decorateButton(b, b.hasAttribute('data-approval-stop') ? 'stop' : 'close'); });
         decorateMark(doc.querySelector('.brand .logo'));
@@ -129,7 +150,7 @@
           el.insertAdjacentHTML('afterbegin', svg('monitor')); el.appendChild(copy);
         });
       } finally {
-        observer.observe(doc.body, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','title'] });
+        observer.observe(doc.body, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','title','aria-expanded'] });
       }
     }
     function schedule() { if (!queued) { queued = true; rootRequest(render); } }

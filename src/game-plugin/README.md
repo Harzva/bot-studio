@@ -1,6 +1,6 @@
 # @openbot/dsh-game-space 0.1.0
 
-A standard DSH bundle (`cordis.patch.yml`) exposing `game_play`. OpenBot's
+A standard DSH bundle (`cordis.patch.yml`) exposing `game_play`. Bot Studio's
 reviewed game host supplies the Bot identity, unique turn reference and legal
 action IDs in a per-turn profile. `game_play` returns an acknowledged action;
 the authoritative host checks it and advances the deterministic engine.

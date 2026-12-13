@@ -8,18 +8,18 @@
  * reassigned here.
  */
 @media (prefers-color-scheme: dark) {
-  /* Runtime product mark only. Static files and exported/Dock icons stay blue. */
+  /* Runtime product mark only. Static files use deep moss green; dark UI keeps moss-lime contrast. */
   .brand .logo {
-    --ob-brand-night-fill: #f2b43f;
-    --ob-brand-counter-fill: var(--ob-brand-night-fill);
+    --ob-brand-night-fill: #DDF2A5;
+    --ob-brand-counter-fill: transparent;
   }
 
   .brand .logo .ob-brand-mark > path:first-of-type {
-    fill: var(--ob-brand-night-fill, #f2b43f) !important;
+    fill: var(--ob-brand-night-fill, #DDF2A5) !important;
   }
 
   .brand .logo .ob-brand-mark[data-ob-brand-eyes="true"] .ob-brand-eye {
-    fill: #17181b !important;
+    fill: var(--ob-brand-night-fill, #DDF2A5) !important;
   }
 
   /* Shared face defaults: warm paper whites and small, readable ink dots. */

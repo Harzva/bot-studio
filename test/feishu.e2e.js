@@ -146,6 +146,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(appPath,out,root,process.env.OPENBOT_E2E_APP);
   if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root),fullIdentity);
   assert.equal(fingerprint().sourceSha256, sourceSha256); validateTemporaryCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
@@ -273,7 +274,7 @@ async function fill(name, appId) {
     const configBefore = fs.readFileSync(path.join(home, 'config.json'), 'utf8');
     await launch();
     check('Opening settings does not connect SDK or call model', (await status()).connections.length === 0 && (await fakeState()).sockets === 0 && calls.length === 0);
-    check('BOT API/MCP panel and all 28 catalog cards remain present', await page.locator('#bot-service-settings').count() === 1 && await page.locator('.apps-card[data-app]').count() === 28 && await page.locator('.apps-catalog-card').count() === 24);
+    check('BOT API/MCP panel and slimmed catalog cards remain present', await page.locator('#bot-service-settings').count() === 1 && await page.locator('#set-panel-apps .apps-grid .apps-card[data-app]').count() === 6 && await page.locator('.apps-catalog-card').count() === 3 && await page.locator('#set-panel-apps .apps-grid').getAttribute('data-catalog-hidden-count') === '21');
     check('API model and local-agent setup have one clear connection-path entry each',
       await page.locator('#apps-open-model-settings').count() === 1 && await page.locator('#apps-create-local-agent').count() === 1 &&
       await page.locator('#apps-open-model-settings-button, #apps-create-local-agent-button, #apps-inbound-settings').count() === 0);
@@ -347,9 +348,11 @@ async function fill(name, appId) {
     check('API model and local-agent setup each have one application-page entrance',
       await page.locator('#apps-open-model-settings').count() === 1 && await page.locator('#apps-create-local-agent').count() === 1 &&
       await page.locator('#apps-open-model-settings-button, #apps-create-local-agent-button, #apps-inbound-settings').count() === 0);
+    if (!await page.locator('.apps-other-connections[open]').count()) await page.locator('#apps-other-summary').press('Enter');
     await page.locator('#apps-open-model-settings').click();
     check('External API setup opens real existing model settings', await page.locator('#set-tab-model').getAttribute('aria-selected') === 'true' && await page.locator('#set-panel-model').isVisible());
     await page.locator('#set-tab-apps').click();
+    if (!await page.locator('.apps-other-connections[open]').count()) await page.locator('#apps-other-summary').press('Enter');
     await page.locator('#apps-create-local-agent').click();
     await page.locator('#m-executor-trigger').waitFor({ state: 'visible' });
     check('Local agent link opens real BOT creation with executor picker', await page.locator('#modal-mask').isVisible() && await page.locator('#m-name').isVisible());

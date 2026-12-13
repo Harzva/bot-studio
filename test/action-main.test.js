@@ -22,7 +22,7 @@ function run() {
       let auditStarts = 0;
       const hostId = 'local_00000000-0000-4000-8000-000000000007';
       const screens = { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id, running: false }) };
-      const helper = vm.runInNewContext(source.slice(start, end) + '\nrunDesktopToolChat;', {
+      const ctx = {
         SUPERVISION_TOOLS:require('../src/supervision-authority').SUPERVISION_TOOLS, organization: require('../src/organization'), currentState: { bots: [bot], primaryBotId: bot.id, orgMinimal: false }, toolRuns, streams, screenClaims: new Map(), AbortController, crypto, contractForMessage, actionLedger: ledger,
         agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
         executionHost: {
@@ -35,7 +35,10 @@ function run() {
         screens, screenRunHolds: new ScreenRunHolds(() => screens),
         toolHistory: { begin() { auditStarts++; throw new Error('owned audit disk failure'); } },
         store: { save: () => ({ ok: true }) }
-      });
+      };
+      const helpers = vm.runInNewContext(source.slice(start, end) + '\n({executionTarget,assertScreenTarget,botApiSettings});', ctx);
+      const {runDesktopToolChat:helper} = require('../src/main-domains/desktop-chat-runner').createDesktopChatRunnerDomain(
+        Object.assign(ctx, helpers));
       fn({ helper, ledger, bot, toolRuns, streams, auditStarts: () => auditStarts });
       results.push('PASS | ' + name);
     } catch (e) { results.push('FAIL | ' + name + ': ' + e.message); }

@@ -10,14 +10,23 @@ const { normalizeBotSettings, snapshotBotSettings, PROFILE_FIELDS } = require('.
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./workspace-meta-profile');
 const { normalizeContent: normalizeClassAssets } = require('./bot-class-assets');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
-const { SETTINGS_CATALOG, settingDefinition } = require('./agent-settings-catalog');
+const { SETTINGS_DEFINITIONS, settingDefinition, validateSettingArgs } = require('./agent-settings-catalog');
+
+// A host-only, additional constraint. It is never serialized into a tool's
+// arguments and never replaces the actor, scope or owner approval checks.
+const ASSERT_MODEL_LEASE = Symbol('assert model lease for delegated settings');
+function checkEffect(ctx) {
+  check(ctx.signal);
+  if (ctx[ASSERT_MODEL_LEASE] !== undefined) ctx[ASSERT_MODEL_LEASE]();
+}
 
 const LIMITS = Object.freeze({ bytes: 512 * 1024, depth: 12, properties: 100, items: 500, page: 20 });
 const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
 const TARGETS = Object.freeze(['class', 'instance', 'workspace', 'preferences']);
 const PREFS = Object.freeze({ showProgress: 'boolean', showBotInteractions: 'boolean', showToolDetails: 'boolean',
+  developerMode: 'boolean',
   chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'], boardLayout: ['stack', 'grid'],
-  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', botRoleLabels: 'roleLabels' });
+  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', sidebarNavigationMode: 'sidebar', botRoleLabels: 'roleLabels' });
 
 const entries = [
   ['class.read', 'bot', 'read', 'self', 'readClass'],
@@ -69,13 +78,17 @@ const ownerEntries = [
   ['files.remove', 'files', true], ['files.share', 'files', true],
   ['skills.list', 'skills', false], ['skills.add', 'skills', true], ['skills.update', 'skills', true],
   ['skills.remove', 'skills', true], ['skills.share', 'skills', true],
+  ['control-plane.status', 'skills', false], ['control-plane.diff', 'skills', false],
+  ['control-plane.propose-sync', 'skills', false], ['control-plane.apply-sync', 'skills', true],
+  ['control-plane.rollback-sync', 'skills', true],
   ['memory.clear', 'memory', true], ['memory.summarize', 'memory', true],
   ['vault.status', 'files', false], ['vault.configure', 'files', true], ['vault.sync', 'files', true],
   ['cloud.status', 'host', false], ['cloud.prepare', 'host', true], ['cloud.deploy', 'host', true],
   ['state.export', 'migration', true], ['state.import', 'migration', true], ['state.reset', 'migration', true]
 ];
 const SETTINGS_CAPABILITIES = Object.freeze([
-  ...SETTINGS_CATALOG.map(({ id, domain, operation, sensitive, title }) => Object.freeze({ id, domain, operation, sensitive, title, access: 'primary', adapter: 'ownerAction' })),
+  ...SETTINGS_DEFINITIONS.map(({ id, domain, operation, sensitive, title, access = 'primary' }) =>
+    Object.freeze({ id, domain, operation, sensitive, title, access, adapter: 'ownerAction' })),
   ...entries.map(([id, domain, operation, access, adapter, sensitive = false]) => Object.freeze({ id, domain, operation, access, adapter, sensitive })),
   ...ownerEntries.map(([id, domain, sensitive]) => Object.freeze({ id, domain,
     operation: sensitive ? 'write' : 'read', access: 'primary', adapter: 'ownerAction', sensitive }))
@@ -133,6 +146,18 @@ function pluginRevision(input) {
   return input.expectedRevision;
 }
 function digest(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
+function sanitizePublicUrl(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash && !/[?#]/.test(trimmed)) {
+      return u.pathname === '/' && !trimmed.endsWith('/') ? u.origin : (u.origin + u.pathname);
+    }
+  } catch (_) {}
+  return '[无效地址已隐藏]';
+}
+
 function publicData(value, depth = 0) {
   if (depth > 12) return '[过深]';
   if (typeof value === 'string') return value.replace(/Bearer\s+[^\s"'<>]+/gi, 'Bearer [已隐藏]');
@@ -142,6 +167,10 @@ function publicData(value, depth = 0) {
     for (const [key, item] of Object.entries(value)) {
       if (/api.?key|secret|password|authorization|credential|token|^env$|^configPath$|^vaultDir$|^modulePath$|^bundlePath$/i.test(key)) {
         if (typeof item === 'boolean' && /^has/i.test(key)) out[key] = item;
+        continue;
+      }
+      if (/^(?:baseUrl|gatewayUrl|url|endpoint)$/i.test(key) && typeof item === 'string') {
+        out[key] = sanitizePublicUrl(item);
         continue;
       }
       out[key] = publicData(item, depth + 1);
@@ -199,16 +228,23 @@ function createAgentSettingsService(options = {}) {
     if (kind === 'class') {
       if (input.spaceId !== undefined && input.spaceId !== null) fail('SETTINGS_SCOPE_DENIED', '类模板不是空间实例，请明确选择 instance。');
       const botId = id(input.botId === undefined ? actor.botId : input.botId);
-      if (authority.state.bots.filter(bot => bot?.id === botId).length !== 1) fail('SETTINGS_NOT_FOUND', '没有这个 Bot 类。');
       if (!authority.primary && (actor.spaceId !== null || botId !== actor.botId)) {
         fail('SETTINGS_SCOPE_DENIED', '此会话只能管理自己的配置；空间组长不能修改全局 Bot 类。');
       }
+      if (authority.state.bots.filter(bot => bot?.id === botId).length !== 1) fail('SETTINGS_NOT_FOUND', '没有这个 Bot 类。');
       return { target: kind, botId, spaceId: null, ...authority };
     }
+    if (!authority.primary && actor.spaceId === null) {
+      if (input.spaceId !== undefined) id(input.spaceId);
+      fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间），无法访问工作空间或空间实例设置（并非群聊）。');
+    }
     const spaceId = id(input.spaceId === undefined ? actor.spaceId : input.spaceId);
+    if (!authority.primary && actor.spaceId !== spaceId) {
+      fail('SETTINGS_SCOPE_DENIED', '不能跨空间管理设置。');
+    }
     const space = authority.spaces.find(item => item.id === spaceId);
     if (!space) fail('SETTINGS_NOT_FOUND', '没有这个工作空间。');
-    if (!authority.primary && (actor.spaceId !== spaceId || !space.memberBotIds.includes(actor.botId))) {
+    if (!authority.primary && !space.memberBotIds.includes(actor.botId)) {
       fail('SETTINGS_SCOPE_DENIED', '不能跨空间管理设置。');
     }
     if (kind === 'workspace') {
@@ -217,17 +253,17 @@ function createAgentSettingsService(options = {}) {
       return { target: kind, botId: null, spaceId, space, ...authority };
     }
     const botId = id(input.botId === undefined ? actor.botId : input.botId);
+    if (!authority.primary && !authority.leader && botId !== actor.botId) fail('SETTINGS_SCOPE_DENIED', '普通 Bot 只能管理自己的空间实例。');
     if (!space.memberBotIds.includes(botId) || authority.state.bots.filter(bot => bot?.id === botId).length !== 1) {
       fail('SETTINGS_SCOPE_DENIED', '这个 Bot 不属于目标空间。');
     }
-    if (!authority.primary && !authority.leader && botId !== actor.botId) fail('SETTINGS_SCOPE_DENIED', '普通 Bot 只能管理自己的空间实例。');
     return { target: kind, botId, spaceId, space, ...authority };
   }
   function cleanTarget(value) { return { target: value.target, ...(value.botId ? { botId: value.botId } : {}), ...(value.spaceId ? { spaceId: value.spaceId } : {}) }; }
   function guardedContext(actor, input, operation, ctx, requireManager = false) {
     return Object.freeze({ ...ctx, actor: Object.freeze({ ...actor }),
       assertAuthorized() {
-        check(ctx.signal); const actual = target(actor, input, operation);
+        checkEffect(ctx); const actual = target(actor, input, operation);
         if (requireManager && !actual.primary && !actual.leader) fail('SETTINGS_SCOPE_DENIED', '当前 Bot 已不再拥有授予能力的管理角色。');
         return cleanTarget(actual);
       } });
@@ -331,6 +367,12 @@ function createAgentSettingsService(options = {}) {
     if (Array.isArray(host.ownerAction.supportedActions)) return host.ownerAction.supportedActions.includes(action);
     return true;
   }
+  function ownerAllowed(actor, authority, item) {
+    if (!authority.primary) return false;
+    if (item.access !== 'primary-personal') return true;
+    return actor.spaceId === null && actor.mode === 'private' &&
+      (typeof host.ownerAction?.allowsActor !== 'function' || host.ownerAction.allowsActor(item.id, actor) === true);
+  }
   function capabilityAvailable(item) {
     if (item.adapter === 'ownerAction') return ownerSupported(item.id);
     if (item.adapter === 'plugins') {
@@ -389,22 +431,32 @@ function createAgentSettingsService(options = {}) {
           let status = 'allowed', reason = '';
           if (!capabilityAvailable(item)) {
             status = 'unsupported'; reason = item.adapter === 'ownerAction' && typeof host.ownerAction?.reason === 'function' ? host.ownerAction.reason(item.id) : '当前宿主没有接入此操作。';
-          } else if (item.access === 'primary' && !authority.primary || item.access === 'leader' && !authority.primary && !authority.leader ||
+          } else if ((item.access === 'primary' || item.access === 'primary-personal') && !ownerAllowed(actor, authority, item) ||
+              item.access === 'leader' && !authority.primary && !authority.leader ||
               item.access === 'private-self' && (actor.spaceId === null || actor.mode !== 'private')) {
-            status = 'denied'; reason = item.access === 'private-self' ? '实例私有记忆仅可在本空间自己的私聊访问。' : '当前会话的实际角色不允许此操作。';
+            status = 'denied';
+            reason = item.access !== 'private-self'
+              ? item.access === 'primary-personal' ? '需要符合条件的本机主脑个人会话。' : '当前会话的实际角色不允许此操作。'
+              : actor.spaceId === null
+              ? '当前是个人 1 对 1 私聊（未处于组织工作空间实例内），没有空间实例级私有记忆/工作文件；并非群聊。'
+              : item.id.startsWith('instance-files.')
+              ? '当前为群聊会话，实例私有文件仅可在本空间自己的私聊访问。'
+              : '当前为群聊会话，实例私有记忆仅可在本空间自己的私聊访问。';
           } else if (item.id.startsWith('class.') && actor.spaceId !== null && !authority.primary) {
             status = 'denied'; reason = '空间会话只能管理实例，不能修改全局类。';
-          } else if (item.id.startsWith('instance.') && actor.spaceId === null && !authority.primary ||
-              item.id.startsWith('workspace.') && actor.spaceId === null && !authority.primary) {
+          } else if ((item.id.startsWith('instance.') || item.id.startsWith('workspace.') || item.id === 'shared.bind') &&
+              actor.spaceId === null && !authority.primary) {
             status = 'denied'; reason = '此会话没有绑定工作空间。';
           } else if (item.sensitive) {
             status = typeof host.approve === 'function' ? 'requires-user' : 'unsupported';
             reason = typeof host.approve === 'function' ? '需要标准用户授权，批准后仍重新核对范围。' : '需要用户授权，但当前没有授权通道。';
           }
           const definition = settingDefinition(item.id);
+          const includeSchema = item.adapter === 'ownerAction' && (input.actionId !== undefined || query || input.domain !== undefined && definition);
+          const argsSchema = includeSchema ? (definition ? structuredClone(definition.argsSchema) : host.ownerAction?.describe?.(item.id)) : undefined;
           return { id: item.id, domain: item.domain, operation: item.operation, status, ...(item.title ? { title: item.title } : {}),
             ...(definition?.readback ? { readbackAction: definition.readback } : {}), ...(definition?.note ? { note: definition.note } : {}),
-            ...(reason ? { reason } : {}), ...((input.actionId !== undefined || query) && item.adapter === 'ownerAction' && typeof host.ownerAction?.describe === 'function' ? { argsSchema: host.ownerAction.describe(item.id) } : {}) };
+            ...(reason ? { reason } : {}), ...(argsSchema === undefined ? {} : { argsSchema }) };
         });
         return { schema: 'openbot.agent-settings-capabilities/1', actor: { botId: actor.botId, spaceId: actor.spaceId },
           role: authority.primary ? 'primary' : authority.leader ? 'leader' : 'self', total: items.length,
@@ -454,10 +506,13 @@ function createAgentSettingsService(options = {}) {
         if (typeof manager[method] !== 'function') fail('SETTINGS_UNAVAILABLE', '此宿主尚未接入插件操作：' + value.action);
         if (write) {
           pluginRevision(value);
+          if (value.plugins !== undefined && (!Array.isArray(value.plugins) || value.plugins.some(plugin => !plugin || typeof plugin !== 'object' || Array.isArray(plugin)))) {
+            fail('SETTINGS_INVALID', '插件列表项必须是普通对象。');
+          }
           if (value.action === 'install' || value.action === 'configure') {
             await approval(actor, selected, 'plugins.' + value.action, {
               indexUrl: value.indexUrl || '', packageName: value.packageName || '', version: value.version || '',
-              pluginIds: Array.isArray(value.plugins) ? value.plugins.map(plugin => plugin.id) : [],
+              pluginIds: Array.isArray(value.plugins) ? value.plugins.map(plugin => typeof plugin.id === 'string' ? plugin.id : '').filter(Boolean) : [],
               capabilities: value.capabilities || value.capabilityIds || [] }, ctx);
           }
           await audit(actor, selected, 'plugins.' + value.action, 'intent', { expectedRevision: value.expectedRevision });
@@ -486,7 +541,12 @@ function createAgentSettingsService(options = {}) {
             input.action === 'write' && (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 8000 || input.text.includes('\0'))) {
           fail('SETTINGS_INVALID', '实例记忆参数无效或超过长度上限。');
         }
-        if (actor.spaceId === null || actor.mode !== 'private') fail('SETTINGS_SCOPE_DENIED', '实例私有记忆只能在本空间自己的私聊访问。');
+        if (actor.spaceId === null) {
+          fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间实例），没有空间实例级私有记忆（并非群聊）；请直接基于当前个人对话或已绑定工程上下文回答。');
+        }
+        if (actor.mode !== 'private') {
+          fail('SETTINGS_SCOPE_DENIED', '当前为群聊会话，实例私有记忆只能在本空间自己的私聊访问。');
+        }
         const selected = target(actor, { target: 'instance' }, input.action === 'write' ? 'write' : 'read');
         const args = boundedData(input); delete args.action;
         const name = input.action === 'read' ? 'readMemory' : 'writeMemory';
@@ -600,7 +660,12 @@ function createAgentSettingsService(options = {}) {
         object(input, ['action', 'name', 'content', 'expectedRevision', 'offset', 'limit'], ['action']);
         const value = boundedData(input), write = ['write', 'remove'].includes(value.action);
         if (!['list', 'read', 'write', 'remove'].includes(value.action)) fail('SETTINGS_INVALID', '不支持的实例文件操作。');
-        if (actor.spaceId === null || actor.mode !== 'private') fail('SETTINGS_SCOPE_DENIED', '实例文件仅可在本空间自己的私聊访问，管理配置不授予读取成员私有文件的权限。');
+        if (actor.spaceId === null) {
+          fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间实例），没有空间实例级工作文件（并非群聊）；如需查看本地工程文件请使用已绑定的工程工作区或本地工具。');
+        }
+        if (actor.mode !== 'private') {
+          fail('SETTINGS_SCOPE_DENIED', '当前为群聊会话，实例文件仅可在本空间自己的私聊访问，管理配置不授予读取成员私有文件的权限。');
+        }
         const selected = target(actor, { target: 'instance' }, write ? 'write' : 'read');
         const bound = guardedContext(actor, { target: 'instance' }, write ? 'write' : 'read', ctx);
         if (value.action !== 'list' && (typeof value.name !== 'string' || !value.name || value.name.length > 120)) fail('SETTINGS_INVALID', '请提供有效文件名。');
@@ -637,20 +702,27 @@ function createAgentSettingsService(options = {}) {
         const entry = CAPABILITIES.get(input.actionId);
         if (!entry || entry.adapter !== 'ownerAction') fail('SETTINGS_INVALID', '未知的设置操作，不能直接调用 IPC。');
         check(ctx.signal); const authority = current(actor);
-        if (!authority.primary) fail('SETTINGS_SCOPE_DENIED', '此全局设置操作只能由当前主脑发起。');
+        if (!ownerAllowed(actor, authority, entry)) fail('SETTINGS_SCOPE_DENIED', '当前会话无权执行此设置操作。');
         if (!ownerSupported(entry.id)) fail('SETTINGS_UNAVAILABLE', '此宿主尚未接入操作：' + entry.id);
-        const args = boundedData(input.args || {});
+        const definition = settingDefinition(entry.id);
+        const args = boundedData(definition ? (input.args === undefined ? {} : input.args) : (input.args || {}));
+        if (definition) validateSettingArgs(definition, args);
         const selected = { target: 'preferences', botId: null, spaceId: null, ...authority };
         if (entry.sensitive) await approval(actor, selected, entry.id, { fields: Object.keys(args), arguments: publicData(args), payloadSha256: digest(args) }, ctx);
         await audit(actor, selected, entry.id, 'intent', { fields: Object.keys(args) });
-        check(ctx.signal); if (!current(actor).primary) fail('SETTINGS_SCOPE_DENIED', '主脑身份已变化。');
         const bound = Object.freeze({ ...ctx, actor,
-          assertAuthorized() { check(ctx.signal); if (!current(actor).primary) fail('SETTINGS_SCOPE_DENIED', '主脑身份已变化。'); return true; } });
+          assertAuthorized() { checkEffect(ctx); if (!ownerAllowed(actor, current(actor), entry)) fail('SETTINGS_SCOPE_DENIED', '主脑身份已变化。'); return true; } });
+        bound.assertAuthorized();
         const result = await host.ownerAction(entry.id, args, bound);
+        const phase = result?.cancelled === true ? 'cancelled' : result?.ok === false ? 'rejected' : 'completed';
+        let auditWarning = false; try { await audit(actor, selected, entry.id, phase); } catch (_) { auditWarning = true; }
         let revoked = false; try { bound.assertAuthorized(); } catch (_) { revoked = true; }
         if (entry.operation === 'read' && revoked) fail('SETTINGS_SCOPE_DENIED', '读取期间主脑身份已变化。');
-        let auditWarning = false; try { await audit(actor, selected, entry.id, 'completed'); } catch (_) { auditWarning = true; }
-        if (revoked) return { ok: result?.ok !== false, committed: result?.ok !== false, accessRevoked: true, readbackRequired: true };
+        if (revoked) {
+          if (result?.cancelled === true) return { ok: result.ok !== false, committed: false, cancelled: true, accessRevoked: true };
+          const committed = definition?.delegate === 'workspace-execution' ? result?.state === 'committed' : result?.ok !== false;
+          return { ok: committed, committed, accessRevoked: true, readbackRequired: true };
+        }
         const clean = publicData(result);
         return auditWarning ? { ok: result?.ok !== false, result: clean, auditWarning: true } : clean;
       }
@@ -659,4 +731,4 @@ function createAgentSettingsService(options = {}) {
   return Object.freeze({ depsFor });
 }
 
-module.exports = { createAgentSettingsService, SETTINGS_CAPABILITIES, LIMITS };
+module.exports = { createAgentSettingsService, SETTINGS_CAPABILITIES, LIMITS, ASSERT_MODEL_LEASE };

@@ -1,0 +1,16 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "n8n-workflows",
+  "name": "n8n 工作流",
+  "version": "0.1.0",
+  "hostApi": "^1.1.0",
+  "platforms": ["darwin"],
+  "architectures": ["arm64", "x64"],
+  "minimumOS": {},
+  "runtime": { "kind": "node-process", "node": ">=22 <26", "nativeAddons": false },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [],
+  "contributions": { "tools": [], "actions": [], "settings": [], "panels": [] },
+  "nativeHelpers": []
+}

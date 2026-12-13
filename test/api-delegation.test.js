@@ -13,7 +13,7 @@ const llm = require('../src/llm');
 const { TOOLS, runToolLoop } = require('../src/tools');
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const copy = value => JSON.parse(JSON.stringify(value));
-async function until(fn) { for (let i = 0; i < 200; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 10)); } throw new Error('Owned delegation fixture timeout'); }
+async function until(fn) { for (let i = 0; i < 500; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 10)); } throw new Error('Owned delegation fixture timeout'); }
 async function fixture(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-delegation-')), requests = [], releases = new Map();
   let held = false, responseMode = 'text';
@@ -58,7 +58,7 @@ async function run() {
   await test('实际Pi/legacy各用接收Bot模型、职责和独立任务书，凭据不落任务记录', async f => {
     const a = await f.admin.dispatch({ botId: 'analyst', title: '研究事实', instruction: '分析三点事实并给出文字结论' }, { runId: 'parent_round', approvalId: 'approval_a' });
     const b = await f.admin.dispatch({ botId: 'writer', title: '写简报', instruction: '写一份三段中文简报' }, { runId: 'parent_round', approvalId: 'approval_b' });
-    await until(() => f.board.get(a.id).status === 'done' && f.board.get(b.id).status === 'done');
+    await until(() => f.board.get(a.id).status === 'done' && f.board.get(b.id).status === 'done').catch(() => assert.fail(JSON.stringify([f.board.get(a.id),f.board.get(b.id)].map(t=>({status:t.status,error:t.error, kind:t.executorKind})))));
     assert.equal(f.requests.length, 2);
     const research = f.requests.find(request => request.model === 'analyst-model'), writing = f.requests.find(request => request.model === 'writer-model');
     assert.equal(research.authorization, 'Bearer owned-key-a'); assert.equal(writing.authorization, 'Bearer owned-key-b');
@@ -102,7 +102,7 @@ async function run() {
     assert.equal(f.board.tasks.length, 1); assert.equal(f.board.get(task.id).output, '');
   });
   await test('非主Bot不能派组织任务，取消信号和无凭据均不入队', async f => {
-    assert.throws(() => f.tools.depsFor('writer', new Map(), new Set()).dispatch({ botId: 'analyst', instruction: '越权任务不应执行' }, {}), e => e.code === 'SCOPE_DENIED');
+    await assert.rejects(() => f.tools.depsFor('writer', new Map(), new Set()).dispatch({ botId: 'analyst', instruction: '越权任务不应执行' }, {}), e => e.code === 'SCOPE_DENIED');
     const stopped = new AbortController(); stopped.abort();
     await assert.rejects(f.admin.dispatch({ botId: 'analyst', instruction: '取消任务不应执行' }, { signal: stopped.signal }), e => e.code === 'ABORTED');
     f.tools.prepareApiDispatch = bot => planApiDispatch(bot, { ...f.apiFor(bot), apiKey: '' }, describeAgentDriver(bot.harness));

@@ -207,7 +207,7 @@ test('strict state changes preserve other Bots, private state, permission flags 
   await f.action('skills.update', { botId: 'worker', id: 'skill1', name: 'Better' }, f.ctx);
   await f.action('bot.hide', { botId: 'worker' }, f.ctx);
   await f.action('memory.clear', { botId: 'worker', kind: 'summary' }, f.ctx);
-  const expected = clone(before); expected.bots[1].skills[0].name = 'Better'; expected.bots[1].settingsRevision = 1; expected.hiddenBotIds = ['worker']; expected.bots[1].summary = { text: '', upTo: 0 };
+  const expected = clone(before); expected.bots[1].skills[0].name = 'Better'; expected.bots[1].settingsRevision = 1; expected.hiddenBotIds = ['worker']; expected.bots[1].summary = { text: '', upTo: 0, invalidated: true };
   assert.deepEqual(f.state, expected);
   await f.action('bot.restore', { botId: 'worker' }, f.ctx); assert.deepEqual(f.state.hiddenBotIds, []);
   await assert.rejects(f.action('bot.hide', { botId: 'owner' }, f.ctx), { code: 'SETTINGS_SCOPE_DENIED' });
@@ -254,10 +254,22 @@ test('summarization derives messages from trusted state and does not commit if r
 test('summarization commits only the selected prefix and explicit memory clears retain unrelated data', async () => {
   const f = fixture(); f.handlers.set('llm:summarize', () => ({ ok: true, text: 'Safe summary' }));
   await f.action('memory.summarize', { botId: 'worker', count: 1 }, f.ctx);
-  assert.deepEqual(f.state.bots[1].summary, { text: 'Safe summary', upTo: 1 });
+  assert.deepEqual(f.state.bots[1].summary, { text: 'Safe summary', upTo: 1, memoryRevision: 0 });
   await f.action('memory.clear', { botId: 'worker', kind: 'profile' }, f.ctx);
-  assert.deepEqual(f.state.bots[1].memory, { profile: '', journal: [{ text: 'JOURNAL_PRIVATE' }] });
+  assert.equal(f.state.bots[1].memory.profile, '');
+  assert.deepEqual(f.state.bots[1].memory.journal, [{ text: 'JOURNAL_PRIVATE' }]);
+  assert.equal(f.state.bots[1].memory._personal.state.records.some(record => record.deleted), true);
+  assert.equal(f.state.bots[1].summary.text, '');
   assert.equal(f.state.bots[1].messages[0].text, 'CHAT_PRIVATE');
+});
+
+test('a summary generated before a memory correction is not committed afterward', async () => {
+  const f = fixture(), wait = deferred(); f.handlers.set('llm:summarize', () => wait.promise);
+  const pending = f.action('memory.summarize', { botId: 'worker', count: 1 }, f.ctx);
+  f.state.bots[1].memory = require('../src/personal-memory').clearPersonalMemory(f.state.bots[1].memory, 'worker', 'profile');
+  wait.resolve({ ok: true, text: 'Old preference' });
+  await assert.rejects(pending, { code: 'SETTINGS_STALE' });
+  assert.equal(f.writes.length, 0);
 });
 
 test('meta import accepts inert JSON or native picker, not local paths or executable object hooks', async () => {
@@ -297,4 +309,37 @@ test('Magpie intents use the same finite UI handlers; no arbitrary bundle path o
     await assert.rejects(f.action('magpie.configure',{gatewayUrl},f.ctx),{code:'SETTINGS_INVALID'});
   assert.equal(f.action.describe('magpie.configure').additionalProperties,false);
   f.revoke(); await assert.rejects(f.action('magpie.enable',{},f.ctx),{code:'SETTINGS_SCOPE_DENIED'});
+});
+
+test('connections.upsert syncToMagpie & magpie.provider-upsert validate endpoints and fail closed', async () => {
+  const f = fixture();
+  await f.action('connections.upsert', {
+    id: 'qwen-vip', name: 'Qwen VIP', baseUrl: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+    apiKey: 'sk-secret-value', syncToMagpie: true
+  }, f.ctx);
+  assert.deepEqual(f.calls.at(-1), {
+    channel: 'magpie:provider-upsert',
+    args: [{
+      id: 'qwen-vip', name: 'Qwen VIP', baseUrl: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+      apiKey: 'sk-secret-value', syncToMagpie: true
+    }]
+  });
+
+  await f.action('connections.upsert', {
+    id: 'studio-only', baseUrl: 'https://api.example/v1', apiKey: 'sk-studio-only', syncToMagpie: false
+  }, f.ctx);
+  assert.deepEqual(f.calls.at(-1), {
+    channel: 'config:profile-upsert',
+    args: [{ id: 'studio-only', baseUrl: 'https://api.example/v1', apiKey: 'sk-studio-only' }]
+  });
+
+  await assert.rejects(f.action('connections.upsert', { id: 'bad', clearKey: true, syncToMagpie: true }, f.ctx), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(f.action('connections.upsert', { id: 'bad-ws', baseUrl: 'https://api.example/v1', apiKey: '   ', syncToMagpie: true }, f.ctx), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(f.action('magpie.provider-upsert', { id: 'bad-ctrl', name: 'A\nB', baseUrl: 'https://api.example/v1', apiKey: 'sk' }, f.ctx), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(f.action('magpie.provider-upsert', { id: 'bad-kctrl', baseUrl: 'https://api.example/v1', apiKey: 'sk\r\n' }, f.ctx), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(f.action('magpie.provider-upsert', { id: '__proto__', baseUrl: 'https://api.example/v1', apiKey: 'sk' }, f.ctx), { code: 'SETTINGS_INVALID' });
+  await assert.rejects(f.action('magpie.provider-upsert', { id: 'x', baseUrl: 'https://user:pass@api.example/v1?k=1', apiKey: 'sk' }, f.ctx), { code: 'SETTINGS_INVALID' });
+
+  f.handlers.delete('magpie:provider-upsert');
+  await assert.rejects(f.action('connections.upsert', { id: 'x', baseUrl: 'https://api.example/v1', apiKey: 'sk', syncToMagpie: true }, f.ctx), { code: 'SETTINGS_UNAVAILABLE' });
 });

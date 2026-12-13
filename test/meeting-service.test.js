@@ -38,6 +38,271 @@ function make(service, requestId = 'create_one', title = '产品会议', partici
 function send(service, meetingId, requestId = 'round_one', text = 'QUESTION') { return service.send({ meetingId, requestId, text }); }
 const content = input => input.messages.map(message => message.content).join('\n');
 const transcript = input => JSON.parse(input.messages.at(-1).content).transcript;
+
+test('personal groups are explicitly typed, persist separately from legacy meetings and create without model calls', async t => {
+  const f = await fixture(t);
+  const meeting = await make(f.service);
+  const request = { kind: 'group-chat', participantBotIds: ['beta', 'alpha'], requestId: 'group_create' };
+  const [group, retry] = await Promise.all([f.service.create(request), f.service.create(request)]);
+  assert.deepEqual(retry, { meetingId: group.meetingId, duplicate: true });
+  await assert.rejects(f.service.create({ ...request, title: 'Different' }), { code: 'MEETING_REQUEST_CONFLICT' });
+  await assert.rejects(make(f.service, request.requestId), { code: 'MEETING_REQUEST_CONFLICT' });
+  const persisted = saved(f);
+  assert.equal(Object.hasOwn(persisted.meetings[0], 'kind'), false);
+  assert.equal(persisted.meetings[1].kind, 'group-chat');
+  assert.deepEqual(persisted.meetings[1].messages, []);
+  const expectedTitle = [f.host.bots[1].name, f.host.bots[0].name].join('、');
+  f.host.bots[1].name = 'Renamed';
+  await f.reopen();
+  const state = f.service.state();
+  assert.deepEqual(state.meetings.map(room => room.id), [meeting.meetingId]);
+  assert.deepEqual(state.groupChats.map(room => room.id), [group.meetingId]);
+  assert.deepEqual(f.service.view({ meetingId: group.meetingId }).meeting, state.groupChats[0]);
+  assert.equal(state.groupChats[0].title, expectedTitle);
+  assert.deepEqual(state.groupChats[0].participantBotIds, ['beta', 'alpha']);
+  assert.deepEqual(await f.service.create(request), retry);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('personal group turns retain only group history, can stop and continue, and never auto-finish', async t => {
+  const pending = deferred();
+  const f = await fixture(t, input => {
+    assert.equal(input.scope.orgSpaceId, null);
+    assert.deepEqual(input.bot.messages, []);
+    assert.doesNotMatch(content(input), /UNRELATED_PRIVATE_HISTORY/);
+    assert.match(input.messages[0].content, /个人群聊.*禁止调用工具/);
+    assert(input.messages[0].content.includes(require('../src/group-chat-turn').GROUP_CHAT_STYLE));
+    if (transcript(input).at(-1).text === 'WAIT') return pending.promise;
+    return { text: 'reply from ' + input.bot.id };
+  });
+  f.host.bots[0].messages = [{ content: 'UNRELATED_PRIVATE_HISTORY' }];
+  const group = await f.service.create({ kind: 'group-chat', participantBotIds: ['alpha', 'beta'],
+    title: '讨论组', requestId: 'group_create' });
+  const meetingId = group.meetingId;
+  const waitingRun = send(f.service, meetingId, 'first', 'WAIT');
+  await tick();
+  f.service.stop({ meetingId, runId: waitingRun.runId });
+  pending.resolve({ text: 'LATE' });
+  assert.equal((await f.service.wait(waitingRun.runId)).status, 'cancelled');
+  assert.equal(f.host.calls.length, 1);
+  for (let turn = 0; turn < 4; turn++) {
+    const run = send(f.service, meetingId, 'turn_' + turn, 'message ' + turn);
+    assert.equal((await f.service.wait(run.runId)).status, 'done');
+    assert.equal(send(f.service, meetingId, 'turn_' + turn, 'message ' + turn).duplicate, true);
+  }
+  assert.deepEqual(f.host.calls.slice(1).map(call => call.bot.id), Array(4).fill(['alpha', 'beta']).flat());
+  assert.equal(transcript(f.host.calls.at(-1)).length, 12);
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'finish_group' }), { code: 'GROUP_FINISH_UNSUPPORTED' });
+  assert.throws(() => f.service.finish({ meetingId, requestId: 'finish_manually', proposalText: 'manual' }), { code: 'GROUP_FINISH_UNSUPPORTED' });
+  assert.throws(() => f.service.joinTemporary({ meetingId, botId: 'other', sessionId: 'guest' }), { code: 'GROUP_FIXED_MEMBERS' });
+  await f.reopen();
+  const view = f.service.view({ meetingId });
+  assert.equal(view.meeting.kind, 'group-chat');
+  assert.equal(view.meeting.title, '讨论组');
+  assert.equal(view.meeting.status, 'open');
+  assert.equal(view.proposal, null);
+  assert.equal(view.messages.length, 13);
+  assert(!view.messages.some(message => message.text === 'LATE'));
+});
+
+test('sidebar drag is scoped, concurrent duplicates are idempotent and independently created chats stay separate', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const create = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'drag-one' };
+  const [one, retry] = await Promise.all([f.service.groupDrop(create), f.service.groupDrop(create)]);
+  assert.equal(one.meetingId, retry.meetingId);
+  assert.equal(retry.duplicate, true);
+  const independent = await f.service.groupDrop({ ...create, requestId: 'drag-two' });
+  assert.notEqual(one.meetingId, independent.meetingId);
+  await assert.rejects(f.service.groupDrop({ ...create, targetBotId: 'beta' }), { code: 'MEETING_INVALID_MEMBERS' });
+  await assert.rejects(f.service.groupDrop({ ...create, targetBotId: 'other' }), { code: 'MEETING_REQUEST_CONFLICT' });
+  const add = { sourceBotId: 'other', meetingId: one.meetingId, requestId: 'drag-add' };
+  visible = ['other'];
+  await assert.rejects(f.service.groupDrop(add), { code: 'GROUP_DROP_SCOPE' });
+  visible = ['alpha', 'beta', 'other'];
+  const [added, duplicate] = await Promise.all([f.service.groupDrop(add), f.service.groupDrop(add)]);
+  assert.equal(added.duplicate, false);
+  assert.equal(added.title, 'Alpha、Beta');
+  assert.equal(added.memberName, 'Other');
+  assert.equal(duplicate.duplicate, true);
+  assert.deepEqual(f.service.view({ meetingId: one.meetingId }).meeting.participantBotIds, ['alpha', 'beta', 'other']);
+  const stable = saved(f);
+  await f.reopen();
+  assert.equal((await f.service.groupDrop(add)).duplicate, true);
+  assert.equal((await f.service.groupDrop({ ...add, requestId: 'fresh-drag-same-member' })).duplicate, true);
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: independent.meetingId }), { code: 'MEETING_REQUEST_CONFLICT' });
+  assert.deepEqual(saved(f), stable);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('adding a Bot to an R13 group preserves old rounds and public identities, with joining-speaker-only history floor', async t => {
+  const wait = deferred();
+  const f = await fixture(t, async input => {
+    if (transcript(input).at(-1).text === 'hold') await wait.promise;
+    return { text: 'message from ' + input.bot.id };
+  }, { getSidebarDropBotIds: () => ['alpha', 'beta', 'other'] });
+  for (const bot of f.host.bots) {
+    bot.avatar = 'avatar-' + bot.id;
+    bot.messages = [{ text: 'UNRELATED_PRIVATE_CHAT_' + bot.id }];
+    bot.files = [{ name: 'UNRELATED_PRIVATE_FILE_' + bot.id }];
+  }
+  const before = structuredClone(f.host.bots);
+  const { meetingId } = await f.service.create({ kind: 'group-chat', title: 'A title',
+    participantBotIds: ['alpha', 'beta'], requestId: 'old-create' });
+  const old = send(f.service, meetingId, 'old-round', 'PRE_JOIN_GROUP_CANARY');
+  await f.service.wait(old.runId);
+  const active = send(f.service, meetingId, 'waiting-round', 'hold');
+  await tick();
+  const add = { meetingId, sourceBotId: 'other', requestId: 'join-now' };
+  await assert.rejects(f.service.groupDrop(add), { code: 'MEETING_BUSY' });
+  wait.resolve();
+  await f.service.wait(active.runId);
+  const original = f.service.view({ meetingId });
+  await f.reopen();
+  await f.service.groupDrop(add);
+  await f.reopen();
+  const ready = f.service.view({ meetingId });
+  assert.deepEqual(ready.messages, original.messages);
+  assert.deepEqual(ready.runs, original.runs);
+  assert.deepEqual(ready.meeting.participants.slice(0, 2), original.meeting.participants);
+  assert.equal(ready.meeting.title, 'A title');
+  assert.equal(ready.meeting.participants[2].avatar, 'avatar-other');
+  assert.equal(ready.meeting.chairBotId, original.meeting.chairBotId);
+  const next = send(f.service, meetingId, 'new-round', 'resume');
+  await f.service.wait(next.runId);
+  const last = f.host.calls.slice(-3);
+  assert.deepEqual(last.map(call => call.bot.id), ['alpha', 'beta', 'other']);
+  assert.match(content(last[0]), /PRE_JOIN_GROUP_CANARY/);
+  assert.match(content(last[1]), /PRE_JOIN_GROUP_CANARY/);
+  assert.doesNotMatch(content(last[2]), /PRE_JOIN_GROUP_CANARY/);
+  assert.equal(transcript(last[2])[0].text, 'resume');
+  for (const call of last) {
+    assert.doesNotMatch(content(call), /UNRELATED_PRIVATE_/);
+    assert.deepEqual(call.bot.messages, []);
+    assert.deepEqual(call.bot.files, []);
+  }
+  const document = saved(f);
+  for (const edit of [
+    join => { join.messageIndex += 1; },
+    join => { join.botId = 'alpha'; },
+    join => { join.requestId = 'old-round'; }
+  ]) {
+    const forged = copy(document);
+    edit(forged.meetings[0].groupJoins[0]);
+    assert.throws(() => normalizeDocument(forged), { code: 'MEETING_INVALID_INPUT' });
+  }
+  assert.deepEqual(f.host.bots, before);
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId }).messages.length, original.messages.length + 4);
+});
+
+test('drag revalidates personal scope after acquiring its write lock', async t => {
+  let personal = true;
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => personal ? ['alpha', 'beta'] : [] });
+  const request = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'revoked-mid-gesture' };
+  const opening = f.service.groupDrop(request);
+  personal = false;
+  await assert.rejects(opening, { code: 'GROUP_DROP_SCOPE' });
+  assert.deepEqual(f.service.state().groupChats, []);
+  assert.equal(fs.existsSync(path.join(f.home, FILE_NAME)), false);
+});
+
+test('group drops reject out-of-view, ordinary meeting, unsupported and overflowing memberships without mutation', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const ordinary = await make(f.service);
+  const { meetingId } = await f.service.groupDrop({ sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'build-group' });
+  const before = saved(f);
+  const add = { sourceBotId: 'other', meetingId, requestId: 'same-input' };
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: ordinary.meetingId }), { code: 'GROUP_DROP_NOT_GROUP' });
+  await assert.rejects(f.service.groupDrop({ ...add, targetBotId: 'beta' }), { code: 'MEETING_INVALID_INPUT' });
+  visible = ['alpha', 'beta'];
+  await assert.rejects(f.service.groupDrop(add), { code: 'GROUP_DROP_SCOPE' });
+  visible.push('other');
+  f.host.bots[2].executionLocation = 'remote';
+  await assert.rejects(f.service.groupDrop(add), { code: 'MEETING_EXECUTOR_UNSUPPORTED' });
+  assert.deepEqual(saved(f), before);
+  for (let i = 0; i < LIMITS.groupParticipants - 1; i++) {
+    const id = 'extra_' + i;
+    f.host.bots.push({ id, name: id, harness: 'dsh' });
+    visible.push(id);
+    const op = f.service.groupDrop({ sourceBotId: id, meetingId, requestId: 'append_' + i });
+    if (i < LIMITS.groupParticipants - 2) await op;
+    else await assert.rejects(op, { code: 'MEETING_INVALID_MEMBERS' });
+  }
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId }).meeting.participants.length, LIMITS.groupParticipants);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('group gesture receipts reconcile an interrupted publish without replaying a write', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const untouched = { sourceBotId: 'other', targetBotId: 'alpha', requestId: 'untouched' };
+  assert.deepEqual(await f.service.groupDrop({ ...untouched, verifyOnly: true }), { outcome: 'absent' });
+  assert(!fs.existsSync(f.home), 'verifying an unknown request does not initialize storage');
+
+  const create = { sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'reconciled-create' };
+  const first = f.service.groupDrop(create);
+  const receipt = await f.service.groupDrop({ ...create, verifyOnly: true });
+  assert.equal(receipt.meetingId, (await first).meetingId, 'a receipt waits for an in-flight write');
+
+  const directory = fs.statSync(f.home);
+  async function withSyncFault(times, op) {
+    const original = fs.fsyncSync;
+    let faults = 0;
+    fs.fsyncSync = function(fd) {
+      const stat = fs.fstatSync(fd);
+      if (stat.dev === directory.dev && stat.ino === directory.ino && faults < times) {
+        faults++;
+        throw Object.assign(new Error('simulated sync failure after rename'), { code: 'EIO' });
+      }
+      return original.call(fs, fd);
+    };
+    try { return await op(); }
+    finally { fs.fsyncSync = original; assert.equal(faults, times); }
+  }
+  const sibling = { ...create, requestId: 'fsync-retried' };
+  const recovered = await withSyncFault(1, () => f.service.groupDrop(sibling));
+  assert(recovered.meetingId);
+  assert.notEqual(recovered.meetingId, receipt.meetingId);
+  assert.equal((await f.service.groupDrop({ ...sibling, verifyOnly: true })).meetingId, recovered.meetingId);
+  const add = { sourceBotId: 'other', meetingId: receipt.meetingId, requestId: 'two-fsync-failures' };
+  assert.deepEqual(await withSyncFault(2, () => f.service.groupDrop(add)), { outcome: 'unknown', requestId: add.requestId });
+  await assert.rejects(f.service.groupDrop({ ...add, verifyOnly: true }), { code: 'MEETING_RECOVERY_REQUIRED' });
+  const published = saved(f);
+  await f.reopen();
+  const confirmed = await f.service.groupDrop({ ...add, verifyOnly: true });
+  assert.equal(confirmed.meetingId, add.meetingId);
+  assert.equal(confirmed.memberName, 'Other');
+  visible = [];
+  assert.deepEqual(await f.service.groupDrop({ ...add, verifyOnly: true }), { outcome: 'confirmed' });
+  assert.deepEqual(await f.service.groupDrop({ ...create, verifyOnly: true }), { outcome: 'confirmed' });
+  visible = ['alpha', 'beta', 'other'];
+  f.host.bots[0].executionLocation = 'remote';
+  assert.deepEqual(await f.service.groupDrop({ ...sibling, verifyOnly: true }), { outcome: 'confirmed' });
+  await assert.rejects(f.service.groupDrop({ ...add, meetingId: recovered.meetingId, verifyOnly: true }),
+    { code: 'MEETING_REQUEST_CONFLICT' });
+  assert.deepEqual(saved(f), published);
+});
+
+test('personal group creation rejects unsupported, duplicate and unknown members, kinds and fields', async t => {
+  const f = await fixture(t);
+  f.host.bots[2].executionLocation = 'remote';
+  const request = { kind: 'group-chat', participantBotIds: ['alpha', 'beta'], requestId: 'group_check' };
+  for (const [extra, code] of [
+    [{ participantBotIds: ['alpha'] }, 'MEETING_INVALID_MEMBERS'],
+    [{ participantBotIds: ['alpha', 'alpha'] }, 'MEETING_INVALID_MEMBERS'],
+    [{ participantBotIds: ['alpha', 'other'] }, 'MEETING_EXECUTOR_UNSUPPORTED'],
+    [{ participantBotIds: ['alpha', 'missing'] }, 'MEETING_BOT_CHANGED'],
+    [{ kind: 'unknown' }, 'MEETING_INVALID_INPUT'],
+    [{ spaceId: 'fake' }, 'MEETING_INVALID_INPUT'],
+    [{ chairBotId: 'other' }, 'MEETING_INVALID_INPUT']
+  ]) await assert.rejects(f.service.create({ ...request, ...extra }), { code });
+  assert.deepEqual(f.service.state().groupChats, []);
+  assert.deepEqual(f.service.state().meetings, []);
+  assert.equal(f.host.calls.length, 0);
+});
 function saved(f) { return JSON.parse(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8')); }
 function rewrite(f, value) { fs.writeFileSync(path.join(f.home, FILE_NAME), JSON.stringify(value), { mode: 0o600 }); }
 
@@ -86,8 +351,8 @@ test('sequential speakers get full meeting transcript, own persona and real mode
   assert.deepEqual(f.host.calls.map(input => input.bot.id), ['alpha', 'beta']);
   const view = f.service.view({ meetingId });
   assert.deepEqual(view.messages.map(message => message.speakerBotId), [null, 'alpha', 'beta']);
-  assert.deepEqual(view.meeting.participants.map(person => Object.keys(person).sort()), [Object.keys(f.service.state().bots[0]).filter(key => key !== 'unsupportedReason').sort(),
-    Object.keys(f.service.state().bots[1]).filter(key => key !== 'unsupportedReason').sort()]);
+  const publicIdentityKeys = bot => Object.keys(bot).filter(key => !['unsupportedReason', 'groupChatUnsupportedReason'].includes(key)).sort();
+  assert.deepEqual(view.meeting.participants.map(person => Object.keys(person).sort()), f.service.state().bots.slice(0, 2).map(publicIdentityKeys));
   const { limits, ...publicState } = f.service.state();
   assert.doesNotMatch(JSON.stringify(publicState) + JSON.stringify(view), /PRIVATE_PERSONA|persona|requestDigest/);
   assert.equal(fs.statSync(f.home).mode & 0o777, 0o700);
@@ -364,7 +629,7 @@ test('unsafe links, permissions, occupied missing documents and oversized privat
     const home = path.join(root, mode); fs.mkdirSync(home, { mode: 0o700 }); const file = path.join(home, FILE_NAME);
     if (mode === 'symlink') fs.symlinkSync(target, file);
     if (mode === 'hardlink') fs.linkSync(target, file);
-    if (mode === 'public') fs.writeFileSync(file, '{}', { mode: 0o644 });
+    if (mode === 'public') { fs.writeFileSync(file, '{}'); fs.chmodSync(file, 0o644); }
     if (mode === 'oversize') fs.writeFileSync(file, Buffer.alloc(LIMITS.bytes + 1), { mode: 0o600 });
     if (mode === 'occupied') fs.writeFileSync(path.join(home, 'lost-record.tmp'), 'ORIGINAL', { mode: 0o600 });
     const before = fs.readdirSync(home);
@@ -373,7 +638,7 @@ test('unsafe links, permissions, occupied missing documents and oversized privat
   }
   const linked = path.join(root, 'linked'); fs.symlinkSync(path.join(root, 'occupied'), linked);
   await assert.rejects(openMeetingService({ ...options, home: linked }), { code: 'MEETING_RECOVERY_REQUIRED' });
-  const publicHome = path.join(root, 'public-home'); fs.mkdirSync(publicHome, { mode: 0o755 });
+  const publicHome = path.join(root, 'public-home'); fs.mkdirSync(publicHome, { mode: 0o755 }); fs.chmodSync(publicHome, 0o755);
   await assert.rejects(openMeetingService({ ...options, home: publicHome }), { code: 'MEETING_RECOVERY_REQUIRED' });
 });
 
@@ -512,4 +777,194 @@ test('global message cap refuses a new multi-speaker round and retains every exi
   assert.throws(() => send(f.service, meetingId, 'one_more'), { code: 'MEETING_LIMIT' });
   assert.deepEqual(fs.readFileSync(path.join(f.home, FILE_NAME)), before);
   assert.equal(f.host.calls.length, 0);
+});
+
+test('merging personal groups preserves histories, deduplicates stable IDs and gives each speaker only their former peers', async t => {
+  const visible = ['alpha', 'beta', 'other', 'late'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  f.host.bots.push({ id: 'late', name: 'Late', harness: 'legacy' });
+  f.host.bots[1].name = f.host.bots[2].name = 'Same display name';
+  const create = (title, ids) => f.service.create({ kind: 'group-chat', title, participantBotIds: ids, requestId: 'create-' + ids.join('-') });
+  const left = (await create('Research', ['alpha', 'beta'])).meetingId;
+  const right = (await create('Support', ['other', 'beta'])).meetingId;
+  const run = send(f.service, left, 'source-turn', 'SOURCE_TRANSCRIPT_SECRET');
+  assert.equal((await f.service.wait(run.runId)).status, 'done');
+  const before = [left, right].map(meetingId => f.service.view({ meetingId }));
+  const operation = { sourceRoomId: right, targetRoomId: left, requestId: 'merge-one' };
+  const [first, duplicate, checked] = await Promise.all([f.service.mergeGroupChats(operation),
+    f.service.mergeGroupChats(operation), f.service.mergeGroupChats({ ...operation, verifyOnly: true })]);
+  assert.equal(first.duplicate, false);
+  assert.deepEqual(checked, duplicate);
+  assert.deepEqual(checked, { ...first, duplicate: true });
+  assert.deepEqual([left, right].map(meetingId => f.service.view({ meetingId })), before);
+  const fresh = f.service.view({ meetingId: first.meetingId });
+  assert.deepEqual(fresh.meeting.participantBotIds, ['alpha', 'beta', 'other']);
+  assert.deepEqual([fresh.messages, fresh.runs], [[], []]);
+  await f.service.groupDrop({ meetingId: left, sourceBotId: 'late', requestId: 'later-admission' });
+  await f.reopen();
+  assert.deepEqual(f.service.view({ meetingId: first.meetingId }), fresh);
+  assert.deepEqual(await f.service.mergeGroupChats(operation), duplicate);
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, sourceRoomId: left, targetRoomId: right }), { code: 'MEETING_REQUEST_CONFLICT' });
+  f.host.calls.length = 0;
+  assert.equal((await f.service.wait(send(f.service, first.meetingId, 'fresh-turn', 'Who were my former peers?').runId)).status, 'done');
+  const peers = f.host.calls.map(call => {
+    assert.equal(call.roomKind, 'group-chat');
+    assert.doesNotMatch(content(call), /SOURCE_TRANSCRIPT_SECRET|"late"/);
+    const { previousGroups } = JSON.parse(call.messages.at(-1).content).meeting;
+    return [call.bot.id, previousGroups.map(group => [group.title, group.formerPeerBotIds])];
+  });
+  assert.deepEqual(peers, [
+    ['alpha', [['Research', ['beta']]]],
+    ['beta', [['Research', ['alpha']], ['Support', ['other']]]],
+    ['other', [['Support', ['beta']]]]
+  ]);
+  visible.splice(visible.indexOf('beta'), 1);
+  assert.deepEqual(await f.service.mergeGroupChats({ ...operation, verifyOnly: true }), { outcome: 'confirmed' });
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, requestId: 'no-longer-visible' }), { code: 'GROUP_DROP_SCOPE' });
+});
+
+test('nested group merges preserve original subgroups and freeze each source when members subsequently join', async t => {
+  const visible = ['alpha', 'beta', 'other', 'later'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  f.host.bots.push({ id: 'later', name: 'Later', harness: 'legacy' });
+  const group = async (title, ids) => (await f.service.create({ kind: 'group-chat', title, participantBotIds: ids, requestId: 'new-' + title })).meetingId;
+  const merge = async (a, b, requestId) => (await f.service.mergeGroupChats({ targetRoomId: a, sourceRoomId: b, requestId })).meetingId;
+  const a = await group('A', ['alpha', 'beta']), b = await group('B', ['alpha', 'other']);
+  const ab = await merge(a, b, 'ab');
+  await f.service.groupDrop({ meetingId: a, sourceBotId: 'later', requestId: 'later-joins-A' });
+  const next = await merge(ab, a, 'ab-a');
+  await f.reopen();
+  const view = f.service.view({ meetingId: next });
+  assert.deepEqual(view.meeting.participantBotIds, ['alpha', 'beta', 'other', 'later']);
+  assert.deepEqual(view.meeting.sourceGroups.map(g => [g.roomId, g.participantBotIds]),
+    [[ab, ['alpha', 'beta', 'other']], [a, ['alpha', 'beta', 'later']], [b, ['alpha', 'other']]]);
+  const result = await f.service.wait(send(f.service, next, 'nested-turn', 'Describe our team.').runId);
+  assert.equal(result.status, 'done');
+  const history = f.host.calls.map(call => JSON.parse(call.messages.at(-1).content).meeting.previousGroups);
+  assert.deepEqual(history[3], [{ roomId: a, title: 'A', formerPeerBotIds: ['alpha', 'beta'] }]);
+  const altered = saved(f);
+  altered.meetings.at(-1).mergedFrom[1].participantCount--;
+  assert.throws(() => normalizeDocument(altered), { code: 'MEETING_INVALID_INPUT' });
+});
+
+test('large group unions use the group-only limit, validate stored sources, and reject forged or unrelated requests atomically', async t => {
+  const roster = Array.from({ length: LIMITS.groupParticipants + 1 }, (_, i) => ({ id: 'b' + i, name: 'B' + i }));
+  const visible = roster.map(bot => bot.id);
+  const f = await fixture(t, undefined, { getBots: () => roster, getSidebarDropBotIds: () => visible });
+  const create = async (from, to, requestId) => (await f.service.create({ kind: 'group-chat', participantBotIds: visible.slice(from, to), requestId })).meetingId;
+  const a = await create(0, 5, 'a'), b = await create(5, 10, 'b');
+  const ordinary = (await make(f.service, 'ordinary', 'Meeting', visible.slice(0, 2))).meetingId;
+  const operation = { sourceRoomId: a, targetRoomId: b, requestId: 'two-rooms' };
+  const merged = (await f.service.mergeGroupChats(operation)).meetingId;
+  assert.equal(f.service.view({ meetingId: merged }).meeting.participants.length, 10);
+  await assert.rejects(make(f.service, 'meeting-10', 'Meeting', visible.slice(0, 10)), { code: 'MEETING_INVALID_MEMBERS' });
+  const max = await create(0, LIMITS.groupParticipants, 'max'), extra = await create(LIMITS.groupParticipants - 1, visible.length, 'extra');
+  const before = saved(f);
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, sourceRoomId: max, targetRoomId: extra, requestId: 'too-many' }),
+    { code: 'MEETING_INVALID_MEMBERS' });
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, sourceRoomId: ordinary, requestId: 'wrong-kind' }), { code: 'GROUP_DROP_NOT_GROUP' });
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, sourceRoomId: b, requestId: 'itself' }), { code: 'GROUP_MERGE_SAME_ROOM' });
+  await assert.rejects(f.service.mergeGroupChats({ ...operation, participantBotIds: ['forged'] }), { code: 'MEETING_INVALID_INPUT' });
+  const corrupt = copy(before);
+  corrupt.meetings.find(room => room.id === merged).mergedFrom[0].roomId = merged;
+  assert.throws(() => normalizeDocument(corrupt), { code: 'MEETING_INVALID_INPUT' });
+  const another = copy(before);
+  another.meetings.find(room => room.id === merged).mergedFrom[0].roomId = ordinary;
+  assert.throws(() => normalizeDocument(another), { code: 'MEETING_INVALID_INPUT' });
+  assert.deepEqual(await f.service.mergeGroupChats({ ...operation, requestId: 'never-applied', verifyOnly: true }), { outcome: 'absent' });
+  assert.deepEqual(saved(f), before);
+});
+
+test('merge rechecks personal scope after yielding and reconciles an interrupted publish by its original request', async t => {
+  let visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const left = await f.service.groupDrop({ targetBotId: 'alpha', sourceBotId: 'beta', requestId: 'left' });
+  const right = await f.service.groupDrop({ targetBotId: 'other', sourceBotId: 'beta', requestId: 'right' });
+  const request = { sourceRoomId: left.meetingId, targetRoomId: right.meetingId, requestId: 'unique-merge' };
+  const inFlight = f.service.mergeGroupChats(request);
+  visible = [];
+  await assert.rejects(inFlight, { code: 'GROUP_DROP_SCOPE' });
+  assert.deepEqual(await f.service.mergeGroupChats({ ...request, verifyOnly: true }), { outcome: 'absent' });
+  visible = ['alpha', 'beta', 'other'];
+  const dir = fs.statSync(f.home), original = fs.fsyncSync;
+  let failures = 0;
+  try {
+    fs.fsyncSync = fd => {
+      const stat = fs.fstatSync(fd);
+      if (stat.dev === dir.dev && stat.ino === dir.ino && failures < 2) {
+        failures++;
+        throw Object.assign(new Error('owned simulated sync fault'), { code: 'EIO' });
+      }
+      return original(fd);
+    };
+    assert.deepEqual(await f.service.mergeGroupChats(request), { outcome: 'unknown', requestId: request.requestId });
+  } finally { fs.fsyncSync = original; }
+  assert.equal(failures, 2);
+  await f.reopen();
+  const receipt = await f.service.mergeGroupChats({ ...request, verifyOnly: true });
+  assert(receipt.meetingId);
+  assert.deepEqual(await f.service.mergeGroupChats(request), receipt);
+  assert.equal(f.service.state().groupChats.length, 3);
+  assert.equal(f.host.calls.length, 0);
+});
+
+test('a group-eligible remote Bot remains ineligible for meetings and an offline turn preserves membership', async t => {
+  const visible = ['alpha', 'beta'];
+  const f = await fixture(t, input => {
+    if (input.bot.id === 'beta') throw Object.assign(new Error('SECRET_ENDPOINT'), { code: 'REMOTE_DISCONNECTED' });
+    return { text: 'local reply' };
+  }, { getSidebarDropBotIds: () => visible });
+  Object.assign(f.host.bots[1], { executionLocation: 'node', nodeHostId: 'node-beta',
+    unsupportedReason: '会议暂不支持远端 Bot', groupChatUnsupportedReason: '' });
+  const entry = f.service.state().bots.find(bot => bot.id === 'beta');
+  assert(entry.unsupportedReason);
+  assert.equal(entry.groupChatUnsupportedReason, '');
+  await assert.rejects(make(f.service, 'ordinary', 'Meeting', visible), { code: 'MEETING_EXECUTOR_UNSUPPORTED' });
+  const { meetingId } = await f.service.groupDrop({ sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'group' });
+  const result = await f.service.wait(send(f.service, meetingId).runId);
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /远端节点未连接/);
+  assert.doesNotMatch(JSON.stringify(f.service.view({ meetingId })), /SECRET_ENDPOINT/);
+  assert.deepEqual(f.service.view({ meetingId }).messages.map(message => message.text), ['QUESTION', 'local reply']);
+  assert.deepEqual(f.host.calls.map(call => [call.bot.id, call.roomKind]), [['alpha', 'group-chat'], ['beta', 'group-chat']]);
+  await f.reopen();
+  assert.deepEqual(f.service.view({ meetingId }).meeting.participantBotIds, visible);
+});
+
+test('dissolveGroupChat removes standalone chats, preserves mergedFrom lineage via tombstones, and prunes obsolete tombstones', async t => {
+  const visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const formal = (await make(f.service, 'formal', 'Formal Meeting', ['alpha', 'beta'])).meetingId;
+  await assert.rejects(f.service.dissolveGroupChat({ meetingId: formal, requestId: 'reject-formal' }), { code: 'GROUP_DISSOLVE_NOT_GROUP' });
+
+  const standalone = (await f.service.groupDrop({ sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'drop-standalone' })).meetingId;
+  assert.equal((await f.service.wait(send(f.service, standalone, 'hi-standalone', 'Standalone turn').runId)).status, 'done');
+  const gone = await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'dissolve-standalone' });
+  assert.equal(gone.ok, true);
+  assert.equal(gone.dissolved, true);
+  assert.equal(gone.duplicate, false);
+  assert.equal(f.service.state().groupChats.some(room => room.id === standalone), false);
+  assert.throws(() => f.service.view({ meetingId: standalone }), { code: 'MEETING_NOT_FOUND' });
+  const retry = await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'dissolve-standalone-retry' });
+  assert.equal(retry.dissolved, true);
+  assert.equal(retry.duplicate, true);
+  assert.deepEqual(await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'check-gone', verifyOnly: true }),
+    { ok: true, outcome: 'confirmed', meetingId: standalone, dissolved: true });
+
+  const parentA = (await f.service.create({ kind: 'group-chat', title: 'Parent A', participantBotIds: ['alpha', 'beta'], requestId: 'pa' })).meetingId;
+  await f.service.groupDrop({ meetingId: parentA, sourceBotId: 'other', requestId: 'pa-join' });
+  const parentB = (await f.service.create({ kind: 'group-chat', title: 'Parent B', participantBotIds: ['alpha', 'other'], requestId: 'pb' })).meetingId;
+  const child = (await f.service.mergeGroupChats({ targetRoomId: parentA, sourceRoomId: parentB, requestId: 'merge-ab' })).meetingId;
+
+  const dissolvedParent = await f.service.dissolveGroupChat({ meetingId: parentA, requestId: 'dissolve-pa' });
+  assert.equal(dissolvedParent.dissolved, true);
+  assert.deepEqual(f.service.state().groupChats.map(r => r.id).sort(), [child, parentB].sort());
+  assert.throws(() => f.service.view({ meetingId: parentA }), { code: 'MEETING_NOT_FOUND' });
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId: child }).meeting.sourceGroups.length, 2);
+
+  await f.service.dissolveGroupChat({ meetingId: child, requestId: 'dissolve-child' });
+  await f.reopen();
+  assert.deepEqual(saved(f).meetings.filter(m => m.id === parentA || m.id === child), []);
+  assert.deepEqual(f.service.state().groupChats.map(r => r.id), [parentB]);
 });

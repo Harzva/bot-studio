@@ -35,8 +35,22 @@ function applyClassSettings(state, input) {
   }
   return { ...state, bots: state.bots.map(item => item.id === bot.id ? replacement : item) };
 }
+function applyTaskReflectionSetting(state, { botId, enabled, expectedRevision }) {
+  const bot = find(state, botId), current = revision(bot);
+  if (typeof enabled !== 'boolean' || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    fail('BOT_SETTINGS_INVALID', '任务复盘设置参数无效。');
+  }
+  if (expectedRevision !== current) fail('STALE_REVISION', 'Bot配置已变化，请重新读取后修改。');
+  if ((bot.taskReflectionEnabled !== false) === enabled) return { state, enabled, revision: current };
+  if (current === Number.MAX_SAFE_INTEGER) fail('BOT_SETTINGS_LIMIT', 'Bot配置版本已达上限。');
+  const next = { ...bot, taskReflectionEnabled: enabled, taskReflectionChangedAt: Date.now(), settingsRevision: current + 1 };
+  return { state: { ...state, bots: state.bots.map(item => item.id === botId ? next : item) },
+    enabled, revision: next.settingsRevision };
+}
 function sameSettings(a, b) {
-  return PROFILE_FIELDS.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  return PROFILE_FIELDS.every(key => key === 'roleLabelOverrides'
+    ? JSON.stringify(normalizeRoleLabels(a[key])) === JSON.stringify(normalizeRoleLabels(b[key]))
+    : JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }
 // An already queued renderer snapshot must not undo an acknowledged Agent
 // patch. Keep its chat/drafts, but retain the host's newer settings projection.
@@ -46,6 +60,15 @@ function protectRendererBotSettings(incoming, current) {
   const bots = incoming.bots.map(value => {
     if (Object.hasOwn(value,'roleLabelOverrides')) value = { ...value, roleLabelOverrides: normalizeRoleLabels(value.roleLabelOverrides) };
     const previous = current.bots.find(bot => bot && bot.id === value.id);
+    // This owner setting has its own acknowledged IPC. A whole-renderer
+    // snapshot, including a clone or a queued old value, cannot change it.
+    for (const key of ['taskReflectionEnabled', 'taskReflectionChangedAt']) {
+      if (Object.hasOwn(value, key) || previous && Object.hasOwn(previous, key)) {
+        value = { ...value };
+        delete value[key];
+        if (previous && Object.hasOwn(previous, key)) value[key] = previous[key];
+      }
+    }
     if (!previous) return { ...value, settingsRevision: 0 };
     if (!Object.hasOwn(value, 'roleLabelOverrides') && Object.hasOwn(previous, 'roleLabelOverrides')) value = { ...value, roleLabelOverrides: clone(previous.roleLabelOverrides) };
     const expected = revision(previous), received = revision(value);
@@ -67,7 +90,7 @@ function protectRendererBotSettings(incoming, current) {
   return { state: { ...incoming, bots }, stale };
 }
 
-const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels']);
+const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'developerMode', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle', 'sidebarNavigationMode', 'workspacePerspectiveExperiment', 'botRoleLabels']);
 function protectRendererPreferences(incoming, current) {
   const expected = current.settingsPreferencesRevision || 0, received = incoming.settingsPreferencesRevision || 0;
   if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(received) || received < 0) fail('SETTINGS_INVALID', '显示偏好版本无效。');
@@ -92,4 +115,4 @@ function protectRendererPreferences(incoming, current) {
   }
   return { state, stale: false };
 }
-module.exports = { readClassSettings, applyClassSettings, protectRendererBotSettings, protectRendererPreferences };
+module.exports = { readClassSettings, applyClassSettings, applyTaskReflectionSetting, protectRendererBotSettings, protectRendererPreferences };

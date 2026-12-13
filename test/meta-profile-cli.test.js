@@ -428,6 +428,8 @@ test('export refuses existing output files, hardlinks and symlinks without overw
   const f = exported(t);
   const existing = path.join(f.root, 'existing.json'), hard = path.join(f.root, 'hard.json'), link = path.join(f.root, 'soft.json');
   fs.writeFileSync(existing, 'KEEP_EXISTING_BYTES', { mode: 0o640 });
+  // Establish the exact starting mode on this synthetic file even with umask 077.
+  fs.chmodSync(existing, 0o640);
   fs.linkSync(existing, hard);
   fs.symlinkSync(existing, link);
   const before = snapshot(f.source);

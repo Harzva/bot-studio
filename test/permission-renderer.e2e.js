@@ -9,9 +9,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
+const { gracefulClose } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-'));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-')));
+const isolatedHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-home-')));
+const quitDir = path.join(isolatedHome, 'quit-proof');
+fs.mkdirSync(quitDir, { recursive: true, mode: 0o700 });
 const workerId = 'permission_worker';
 const results = [];
 let app, watcher, page, deadlineTimer, writeEvents = 0, failure, appClosed = false;
@@ -76,10 +80,32 @@ async function run() {
     if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(key) ||
       /(?:API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
   }
+  env.HOME = isolatedHome;
   env.OPENBOT_USERDATA = owned;
-  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 15000 });
-  page = await app.firstWindow({ timeout: 10000 });
-  page.setDefaultTimeout(5000);
+  env.OPENBOT_STARTUP_SPLASH_DELAY_MS = '5000';
+  const stderrChunks = [];
+  app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [root, '--use-mock-keychain'],
+    cwd: root,
+    env,
+    timeout: 35000,
+  });
+  app.process().stderr?.on('data', d => stderrChunks.push(d.toString()));
+  const rendererPath = path.join(root, 'renderer/index.html');
+  const rendererRealPath = fs.realpathSync(rendererPath);
+  for (let i = 0; i < 75 && !page; i++) {
+    page = app.windows().find(w => {
+      try {
+        const u = new URL(w.url());
+        const p = decodeURIComponent(u.pathname);
+        return u.protocol === 'file:' && (p === rendererPath || p === rendererRealPath);
+      } catch { return false; }
+    });
+    if (!page) await sleep(200);
+  }
+  if (!page) throw new Error('Main window did not open. stderr:\n' + stderrChunks.join(''));
+  page.setDefaultTimeout(10000);
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('.bot-item[data-id="' + workerId + '"]').waitFor({ timeout: 10000 });
   const runtime = await app.evaluate(({ app, BrowserWindow }) => ({
@@ -160,7 +186,7 @@ async function run() {
 (async () => {
   try {
     await Promise.race([run(), new Promise((_resolve, reject) => {
-      deadlineTimer = setTimeout(() => reject(Error('Permission renderer verification exceeded 40 seconds')), 40000);
+      deadlineTimer = setTimeout(() => reject(Error('Permission renderer verification exceeded 55 seconds')), 55000);
     })]);
   } catch (error) {
     failure = error;
@@ -169,19 +195,17 @@ async function run() {
     clearTimeout(deadlineTimer);
     watcher?.close();
     if (app) {
-      let closeTimer;
       try {
-        await Promise.race([app.close(), new Promise((_resolve, reject) => {
-          closeTimer = setTimeout(() => reject(Error('Electron close exceeded 3 seconds')), 3000);
-        })]);
-        appClosed = true;
+        const proof = await gracefulClose(app, quitDir, { timeoutMs: 30000 });
+        appClosed = Boolean(proof && proof.graceful);
       } catch (error) {
-        app.process().kill('SIGKILL');
+        try { app.process().kill('SIGKILL'); } catch (_) {}
         appClosed = app.process().exitCode !== null || app.process().signalCode !== null;
         failure ||= error;
-      } finally { clearTimeout(closeTimer); }
+      }
     }
-    fs.rmSync(owned, { recursive: true, force: true });
+    fs.rmSync(owned, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
+    fs.rmSync(isolatedHome, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
     console.log(JSON.stringify({ passed: results.length, failed: failure ? 1 : 0,
       appClosed: !app || appClosed, temporaryProfileRemoved: !fs.existsSync(owned),
       paidModels: false, realBrowserScreens: false, checks: results }));

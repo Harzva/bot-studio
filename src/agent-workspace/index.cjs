@@ -18,10 +18,10 @@ const notOlder = (value, previous) => !Number.isFinite(Date.parse(previous)) ||
 
 class AgentWorkspace {
   constructor({ dir = path.join(os.homedir(), '.openbot-agent-workspace'), runtime = bundled,
-    inspector = inspectCodex, env = process.env, transportPreference, executorDescription } = {}) {
-    if ([transportPreference, executorDescription].some(value => value !== undefined && typeof value !== 'function')) throw fail('HOST_POLICY_REQUIRED', '执行器目录必须由可信宿主提供');
+    inspector = inspectCodex, env = process.env, transportPreference, executorDescription, selectRunExecutable } = {}) {
+    if ([transportPreference, executorDescription, selectRunExecutable].some(value => value !== undefined && typeof value !== 'function')) throw fail('HOST_POLICY_REQUIRED', '执行器目录必须由可信宿主提供');
     this.store = new Store(dir); this.runtime = runtime; this.inspector = inspector; this.env = { ...env };
-    this.transportPreference = transportPreference; this.executorDescription = executorDescription;
+    this.transportPreference = transportPreference; this.executorDescription = executorDescription; this.selectRunExecutable = selectRunExecutable;
     this.refreshing = new Map(); this.inspectionSequence = 0; this.committedInspections = new Map();
   }
   describe(spec) {
@@ -48,7 +48,7 @@ class AgentWorkspace {
   async scan() {
     const result = await this.runtime.detectAgents({ pathEnv: this.env.PATH || '', catalog: this.runtime.CATALOG });
     const admitted = new Set(this.runtime.CATALOG.map(spec => spec.id));
-    return result.filter(agent => admitted.has(agent.id)).map(agent => agent.id === 'codex' ? { ...agent, appserverNote: '已支持模型与额度只读查询；任务通过原生 CLI 执行' } : agent);
+    return result.filter(agent => admitted.has(agent.id)).map(agent => agent);
   }
   async onboard({ transportPreference = this.transportPreference } = {}) {
     if (transportPreference !== undefined && typeof transportPreference !== 'function') throw fail('HOST_POLICY_REQUIRED', '新绑定协议必须由可信宿主选择');
@@ -56,8 +56,17 @@ class AgentWorkspace {
     const detected = await this.scan();
     return this.store.update(old => {
       const state = must(old);
-      state.agents.forEach(agent => { agent.installed = false; });
+      state.agents.forEach(agent => {
+        let retained = false;
+        if (this.selectRunExecutable && agent.agentId === 'opencode') {
+          try { retained = fs.realpathSync(agent.executable) === agent.executable && fs.statSync(agent.executable).isFile(); } catch (_) {}
+        }
+        agent.installed = retained;
+      });
       for (const found of detected.filter(a => a.installed)) {
+        // App Server-only executors (Codex) are not CLI/ACP workspace agents.
+        const foundSpec = this.runtime.getSpec(found.id);
+        if (foundSpec && !foundSpec.cli && !foundSpec.acp) continue;
         const executable = fs.realpathSync(found.path);
         // This is a credential-context key, not a claim of a verified account ID.
         // Multiple bots bound to this context share one pool; model-to-bucket mapping is unknown.
@@ -179,17 +188,17 @@ class AgentWorkspace {
       this.validateSettings(fresh, current);
       const agent = fresh.agents.find(a => a.id === current.binding.agentInstanceId);
       if (this.contextKey(current.binding.agentId) !== current.binding.scopeKey) throw fail('CONTEXT_MISMATCH', '本地登录配置目录已变化，未执行');
-      if (!agent?.installed || fs.realpathSync(current.binding.executable) !== current.binding.executable) throw fail('AGENT_UNAVAILABLE', '原本绑定的智能体不可用，未切换到其他执行器');
+      const trusted = this.selectRunExecutable?.(current.binding);
+      if ((!trusted && !agent?.installed) || fs.realpathSync(trusted || current.binding.executable) !== (trusted || current.binding.executable)) throw fail('AGENT_UNAVAILABLE', '原本绑定的智能体不可用，未切换到其他执行器');
       const quota = this.snapshot().bots.find(b => b.id === botId).quotaSummary;
       if (quota.state === 'exhausted') throw fail('QUOTA_EXHAUSTED', '该智能体的共享额度已耗尽，请等待恢复');
       if (quota.state === 'unknown' || quota.state === 'stale') onStatus?.('额度未知或已过期；本地智能体会自行核验账户额度');
       const spec = structuredClone(this.runtime.getSpec(current.binding.agentId));
       if (!spec) throw fail('AGENT_UNAVAILABLE', '适配器不可用');
-      if (current.binding.agentId === 'codex' && current.reasoningEffort != null) spec.cli.args.push('-c', 'model_reasoning_effort=' + JSON.stringify(current.reasoningEffort));
       // No arbitrary env, executable, cwd or permission override is accepted from task input.
       let result;
       try {
-        result = await this.runtime.runAgent({ spec, bin: current.binding.executable, model: current.model,
+        result = await this.runtime.runAgent({ spec, bin: trusted || current.binding.executable, model: current.model,
           prompt, cwd: fresh.root, env: this.env, transport: current.binding.transport,
           signal, onDelta, onStatus, beforeExecute, timeoutMs });
       } catch (error) {

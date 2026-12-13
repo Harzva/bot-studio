@@ -497,7 +497,8 @@ async function assertOriginalPreserved() {
 
   await appAction(page, '#btn-settings');
   await page.locator('#set-tab-data').click(); await page.locator('#set-fleet-export').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#set-fleet-export').getAttribute('aria-label'), '导出 Meta Profile');
+  const scopedExport = await page.evaluate(() => typeof window.grokbot.profilePackage === 'function');
+  assert.equal(await page.locator('#set-fleet-export').getAttribute('aria-label'), scopedExport ? '导出 Profile' : '导出 Meta Profile');
   await page.locator('#set-tab-general').click();
   await page.locator('#set-show-bot-interactions').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#set-show-bot-interactions').isChecked(), false);

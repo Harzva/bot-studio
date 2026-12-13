@@ -1,0 +1,87 @@
+{
+  "sourceSha256": "9efdba4cd1f0c4ef5897c25c8e1144fef7badbedc2fde7f3b404cde4c011d5e6",
+  "local": {
+    "browserDom": {
+      "state": "ready",
+      "code": "BROWSER_DOM_READY",
+      "reason": "Website controls are available; each action still follows the app’s permission checks.",
+      "reasonZh": "可操作网页控件；每一步仍遵循应用的权限检查。"
+    },
+    "browserVisual": {
+      "state": "unknown",
+      "code": "MODEL_VISION_UNKNOWN",
+      "reason": "Image understanding has not been verified for this model.",
+      "reasonZh": "尚未确认此模型的图像理解能力。"
+    },
+    "nativeBrowserSupported": true,
+    "permissionMode": "tools",
+    "nativeDesktop": {
+      "state": "unsupported",
+      "code": "NATIVE_DESKTOP_UNAVAILABLE",
+      "reason": "The desktop on this Mac is not connected to computer control.",
+      "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+    },
+    "remoteDesktop": {
+      "state": "unsupported",
+      "code": "NATIVE_DESKTOP_UNAVAILABLE",
+      "reason": "The desktop on this Mac is not connected to computer control.",
+      "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+    }
+  },
+  "api": {
+    "browserDom": {
+      "state": "ready",
+      "code": "BROWSER_DOM_READY",
+      "reason": "Website controls are available; each action still follows the app’s permission checks.",
+      "reasonZh": "可操作网页控件；每一步仍遵循应用的权限检查。"
+    },
+    "browserVisual": {
+      "state": "unknown",
+      "code": "MODEL_VISION_UNKNOWN",
+      "reason": "Image understanding has not been verified for this model.",
+      "reasonZh": "尚未确认此模型的图像理解能力。"
+    },
+    "nativeBrowserSupported": false,
+    "permissionMode": "tools",
+    "nativeDesktop": {
+      "state": "unsupported",
+      "code": "NATIVE_DESKTOP_UNAVAILABLE",
+      "reason": "The desktop on this Mac is not connected to computer control.",
+      "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+    },
+    "remoteDesktop": {
+      "state": "unsupported",
+      "code": "NATIVE_DESKTOP_UNAVAILABLE",
+      "reason": "The desktop on this Mac is not connected to computer control.",
+      "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+    }
+  },
+  "remote": {
+    "browserDom": {
+      "state": "unsupported",
+      "code": "REMOTE_AGENT_BRIDGE_UNSUPPORTED",
+      "reason": "The local agent browser connection does not run on a remote node.",
+      "reasonZh": "本机智能体的浏览器连接尚未支持远程节点。"
+    },
+    "browserVisual": {
+      "state": "unsupported",
+      "code": "REMOTE_AGENT_BRIDGE_UNSUPPORTED",
+      "reason": "The local agent browser connection does not run on a remote node.",
+      "reasonZh": "本机智能体的浏览器连接尚未支持远程节点。"
+    },
+    "nativeBrowserSupported": false,
+    "permissionMode": "tools",
+    "nativeDesktop": {
+      "state": "unknown",
+      "code": "DESKTOP_UNREPORTED",
+      "reason": "This Bot has no unambiguous cached desktop report from the node.",
+      "reasonZh": "节点尚未报告此 Bot 的明确桌面能力。"
+    },
+    "remoteDesktop": {
+      "state": "unknown",
+      "code": "DESKTOP_UNREPORTED",
+      "reason": "This Bot has no unambiguous cached desktop report from the node.",
+      "reasonZh": "节点尚未报告此 Bot 的明确桌面能力。"
+    }
+  }
+}

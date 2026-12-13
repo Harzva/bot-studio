@@ -35,6 +35,7 @@
 .obgb-dimension.is-selected { color: var(--text, #222226); font-weight: 650; }
 .obgb-dimension.is-selected::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--accent, #0866d5); content: ''; }
 .obgb-summary { display: flex; min-width: 0; align-items: center; gap: 16px; margin: 1px 0 10px; color: var(--text-3, #686871); font-size: 12px; line-height: 1.45; }
+.obgb-communication-note { margin: -3px 0 9px; color: var(--text-3, #686871); font-size: 11px; line-height: 1.45; }
 .obgb-summary-game { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2, #51515a); }
 .obgb-summary-game .obgb-game-icon { width: 20px; height: 20px; flex-basis: 20px; }
 .obgb-summary-facts { display: inline-flex; align-items: center; gap: 9px; }

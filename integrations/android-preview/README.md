@@ -1,4 +1,4 @@
-# OpenBot Android 调试预览
+# Bot Studio Android 调试预览
 
 这是实验性的 Android WebView 壳与同源手机页面，需要单独配置 Hub、Android 工具链和设备授权。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装；它不是完整移动端发行版，不附带模型、执行框架或服务器密钥。
 

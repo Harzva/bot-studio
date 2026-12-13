@@ -1,0 +1,740 @@
+/* Bot Studio desktop MCP UI skin gallery + calm avatar/Codex account badges. */
+
+/* Part A: Hide glaring @plus overlay on avatar stacks while preserving hover titles. */
+#header-bot-switcher .header-bot-option .bot-codex-home-tag,
+#bot-header #btn-avatar .bot-codex-home-tag,
+#bot-list .bot-avatar-stack > .bot-codex-home-tag {
+  display: none !important;
+}
+
+.bot-avatar-stack {
+  position: relative;
+}
+
+.bot-avatar-stack[data-codex-state="low"]::after,
+.bot-avatar-stack[data-codex-state="unauthenticated"]::after,
+.bot-avatar-stack[data-codex-state="expired"]::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg-side, var(--bg-panel, #fff));
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bot-avatar-stack[data-codex-state="low"]::after,
+.bot-avatar-stack[data-codex-state="unauthenticated"]::after {
+  background: #d97706;
+}
+
+.bot-avatar-stack[data-codex-state="expired"]::after {
+  background: #dc2626;
+}
+
+/* Calm header Codex account pill (neutral pill + subtle status dot). */
+#bot-header button#bot-codex-account-pill.codex-account-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--bg-muted, rgba(15, 23, 42, 0.045));
+  color: var(--text-2, #51515a);
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill:hover {
+  border-color: var(--accent, #0866d5);
+  color: var(--text, #1d1f23);
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"] {
+  background: var(--bg-muted, rgba(15, 23, 42, 0.045));
+  border-color: var(--border, rgba(15, 23, 42, 0.14));
+  color: var(--text-2, #51515a);
+  font-weight: 550;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"]::before,
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"]::before,
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"]::before,
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"]::before,
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="pending"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"]::before {
+  background: #16a34a;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="pending"]::before {
+  background: var(--accent, #0866d5);
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"],
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"],
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"] {
+  background: rgba(217, 119, 6, 0.09);
+  border-color: rgba(217, 119, 6, 0.34);
+  color: #92400e;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"]::before,
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"]::before {
+  background: #d97706;
+}
+
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"]::before {
+  background: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .bot-avatar-stack[data-codex-state="low"]::after,
+  :where(:root:not([data-theme="light"])) .bot-avatar-stack[data-codex-state="unauthenticated"]::after {
+    background: #fbbf24;
+  }
+  :where(:root:not([data-theme="light"])) .bot-avatar-stack[data-codex-state="expired"]::after {
+    background: #f87171;
+  }
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill,
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"] {
+    background: var(--bg-muted, rgba(255, 255, 255, 0.06));
+    border-color: var(--border, rgba(255, 255, 255, 0.14));
+    color: var(--text-2, #cbd5e1);
+  }
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"]::before {
+    background: #4ade80;
+  }
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"],
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"],
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"] {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(251, 191, 36, 0.34);
+    color: #fbbf24;
+  }
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"]::before,
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"]::before {
+    background: #fbbf24;
+  }
+  :where(:root:not([data-theme="light"])) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"]::before {
+    background: #f87171;
+  }
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-avatar-stack[data-codex-state="low"]::after,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-avatar-stack[data-codex-state="unauthenticated"]::after {
+  background: #fbbf24;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-avatar-stack[data-codex-state="expired"]::after {
+  background: #f87171;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"] {
+  background: var(--bg-muted, rgba(255, 255, 255, 0.06));
+  border-color: var(--border, rgba(255, 255, 255, 0.14));
+  color: var(--text-2, #cbd5e1);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="available"]::before {
+  background: #4ade80;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"] {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fbbf24;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="low"]::before,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="unauthenticated"]::before {
+  background: #fbbf24;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header button#bot-codex-account-pill.codex-account-pill[data-state="expired"]::before {
+  background: #f87171;
+}
+
+/* Part B: General Appearance row controls & Apps MCP UI Skin Gallery */
+#set-mask .ob-mcp-skin-general-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 288px;
+  width: 288px;
+  max-width: 48%;
+  min-width: 0;
+}
+
+#set-mask .ob-mcp-skin-general-controls > select.t {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  max-width: none;
+  min-height: 32px;
+  padding: 6px 28px 6px 10px;
+  background-color: var(--settings-control, var(--mac-control, #fff));
+  border: 1px solid var(--settings-line, var(--border-soft, #d8d9de));
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 12px;
+}
+
+#set-mask .ob-mcp-skin-general-controls > .btn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--settings-selected, var(--bg-hover));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#set-mask .ob-mcp-skin-general-controls > .btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+#set-mask .ob-mcp-skin-general-controls > :is(select.t, .btn):focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+#set-mask #set-mcp-ui-skin-status[data-state="ok"] {
+  color: var(--ok, #16a34a);
+}
+
+#set-mask #set-mcp-ui-skin-status[data-state="error"] {
+  color: var(--danger, #dc2626);
+}
+
+#set-panel-apps .mcp-ui-skin-settings {
+  min-width: 0;
+  margin: 18px 0 20px;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--settings-line, var(--border-soft));
+  color: var(--text);
+}
+
+#set-panel-apps .mcp-ui-skin-settings:focus {
+  outline: none;
+}
+
+#set-panel-apps .mcp-ui-skin-settings:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+#set-panel-apps .ob-mcp-skin-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#set-panel-apps .ob-mcp-skin-head-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+#set-panel-apps .ob-mcp-skin-head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+#set-panel-apps .ob-mcp-skin-head p {
+  margin: 4px 0 0;
+  color: var(--settings-muted, var(--text-3));
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#set-panel-apps .ob-mcp-skin-status {
+  margin: 8px 0 0;
+  color: var(--settings-muted, var(--text-3));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#set-panel-apps .ob-mcp-skin-status:empty {
+  display: none;
+}
+
+#set-panel-apps .ob-mcp-skin-status[data-state="ok"] {
+  color: var(--ok, #16a34a);
+}
+
+#set-panel-apps .ob-mcp-skin-status[data-state="error"] {
+  color: var(--danger, #dc2626);
+}
+
+#set-panel-apps .ob-mcp-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+#set-panel-apps .ob-mcp-skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--settings-line, var(--border-soft));
+  border-radius: 9px;
+  background: var(--settings-control, var(--mac-control));
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+#set-panel-apps .ob-mcp-skin-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent, #0866d5) 40%, var(--settings-line, var(--border-soft)));
+  background: var(--bg-hover, rgba(15, 23, 42, 0.03));
+}
+
+#set-panel-apps .ob-mcp-skin-card[aria-checked="true"],
+#set-panel-apps .ob-mcp-skin-card.is-active {
+  border-color: var(--accent, #0866d5);
+  background: color-mix(in srgb, var(--accent, #0866d5) 6%, var(--settings-control, var(--mac-control)));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent, #0866d5) 26%, transparent);
+}
+
+#set-panel-apps .ob-mcp-skin-card:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+#set-panel-apps .ob-mcp-skin-card:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+#set-panel-apps .ob-mcp-skin-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+#set-panel-apps .ob-mcp-skin-card-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+#set-panel-apps .ob-mcp-skin-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(8, 102, 213, 0.12));
+  color: var(--accent, #0866d5);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+#set-panel-apps .ob-mcp-skin-badge[hidden] {
+  display: none;
+}
+
+#set-panel-apps .ob-mcp-skin-card-desc {
+  color: var(--settings-muted, var(--text-3));
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Miniature Skin Preview Thumbnails */
+#set-panel-apps .ob-mcp-skin-preview {
+  box-sizing: border-box;
+  width: 100%;
+  height: 78px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.08));
+  background: var(--bg, #f7f8fa);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+}
+
+#set-panel-apps .ob-mcp-skin-preview-bar {
+  height: 6px;
+  width: 58%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-3, #8b92a1) 28%, transparent);
+}
+
+/* Studio: dual-card layout */
+#set-panel-apps .ob-mcp-skin-preview[data-skin="studio"] .ob-mcp-prev-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="studio"] .ob-mcp-prev-box {
+  border-radius: 5px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.1));
+  background: var(--bg-panel, #fff);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+#set-panel-apps .ob-mcp-prev-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#set-panel-apps .ob-mcp-prev-avatar {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #0866d5);
+  flex: 0 0 auto;
+}
+
+#set-panel-apps .ob-mcp-prev-line {
+  height: 4px;
+  flex: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-3, #8b92a1) 34%, transparent);
+}
+
+#set-panel-apps .ob-mcp-prev-line.short {
+  flex: 0 0 46%;
+}
+
+/* Kimi: vertical numbered stack + dot matrix */
+#set-panel-apps .ob-mcp-skin-preview[data-skin="kimi"] {
+  background: var(--bg-side, #f4f5f7);
+  gap: 5px;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="kimi"] .ob-mcp-prev-kimi-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--bg-panel, #fff);
+}
+
+#set-panel-apps .ob-mcp-prev-num {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--text-3, #8b92a1);
+}
+
+#set-panel-apps .ob-mcp-prev-dots {
+  display: grid;
+  grid-template-columns: repeat(4, 3px);
+  gap: 2px;
+}
+
+#set-panel-apps .ob-mcp-prev-dots > span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+#set-panel-apps .ob-mcp-prev-dots > span.muted {
+  background: color-mix(in srgb, var(--text-3, #8b92a1) 30%, transparent);
+}
+
+/* Rail: inline capsule pills + drawer bar */
+#set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-pill {
+  height: 16px;
+  flex: 1;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.12));
+  background: var(--bg-panel, #fff);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-pill.active {
+  border-color: var(--accent, #0866d5);
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-drawer {
+  flex: 1;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.1));
+  background: var(--bg-panel, #fff);
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* Terminal: sharp bordered monospace HUD */
+#set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] {
+  border-radius: 4px;
+  border-color: var(--border, rgba(15, 23, 42, 0.22));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  gap: 4px;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-head {
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--text-2, #4b5563);
+  letter-spacing: 0.02em;
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.14));
+  border-left: 3px solid var(--accent, #0866d5);
+  border-radius: 3px;
+  background: var(--bg-panel, #fff);
+}
+
+#set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row.ok {
+  border-left-color: #16a34a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview {
+    border-color: rgba(255, 255, 255, 0.1);
+    background: #1b1d22;
+  }
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="studio"] .ob-mcp-prev-box,
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="kimi"] .ob-mcp-prev-kimi-row,
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-pill,
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-drawer,
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row {
+    background: #252830;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-prev-dots > span,
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row.ok {
+    border-left-color: #4ade80;
+  }
+  :where(:root:not([data-theme="light"])) #set-panel-apps .ob-mcp-prev-dots > span:not(.muted) {
+    background: #4ade80;
+  }
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #1b1d22;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="studio"] .ob-mcp-prev-box,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="kimi"] .ob-mcp-prev-kimi-row,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-pill,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="rail"] .ob-mcp-prev-drawer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row {
+  background: #252830;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-skin-preview[data-skin="terminal"] .ob-mcp-prev-term-row.ok {
+  border-left-color: #4ade80;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #set-panel-apps .ob-mcp-prev-dots > span:not(.muted) {
+  background: #4ade80;
+}
+
+@media (max-width: 640px) {
+  #set-panel-apps .ob-mcp-skin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #set-mask .ob-mcp-skin-general-controls {
+    width: auto;
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #set-panel-apps .ob-mcp-skin-card {
+    transition: none;
+  }
+}
+
+/* Independent MCP activity badge controls, owned by the skin settings row. */
+#set-mask #set-panel-apps #mcp-ui-skin-root > #mcp-hud-settings-bar.ob-mcp-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+  margin-top: 14px;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root > #mcp-hud-settings-bar > label.ob-mcp-hud-label {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 260px;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3, #686871) 55%, var(--bg-panel, #fff));
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-panel, #fff);
+  transition: transform 140ms ease;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle:checked {
+  background: var(--mac-action, var(--accent, #0866d5));
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle:checked::after {
+  transform: translateX(14px);
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle:focus-visible,
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-show-btn:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle:disabled,
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-show-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-feedback[role="status"] {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--settings-muted, var(--text-3));
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-feedback:empty {
+  display: none;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-feedback[data-state="error"] {
+  color: var(--danger, #bd332c);
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-feedback[data-state="ok"] {
+  color: var(--ok, #237344);
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-show-btn {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mac-action, var(--accent, #0866d5));
+  color: var(--accent-ink, #fff);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 120ms ease;
+  -webkit-app-region: no-drag;
+}
+
+#set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-show-btn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+@media (max-width: 520px) {
+  #set-mask #set-panel-apps #mcp-ui-skin-root > #mcp-hud-settings-bar > label.ob-mcp-hud-label {
+    flex-basis: 100%;
+  }
+
+  #set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-feedback[role="status"] {
+    flex-basis: 140px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle,
+  #set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-enabled-toggle::after,
+  #set-mask #set-panel-apps #mcp-ui-skin-root #mcp-hud-show-btn {
+    transition: none;
+  }
+}

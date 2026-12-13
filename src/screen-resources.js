@@ -187,7 +187,18 @@ class ScreenResources {
             }
           }
           if (record.waiters.size && ![...this.leases.values()].some(lease => lease.state === 'closing')) {
-            const idle = [...this.leases.values()].filter(lease => this._idle(lease)).sort((a, b) => a.lastUsed - b.lastUsed)[0];
+            const useLinearLru = (() => {
+              try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('lruResourceCache', this.algorithmLab); }
+              catch (_) { return false; }
+            })();
+            let idle = null;
+            if (useLinearLru) {
+              for (const lease of this.leases.values()) {
+                if (this._idle(lease) && (!idle || lease.lastUsed < idle.lastUsed)) idle = lease;
+              }
+            } else {
+              idle = [...this.leases.values()].filter(lease => this._idle(lease)).sort((a, b) => a.lastUsed - b.lastUsed)[0];
+            }
             if (idle) this.close(idle.botId);
           }
           break;
@@ -222,6 +233,24 @@ class ScreenResources {
   scheduleIdle() {
     clearTimeout(this.idleTimer); this.idleTimer = null;
     if (this.closed) return;
+    const useLinearLru = (() => {
+      try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('lruResourceCache', this.algorithmLab); }
+      catch (_) { return false; }
+    })();
+    if (useLinearLru) {
+      const now = this.now();
+      let minRemaining = Infinity;
+      for (const lease of this.leases.values()) {
+        if (!this._idle(lease)) continue;
+        const remaining = this.idleMs - (now - lease.lastUsed);
+        if (remaining < minRemaining) minRemaining = remaining;
+      }
+      if (!Number.isFinite(minRemaining)) return;
+      const delay = Math.max(1, minRemaining);
+      this.idleTimer = setTimeout(() => { this.idleTimer = null; this.reapIdle(); }, delay);
+      this.idleTimer.unref?.();
+      return;
+    }
     const eligible = [...this.leases.values()].filter(lease => this._idle(lease));
     if (!eligible.length) return;
     const delay = Math.max(1, Math.min(...eligible.map(lease => this.idleMs - (this.now() - lease.lastUsed))));

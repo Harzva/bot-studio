@@ -84,11 +84,16 @@ test('用户停止是持久栅栏，迟到成功与重启均不重新唤醒或�
   assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
 });
 
-test('直接取消执行任务，同样停止监督；不会被当作失败重试',async t=>{
+test('执行任务直接取消并完成后台收尾后停止监督，不作为失败重试',async t=>{
   let release;const f=fixture(t,()=>new Promise(r=>{release=r;}));
   const m=f.service.start(spec,'supervisor',grant);await settle(()=>release);
-  f.board.cancel(m.id+'_1_worker');await f.service.flush();
-  assert.equal(f.service.get(m.id).status,'paused');release({text:'late'});await settle(()=>!f.board.live.size);
+  assert.equal(f.board.cancel(m.id+'_1_worker').ok,true);
+  assert.equal(f.board.get(m.id+'_1_worker').cancelPending,true);
+  release({text:'late'});await settle(()=>!f.board.live.size);
+  await settle(()=>f.service.get(m.id).status==='paused');await f.service.flush();
+  assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
+  assert.equal(f.calls.length,1);
+  assert.equal(f.dispatches.length,1);
 });
 
 test('重启恢复已保存终态，补做漏掉的监督调用；重复通知不重复派发',async t=>{
@@ -137,14 +142,14 @@ test('文件链接越界与损坏状态失败封闭，不从旧备份恢复执�
 
 test('宿主身份限制与真实DesktopTools派单保留稳定任务ID和任务归属',async t=>{
   const f=fixture(t), state={primaryBotId:'supervisor',bots:[{id:'supervisor',supervisionEnabled:true,toolsEnabled:true,model:'model'},
-    {id:'worker',agent:{id:'codex',transport:'cli'},model:''}]};
+    {id:'worker',agent:{id:'claude',transport:'cli'},model:''}]};
   const store={ensureWork:()=>f.root};
   const authority=require('../src/supervision-authority').createSupervisionAuthority({getState:()=>state,commitState:()=>({ok:true})});
   const desktop=new DesktopTools({board:f.board,store,getState:()=>state,supervisionAuthority:authority,validateSupervisionDispatch:(...args)=>authority.consumeDispatch(...args)});
   const host=createSupervisorHost({authority,home:f.root,board:f.board,store,getState:()=>state,assertOpen:()=>{},dispatch:(...args)=>desktop.dispatch(...args)});
   desktop.supervisor=host;
   const mission=host.start(spec,'supervisor',grant);await host.flush();
-  const task=f.board.get(mission.id+'_1_worker');assert(task);assert.equal(task.agentId,'codex');assert.equal(task.parentTaskId,mission.id);
+  const task=f.board.get(mission.id+'_1_worker');assert(task);assert.equal(task.agentId,'claude');assert.equal(task.parentTaskId,mission.id);
   host.stop('supervisor',mission.id);await settle(()=>!f.board.live.size);
   state.bots[0].toolsEnabled=false;assert.throws(()=>host.start(spec,'supervisor',{...grant,approvalId:'another'}));
 });
@@ -344,4 +349,20 @@ test('known unmet worker can receive review and bounded continuation', async t =
   });
   const m = f.service.start(spec, 'supervisor', grant); await settle(() => f.service.get(m.id).status === 'complete');
   assert.equal(workerCount, 2); assert.equal(f.calls.length, 4);
+});
+
+test('监督报告携带跨轮进展信号：worker 输出与上一轮完全相同时标记 stagnant',async t=>{
+  const f=fixture(t,(task,root)=>{
+    if(task.botId==='worker') return {text:'同样的输出'};
+    if(task.id.includes('_2_review')) return {text:JSON.stringify({action:'needs_user',reason:'检测到原地打转，需要人给新方向'})};
+    return {text:JSON.stringify({action:'continue',reason:'第一轮未达标',instruction:'第一轮方向：重新生成结果'})};
+  });
+  const m=f.service.start(spec,'supervisor',grant);
+  await settle(()=>f.service.get(m.id).status==='needs_user');
+  const review=f.board.get(m.id+'_2_review');
+  assert.ok(review,'round 2 review task missing');
+  assert.match(review.instruction,/"stagnant":true/);
+  assert.match(review.instruction,/"comparedWithRound":1/);
+  const first=f.board.get(m.id+'_1_review');
+  assert.match(first.instruction,/"stagnant":false/);
 });

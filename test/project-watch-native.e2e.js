@@ -510,10 +510,20 @@ async function ensureEngineering(projectId) {
   if (!await page.locator('#project-collaboration-engineering [data-opc-focus="refresh"]').isVisible()) await page.locator('#project-collaboration-entry').click();
   const enable = page.locator('#project-collaboration-engineering [data-opc-focus="enable-collaboration"]');
   if (await enable.isVisible()) await enable.click();
-  const picker = page.locator('[data-opc-focus="project-picker"]');
-  await picker.waitFor({ state: 'visible' });
-  if (await picker.inputValue() !== projectId) await picker.selectOption(projectId);
-  await page.waitForFunction(id => document.querySelector('.pw-root')?.dataset.pwProjectId === id, projectId);
+  await page.locator('#project-collaboration-engineering [data-opc-focus="refresh"]').waitFor({ state: 'visible' });
+  if (await page.locator(`.opc-engineering[data-opc-selected-project-id="${projectId}"]`).count() === 0) {
+    const sidebarProject = page.locator(`[data-ouw-collab-project="${projectId}"]`);
+    if (await sidebarProject.isVisible()) await sidebarProject.click();
+    else {
+      const overviewBtn = page.locator('[data-ouw-collab-overview="true"]');
+      if (await overviewBtn.isVisible()) await overviewBtn.click();
+      const overviewLink = page.locator(`[data-opc-focus="overview-${projectId}"]`);
+      await overviewLink.waitFor({ state: 'visible' });
+      await overviewLink.click();
+    }
+  }
+  await page.waitForFunction(id => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === id &&
+    document.querySelector('.pw-root')?.dataset.pwProjectId === id, projectId);
 }
 async function acceptOriginalTask(task) {
   await ensureEngineering(seeded.alpha.id);
@@ -607,7 +617,7 @@ async function runNativeAcceptance() {
     report.nativeNotificationSystemEvents = await app.evaluate(() => globalThis.__watchNativeNoticeEvents);
     assert(report.nativeNotificationSystemEvents.some(e => e.event === 'click'), 'a real OS click event must be received');
   } else await app.evaluate(() => globalThis.__watchNativeNotices.at(-1).emit('click'));
-  await page.waitForFunction(id => document.querySelector('[data-opc-focus="project-picker"]')?.value === id, seeded.beta.id);
+  await page.waitForFunction(id => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === id, seeded.beta.id);
   await page.waitForFunction(id => document.querySelector('.pw-root')?.dataset.pwWatchId === id, observed.id);
   await screenshot('notification-click-opens-exact-beta-watch');
   const noticeAgain = (await watchState(seeded.beta.id)).watch.noticeReceipt;

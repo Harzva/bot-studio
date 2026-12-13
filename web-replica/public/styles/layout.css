@@ -1,0 +1,319 @@
+/* Bot Studio Web Replica — Shell Layout & Responsive Geometry */
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.fenced-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  font-size: var(--text-sm);
+}
+
+.fenced-banner__copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fenced-banner__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+  flex: 0 0 auto;
+}
+
+.app-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+  background: var(--bg-canvas);
+}
+
+/* 1. Leftmost 52px Vault Rail */
+.vault-rail {
+  flex: 0 0 var(--rail-width);
+  width: var(--rail-width);
+  height: 100%;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0 12px;
+  gap: 8px;
+  z-index: var(--z-sticky);
+  user-select: none;
+}
+
+/* 2. 232px Bot Sidebar */
+.bot-sidebar {
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
+  height: 100%;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+/* 3. Center Workspace Column */
+.workspace-column {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+/* Topbar (52px, wraps cleanly into 2 rows below 580px without shrinking text) */
+.topbar {
+  flex: 0 0 auto;
+  min-height: var(--topbar-height);
+  padding: 8px 16px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: var(--z-sticky);
+}
+
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.topbar__center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.topbar__right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.topbar__sidebar-toggle {
+  display: none;
+}
+
+/* Workspace Body: Main Stage + Optional Right Pane */
+.workspace-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.main-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.reading-column {
+  width: 100%;
+  max-width: var(--reading-max);
+  margin: 0 auto;
+}
+
+/* Right Workspace Pane (400px standard, 520px for slot/tasks) */
+.right-pane {
+  flex: 0 0 var(--right-pane-width);
+  width: var(--right-pane-width);
+  max-width: 100%;
+  height: 100%;
+  border-left: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: var(--z-base);
+}
+
+.right-pane.is-wide {
+  flex-basis: var(--right-pane-wide);
+  width: var(--right-pane-wide);
+}
+
+/* Full-window Settings Overlay */
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Toast Region */
+.toast-region {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+/* Matrix Canvas Geometry (312x360 cards, 24px padding & 24px gap) */
+.matrix-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.matrix-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+}
+
+.matrix-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.matrix-canvas {
+  padding: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 24px;
+  transform-origin: 0 0;
+}
+
+.matrix-card {
+  width: 312px;
+  height: 360px;
+  flex: 0 0 312px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: 312px 360px;
+}
+
+.matrix-card.is-offscreen .ob-avatar *,
+.matrix-card.is-offscreen svg * {
+  animation-play-state: paused !important;
+}
+
+/* Responsive Breakpoints (zero horizontal overflow at 1440x940, 980x800, 640x800) */
+@media (max-width: 1080px) {
+  .right-pane,
+  .right-pane.is-wide {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(440px, 100%);
+    z-index: var(--z-popover);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar__sidebar-toggle {
+    display: inline-flex;
+  }
+
+  .bot-sidebar {
+    position: fixed;
+    top: 0;
+    left: var(--rail-width);
+    bottom: 0;
+    z-index: var(--z-popover);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(calc(-100% - var(--rail-width) - 16px));
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .app-shell.is-sidebar-open .bot-sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 580px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .topbar__left {
+    flex: 1 1 auto;
+    order: 1;
+  }
+
+  .topbar__right {
+    flex: 0 0 auto;
+    order: 2;
+  }
+
+  .topbar__center {
+    flex: 1 0 100%;
+    order: 3;
+    justify-content: flex-start;
+  }
+}

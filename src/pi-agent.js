@@ -32,7 +32,7 @@ async function runPiAgent(opts = {}) {
 
 async function runWithPi(sdk, policy, opts) {
   const model = {
-    id: 'openbot-gateway', name: 'OpenBot configured gateway',
+    id: 'openbot-gateway', name: 'Bot Studio configured gateway',
     api: 'openai-completions', provider: 'openbot', baseUrl: '',
     reasoning: false, input: ['text', 'image'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -54,7 +54,7 @@ async function runWithPi(sdk, policy, opts) {
     const name = raw.function.name;
     rawCalls.set(id, raw);
     if (!tools.some((tool) => tool.name === name)) tools.push({
-      name, label: name, description: 'Execute through OpenBot authorization and policy.',
+      name, label: name, description: 'Execute through Bot Studio authorization and policy.',
       parameters, executionMode: 'sequential', replay: 'never',
       async execute(toolCallId) {
         if (fatalError || policy.stop !== 'done') return skippedResult();
@@ -94,7 +94,7 @@ async function runWithPi(sdk, policy, opts) {
       rawCalls.clear();
       tools.length = 0;
       hasBatch = batch.length > 0;
-      const text = policy.stop === 'done' ? reply.content : policy.text;
+      const text = policy.stop === 'done' ? policy.replyContent : policy.text;
       if (text) message.content.push({ type: 'text', text });
       message.content.push(...batch.map(registerCall));
       message.stopReason = hasBatch ? 'toolUse' : 'stop';
@@ -105,7 +105,7 @@ async function runWithPi(sdk, policy, opts) {
     } catch (error) {
       fatalError = error;
       message.stopReason = error.code === 'ABORTED' ? 'aborted' : 'error';
-      message.errorMessage = error.message || String(error);
+      message.errorMessage = policy.publicText(error.message || String(error));
       stream.push({ type: 'error', reason: message.stopReason, error: message });
     }
     stream.end(message);
@@ -116,7 +116,7 @@ async function runWithPi(sdk, policy, opts) {
   // policy.messages, whose provider-native reasoning and multimodal ordering
   // must remain exact and must never be persisted or exposed as SDK events.
   const latestUser = [...policy.messages].reverse().find((message) => message.role === 'user');
-  const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
+  const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 Bot Studio 用户任务。';
   await sdk.runAgentLoop([{ role: 'user', content: prompt, timestamp: Date.now() }],
     { messages: [], tools }, {
       model,
@@ -133,7 +133,7 @@ async function runWithPi(sdk, policy, opts) {
         if (policy.stop !== 'done') return { action: 'end' };
       }
     }, () => {}, opts.signal, streamFn);
-  if (fatalError) throw fatalError;
+  if (fatalError) throw policy.publicError(fatalError);
   checkAbort(opts.signal);
   return policy.finish();
 }

@@ -8,7 +8,7 @@ const { primaryIdentity } = require('./primary-identity');
 const { normalizeHiddenBotIds } = require('./bot-scope');
 const { safeName } = require('./store');
 const { normalizeBotSettings, LIMITS: PROFILE_LIMITS } = require('./workspace-bot-instance');
-const { SETTINGS_CATALOG, settingDefinition, validateSettingArgs } = require('./agent-settings-catalog');
+const { SETTINGS_CATALOG, SETTINGS_DEFINITIONS, CREATION_PAGE_SIZE, settingDefinition, validateSettingArgs } = require('./agent-settings-catalog');
 
 function fixedSet(values) {
   const set = new Set(values);
@@ -49,7 +49,9 @@ const CHANNELS = Object.freeze({
   'cloud.status': ['cloud:choices'], 'cloud.prepare': ['cloud:prepare'], 'memory.summarize': ['llm:summarize']
 });
 const DIRECT = fixedSet(['bot.create', 'bot.remove', 'bot.hide', 'bot.restore', 'files.list', 'files.read', 'files.import',
-  'files.remove', 'files.share', 'skills.list', 'skills.add', 'skills.update', 'skills.remove', 'skills.share', 'memory.clear']);
+  'files.remove', 'files.share', 'skills.list', 'skills.add', 'skills.update', 'skills.remove', 'skills.share',
+  'control-plane.status', 'control-plane.diff', 'control-plane.propose-sync', 'control-plane.apply-sync', 'control-plane.rollback-sync',
+  'memory.clear']);
 const MAX_TEXT = 512 * 1024;
 
 // Discovery is data, not an executable router. Keep the exact argument shapes
@@ -73,7 +75,8 @@ const OWNER_ACTION_ARGUMENTS = Object.freeze({
   'connections.list': argumentShape(),
   'connections.upsert': argumentShape({ id: { ...stringArg('新建或更新的连接 ID。', 64), pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
     name: stringArg('连接显示名称。', 80), baseUrl: stringArg('HTTP(S) API 地址，不能含凭据、查询参数或片段。', 2048),
-    apiKey: stringArg('用户明确交给主脑的 API Key；结果和审计不会回显。', 16384), model: stringArg('模型 ID；可空。', 160), clearKey: booleanArg('明确清除这个连接保存的密钥。') }, ['id']),
+    apiKey: stringArg('用户明确交给主脑的 API Key；结果和审计不会回显。', 16384), model: stringArg('模型 ID；可空。', 160), clearKey: booleanArg('明确清除这个连接保存的密钥。'),
+    syncToMagpie: booleanArg('是否同时同步加入本机 Magpie 模型供应商路由池（默认 false；为 true 时自动推送到 Magpie 并刷新模型目录）。') }, ['id']),
   'connections.select': argumentShape({ profileId: connectionArg() }, ['profileId']),
   'connections.test': argumentShape({ profileId: connectionArg() }),
   'connections.models': argumentShape({ profileId: connectionArg() }),
@@ -119,7 +122,27 @@ const OWNER_ACTION_ARGUMENTS = Object.freeze({
   'vault.sync': argumentShape({ direction: { type: 'string', enum: ['push', 'pull'], description: 'push推送到节点，pull从节点拉取。' }, name: filenameArg() }, ['direction', 'name']),
   'cloud.status': argumentShape(),
   'cloud.prepare': argumentShape({ inspectionId: stringArg('现有用户界面已完成的检查标识。', 64), copyModels: { const: true, description: '明确同意复制模型连接。' },
-    botIds: { ...stringsArg('选择1至2个现有Bot。', 2, 80), minItems: 1 } }, ['inspectionId', 'copyModels', 'botIds'])
+    botIds: { ...stringsArg('选择1至2个现有Bot。', 2, 80), minItems: 1 } }, ['inspectionId', 'copyModels', 'botIds']),
+  'control-plane.status': argumentShape(),
+  'control-plane.diff': argumentShape({
+    sinceRevision: { type: 'integer', minimum: 0, description: '起始修订版本号（可选）。' }
+  }),
+  'control-plane.propose-sync': argumentShape({
+    actions: {
+      type: 'array', minItems: 1, maxItems: 50, description: '待预览的控制平面同步动作列表。',
+      items: { type: 'object', description: '单条控制平面同步动作。' }
+    },
+    allowExternalVolumeWrite: { type: 'boolean', description: '是否预检外置卷写入（只读计划，不落盘）。' }
+  }, ['actions']),
+  'control-plane.apply-sync': argumentShape({
+    plan: { type: 'object', description: '由 control-plane.propose-sync 生成的同步计划对象。' },
+    expectedPlanHash: stringArg('同步计划 SHA256 哈希。', 64),
+    operationId: stringArg('幂等操作标识（仅允许字母、数字、下划线、点、短横线）。', 120),
+    allowExternalVolumeWrite: { type: 'boolean', description: '是否显式允许写入外置卷（默认 false）。' }
+  }, ['plan', 'expectedPlanHash', 'operationId']),
+  'control-plane.rollback-sync': argumentShape({
+    operationId: stringArg('待回滚的同步操作标识。', 120)
+  }, ['operationId'])
 });
 
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
@@ -148,6 +171,17 @@ function url(value) {
   if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
     fail('SETTINGS_INVALID', '连接地址不能包含凭据、查询参数或片段。');
   }
+  return value;
+}
+function noControlText(value, max, label, empty = false) {
+  text(value, max, label, empty);
+  if (/[\u0000-\u001f\u007f]/.test(value)) fail('SETTINGS_INVALID', label + '不能包含换行或控制字符。');
+  return value;
+}
+
+function nonWhitespaceOptionalSecret(value, max, label) {
+  noControlText(value, max, label, true);
+  if (value.length > 0 && !value.trim()) fail('SETTINGS_INVALID', label + '不能为空白字符。');
   return value;
 }
 function fileName(value) {
@@ -208,7 +242,52 @@ function publicResult(value, depth = 0) {
 function digest(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
 const clone = value => structuredClone(value);
 
-function createOwnerSettingsActions({ invoke, getState, commitState, config, store, getDesktopDeps, getAgentWorkspace, getCompanion, getVault } = {}) {
+function pickFields(value, fields) {
+  return Object.fromEntries(fields.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
+}
+
+function creationCatalog(result, { executorId, offset = 0, limit = CREATION_PAGE_SIZE }) {
+  if (result?.ok !== true || !Array.isArray(result.executors)) {
+    return { ok: false, code: result?.code || 'BOT_CREATION_UNAVAILABLE', message: '创建 BOT 的执行器目录暂不可用，请刷新重试。' };
+  }
+  const matching = executorId ? result.executors.filter(row => row.id === executorId) : result.executors;
+  const executors = matching.slice(offset, offset + limit).map(row => ({
+    ...pickFields(row, ['id', 'name', 'kind', 'available', 'transport', 'transports', 'authentication', 'verification', 'detection', 'capabilities']),
+    ...(typeof row.description === 'string' ? { description: row.description.slice(0, 240) } : {})
+  }));
+  const end = offset + executors.length;
+  return { ok: true, defaultExecutorId: result.defaultExecutorId, executors, total: matching.length,
+    nextOffset: end < matching.length ? end : null };
+}
+
+function creationReceipt(result) {
+  if (result?.ok === false) return pickFields(result, ['ok', 'code', 'message']);
+  if (result?.ok !== true || !validBotId(result.botId)) return { ok: false, code: 'BOT_CREATION_UNCONFIRMED' };
+  const bot = result.state?.bots?.find(row => row.id === result.botId);
+  const receipt = { ok: true, committed: true, botId: result.botId, reused: result.reused === true };
+  if (!bot?.executorBinding) return { ...receipt, readbackRequired: true };
+  return { ...receipt, ...pickFields(bot, ['toolsEnabled', 'containerEnabled']),
+    binding: pickFields(bot.executorBinding, ['executorId', 'transport', 'model', 'codexHomeId', 'codexHomeMode', 'revision', 'generation']) };
+}
+
+function importReceipt(result) {
+  if (result?.ok === false) {
+    const code = typeof result.code === 'string' && /^(?:ADAPTER_[A-Z_]+|MANIFEST_[A-Z_]+|INVALID_MANIFEST|ABORTED|SETTINGS_SCOPE_DENIED)$/.test(result.code)
+      ? result.code : 'ADAPTER_IMPORT_FAILED';
+    return { ok: false, code, message: '适配器导入未完成。请在智能体设置中核查状态后重试。' };
+  }
+  const receipt = result?.adapterImport;
+  if (result?.cancelled === true) return { ok: true, cancelled: true, committed: false };
+  if (receipt?.cancelled === true) return { ok: true, cancelled: true, committed: false, adapterImport: { cancelled: true } };
+  if (receipt?.cancelled !== false || !validBotId(receipt.id) || !/^[a-f0-9]{64}$/.test(receipt.sha256 || '')) {
+    return { ok: false, code: 'ADAPTER_IMPORT_UNCONFIRMED' };
+  }
+  return { ok: true, committed: true, ...(result.readbackRequired ? { readbackRequired: true } : {}),
+    adapterImport: pickFields(receipt, ['cancelled', 'id', 'sha256', 'restartRequired', 'activation']) };
+}
+
+function createOwnerSettingsActions({ invoke, getState, commitState, config, store, getDesktopDeps, getAgentWorkspace, getCompanion, getVault,
+  getLocalDiscoveryHost, getAgSetWorkspace, isAgSetWorkspaceEligible } = {}) {
   function hasChannel(channel) {
     if (!OWNER_SETTING_CHANNELS.has(channel) || typeof invoke !== 'function') return false;
     if (typeof invoke.supports === 'function') return invoke.supports(channel) === true;
@@ -237,16 +316,17 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
   function after(ctx, result, mutating = false) {
     try { guard(ctx); }
     catch (error) {
+      if (result?.cancelled === true) return { ok: result.ok !== false, cancelled: true, committed: false };
       if (mutating && result?.ok !== false) return { ok: true, committed: true, accessRevoked: true, readbackRequired: true };
       throw error;
     }
     return publicResult(result);
   }
-  async function call(channel, params, ctx, mutating = false) {
+  async function call(channel, params, ctx, mutating = false, project) {
     if (!hasChannel(channel)) fail('SETTINGS_UNAVAILABLE', '当前宿主没有注册这项设置处理器。');
     guard(ctx); const result = typeof invoke.withContext === 'function'
       ? await invoke.withContext(ctx, channel, ...params) : await invoke(channel, ...params);
-    return after(ctx, result, mutating);
+    return after(ctx, project ? project(result) : result, mutating);
   }
   function knownConnection(profileId) {
     connectionId(profileId, true);
@@ -289,6 +369,79 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     if (saved?.ok === false || saved?.accessRevoked) return saved;
     return { ok: true, botId, ...result };
   }
+  function controlPlaneScope(ctx) {
+    return {
+      spaceId: ctx?.actor?.spaceId || 'personal',
+      scopeRevision: Number.isSafeInteger(ctx?.actor?.scopeRevision) && ctx.actor.scopeRevision >= 0
+        ? ctx.actor.scopeRevision
+        : 0
+    };
+  }
+  async function requireDiscoveryHost(methodName) {
+    if (typeof getLocalDiscoveryHost !== 'function') fail('SETTINGS_UNAVAILABLE', '当前宿主没有接入本地发现控制平面。');
+    const discoveryHost = await getLocalDiscoveryHost();
+    if (!discoveryHost || typeof discoveryHost[methodName] !== 'function') {
+      fail('SETTINGS_UNAVAILABLE', `当前宿主控制平面接口不可用：${methodName}`);
+    }
+    return discoveryHost;
+  }
+  function nextBotSettingsRevision(b) {
+    const revision = b.settingsRevision === undefined ? 0 : b.settingsRevision;
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) fail('SETTINGS_LIMIT', 'Bot 配置版本无效或已达上限。');
+    b.settingsRevision = revision + 1;
+  }
+  function buildPinnedSkillEntry(act, existing) {
+    const baseObj = existing && typeof existing === 'object' ? { ...existing } : {};
+    const targetHash = act.pinnedContentHash || act.targetHash || baseObj.pinnedContentHash || null;
+    return {
+      ...baseObj,
+      slug: act.slug,
+      syncPolicy: 'pinned',
+      ...(act.sourceRuntime ? { sourceRuntime: act.sourceRuntime } : {}),
+      baseContentHash: act.baseContentHash || targetHash || baseObj.baseContentHash || null,
+      pinnedContentHash: targetHash,
+      materializedHash: act.materializedHash || targetHash || baseObj.materializedHash || null,
+      ...(typeof act.pinnedBody === 'string' ? { pinnedBody: act.pinnedBody } : {}),
+      pinnedAt: new Date().toISOString()
+    };
+  }
+  function createControlPlaneBotUpdater(ctx) {
+    return async payload => {
+      guard(ctx);
+      if (payload?.type === 'upgrade-bot-pin' && payload.action) {
+        const act = payload.action;
+        return changeBot(act.botId, b => {
+          const currentList = Array.isArray(b.attachedLocalSkills) ? b.attachedLocalSkills : [];
+          const previousState = clone(currentList);
+          const slugLower = String(act.slug || '').trim().toLowerCase();
+          const sourceRt = act.sourceRuntime ? String(act.sourceRuntime).trim().toLowerCase() : '';
+          let replaced = false;
+          const nextList = currentList.map(entry => {
+            const entrySlug = (typeof entry === 'string' ? entry : (entry?.slug || entry?.name || '')).trim().toLowerCase();
+            const entryRt = typeof entry === 'object' && entry?.sourceRuntime ? String(entry.sourceRuntime).trim().toLowerCase() : '';
+            if (!replaced && entrySlug === slugLower && (!sourceRt || !entryRt || entryRt === sourceRt)) {
+              replaced = true;
+              return buildPinnedSkillEntry(act, entry);
+            }
+            return entry;
+          });
+          if (!replaced) nextList.push(buildPinnedSkillEntry(act, null));
+          b.attachedLocalSkills = nextList;
+          nextBotSettingsRevision(b);
+          return { previousState };
+        }, ctx);
+      }
+      if (payload?.type === 'rollback-bot' && payload.botId) {
+        const prevList = Array.isArray(payload.snapshot?.previousState) ? clone(payload.snapshot.previousState) : [];
+        return changeBot(payload.botId, b => {
+          b.attachedLocalSkills = prevList;
+          nextBotSettingsRevision(b);
+          return { rolledBack: true };
+        }, ctx);
+      }
+      fail('SETTINGS_INVALID', '不支持的 BOT 控制平面提交类型。');
+    };
+  }
   function item(botId, collection, args) {
     const b = bot(botId), list = Array.isArray(b[collection]) ? b[collection] : [];
     let found;
@@ -298,9 +451,20 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     if (!found) fail('SETTINGS_NOT_FOUND', '找不到这个条目。');
     return found;
   }
+  function allowsActor(actionId, actor) {
+    if (settingDefinition(actionId)?.delegate !== 'workspace-execution') return true;
+    if (!validBotId(actor?.botId) || actor.spaceId !== null || actor.mode !== 'private') return false;
+    if (isAgSetWorkspaceEligible === undefined) return true;
+    try {
+      const eligible = isAgSetWorkspaceEligible(actor.botId);
+      if (eligible instanceof Promise) eligible.catch(() => {});
+      return eligible === true;
+    } catch (_) { return false; }
+  }
   function reason(actionId) {
     if (typeof actionId !== 'string') return '未知设置意图，不能直接调用 IPC。';
     const definition = settingDefinition(actionId);
+    if (definition?.delegate === 'workspace-execution') return typeof getAgSetWorkspace === 'function' ? '' : '当前宿主没有接入个人会话的工作目录选择。';
     if (definition) return [definition, ...(definition.readback ? [settingDefinition(definition.readback)] : [])]
       .every(entry => entry && hasChannel(entry.channel)) ? '' : '当前宿主没有接入这项设置及其回读入口。';
     if (Object.hasOwn(UNSUPPORTED, actionId)) return UNSUPPORTED[actionId];
@@ -317,8 +481,10 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
     if (!DIRECT.has(actionId)) return '未知设置意图，不能直接调用 IPC。';
     if (typeof getState !== 'function') return '当前宿主没有接入 Bot 状态。';
+    if (actionId.startsWith('control-plane.') && typeof getLocalDiscoveryHost !== 'function') return '当前宿主没有接入本地发现控制平面。';
     if (['bot.create', 'bot.remove', 'files.read', 'files.import'].includes(actionId) && typeof getDesktopDeps !== 'function') return '当前宿主没有接入现有 Bot 管理器。';
-    if (!['bot.create', 'bot.remove', 'files.list', 'files.read', 'files.import', 'skills.list'].includes(actionId) && typeof commitState !== 'function') return '当前宿主没有接入受控状态提交。';
+    if (!['bot.create', 'bot.remove', 'files.list', 'files.read', 'files.import', 'skills.list',
+      'control-plane.status', 'control-plane.diff', 'control-plane.propose-sync'].includes(actionId) && typeof commitState !== 'function') return '当前宿主没有接入受控状态提交。';
     return '';
   }
   async function action(actionId, args = {}, ctx = {}) {
@@ -328,6 +494,16 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     const definition = settingDefinition(actionId);
     if (definition) {
       validateSettingArgs(definition, args);
+      if (definition.delegate === 'workspace-execution') {
+        if (!allowsActor(actionId, ctx.actor)) fail('SETTINGS_SCOPE_DENIED', '只有符合条件的本机主脑个人会话可以使用此工作目录操作。');
+        const workspace = await getAgSetWorkspace();
+        if (typeof workspace?.run !== 'function') fail('SETTINGS_UNAVAILABLE', '当前宿主没有接入个人会话的工作目录选择。');
+        guard(ctx);
+        return workspace.run(actionId, clone(args), ctx);
+      }
+      if (actionId === 'bot.creation-options') return call(definition.channel, [], ctx, false, result => creationCatalog(result, args));
+      if (actionId === 'bot.create-with-executor') return call(definition.channel, [clone(args)], ctx, true, creationReceipt);
+      if (actionId === 'cli.adapter-import') return call(definition.channel, [], ctx, true, importReceipt);
       // Catalog routes keep the same endpoint and credential restrictions as
       // the public Magpie adapter, while retaining normal settings readback.
       if (actionId === 'magpie.configure') {
@@ -338,6 +514,14 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
         if (args.apiKey !== undefined) text(args.apiKey, 16384, '网关密钥', true);
       }
       if (actionId === 'magpie.use-model') text(args.modelId, 160, '模型ID');
+      if (actionId === 'magpie.provider-upsert') {
+        connectionId(args.id);
+        if (args.name !== undefined) noControlText(args.name, 80, 'name', true);
+        if (args.baseUrl !== undefined) url(args.baseUrl);
+        if (args.apiKey !== undefined) nonWhitespaceOptionalSecret(args.apiKey, 16384, 'API Key');
+        if (args.model !== undefined) noControlText(args.model, 160, 'model', true);
+        if (args.syncToMagpie !== undefined) bool(args.syncToMagpie, '同步到 Magpie 路由池');
+      }
       if (args.botId !== undefined) bot(args.botId);
       const params = definition.argument ? [args[definition.argument]] : Object.keys(args).length ? [clone(args)] : [];
       const result = await call(definition.channel, params, ctx, definition.operation === 'write');
@@ -373,12 +557,26 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
       case 'magpie.use-model': plain(args, ['modelId'], ['modelId']); text(args.modelId, 160, '模型ID'); return call('magpie:useModel', [{ ...args }], ctx, true);
       case 'connections.list': plain(args, []); return call('config:get', [], ctx);
       case 'connections.upsert': {
-        plain(args, ['id', 'name', 'baseUrl', 'apiKey', 'model', 'clearKey'], ['id']); connectionId(args.id);
-        for (const key of ['name', 'model']) if (args[key] !== undefined) text(args[key], key === 'name' ? 80 : 160, key, true);
+        plain(args, ['id', 'name', 'baseUrl', 'apiKey', 'model', 'clearKey', 'syncToMagpie'], ['id']); connectionId(args.id);
+        for (const key of ['name', 'model']) if (args[key] !== undefined) noControlText(args[key], key === 'name' ? 80 : 160, key, true);
         if (args.baseUrl !== undefined) url(args.baseUrl);
-        if (args.apiKey !== undefined) text(args.apiKey, 16384, 'API Key', true);
+        if (args.apiKey !== undefined) nonWhitespaceOptionalSecret(args.apiKey, 16384, 'API Key');
         if (args.clearKey !== undefined) bool(args.clearKey, '清除密钥');
-        return call('config:profile-upsert', [{ ...args }], ctx, true);
+        if (args.syncToMagpie !== undefined) bool(args.syncToMagpie, '同步到 Magpie 路由池');
+        if (args.syncToMagpie === true) {
+          if (args.clearKey === true) fail('SETTINGS_INVALID', '清除密钥时不能同时同步到 Magpie 路由池。');
+          return call('magpie:provider-upsert', [{
+            id: args.id,
+            ...(args.name !== undefined ? { name: args.name } : {}),
+            ...(args.baseUrl !== undefined ? { baseUrl: args.baseUrl } : {}),
+            ...(args.apiKey !== undefined ? { apiKey: args.apiKey } : {}),
+            ...(args.model !== undefined ? { model: args.model } : {}),
+            syncToMagpie: true
+          }], ctx, true);
+        }
+        const profilePatch = { ...args };
+        delete profilePatch.syncToMagpie;
+        return call('config:profile-upsert', [profilePatch], ctx, true);
       }
       case 'connections.select': plain(args, ['profileId'], ['profileId']); return call('config:profile-select', [knownConnection(args.profileId)], ctx, true);
       case 'connections.test': case 'connections.models': {
@@ -544,12 +742,85 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
           next.shared.skills.unshift(shared); return { sharedId: shared.id, definitionIncluded: Object.hasOwn(shared, 'desc') };
         }, ctx);
       }
+      case 'control-plane.status': {
+        plain(args, []);
+        const discoveryHost = await requireDiscoveryHost('getControlPlaneStatus');
+        guard(ctx);
+        return publicResult({ ok: true, status: discoveryHost.getControlPlaneStatus() });
+      }
+      case 'control-plane.diff': {
+        plain(args, ['sinceRevision']);
+        if (args.sinceRevision !== undefined && (!Number.isSafeInteger(args.sinceRevision) || args.sinceRevision < 0)) {
+          fail('SETTINGS_INVALID', 'sinceRevision 必须是非负整数。');
+        }
+        const discoveryHost = await requireDiscoveryHost('getControlPlaneDiff');
+        guard(ctx);
+        return publicResult({ ok: true, diff: discoveryHost.getControlPlaneDiff(args.sinceRevision ?? 0) });
+      }
+      case 'control-plane.propose-sync': {
+        plain(args, ['actions', 'allowExternalVolumeWrite'], ['actions']);
+        const actions = jsonData(args.actions);
+        if (!Array.isArray(actions) || !actions.length || actions.length > 50) {
+          fail('SETTINGS_INVALID', 'actions 必须是长度为 1–50 的数组。');
+        }
+        if (args.allowExternalVolumeWrite !== undefined) bool(args.allowExternalVolumeWrite, '允许外置卷写入');
+        const discoveryHost = await requireDiscoveryHost('proposeControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const plan = await discoveryHost.proposeControlPlaneSync(scope, actions, {
+          allowExternalVolumeWrite: args.allowExternalVolumeWrite === true
+        });
+        if (plan?.blocked && Array.isArray(plan.actions)) {
+          plan.actions = plan.actions.map(item => {
+            if (!item || typeof item !== 'object') return item;
+            const scrubbed = { ...item };
+            if (typeof scrubbed.raw === 'string') scrubbed.raw = '[已阻止：包含敏感或越界内容]';
+            if (typeof scrubbed.content === 'string') scrubbed.content = '[已阻止：包含敏感或越界内容]';
+            return scrubbed;
+          });
+        }
+        guard(ctx);
+        return publicResult({ ok: true, plan });
+      }
+      case 'control-plane.apply-sync': {
+        plain(args, ['plan', 'expectedPlanHash', 'operationId', 'allowExternalVolumeWrite'], ['plan', 'expectedPlanHash', 'operationId']);
+        const plan = jsonData(args.plan);
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Array.isArray(plan.actions)) {
+          fail('SETTINGS_INVALID', 'plan 必须是包含 actions 数组的同步计划对象。');
+        }
+        text(args.expectedPlanHash, 64, '同步计划哈希');
+        text(args.operationId, 120, '操作标识');
+        if (args.allowExternalVolumeWrite !== undefined) bool(args.allowExternalVolumeWrite, '允许外置卷写入');
+        const discoveryHost = await requireDiscoveryHost('applyControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const receipt = await discoveryHost.applyControlPlaneSync(scope, {
+          plan,
+          expectedPlanHash: args.expectedPlanHash,
+          operationId: args.operationId,
+          allowExternalVolumeWrite: args.allowExternalVolumeWrite === true,
+          commitBotUpdate: createControlPlaneBotUpdater(ctx)
+        });
+        return after(ctx, receipt, true);
+      }
+      case 'control-plane.rollback-sync': {
+        plain(args, ['operationId'], ['operationId']);
+        text(args.operationId, 120, '操作标识');
+        const discoveryHost = await requireDiscoveryHost('rollbackControlPlaneSync');
+        const scope = controlPlaneScope(ctx);
+        const receipt = await discoveryHost.rollbackControlPlaneSync(scope, {
+          operationId: args.operationId,
+          commitBotUpdate: createControlPlaneBotUpdater(ctx)
+        });
+        return after(ctx, receipt, true);
+      }
       case 'memory.clear': {
         plain(args, ['botId', 'kind'], ['botId', 'kind']);
         if (!['profile', 'journal', 'summary'].includes(args.kind)) fail('SETTINGS_INVALID', '请选择清除偏好、事件或摘要；不允许隐式清除全部资料。');
         return changeBot(args.botId, b => {
-          if (args.kind === 'summary') b.summary = { text: '', upTo: 0 };
-          else { b.memory = b.memory || { profile: '', journal: [] }; b.memory[args.kind] = args.kind === 'profile' ? '' : []; }
+          if (args.kind === 'summary') b.summary = { text: '', upTo: 0, invalidated: true };
+          else {
+            b.memory = require('./personal-memory').clearPersonalMemory(b.memory, b.id, args.kind);
+            b.summary = { text: '', upTo: 0, invalidated: true };
+          }
           return { cleared: args.kind };
         }, ctx);
       }
@@ -559,11 +830,15 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
         if (!Number.isSafeInteger(count) || count < 0 || count > Math.min(messages.length, 1000)) fail('SETTINGS_INVALID', '摘要消息数量无效。');
         if (!count) return { ok: false, code: 'NOTHING_TO_SUMMARIZE', message: '没有需要压缩的较早对话。' };
         const selected = messages.slice(0, count).map(message => ({ role: message.role === 'user' ? 'user' : 'assistant', text: String(message.text || '').slice(0, 32000) }));
+        const memoryRevision = require('./personal-memory').personalMemoryRevision(b.memory, b.id);
         const stamp = digest(messages), result = await call('llm:summarize', [{ botId: args.botId, messages: selected }], ctx);
         if (result?.ok === false) return result;
         guard(ctx); if (digest(bot(args.botId).messages || []) !== stamp) fail('SETTINGS_STALE', '对话已变化，摘要未写入，请重新核对。');
+        if (require('./personal-memory').personalMemoryRevision(bot(args.botId).memory, args.botId) !== memoryRevision) {
+          fail('SETTINGS_STALE', '记忆已纠正或删除，旧摘要未写入，请重新核对。');
+        }
         text(result?.text, 32000, '模型摘要', true);
-        return changeBot(args.botId, next => { next.summary = { text: result.text, upTo: count }; return { summarized: count }; }, ctx);
+        return changeBot(args.botId, next => { next.summary = { text: result.text, upTo: count, memoryRevision }; return { summarized: count }; }, ctx);
       }
       case 'vault.status': {
         plain(args, []);
@@ -589,8 +864,8 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
   }
   Object.defineProperties(action, { supports: { value: actionId => typeof actionId === 'string' && !reason(actionId) },
-    reason: { value: reason }, describe: { value: describeOwnerSettingsAction },
-    supportedActions: { get: () => [...SETTINGS_CATALOG.map(entry => entry.id), ...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
+    reason: { value: reason }, describe: { value: describeOwnerSettingsAction }, allowsActor: { value: allowsActor },
+    supportedActions: { get: () => [...SETTINGS_DEFINITIONS.map(entry => entry.id), ...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
   return action;
 }
 

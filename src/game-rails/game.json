@@ -1,0 +1,35 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "rails",
+  "name": "铁道计划",
+  "nameEn": "Rails",
+  "icon": "assets/game/icons/rails.svg",
+  "rulesVersion": "1.0.0",
+  "rulesDoc": "src/game-rails/RULES.md",
+  "engine": "src/game-rails/engine.cjs",
+  "policyBaseline": "src/game-rails/policy-baseline.cjs",
+  "players": { "min": 2, "max": 4, "parties": "free-for-all" },
+  "observation": {
+    "public": ["map with route ownership", "face-up market", "train supplies", "event log"],
+    "private": ["own train-card hand", "own destination tickets"],
+    "viewerPerPerspective": true,
+    "hiddenForever": ["deck order", "ticket deck order", "opponent hands and tickets until scoring"]
+  },
+  "turnProtocol": {
+    "tool": "game_play",
+    "parameters": { "actionId": "string" },
+    "plugin": "@openbot/dsh-game-rails",
+    "pluginCatalogId": "openbot.game-rails"
+  },
+  "ui": {
+    "entry": "renderer/openbot-game-rails.js",
+    "mapModule": "renderer/openbot-game-rails-map.js",
+    "board": "spatial map with cities, colored routes, market and seats",
+    "assets": "renderer/assets/game/rails/"
+  },
+  "benchmark": {
+    "adapter": "src/game-benchmark.js",
+    "outcome": "highest final score wins; exact ties at the top count as draws for the tied players via result.drawBotIds",
+    "scoring": "route length table + completed/failed destination tickets ± points + longest continuous path bonus"
+  }
+}

@@ -6,11 +6,20 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
+const { execFileSync } = require('node:child_process');
+const http = require('node:http');
 const { runAgentTools, describeAgentDriver } = require('../src/agent-driver');
 const { createToolPolicy, getTool, TOOLS, RISK } = require('../src/tools');
 const { inspectDshCapabilities } = require('../src/dsh-agent');
+const { resolveDshRuntimeModule } = require('../src/dsh-module');
+const { ExecutorService } = require('../src/executor-service');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { chatOnce, chatStream } = require('../src/llm');
 
-const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE || pathToFileURL(path.resolve(__dirname, '../../openbot-dsh/src/index.js')).href;
+const siblingRuntime = path.resolve(__dirname, '../../openbot-dsh/src/index.js');
+const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE
+  || (require('node:fs').existsSync(siblingRuntime) ? pathToFileURL(siblingRuntime).href : resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
 const timeout = 60000;
 
 function tool(name, args, id = 'provider-id') {
@@ -38,6 +47,267 @@ async function pluginFixture(t) {
   await store.configure({ botId: 'bot_b', plugins: [{ id: 'identity', enabled: false }] });
   return { ...data, modulePath, catalog, store, options: { ...data.options, dshPluginCatalog: catalog, allowedTools: ['bot_identity'] } };
 }
+
+function executorFixture(options, dependencyDrainTimeoutMs = 5000, onLease) {
+  let state = { bots: [{ id: options.botId, harness: 'dsh', agent: null, model: 'fixture-model',
+    toolsEnabled: true, settingsRevision: 0, permissionRevision: 0 }] };
+  const dispatch = new ExecutorDispatch();
+  const service = new ExecutorService({ catalog: new ExecutorCatalog(), getState: () => state,
+    commitState: next => { state = structuredClone(next); return { ok: true }; },
+    authorize: () => true, checkpoint: () => ({ fixture: true }), dependencyDrainTimeoutMs });
+  return { service, run: (extra = {}) => service.run({ botId: options.botId }, lease => dispatch.withLease(lease, () => {
+    onLease?.(lease);
+    return runAgentTools(dispatch.api({ ...options, dshRuntimeModule: '@openbot/bot-agent-runtime', ...extra }, 'dsh'), 'dsh');
+  })) };
+}
+
+function heldModel() {
+  let entered, aborted = false, requests = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  return { started, get aborted() { return aborted; }, get requests() { return requests; },
+    callModel: request => { requests++; entered(); return new Promise((_resolve, reject) => {
+      const cancel = () => { aborted = true; reject(Object.assign(new Error('fixture canceled'), { code: 'ABORTED' })); };
+      if (request.signal.aborted) cancel(); else request.signal.addEventListener('abort', cancel, { once: true });
+    }); } };
+}
+
+async function localOutputLimit(t) {
+  let requests = 0;
+  const server = http.createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      requests++;
+      if (request.url === '/redirect/chat/completions') {
+        response.writeHead(307, { location: '/chat/completions' }).end();
+        return;
+      }
+      if (request.headers.accept === 'text/event-stream') {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end('data: {"choices":[{"delta":{"content":"unterminated"}}]}\n\n');
+      } else {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ finish_reason: 'length',
+          message: { content: 'PARTIAL_FIXTURE', tool_calls: [tool('files_write', '{"name":')] } }] }));
+      }
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const model = { model: 'local-fixture', baseUrl: 'http://127.0.0.1:' + server.address().port, apiKey: 'local-fixture-key' };
+  return { get requests() { return requests; }, chat: request => chatOnce({ ...model, ...request }),
+    stream: request => chatStream({ ...model, ...request }),
+    redirectedChat: request => chatOnce({ ...model, ...request, baseUrl: model.baseUrl + '/redirect' }) };
+}
+
+test('real DSH and HTTP output limit settles one model-only turn as failed and allows an explicit new route', { timeout }, async t => {
+  const { options } = await fixture(t), gateway = await localOutputLimit(t), owner = executorFixture(options);
+  let writes = 0, approvals = 0, originalLimit;
+  await assert.rejects(owner.run({
+    approve: async () => { approvals++; return true; },
+    deps: { writeFile: async () => { writes++; } },
+    callModel: async request => {
+      try { return await gateway.chat(request); }
+      catch (error) { originalLimit = error; throw error; }
+    }
+  }), { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'failed', outcomeUnknown: false });
+  const { busy, state } = owner.service.inspect(options.botId);
+  assert.equal(busy, false); assert.equal(state.status, 'idle');
+  assert.equal(state.effectMayHaveStarted, false);
+  assert.equal(state.nativeTerminal.state, 'failed');
+  assert.equal(state.nativeTerminal.runId, state.runId);
+  assert.equal(state.dispatch.evidenceRef, 'model-output-limit:' + state.dispatch.attemptId);
+  assert.equal(state.dispatch.evidenceRef, state.nativeTerminal.evidenceRef);
+  assert.equal(state.dispatch.state, 'sent'); assert.equal(state.dispatch.boundary, 'model-request');
+  assert.deepEqual([state.dispatch.modelCalls, state.dispatch.toolCalls, state.dispatch.pluginCalls], [1, 0, 0]);
+  assert.equal(writes, 0); assert.equal(approvals, 0); assert.equal(gateway.requests, 1);
+  await assert.rejects(fs.access(path.join(options.dshRuntimeRoot, options.botId, 'run.lock')), { code: 'ENOENT' });
+  const switched = await owner.service.switch({ botId: options.botId, executorId: 'dsh', model: 'next-model',
+    expectedRevision: 0, requestId: 'switch-after-model-limit' });
+  assert.equal(switched.binding.model, 'next-model');
+  assert.equal(gateway.requests, 1);
+  // A genuine parser error from an earlier request cannot confirm a later run.
+  await assert.rejects(owner.run({ callModel: async () => { throw originalLimit; } }),
+    { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'unknown', outcomeUnknown: true });
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  assert.equal(gateway.requests, 1);
+});
+
+test('incomplete transport, forged length error, and multiple actual requests stay under review', { timeout }, async t => {
+  const gateway = await localOutputLimit(t);
+  const scenarios = [
+    { code: 'STREAM_INCOMPLETE', callModel: gateway.stream },
+    { code: 'MODEL_OUTPUT_LIMIT', callModel: async () => {
+      throw Object.assign(new Error('forged model limit'), { code: 'MODEL_OUTPUT_LIMIT', finishReason: 'length' });
+    } },
+    { code: 'MODEL_OUTPUT_LIMIT', callModel: async request => {
+      await gateway.chat(request).catch(() => {});
+      return gateway.chat(request);
+    } },
+    { code: 'MODEL_OUTPUT_LIMIT', callModel: gateway.redirectedChat }
+  ];
+  for (const { code, callModel } of scenarios) {
+    const { options } = await fixture(t), owner = executorFixture(options);
+    await assert.rejects(owner.run({ callModel }), { code, completionStatus: 'unknown', outcomeUnknown: true });
+    assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+    assert.equal(owner.service.inspect(options.botId).state.dispatch.modelCalls, 1);
+    await assert.rejects(owner.run({ callModel }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  }
+  assert.equal(gateway.requests, 5);
+});
+
+test('real DSH output limit settles unused-plugin model-only turns while keeping tool runs unknown', { timeout }, async t => {
+  const gateway = await localOutputLimit(t);
+  for (const scenario of ['tool', 'plugin-tool']) {
+    const { options } = scenario === 'plugin-tool' ? await pluginFixture(t) : await fixture(t);
+    const owner = executorFixture(options);
+    let requests = 0, writes = 0;
+    await assert.rejects(owner.run({ approve: async () => true,
+      deps: { writeFile: async () => { writes++; return { ok: true }; } },
+      callModel: request => {
+        if (++requests === 1) {
+          return { tool_calls: [scenario === 'plugin-tool'
+            ? tool('bot_identity', {})
+            : tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        }
+        return gateway.chat(request);
+      } }), { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'unknown', outcomeUnknown: true });
+    assert.equal(writes, scenario === 'tool' ? 1 : 0);
+    assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+    await assert.rejects(owner.run({ callModel: gateway.chat }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  }
+  const { options: pluginOnlyOptions } = await pluginFixture(t);
+  const pluginOwner = executorFixture(pluginOnlyOptions);
+  await assert.rejects(pluginOwner.run({ callModel: gateway.chat }),
+    { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'failed', outcomeUnknown: false });
+  const inspected = pluginOwner.service.inspect(pluginOnlyOptions.botId);
+  assert.equal(inspected.busy, false);
+  assert.equal(inspected.state.status, 'idle');
+  assert.equal(inspected.state.effectMayHaveStarted, false);
+  const switched = await pluginOwner.service.switch({ botId: pluginOnlyOptions.botId, executorId: 'dsh', model: 'switched-plugin-model',
+    expectedRevision: 0, requestId: 'switch-after-plugin-model-limit' });
+  assert.equal(switched.binding.model, 'switched-plugin-model');
+  const next = await pluginOwner.run({ callModel: async () => ({ content: 'plugin bot ok after limit' }) });
+  assert.equal(next.text, 'plugin bot ok after limit');
+  assert.equal(gateway.requests, 3);
+});
+
+test('exact output limit cannot settle with an unverified runtime or a surviving dependency', { timeout }, async t => {
+  const gateway = await localOutputLimit(t), { options } = await fixture(t);
+  const override = executorFixture(options);
+  await assert.rejects(override.run({ callModel: gateway.chat,
+    dshRuntimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime') }),
+  { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'unknown', outcomeUnknown: true });
+
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const owner = executorFixture(options, 30, lease => lease.trackDependency(held));
+  try {
+    await assert.rejects(owner.run({ callModel: gateway.chat }),
+      { code: 'EXECUTOR_DRAIN_PENDING', completionStatus: 'unknown', outcomeUnknown: true });
+    assert.equal(owner.service.inspect(options.botId).busy, true);
+  } finally { release(); }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(owner.service.inspect(options.botId).busy, false);
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  assert.equal(gateway.requests, 2);
+});
+
+test('pinned DSH clean model cancellation releases the executor for the next turn without replay', { timeout }, async t => {
+  const { options } = await fixture(t), owner = executorFixture(options), held = heldModel();
+  const work = owner.run({ allowedTools: [], callModel: held.callModel });
+  work.catch(() => {}); await held.started;
+  const stopping = owner.service.stop(options.botId);
+  let canceledError;
+  await assert.rejects(work, error => { canceledError = error.cause; return error.code === 'ABORTED'; });
+  const stopped = await stopping;
+  assert.equal(held.aborted, true); assert.equal(held.requests, 1);
+  assert.equal(stopped.busy, false); assert.equal(stopped.state.status, 'idle');
+  let nextRequests = 0;
+  const next = await owner.run({ allowedTools: [], callModel: async () => { nextRequests++; return { content: 'next owned turn' }; } });
+  assert.equal(next.text, 'next owned turn'); assert.equal(nextRequests, 1); assert.equal(held.requests, 1);
+  assert.equal(next.executorReceipt.outcome, 'completed');
+  // Even a real clean-stop receipt belongs only to its original lease.
+  await assert.rejects(owner.service.run({ botId: options.botId }, () => { throw canceledError; }),
+    error => error.code === 'ABORTED' && error.completionStatus === 'unknown');
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+});
+
+test('pinned DSH cancellation settles unused-plugin pre-tool stop while post-tool cancellation stays unknown', { timeout }, async t => {
+  for (const scenario of ['tool', 'plugin-tool']) {
+    const { options } = scenario === 'plugin-tool' ? await pluginFixture(t) : await fixture(t);
+    const owner = executorFixture(options), held = heldModel();
+    let requests = 0, writes = 0;
+    const work = owner.run({ approve: async () => true,
+      deps: { writeFile: async () => { writes++; return { ok: true }; } },
+      callModel: request => {
+        if (++requests === 1) {
+          return { tool_calls: [scenario === 'plugin-tool'
+            ? tool('bot_identity', {})
+            : tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        }
+        return held.callModel(request);
+      } });
+    work.catch(() => {}); await held.started;
+    const stopping = owner.service.stop(options.botId);
+    await assert.rejects(work, { code: 'ABORTED', completionStatus: 'unknown' });
+    const stopped = await stopping;
+    assert.equal(stopped.state.status, 'unknown'); assert.equal(stopped.busy, false);
+    assert.equal(writes, scenario === 'tool' ? 1 : 0); assert.equal(held.requests, 1);
+    await assert.rejects(owner.run({ callModel: async () => { throw new Error('must not replay'); } }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  }
+  const { options: pluginOnlyOptions } = await pluginFixture(t);
+  const pluginOwner = executorFixture(pluginOnlyOptions), held = heldModel();
+  const work = pluginOwner.run({ callModel: held.callModel });
+  work.catch(() => {}); await held.started;
+  const stopping = pluginOwner.service.stop(pluginOnlyOptions.botId);
+  await assert.rejects(work, { code: 'ABORTED', completionStatus: 'failed', outcomeUnknown: false });
+  const stopped = await stopping;
+  assert.equal(stopped.busy, false);
+  assert.equal(stopped.state.status, 'idle');
+  assert.equal(stopped.state.nativeTerminal.state, 'canceled');
+  const switched = await pluginOwner.service.switch({ botId: pluginOnlyOptions.botId, executorId: 'dsh', model: 'switched-after-stop',
+    expectedRevision: 0, requestId: 'switch-after-plugin-pretool-stop' });
+  assert.equal(switched.binding.model, 'switched-after-stop');
+  const next = await pluginOwner.run({ callModel: async () => ({ content: 'plugin bot ok after pre-tool stop' }) });
+  assert.equal(next.text, 'plugin bot ok after pre-tool stop');
+});
+
+test('injected DSH cancellation never grants no-effect proof and cleanup failure outranks abort', { timeout }, async t => {
+  for (const code of ['ABORTED', 'UNDEFINED', 'RUNTIME_CLEANUP_FAILED']) {
+    const { root, options } = await fixture(t), held = heldModel();
+    const modulePath = path.join(root, 'injected-runtime.mjs');
+    await fs.writeFile(modulePath, `export * from ${JSON.stringify(resolveDshRuntimeModule('@openbot/bot-agent-runtime'))};
+export async function runDshProfile({callModel,signal}) { try { await callModel({tools:[],signal}); } catch {} throw ${code === 'UNDEFINED' ? 'undefined' : `Object.assign(new Error('injected terminal'), {code:${JSON.stringify(code)}})`}; }\n`);
+    const owner = executorFixture(options), work = owner.run({ dshRuntimeModule: modulePath, allowedTools: [], callModel: held.callModel });
+    work.catch(() => {}); await held.started;
+    const stopping = owner.service.stop(options.botId);
+    await assert.rejects(work, { code: code === 'RUNTIME_CLEANUP_FAILED' ? 'AGENT_CLEANUP_FAILED' : 'ABORTED', completionStatus: 'unknown' });
+    if (code === 'RUNTIME_CLEANUP_FAILED') await assert.rejects(stopping, { code: 'AGENT_CLEANUP_FAILED' });
+    else await stopping;
+    const stopped = owner.service.inspect(options.botId);
+    assert.equal(stopped.state.status, 'unknown'); assert.equal(stopped.busy, false); assert.equal(held.requests, 1);
+  }
+});
+
+test('pinned DSH clean cancellation cannot release a non-cooperative model dependency', { timeout }, async t => {
+  const { options } = await fixture(t), owner = executorFixture(options, 40);
+  let entered, release, requests = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const work = owner.run({ allowedTools: [], callModel: async () => { requests++; entered(); await held; return { content: 'late' }; } });
+  work.catch(() => {}); await started;
+  try {
+    await assert.rejects(owner.service.stop(options.botId), { code: 'EXECUTOR_DRAIN_PENDING' });
+    await assert.rejects(work, { code: 'EXECUTOR_DRAIN_PENDING', completionStatus: 'unknown' });
+    assert.equal(owner.service.inspect(options.botId).busy, true);
+    assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  } finally { release(); }
+  for (let i = 0; i < 200 && owner.service.inspect(options.botId).busy; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(owner.service.inspect(options.botId).busy, false);
+  assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
+  await assert.rejects(owner.run({ callModel: async () => { throw new Error('must not replay'); } }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+  assert.equal(requests, 1);
+});
 
 test('policy extension registry validates declarations and never mutates global tools', async () => {
   const count = TOOLS.length;
@@ -76,7 +346,7 @@ test('policy extension registry validates declarations and never mutates global 
 
 test('DSH is the default driver and invalid runtime configuration fails before model access', async t => {
   const { root, options } = await fixture(t);
-  assert.equal(describeAgentDriver('dsh').version, '0.2.1-rc.2');
+  assert.equal(describeAgentDriver('dsh').version, '0.2.2-rc.5');
   assert.throws(() => describeAgentDriver('unknown-dsh'), { code: 'UNKNOWN_AGENT_ENGINE' });
   const previousEngine = process.env.OPENBOT_AGENT_ENGINE;
   delete process.env.OPENBOT_AGENT_ENGINE;
@@ -123,7 +393,7 @@ test('real DSH executes approved OpenBot tools serially without mixing duplicate
     } }
   }, 'dsh');
   assert.equal(result.engine, 'dsh');
-  assert.equal(result.engineVersion, '0.2.1-rc.2');
+  assert.equal(result.engineVersion, '0.2.2-rc.5');
   assert.equal(result.stop, 'done');
   assert.equal(result.text, '两个文件已交付。');
   assert.equal(result.steps, 2);
@@ -133,6 +403,38 @@ test('real DSH executes approved OpenBot tools serially without mixing duplicate
   assert.equal(await fs.readFile(path.join(root, 'b.txt'), 'utf8'), '乙');
   assert.equal(JSON.stringify(events).includes('PRIVATE_REASONING_FIXTURE'), false);
   assert.match(result.dsh.profileRevision, /^[a-f0-9]{64}$/);
+});
+
+test('real DSH runs a verified RC.2 profile without replacing its descriptor', { timeout }, async t => {
+  const { root, options } = await fixture(t);
+  const original = path.join(root, 'original');
+  await fs.mkdir(original);
+  execFileSync('tar', ['-xzf', path.resolve(__dirname, '../vendor/openbot-bot-agent-runtime-0.6.0-639e41b79895.tgz'), '-C', original]);
+  await fs.symlink(path.resolve(__dirname, '../node_modules'), path.join(original, 'node_modules'), 'junction');
+  const { BotProfileStore: OriginalStore } = await import(pathToFileURL(path.join(original, 'package/src/profiles.js')).href);
+  const store = new OriginalStore({ rootDir: options.dshRuntimeRoot });
+  const profile = await store.configure({ botId: options.botId });
+  assert.equal(profile.dshVersion, '0.2.1-rc.2');
+  const descriptor = path.join(profile.envDir, 'profile.json');
+  const originalBytes = await fs.readFile(descriptor);
+  const workspaceFile = path.join(profile.workDir, 'previous.txt');
+  await fs.writeFile(workspaceFile, '原有素材');
+
+  let modelCalls = 0;
+  const run = () => runAgentTools({ ...options, allowedTools: [], callModel: async () => {
+    modelCalls++;
+    return { content: '保留原有资料。' };
+  } }, 'dsh');
+  const result = await run();
+  assert.equal(result.engineVersion, '0.2.2-rc.5');
+  assert.equal(result.text, '保留原有资料。');
+  assert.equal(result.dsh.profileRevision, profile.revision);
+  assert.deepEqual(await fs.readFile(descriptor), originalBytes);
+  assert.equal(await fs.readFile(workspaceFile, 'utf8'), '原有素材');
+
+  await fs.writeFile(descriptor, JSON.stringify({ ...profile, allowedTools: ['files_write'] }));
+  await assert.rejects(run(), { code: 'PROFILE_TAMPERED' });
+  assert.equal(modelCalls, 1);
 });
 
 test('real DSH tool calls still obey rejection deduplication and never write denied files', { timeout }, async t => {

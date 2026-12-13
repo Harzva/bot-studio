@@ -34,6 +34,7 @@
     projectionError: null,
     selectedId: '',
     collapsed: Object.create(null),
+    viewportBeforeError: null,
     scroll: null,
     canvas: null,
     edgeLayer: null,
@@ -122,7 +123,8 @@
     var markup = avatarMarkup(node, size === 'ceo' ? 'header' : size === 'leader' ? 'list' : 'mini');
     if (markup) holder.innerHTML = markup;
     else {
-      holder.textContent = text(node && node.name, '?').slice(0, 1);
+      holder.textContent = Array.from(String(text(node && node.name, '')).trim())[0] || '';
+      if (!holder.textContent || /^[?？]$/.test(holder.textContent)) holder.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
       holder.style.background = safeColor(node && node.color);
     }
     var marks = roleMarks(node);
@@ -163,6 +165,11 @@
     return !!(selected && node && selected.id !== node.id && selected.botId && selected.botId === node.botId);
   }
 
+  function updateNodeLabel(button, linked) {
+    var shared = linked ? tr('，同一 Bot 已在其他空间出现', '; this Bot also appears in other spaces') : '';
+    button.setAttribute('aria-label', button.dataset.nodeLabel + shared);
+  }
+
   function makeNode(node, variant) {
     var button = el('button', 'org-chart-node org-chart-node-' + (variant || node.kind));
     button.type = 'button';
@@ -172,7 +179,8 @@
     button.dataset.spaceId = node.spaceId || '';
     var selected = state.selectedId === node.id;
     var linked = isLinked(node);
-    button.setAttribute('aria-label', tr('选择 ',"Select ") + text(node.name, 'Bot') + tr('，',', ') + nodeRole(node) + (linked ? tr('，同一 Bot 已在其他空间出现',"; this Bot also appears in other spaces") : ''));
+    button.dataset.nodeLabel = tr('选择 ', 'Select ') + text(node.name, 'Bot') + tr('，', ', ') + nodeRole(node);
+    updateNodeLabel(button, linked);
     button.setAttribute('aria-pressed', String(selected));
     if (selected) button.classList.add('is-selected');
     if (linked) { button.classList.add('is-linked'); button.dataset.linkedBot = 'true'; }
@@ -318,16 +326,19 @@
 
   function renderSelection() {
     if (!state.detail) return;
-    state.detail.replaceWith(detailFor(findNode(state.selectedId)));
-    state.detail = document.getElementById('org-chart-node-detail');
+    var current = selectedNode();
+    var detail = detailFor(current);
+    state.detail.replaceWith(detail);
+    state.detail = detail;
     if (state.nodeLayer) {
       Array.prototype.forEach.call(state.nodeLayer.querySelectorAll('[data-node-id]'), function (node) {
         var selected = node.dataset.nodeId === state.selectedId;
-        var linked = !selected && !!(selectedNode() && node.dataset.botId && selectedNode().botId === node.dataset.botId);
+        var linked = !selected && !!(current && node.dataset.botId && current.botId === node.dataset.botId);
         node.classList.toggle('is-selected', selected);
         node.classList.toggle('is-linked', linked);
         if (linked) node.dataset.linkedBot = 'true'; else node.removeAttribute('data-linked-bot');
         node.setAttribute('aria-pressed', String(selected));
+        updateNodeLabel(node, linked);
       });
     }
   }
@@ -590,15 +601,14 @@
   }
 
   function preserveViewState() {
-    var result = null;
-    if (state.scroll) {
-      result = { left: state.scroll.scrollLeft || 0, top: state.scroll.scrollTop || 0 };
-      var active = document.activeElement;
-      if (active && state.nodeLayer && state.nodeLayer.contains(active)) {
-        if (active.dataset && active.dataset.nodeId) result.nodeId = active.dataset.nodeId;
-        else if (active.dataset && active.dataset.collapseSpaceId) result.collapseSpaceId = active.dataset.collapseSpaceId;
-        else if (active.id) result.id = active.id;
-      }
+    var result = state.scroll ? { left: state.scroll.scrollLeft || 0, top: state.scroll.scrollTop || 0 }
+      : Object.assign({ left: 0, top: 0 }, state.viewportBeforeError);
+    var active = document.activeElement;
+    if (active && state.host.contains(active)) {
+      result.focused = true;
+      if (active.dataset && active.dataset.nodeId) result.nodeId = active.dataset.nodeId;
+      else if (active.dataset && active.dataset.collapseSpaceId) result.collapseSpaceId = active.dataset.collapseSpaceId;
+      else if (active.id) result.id = active.id;
     }
     return result;
   }
@@ -615,7 +625,14 @@
         if (collapseButtons[i].dataset.collapseSpaceId === saved.collapseSpaceId) { target = collapseButtons[i]; break; }
       }
     }
-    if (!target && saved.id) target = document.getElementById(saved.id);
+    if (!target && saved.id) {
+      var identified = document.getElementById(saved.id);
+      if (identified && state.host.contains(identified)) target = identified;
+    }
+    if (saved.focused && (!target || target.disabled)) {
+      target = findNodeElement(state.selectedId) || state.host.querySelector('#org-chart-fit') ||
+        state.nodeLayer.querySelector('[data-node-id]') || state.scroll;
+    }
     if (target && typeof target.focus === 'function') {
       try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
     }
@@ -658,7 +675,9 @@
       unavailableShell.id = 'org-chart-view';
       unavailableShell.appendChild(rootView);
       state.host.appendChild(unavailableShell);
-      state.detail = null;
+      state.viewportBeforeError = { left: saved.left, top: saved.top };
+      state.scroll = state.canvas = state.edgeLayer = state.nodeLayer = state.detail = null;
+      if (saved.focused) unavailableShell.querySelector('#org-chart-retry').focus({ preventScroll: true });
       return;
     }
     var toolbar = el('div', 'org-chart-toolbar');
@@ -686,10 +705,11 @@
       if (ceo && typeof ceo.scrollIntoView === 'function') ceo.scrollIntoView({ block: 'start', inline: 'center' });
       scheduleEdges();
     });
-    toolbar.appendChild(fit);
+    if (projection.ceo) toolbar.appendChild(fit);
     rootView.appendChild(toolbar);
     var scroll = el('div', 'org-chart-scroll');
     scroll.id = 'org-chart-stage';
+    scroll.tabIndex = -1;
     var canvas = el('div', 'org-chart-canvas');
     var edges = svg('svg', { 'class': 'org-chart-edges', role: 'presentation', focusable: 'false' });
     canvas.appendChild(edges);
@@ -733,6 +753,7 @@
       state.resizeHandler = scheduleEdges;
       root.addEventListener('resize', state.resizeHandler);
     }
+    state.viewportBeforeError = null;
     restoreViewState(saved);
     scheduleEdges();
   }
@@ -750,7 +771,7 @@
       state.projectionError = error instanceof Error ? error : new Error(tr('组织图投影失败',"Organization chart projection failed"));
       state.projection = null;
     }
-    if (!findNode(state.selectedId)) state.selectedId = '';
+    if (!state.projectionError && !findNode(state.selectedId)) state.selectedId = '';
     if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
     if (state.resizeHandler) { root.removeEventListener('resize', state.resizeHandler); state.resizeHandler = null; }
     if (state.host) renderChartBody();
@@ -776,6 +797,7 @@
         state.edgeLayer = null;
         state.nodeLayer = null;
         state.detail = null;
+        state.viewportBeforeError = null;
       }
     };
   }

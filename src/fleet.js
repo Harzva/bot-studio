@@ -13,12 +13,13 @@
  *    overwriteFiles 才能覆盖已有文件内容；配置包里的连接状态不能覆盖本机授权信息。
  */
 'use strict';
-const { normalizeTags } = require('./bot-scope');
+const { normalizeTags, normalizeHiddenBotIds } = require('./bot-scope');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 
 const { validatePortableProfile } = require('./agent-workspace-portable');
 
 const SCHEMA = 'openbot.fleet/1';
-const APP = 'OpenBot';
+const APP = 'Bot Studio';
 const MAX_BOTS = 200;
 const MAX_MESSAGES = 2000;
 
@@ -144,10 +145,13 @@ function exportBot(bot, mode) {
 function exportBundle(state, opts) {
   const o = opts || {};
   const mode = o.mode === 'full' ? 'full' : 'config';
-  const bots = (Array.isArray(state && state.bots) ? state.bots : [])
+  const sourceBots = Array.isArray(state?.bots) ? state.bots : [];
+  const bots = sourceBots
     .map((b) => exportBot(b, mode))
     .filter(Boolean)
     .slice(0, MAX_BOTS);
+  const exportedIds = new Set(bots.map(bot => bot.id));
+  const hiddenBotIds = importedHiddenBotIds(sourceBots.filter(bot => exportedIds.has(bot?.id)), state?.hiddenBotIds, state?.primaryBotId);
   const shared = isObj(state && state.shared) ? state.shared : {};
   return {
     schema: SCHEMA,
@@ -157,6 +161,7 @@ function exportBundle(state, opts) {
     device: str(o.device, 60) || 'device',
     mode,
     bots,
+    ...(hiddenBotIds !== undefined ? { hiddenBotIds } : {}),
     shared: {
       skills: (Array.isArray(shared.skills) ? shared.skills : []).map(cleanSkill).filter(Boolean).slice(0, 100),
       files: (Array.isArray(shared.files) ? shared.files : []).map((f) => cleanFile(f, mode === 'full')).filter(Boolean).slice(0, 200)
@@ -167,10 +172,13 @@ function exportBundle(state, opts) {
 function validateBundle(bundle) {
   if (!isObj(bundle)) return '配置包不是有效的 JSON 对象';
   if (typeof bundle.schema !== 'string' || bundle.schema.indexOf('openbot.fleet/') !== 0) {
-    return '这不是 OpenBot 的配置包（缺少 openbot.fleet 版本标记）';
+    return '这不是 Bot Studio 的配置包（缺少 openbot.fleet 版本标记）';
   }
   if (!Array.isArray(bundle.bots)) return '配置包里没有机器人列表';
   if (bundle.bots.length > MAX_BOTS) return '配置包里的机器人数量异常（超过 ' + MAX_BOTS + '）';
+  if (Object.hasOwn(bundle, 'hiddenBotIds') && (!Array.isArray(bundle.hiddenBotIds) || bundle.hiddenBotIds.length > MAX_BOTS ||
+      Object.keys(bundle.hiddenBotIds).length !== bundle.hiddenBotIds.length || bundle.hiddenBotIds.some(id => !validId(id)) ||
+      new Set(bundle.hiddenBotIds).size !== bundle.hiddenBotIds.length)) return '配置包里的侧栏隐藏列表无效';
   try { bundle.bots.forEach(workspaceProfile); }
   catch (_) { return '智能体工作空间期望配置无效，请使用有效配置包并重新绑定本机智能体'; }
   return '';
@@ -239,6 +247,9 @@ function importBundle(bundle, state, opts) {
     filePolicy: overwriteFiles ? 'overwrite-from-full' : 'preserve-local', filesPreserved: [], filesOverwritten: [] };
   const byId = new Map(base.bots.filter((b) => isObj(b) && b.id).map((b) => [b.id, b]));
   const names = new Set(base.bots.map((b) => b && b.name).filter(Boolean));
+  const sourceHiddenIds = new Set(importedHiddenBotIds(bundle.bots, bundle.hiddenBotIds));
+  const receivingHiddenIds = normalizeHiddenBotIds(base);
+  const importedHiddenIds = [];
   const now = Date.now();
   let workspaceChanged = false;
 
@@ -282,12 +293,18 @@ function importBundle(bundle, state, opts) {
         // Imported connected flags do not replace local credentials, allowlists
         // or other connection state. Those belong to the receiving device.
         existing.channels = { ...incoming.channels, ...(existing.channels || {}) };
-        if (!isObj(existing.memory)) existing.memory = { profile: '', journal: [] };
-        if (incoming.memory.profile) existing.memory.profile = incoming.memory.profile;
-        if (incoming.memory.journal.length && !(existing.memory.journal || []).length) {
-          existing.memory.journal = incoming.memory.journal;
+        // A portable snapshot carries no current local memory revision or
+        // authority to replace native records/tombstones. Keep local memory;
+        // new Bots may still import the package's legacy projection below.
+        const nativeMemory = require('./personal-memory').isCanonicalPersonalMemory(existing.memory);
+        if (!nativeMemory) {
+          if (!isObj(existing.memory)) existing.memory = { profile: '', journal: [] };
+          if (incoming.memory.profile) existing.memory.profile = incoming.memory.profile;
+          if (incoming.memory.journal.length && !(existing.memory.journal || []).length) existing.memory.journal = incoming.memory.journal;
+        } else {
+          report.memoryPreserved = [...(report.memoryPreserved || []), existing.id];
         }
-        if (incoming.summary && incoming.summary.text && !(existing.summary && existing.summary.text)) {
+        if (!nativeMemory && incoming.summary && incoming.summary.text && !(existing.summary && existing.summary.text)) {
           existing.summary = incoming.summary;
         }
         report.replaced.push(existing.name);
@@ -313,6 +330,7 @@ function importBundle(bundle, state, opts) {
     if (id !== incoming.id) report.renamed.push({ from: incoming.id, to: id, name: bot.name });
     else report.added.push(bot.name);
     base.bots.push(bot);
+    if (sourceHiddenIds.has(incoming.id)) importedHiddenIds.push(id);
     byId.set(id, bot);
     names.add(bot.name);
   });
@@ -329,6 +347,12 @@ function importBundle(bundle, state, opts) {
   });
 
   report.totalBots = base.bots.length;
+  if (importedHiddenIds.length) {
+    base.hiddenBotIds = normalizeHiddenBotIds({ ...base, hiddenBotIds: [...receivingHiddenIds, ...importedHiddenIds] });
+    const hidden = new Set(base.hiddenBotIds);
+    const effectiveImported = importedHiddenIds.filter(id => hidden.has(id));
+    if (effectiveImported.length) report.importedHiddenBotIds = effectiveImported;
+  }
   if (workspaceChanged) {
     const previousRevision = Number.isSafeInteger(base.agentWorkspaceRevision) && base.agentWorkspaceRevision >= 0
       ? base.agentWorkspaceRevision : 0;

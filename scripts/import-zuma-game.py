@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Append only the pinned, frozen Zuma delivery; never recollect the seven games."""
 from pathlib import Path, PurePosixPath
-import gzip, hashlib, io, json, plistlib, subprocess, tarfile
+import gzip, hashlib, io, json, os, plistlib, subprocess, tarfile
 
 SOURCE = Path('/Volumes/酷狼/构建产物/OpenBot-Games/20261022T153633Z-5da98336215d49cda6c4a4b3c856d405/zuma/0.1.0')
 ARCHIVE = 'openbot-dsh-game-zuma-0.1.0.tgz'
 SOURCE_SHA = '342301c3c26919310eed6ad84e78b6ff765f9dfd25b99da54a0df0cf05082d89'
-DEST = Path(__file__).resolve().parents[1] / 'vendor/game-market'
+REPO = Path(__file__).resolve().parents[1]
 sha = lambda value: hashlib.sha256(value).hexdigest()
 encode = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode()
 
@@ -33,6 +33,9 @@ module.exports={start,observe,legalActions,apply,choose};
 '''
 
 def main():
+    dest = Path(os.environ['OPENBOT_LEGACY_GAME_OUTPUT'])
+    if not dest.is_absolute() or not dest.is_dir() or dest.resolve() != dest or dest == REPO or REPO in dest.parents:
+        raise RuntimeError('Set OPENBOT_LEGACY_GAME_OUTPUT to the physical predecessor-catalog scratch directory')
     volume = plistlib.loads(subprocess.check_output(['/usr/sbin/diskutil', 'info', '-plist', '/Volumes/酷狼']))
     if volume.get('VolumeUUID') != 'E5044FBA-A5A7-3437-8953-7D9124EB9EBC':
         raise RuntimeError('Expected 酷狼 volume is not mounted')
@@ -58,13 +61,13 @@ def main():
             upstream[relative] = tar.extractfile(member).read()
     descriptor = json.loads(upstream['game.json'])
     if descriptor['gameId'] != 'zuma' or descriptor['rulesVersion'] != 'zuma/1': raise RuntimeError('Unexpected Zuma rules')
-    catalog_file, inventory_file = DEST / 'catalog.json', DEST / 'sources/inventory.json'
+    catalog_file, inventory_file = dest / 'catalog.json', dest / 'sources/inventory.json'
     catalog_bytes, inventory_bytes = read(catalog_file), read(inventory_file)
     catalog, inventory = json.loads(catalog_bytes), json.loads(inventory_bytes)
     old_entries = [row for row in catalog['entries'] if row['id'] != 'zuma']
     old_inventory = [row for row in inventory if row['id'] != 'zuma']
     if len(old_entries) != 7 or len(old_inventory) != 7: raise RuntimeError('Expected seven frozen predecessor games')
-    old_pins = {row['packageFile']: sha(read(DEST / row['packageFile'])) for row in old_entries}
+    old_pins = {row['packageFile']: sha(read(dest / row['packageFile'])) for row in old_entries}
     if any(old_pins[row['packageFile']] != row['packageSha256'] for row in old_entries): raise RuntimeError('Predecessor package changed')
     provenance = {'sourceRoot': str(SOURCE), 'sourceArchive': ARCHIVE, 'sourceArchiveBytes': len(archive), 'sourceArchiveSha256': SOURCE_SHA,
                   'deliveryManifestSha256': sha(manifest), 'originalFiles': {name: sha(data) for name, data in sorted(upstream.items())},
@@ -102,12 +105,12 @@ def main():
     new_inventory = append_json(inventory_bytes, b'\n]\n', row, 2) if len(inventory) == 7 else inventory_bytes
     if json.loads(new_catalog)['entries'] != old_entries + [entry] or json.loads(new_inventory) != old_inventory + [row]:
         raise RuntimeError('Existing Zuma entry differs; refusing to replace unrelated edits')
-    package_file = DEST / entry['packageFile']
+    package_file = dest / entry['packageFile']
     if package_file.exists() and read(package_file) != package: raise RuntimeError('Existing Zuma package differs')
     package_file.write_bytes(package)
     catalog_file.write_bytes(new_catalog); inventory_file.write_bytes(new_inventory)
     for name, digest in old_pins.items():
-        if sha(read(DEST / name)) != digest: raise RuntimeError('Predecessor bytes changed')
+        if sha(read(dest / name)) != digest: raise RuntimeError('Predecessor bytes changed')
     print(json.dumps({'id': 'zuma', 'packageSha256': sha(package), 'bytes': len(package), 'originalEngineSha256': sha(upstream['engine.js']), 'oldPackagesUnchanged': old_pins}, ensure_ascii=False, indent=2))
 
 if __name__ == '__main__': main()

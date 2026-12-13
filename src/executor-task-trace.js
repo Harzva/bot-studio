@@ -9,12 +9,13 @@ const fail = () => Object.assign(new Error('任务执行来源无效'), { code: 
 function projectExecution(value) {
   if (!value || value.schema !== 1 || !id(value.runId) || !id(value.executorId) ||
       !Number.isSafeInteger(value.generation) || value.generation < 0 ||
-      ![null, 'cli', 'acp'].includes(value.transport)) return null;
+      ![null, 'cli', 'acp', ...(value.executorId.startsWith('agui:') ? ['agui'] : []), ...(value.executorId === 'agent:codex' ? ['appserver'] : [])].includes(value.transport)) return null;
   const result = { schema: 1, runId: value.runId, executorId: value.executorId,
     transport: value.transport, generation: value.generation };
   for (const key of ['adapterVersion', 'agentVersion']) {
     if (typeof value[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}$/.test(value[key])) result[key] = value[key];
   }
+  if (value.modelSourceKind === 'chatgpt-plan') result.modelSourceKind = 'chatgpt-plan';
   if (typeof value.definitionSha256 === 'string' && /^[a-f0-9]{64}$/.test(value.definitionSha256)) result.definitionSha256 = value.definitionSha256;
   return result;
 }
@@ -23,7 +24,7 @@ function leaseExecution(binding, prepared, runId) {
   return projectExecution({ schema: 1, runId, executorId: binding.executorId,
     transport: binding.transport, generation: binding.generation,
     adapterVersion: prepared.provenance?.adapterVersion, agentVersion: prepared.provenance?.agentVersion,
-    definitionSha256: prepared.provenance?.definitionSha256 });
+    definitionSha256: prepared.provenance?.definitionSha256, modelSourceKind: prepared.modelSource?.kind });
 }
 
 function taskExecution(task) {
@@ -58,6 +59,11 @@ function taskEvent(task) {
   if (task.completionStatus === 'unknown' || task.remoteSubmission === 'unknown') phase = 'unknown';
   else if (task.resultPending === true || task.resultError) phase = 'result-pending';
   else if (task.completionStatus === 'unmet') phase = 'unmet';
+  else if (phase === 'completed') {
+    const acceptance = (task.activeAcceptanceResult || task.activeAcceptance)?.status;
+    if (acceptance === 'unmet') phase = 'unmet';
+    else if (acceptance === 'unverifiable') phase = 'unknown';
+  }
   return { schema: 1, type: 'task.snapshot', taskId: task.id, runId: execution?.runId || (id(task.runId) ? task.runId : task.id),
     botId: task.botId, phase, execution };
 }

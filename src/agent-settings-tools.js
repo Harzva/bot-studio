@@ -5,6 +5,7 @@ const { manageSettings, MAX_JSON_BYTES } = require('./agent-settings-adapter');
 // filesystem access. The dependency is bound to the actual executing actor.
 const SETTINGS_TOOL_NAMES = Object.freeze(['settings_describe', 'settings_read', 'settings_update',
   'settings_import', 'settings_plugins', 'settings_memory', 'settings_shared', 'settings_files', 'settings_action', 'settings_manage']);
+const PERSONAL_SETTINGS_TOOL_NAMES = Object.freeze(SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'));
 const target = { type: 'string', enum: ['class', 'instance', 'workspace', 'preferences'] };
 const text = { type: 'string', maxLength: 200 };
 const revision = { type: 'integer', minimum: 0 };
@@ -44,7 +45,7 @@ function createSettingsTools({ RISK, failure }) {
         expectedRevision: { type: ['string', 'null'], maxLength: 64, pattern: '^[a-f0-9]{64}$' }, plugins: { type: 'array' }, capabilityIds: { type: 'array' }, capabilities: { type: 'array' },
         workbench: { type: 'object' }, specialization: { type: 'object' } }, ['action'], 'settingsPlugins'),
     definition('settings_memory', '管理本实例记忆',
-      '只读取或写入当前Bot在本空间的私有记忆。不同空间记忆隔离；组长的配置权限不包含读取成员私有记忆；群聊不读取私有实例记忆。',
+      '仅适用于已绑定组织工作空间的个人私聊实例（spaceId !== null）；既不适用于未绑定组织空间的个人 1 对 1 对话，也不适用于群聊。不同空间记忆隔离；组长的配置权限不包含读取成员私有记忆。',
       { action: { type: 'string', enum: ['read', 'write'] }, query: { type: 'string', maxLength: 1024 }, limit: { type: 'integer', minimum: 1, maximum: 100 },
         text: { type: 'string', maxLength: 8000 }, id: text, expectedVersion: revision }, ['action'], 'settingsMemory'),
     definition('settings_shared', '管理类共享知识与技能版本',
@@ -54,7 +55,7 @@ function createSettingsTools({ RISK, failure }) {
         disabledSkillIds: { type: 'array', maxItems: 32, items: text }, kind: { type: 'string', enum: ['knowledge', 'skills'] },
         entryId: text, offset: revision, limit: { type: 'integer', minimum: 1, maximum: 2000 } }, ['action'], 'settingsShared'),
     definition('settings_files', '管理本实例工作文件',
-      '只在当前空间自己的私聊中管理UTF8文本工作文件，群聊和其他实例无权访问。list分页含删除墓碑版本；read按offset分段。write创建用expectedRevision=0，修改/删除使用读到的文件版本；已删除同名重建用墓碑版本。文件不进入Bot类、另一空间或自动共享，不执行内容。',
+      '仅适用于已绑定组织工作空间的个人私聊实例（spaceId !== null）管理 UTF8 文本工作文件；既不适用于未绑定组织空间的个人 1 对 1 对话，也不适用于群聊，其他实例亦无权访问。list分页含删除墓碑版本；read按offset分段。write创建用expectedRevision=0，修改/删除使用读到的文件版本；已删除同名重建用墓碑版本。文件不进入Bot类、另一空间或自动共享，不执行内容。',
       { action: { type: 'string', enum: ['list', 'read', 'write', 'remove'] }, name: { type: 'string', maxLength: 120 },
         content: { type: 'string', maxLength: 262144 }, expectedRevision: revision, offset: revision,
         limit: { type: 'integer', minimum: 1, maximum: 2000 } }, ['action'], 'settingsFiles'),
@@ -62,8 +63,8 @@ function createSettingsTools({ RISK, failure }) {
       '调用settings_describe列出的明确actionId。覆盖连接、执行器、偏好和组织设置等；不是任意IPC。凭据、宿主、授权和删除操作保留宿主批准及既有完整性限制。',
       { actionId: text, args: { type: 'object' } }, ['actionId'], 'settingsAction')
   ];
-  definitions.push({ name: 'settings_manage', title: '统一管理 OpenBot 设置', risk: RISK.confirm, delegatedSettings: true,
-    desc: '所有设置的统一入口。先 actionId=settings.describe，json 为包含 query 中英文搜索词或 actionId 的 JSON 对象文本；返回能力、参数、权限与限制。按查询到的动作 ID 调用，参数写入 json，不重复传动作固定的 target/action。主 BOT（Primary BOT）按宿主身份管理全局设置；模型参数不能授予权限。修改前读版本、修改后核对实际回读及 requiresRestart；unsupported 不能声称完成。凭据或授权仍走现有用户批准。最大64KiB，较大配置可用已支持的URL导入。',
+  definitions.push({ name: 'settings_manage', title: '统一管理 Bot Studio 设置', risk: RISK.confirm, delegatedSettings: true,
+    desc: '所有设置的统一入口。先 actionId=settings.describe，json 为包含 query 中英文搜索词或 actionId 的 JSON 对象文本；返回能力、参数、权限与限制。按查询到的动作 ID 调用，参数写入 json，不重复传动作固定的 target/action。主 BOT（Primary BOT）按宿主身份管理全局设置；模型参数不能授予权限。修改前读版本、修改后核对实际回读及 requiresRestart；unsupported 不能声称完成。凭据或授权仍走现有用户批准。按名称查 Bot 时用 settings.describe 的 domain=targets 查看 class 名单，必要时用 nextOffset 翻页。重名先请用户选择。主 Bot 给 Claude Code 接入已有 Magpie 时，先用 claude.route-status 查 botId 的可用模型。用原样返回的 selection 和 modelId 调用 claude.route-select，宿主会请用户确认费用和变更。禁止索取或传递密钥，不自动重试。最大64KiB，较大配置可用已支持的URL导入。',
     params: { type: 'object', properties: { actionId: text, json: { type: 'string', maxLength: MAX_JSON_BYTES,
       description: '动作参数的 JSON 对象文本，省略等同 {}。字段结构通过 settings.describe 精确查询动作 ID。' } },
       required: ['actionId'], additionalProperties: false },
@@ -71,4 +72,4 @@ function createSettingsTools({ RISK, failure }) {
   return definitions;
 }
 
-module.exports = { SETTINGS_TOOL_NAMES, createSettingsTools };
+module.exports = { SETTINGS_TOOL_NAMES, PERSONAL_SETTINGS_TOOL_NAMES, createSettingsTools };

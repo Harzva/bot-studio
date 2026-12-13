@@ -5,21 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
+const { registerSettingsModelsIpc } = require('../src/main-domains/ipc-settings-models');
 const crypto = require('node:crypto');
 const { registerBrowserWorkbench } = require('../src/browser-workbench');
 const HOST = 'local_73e92d36-27a2-48e2-ad1f-c8d203dab683';
 const OTHER_HOST = 'local_0033970b-f7d1-4eb0-ae81-f3a7aeec93fa';
 const fail = (code, message = code) => { throw Object.assign(new Error(message), { code }); };
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
-function mainCaptureUpload(screenClaims, browserFileFactories, browserFileRuns) {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const start = source.indexOf('    captureUpload: id => {');
-  const end = source.indexOf('\n    }\n  });', start);
-  assert.ok(start > 0 && end > start, 'use the actual main captureUpload callback');
-  return vm.runInNewContext('(' + source.slice(start + '    captureUpload: '.length, end + '\n    }'.length) + ')',
-    { screenClaims, browserFileFactories, browserFileRuns });
-}
 function fixture(t, { remote = false, runId = 'run_A' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-browser-workbench-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -46,14 +38,18 @@ function fixture(t, { remote = false, runId = 'run_A' } = {}) {
     if (operation === 'browser-download') return remoteDownload;
     return { ok: true, artifactId: 'artifact_remote', hostId: HOST };
   } };
-  registerBrowserWorkbench({ handle: (name, fn) => handlers.set(name, fn), screens, manager: { sessions: new Map() },
-    getWindow: () => ({}), bot: id => { if (id !== 'alpha') fail('NOT_FOUND'); }, isRemote: () => remote, remote: remoteBridge,
-    assertOpen() {}, assertTarget: (_id, target) => {
+  registerSettingsModelsIpc({ handle: (name, fn) => handlers.set(name, fn), ctx: {
+    registerMarketSourceIpc() {}, registerGameMarketIpc() {}, registerSkinMaterialsIpc() {},
+    screens, screenManager: { sessions: new Map() }, win: {},
+    desktopTools: { bot(id) { if (id !== 'alpha') fail('NOT_FOUND'); } },
+    isNodeBot: () => remote, remoteExecution: remoteBridge,
+    assertExecutionOpen() {}, assertScreenTarget: (_id, target) => {
       if (target.hostId !== undefined && target.hostId !== HOST) fail('UNKNOWN_EXECUTION_HOST');
       if (target.screenId !== undefined && target.screenId !== state.screenId) fail('SCREEN_TARGET_MISMATCH');
-    }, audit() {}, captureUpload: mainCaptureUpload(claims, factories, sessions),
+    }, toolHistory: { record() {} }, screenClaims: claims, browserFileFactories: factories, browserFileRuns: sessions,
     dialog: { showOpenDialog: async () => { started.resolve(); return picker.promise; },
-      showSaveDialog: async (_window, options) => { saves.push(options); return { filePath: path.join(dir, 'picker-saved.txt') }; } } });
+      showSaveDialog: async (_window, options) => { saves.push(options); return { filePath: path.join(dir, 'picker-saved.txt') }; } }
+  } });
   return { dir, source, picker, started, state, grants, registrations, reads, calls, saves, putRun, claims, sessions, factories,
     setRemoteDownload: value => { remoteDownload = value; },
     request: (name, values = {}) => handlers.get(name)({}, { botId: 'alpha', hostId: HOST, screenId: state.screenId,
@@ -119,4 +115,31 @@ test('remote download hash mismatch is rejected before the save picker or any wr
   f.setRemoteDownload({ ok: true, data: Buffer.from('tampered').toString('base64'), name: 'owned.txt', sha256: '0'.repeat(64) });
   assert.equal((await f.request('browser:save-download', { artifactId: 'artifact_owned' })).code, 'BROWSER_DOWNLOAD_CHANGED');
   assert.equal(f.saves.length, 0); assert.equal(fs.existsSync(path.join(f.dir, 'picker-saved.txt')), false);
+});
+
+test('layout updates and detach preserve the recorder-owned presentation but reject stale targets', async () => {
+  const handlers = new Map(), sessions = new Map();
+  let hidden = 0, embedded = 0;
+  const state = { ok: true, running: true, owner: 'human', generation: 4, inputRevision: 2 };
+  const session = { visible: true, win: { embed() { embedded++; }, hide() { hidden++; } } };
+  sessions.set('a', session);
+  const workbench = registerBrowserWorkbench({ handle: (name, fn) => handlers.set(name, fn),
+    screens: { status: () => ({ ...state }) }, manager: { sessions },
+    getWindow: () => ({ isDestroyed: () => false, getContentBounds: () => ({ width: 800, height: 600 }), webContents: { getZoomFactor: () => 1 } }),
+    bot() {}, isRemote: () => false, assertTarget() {}, assertOpen() {}, audit() {}, dialog: {} });
+  const embed = values => handlers.get('browser:embed')({}, { botId: 'a', generation: 4, inputRevision: 2,
+    bounds: { x: 0, y: 0, width: 500, height: 400 }, ...values });
+  assert.equal((await embed()).embedded, true); assert.equal(embedded, 1);
+  session.recordingLease = {}; state.owner = 'agent';
+  workbench.detachAll(); assert.equal(hidden, 0); assert.equal(session.visible, true);
+  for (const visible of [true, false]) {
+    const result = await embed({ visible });
+    assert.equal(result.ok, true); assert.equal(result.recordingActive, true); assert.equal(result.embedded, false);
+  }
+  assert.equal(embedded, 1); assert.equal(hidden, 0);
+  assert.equal((await embed({ generation: 3 })).code, 'STALE_SCREEN');
+  delete session.recordingLease;
+  assert.equal((await embed()).code, 'SCREEN_NOT_TAKEN_OVER');
+  state.owner = 'human'; assert.equal((await embed()).embedded, true);
+  workbench.detachAll(); assert.equal(hidden, 1); assert.equal(session.visible, false);
 });

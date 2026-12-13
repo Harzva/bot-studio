@@ -3,6 +3,7 @@
 const { EventEmitter } = require('events');
 const path = require('path');
 const crypto = require('crypto');
+const { pathToFileURL } = require('node:url');
 const { clean, publicURL } = require('./browser-page');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const allowed = url => {
@@ -18,10 +19,45 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   const preferences = { partition: 'persist:grokbot-screen-' + botId,
     contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false };
   const host = new BrowserWindow({ show: false, width: viewport.width, height: viewport.height,
-    useContentSize: true, title: 'OpenBot 浏览器',
+    useContentSize: true, title: 'Bot Studio 浏览器',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   const tabs = new Map();
   let current, parent = host, bounds = { x: 0, y: 0, ...viewport }, closing = false, finished = false, backend;
+  let presentationRevision = 0, recordingControls = null;
+  const controlHeight = 48;
+  const controlFile = path.join(__dirname, '../renderer/browser-recording-controls.html');
+  const controlURL = pathToFileURL(controlFile).href;
+  // This WebContents belongs only to the local toolbar. Remote pages live in
+  // separate WebContentsViews and never receive its stop capability.
+  host.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  host.webContents.on('will-navigate', (event, legacyURL) => {
+    event.preventDefault();
+    const controls = recordingControls;
+    if (!controls || (event.url || legacyURL) !== controlURL + '?stopControlId=' + controls.id ||
+        controls.actor !== 'human' || controls.revision !== presentationRevision || controls.pending) return;
+    controls.pending = true;
+    Promise.resolve().then(() => controls.onStop?.()).catch(() => {
+      if (recordingControls === controls) {
+        controls.pending = false;
+        renderRecordingControls(controls, 'error').catch(() => {});
+      }
+    });
+  });
+  const renderRecordingControls = async (controls, phase) => {
+    if (recordingControls !== controls || host.isDestroyed()) return;
+    if (!['starting', 'recording', 'stopping', 'error'].includes(phase)) fail('BAD_RECORDING_STATE', '录制状态无效');
+    const appearance = controls.appearance || {};
+    await host.loadFile(controlFile, { query: {
+      phase, controlId: controls.id, lang: appearance.language === 'en' ? 'en' : 'zh',
+      audioMode: controls.audioMode === 'system-and-microphone' ? 'system-and-microphone' : 'system',
+      theme: appearance.theme === 'light' ? 'light' : 'dark'
+    } });
+  };
+  const endRecordingPresentation = () => {
+    presentationRevision++;
+    recordingControls = null;
+    if (!host.isDestroyed()) { host.setIgnoreMouseEvents(false); host.setFocusable(true); }
+  };
   let resolveClosed;
   const closed = new Promise(resolve => { resolveClosed = resolve; });
   const live = () => {
@@ -65,7 +101,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
       event.preventDefault?.();
     };
     for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) wc.on(event, denyNavigation);
-    for (const name of ['did-navigate', 'did-navigate-in-page', 'did-frame-navigate', 'page-title-updated',
+    for (const name of ['did-start-navigation', 'did-navigate', 'did-navigate-in-page', 'did-frame-navigate', 'page-title-updated',
       'did-start-loading', 'did-stop-loading', 'did-finish-load', 'did-fail-load', 'render-process-gone']) {
       wc.on(name, (...args) => { if (current === tab) events.emit(name, ...args); });
     }
@@ -119,12 +155,50 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   wrapper.loadURL = url => live().loadURL(url);
   wrapper.isDestroyed = () => closing && tabs.size === 0;
   wrapper.whenClosed = () => closed;
-  wrapper.embed = (target, area) => { live(); host.hide(); parent = target; bounds = area; mount(current, parent, bounds); return { embedded: true }; };
+  wrapper.embed = (target, area) => { live(); endRecordingPresentation(); host.hide(); parent = target; bounds = area; mount(current, parent, bounds); return { embedded: true }; };
   wrapper.hide = () => {
     if (closing) return;
+    endRecordingPresentation();
     parent = host; bounds = { x: 0, y: 0, ...viewport }; mount(current, parent, bounds); host.hide();
   };
   wrapper.show = () => { wrapper.hide(); host.show(); };
+  // Trusted main-process seam. An agent may present its page for recording,
+  // but the visible window stays noninteractive until explicit human takeover.
+  // This is separate from show(), which remains a human-control operation.
+  wrapper.beginRecordingPresentation = async (actor, controlsOptions = {}) => {
+    if (!['agent', 'human'].includes(actor)) fail('BAD_ACTOR', '录制操作者无效');
+    live(); wrapper.hide();
+    const tab = current, revision = presentationRevision;
+    const controls = recordingControls = { revision, actor, id: crypto.randomBytes(16).toString('hex'), appearance: controlsOptions.appearance, audioMode: controlsOptions.audioMode,
+      onStop: controlsOptions.onStop, pending: false };
+    // Only explicit human takeover enables both page input and the local stop
+    // toolbar. Agent presentations retain the existing noninteractive boundary.
+    if (actor === 'human') {
+      try {
+        await renderRecordingControls(controls, 'starting');
+        bounds = { x: 0, y: controlHeight, width: viewport.width, height: Math.max(1, viewport.height - controlHeight) };
+        mount(tab, host, bounds);
+      } catch (error) { wrapper.hide(); throw error; }
+    }
+    if (actor === 'agent') { host.setIgnoreMouseEvents(true, { forward: true }); host.setFocusable(false); host.showInactive(); }
+    else host.show();
+    const mediaId = host.getMediaSourceId();
+    let released = false;
+    const validate = () => {
+      if (released || closing || presentationRevision !== revision || current !== tab || tab.parent !== host || parent !== host ||
+          tab.wc.isDestroyed() || host.isDestroyed() || !host.isVisible() || host.isMinimized() || host.getMediaSourceId() !== mediaId)
+        fail('BROWSER_RECORDING_TARGET_CHANGED', '录制的浏览器窗口或标签页已变化');
+    };
+    try { validate(); } catch (error) { wrapper.hide(); throw error; }
+    return Object.freeze({ window: host, pageId: tab.id, validate,
+      setControlPhase: phase => actor === 'human' ? renderRecordingControls(controls, phase) : Promise.resolve(),
+      release: () => {
+        if (released) return; released = true;
+        // Never hide or remount a window that a newer control operation owns.
+        if (!closing && presentationRevision === revision) wrapper.hide();
+      }
+    });
+  };
   wrapper.close = () => {
     if (!closing) {
       closing = true;
@@ -138,7 +212,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
     return closed;
   };
   wrapper.destroy = wrapper.close;
-  host.on('close', event => { if (!closing) { event.preventDefault(); host.hide(); wrapper.emit('hidden'); } });
+  host.on('close', event => { if (!closing) { event.preventDefault(); endRecordingPresentation(); host.hide(); wrapper.emit('hidden'); } });
   Object.defineProperty(wrapper, 'browserView', { get: () => current?.view });
   try {
     createTab();

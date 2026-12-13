@@ -102,6 +102,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(appPath,out,root,process.env.OPENBOT_E2E_APP);
   if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root),fullIdentity);
   assert.equal(fingerprint().sourceSha256, before, 'Source must remain frozen during acceptance'); validateCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),

@@ -132,6 +132,45 @@ function run() {
     assert.ok(r.layers.some((l) => l.key === 'files'));
   });
 
+  check('工具读取申请在用户确认前不携带文件内容，主动 @ 附加仍然可用', () => {
+    const files = [{ id: 'f1', name: '说明.md', content: 'PRIVATE_DOCUMENT_EXAMPLE' },
+      { id: 'f2', name: '说明.md.old', content: 'OLDER_DOCUMENT_EXAMPLE' }];
+    for (const useAhoCorasick of [false, true]) {
+      const submit = text => ctx.assemble(bot({ files, useAhoCorasick, toolsEnabled: true, messages: [{ role:'user', text }] }));
+      for (const text of ['请读取说明.md', '请用 files.read 读 @说明.md', 'settings_manage @说明.md', 'name@说明.md', '@说明.md.bak']) {
+        const result = submit(text);
+        assert.equal(result.stats.files, 0, text);
+        assert(!JSON.stringify(result).includes('DOCUMENT_EXAMPLE'), text);
+      }
+      for (const toolsEnabled of [false, undefined]) {
+        const body = ctx.assemble(bot({ files, toolsEnabled, useAhoCorasick,
+          messages: [{ role:'user', text:'请用 files.read 读取说明.md' }] }));
+        assert.equal(body.stats.files, 0);
+        assert(!JSON.stringify(body).includes('DOCUMENT_EXAMPLE'));
+      }
+      const attached = submit('参考 @说明.md 解释一下');
+      assert.equal(attached.stats.files, 1);
+      assert(JSON.stringify(attached.messages).includes('PRIVATE_DOCUMENT_EXAMPLE'));
+      const other = submit('参考 @说明.md.old 解释一下');
+      assert.equal(other.stats.files, 1);
+      assert(!JSON.stringify(other).includes('PRIVATE_DOCUMENT_EXAMPLE'));
+      assert(JSON.stringify(other.messages).includes('OLDER_DOCUMENT_EXAMPLE'));
+    }
+  });
+
+  check('显式附件先于命中上限，重复文件名和同名前缀不误入上下文', () => {
+    const files = ['材料.pdf', '摘要.md', '材料.pdf 备份', '同名.txt', '同名.txt', '结论.txt', '对照.txt']
+      .map((name, id) => ({ id: 'f' + id, name, content: 'ATTACHMENT_BODY_' + id }));
+    const find = text => ctx.matchFiles({ toolsEnabled:true, files }, text).map(f => f.id);
+    assert.deepEqual(find('材料.pdf 和摘要.md 已读，请对照 @结论.txt'), ['f5']);
+    assert.deepEqual(find('@材料.pdf 备份，@对照.txt'), ['f2', 'f6']);
+    assert.deepEqual(find('看 @同名.txt'), []);
+    assert.deepEqual(find('（@结论.txt） @结论.txt @摘要.md @对照.txt'), ['f5', 'f1']);
+    const ordinary = ctx.assemble(bot({files, toolsEnabled:false, messages:[{role:'user', text:'分析结论.txt'}]}));
+    assert.equal(ordinary.stats.files, 1);
+    assert(JSON.stringify(ordinary.messages).includes('ATTACHMENT_BODY_5'));
+  });
+
   check('没提到文件就不注入（不白烧 token）', () => {
     const b = bot({
       files: [{ id: 'f1', name: '产品定位.md', content: '不该出现的内容' }],

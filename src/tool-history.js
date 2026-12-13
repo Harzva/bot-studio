@@ -1,9 +1,12 @@
 'use strict';
 
 const path = require('path');
+const fs = require('node:fs');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { modes: approvalModes } = require('./bot-approval-policy');
 const { emptyAccounting, normalizeUsage, readAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
+const { MAX_PERSISTED_RESULT_BYTES } = require('./result-payload-guard');
 
 function externalFields(value) {
   const fields = {};
@@ -14,7 +17,7 @@ function externalFields(value) {
 }
 
 // Keep decisions and identifiers, not tool payloads, screenshots or prompts.
-const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$|^value$|^promptText$|^json$/i;
+const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$|^value$|^promptText$|^json$|^internalNote$|^rule$|^publicDraft$/i;
 function cleanArgs(value, depth = 0) {
   if (depth > 3) return '[省略]';
   if (Array.isArray(value)) return value.slice(0, 20).map(v => cleanArgs(v, depth + 1));
@@ -23,9 +26,10 @@ function cleanArgs(value, depth = 0) {
       OMIT.test(k) ? '[内容未保存]' : cleanArgs(v, depth + 1)]));
   }
   if (typeof value === 'string') {
-    if (/^data:/i.test(value)) return '[图像未保存]';
-    if (/^https?:/i.test(value)) {
-      try { const u = new URL(value); return u.origin + u.pathname; } catch (_) { return '[网址]'; }
+    const trimmed = value.trim();
+    if (/^data:/i.test(trimmed)) return '[图像未保存]';
+    if (/^https?:/i.test(trimmed)) {
+      try { const u = new URL(trimmed); return u.origin + u.pathname; } catch (_) { return '[网址]'; }
     }
     return value.slice(0, 160);
   }
@@ -57,6 +61,15 @@ class ToolHistory {
     if (recovered) this.persist();
   }
   persist() {
+    if (!this.warning) {
+      let disk;
+      try { disk = JSON.parse(fs.readFileSync(this.file, 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; disk = {}; }
+      const version = this.data.approvalHighWater ?? null;
+      if ((disk.approvalHighWater ?? null) !== version ||
+          JSON.stringify(disk.approvalConsumptions ?? []) !== JSON.stringify(this.data.approvalConsumptions ?? []))
+        throw new Error('Approval history changed outside this owner');
+    }
     this.data.runs = this.data.runs.slice(-300);
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);
@@ -93,9 +106,74 @@ class ToolHistory {
       const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
     }
+    if (event.type === 'computer-lifecycle' && event.name === 'cua_computer' && event.lifecycle) {
+      const value = event.lifecycle;
+      e.lifecycle = { confirmed: value.confirmed === true };
+      const generation = candidate => typeof candidate === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(candidate);
+      if (generation(value.generation)) e.lifecycle.generation = value.generation;
+      if (Number.isSafeInteger(value.pid) && value.pid > 0) e.lifecycle.pid = value.pid;
+      if (value.exit && generation(value.exit.generation)) {
+        e.lifecycle.exit = { generation: value.exit.generation, success: value.exit.success === true };
+        if (Number.isSafeInteger(value.exit.code)) e.lifecycle.exit.code = value.exit.code;
+      }
+    }
     if (event.ok != null) e.ok = !!event.ok;
-    if (event.args) e.args = cleanArgs(event.args);
+    if (event.args) e.args = event.name === 'terminal_manage' ? cleanArgs({ operation: event.args.operation }) : cleanArgs(event.args);
+    if (Buffer.byteLength(JSON.stringify(e), 'utf8') > MAX_PERSISTED_RESULT_BYTES) {
+      delete e.args;
+      e.payloadTruncated = true;
+    }
     this.data.events.push(e); this.persist(); return e;
+  }
+  recordApprovalDecision(receipt) {
+    const token = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+    const digest = /^[0-9a-f]{64}$/;
+    const r = receipt || {}, scope = r.scope || {}, actor = r.actor || {};
+    if (![r.id, r.grantId, scope.hostId, scope.runId, scope.callId, scope.operation, actor.id]
+      .every(v => typeof v === 'string' && token.test(v)) || !validBotId(scope.botId) ||
+      ![r.digest, scope.operationDigest].every(v => typeof v === 'string' && digest.test(v)) ||
+      ![r.decidedAt, scope.authorityRevision, scope.targetRevision].every(v => Number.isSafeInteger(v) && v >= 0) ||
+      r.decidedAt > Number.MAX_SAFE_INTEGER - 120_000 ||
+      !Object.values(approvalModes).includes(r.mode) || !['owner', 'harvis', 'bot'].includes(actor.type) ||
+      !['allow', 'deny', 'escalate'].includes(r.outcome)) throw new TypeError('Invalid approval decision receipt');
+    if (r.grantExpiresAt !== undefined && (!Number.isSafeInteger(r.grantExpiresAt) ||
+        r.grantExpiresAt <= r.decidedAt || r.grantExpiresAt - r.decidedAt > 120_000)) throw new TypeError('Invalid approval grant expiry');
+    const published = this.data.approvalConsumptions ?? [];
+    const highWater = this.data.approvalHighWater ?? 0;
+    if (!Array.isArray(published) || published.some(x => !x || typeof x.key !== 'string' || !digest.test(x.key) ||
+        !Number.isSafeInteger(x.expiresAt)) || !Number.isSafeInteger(highWater) || highWater < 0)
+      throw new Error('Approval consumption history is not readable');
+    if (this.warning || r.decidedAt < highWater) throw new Error('Approval history needs verification');
+    // The Electron profile lock supplies a single writer. Also reject a
+    // stale history object before it can overwrite consumption by that owner.
+    const disk = readJson(this.file, { version: 1, runs: [], events: [] },
+      value => value?.version === 1 && Array.isArray(value.runs) && Array.isArray(value.events));
+    if (disk.warning || JSON.stringify(disk.value) !== JSON.stringify(this.data))
+      throw new Error('Approval history changed outside this owner');
+    const consumptions = published.filter(x => x.expiresAt > r.decidedAt);
+    const digestKey = parts => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+    const callKey = digestKey(['call', scope.botId, scope.hostId, scope.runId, scope.callId]);
+    const grantKey = r.grantExpiresAt === undefined ? null : digestKey(['grant', r.grantId]);
+    if (consumptions.some(x => x.key === callKey || (grantKey && x.key === grantKey))) return false;
+    if (consumptions.length + Number(r.outcome !== 'escalate') + Number(Boolean(grantKey)) > 4096)
+      throw new Error('Approval consumption limit reached');
+    if (r.outcome !== 'escalate') consumptions.push({ key: callKey, expiresAt: r.decidedAt + 120_000 });
+    if (grantKey) consumptions.push({ key: grantKey, expiresAt: r.grantExpiresAt });
+    const event = {
+      id: crypto.randomUUID(), at: r.decidedAt, type: 'approval-decision', approvalId: r.id,
+      runId: scope.runId, botId: scope.botId, callId: scope.callId, hostId: scope.hostId, name: scope.operation,
+      mode: r.mode, actorType: actor.type, actorId: actor.id, grantId: r.grantId, decision: r.outcome,
+      approvalDigest: r.digest, operationDigest: scope.operationDigest,
+      authorityRevision: scope.authorityRevision, targetRevision: scope.targetRevision,
+    };
+    const events = [...this.data.events, event].slice(-3000);
+    // Publish to the in-memory audit only after atomic persistence; a failed
+    // write cannot become a visible or usable approval on a later flush.
+    writeJson(this.file, { ...this.data, events, approvalConsumptions: consumptions, approvalHighWater: r.decidedAt });
+    this.data.events = events;
+    this.data.approvalConsumptions = consumptions;
+    this.data.approvalHighWater = r.decidedAt;
+    return true;
   }
   status(id, status) {
     const run = this.data.runs.find(r => r.id === id);

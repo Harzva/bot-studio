@@ -6,7 +6,38 @@ const {identityFixture}=require('./identity-fixture.cjs');
 const {openPeerAgent}=require('../../vendor/zhitro-wave/src/peer-agent.cjs');
 async function machineFixture(t,{agentFetch,dir:requestedDir}={}){
   const dir=requestedDir||temporary();if(requestedDir)fs.mkdirSync(dir,{mode:0o700,recursive:true});
-  const identity=await identityFixture(path.join(dir,'identity')),service=await createService({dir:path.join(dir,'business'),openbotRoot,identityURL:identity.url}),people={},agents=[],secrets={},devices={},members={};let sequence=0;
+  const agents=[];
+  let identity,service,closing;
+  function close(){
+    if(!closing)closing=(async()=>{
+      const failures=[];
+      for(const resource of [...agents,service,identity]){
+        try{await resource?.close();}catch(error){failures.push(error);}
+      }
+      if(failures.length)throw new AggregateError(failures,'Machine fixture teardown failed');
+    })();
+    return closing;
+  }
+  async function cleanup(){
+    try{await close();}
+    finally{if(!requestedDir)fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});}
+  }
+  // A later failure (including a refused writer lock) must not leave an
+  // earlier local server running. Keep caller-owned directories intact.
+  try{
+    identity=await identityFixture(path.join(dir,'identity'));
+    service=await createService({dir:path.join(dir,'business'),openbotRoot,identityURL:identity.url});
+    const fixture=await configureMachines({dir,identity,service,agents,agentFetch,close});
+    if(t)t.after(cleanup);
+    return fixture;
+  }catch(error){
+    try{await cleanup();}
+    catch(teardown){throw new AggregateError([error,teardown],'Machine setup and teardown failed');}
+    throw error;
+  }
+}
+async function configureMachines({dir,identity,service,agents,agentFetch,close}){
+  const people={},secrets={},devices={},members={};let sequence=0;
   async function api(who,group,action,value={},expected=200){
     const mutate=['createTeam','createInvite','acceptInvite','registerDevice','configure','enroll'].includes(action);
     const body={...value,...(mutate?{operationId:value.operationId||'machine_fixture_'+ ++sequence}:{})};
@@ -26,8 +57,6 @@ async function machineFixture(t,{agentFetch,dir:requestedDir}={}){
     await api(people[name],'access','enroll',{teamId,deviceId:devices[name],enrollment:{enabled:true,secretHash:crypto.createHash('sha256').update(secret).digest('hex'),workspaceIds:[name==='dave'?'scope-b':'scope-a'],capabilities:['device.status','files.list','files.read']}});
   }
   const roots={};for(const name of ['carol','dave']){const root=path.join(dir,name+'-work');fs.mkdirSync(root,{mode:0o700});fs.writeFileSync(path.join(root,'README.md'),'合成公司资料 '+name+'\napi_key="PRIVATE_SHARED_SECRET"\n',{mode:0o600});roots[name]=root;const agent=openPeerAgent({url:service.url,teamId,deviceId:devices[name],secret:secrets[name],shares:[{workspaceId:name==='dave'?'scope-b':'scope-a',root}],...(agentFetch?{fetchImpl:(url,options)=>agentFetch(name,url,options)}:{})});agent.start();agents.push(agent);}
-  async function close(){for(const agent of agents)await agent.close();await service.close();await identity.close();}
-  if(t)t.after(async()=>{await close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3});});
   const request=(actor,target='carol',capability='device.status',args={})=>({teamId,sourceDeviceId:devices[actor],targetDeviceId:devices[target],workspaceId:target==='dave'?'scope-b':'scope-a',capability,args});
   return {dir,identity,service,people,devices,members,policy,consoleConfig,teamId,api,request,agents,roots,secrets,close};
 }

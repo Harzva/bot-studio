@@ -367,7 +367,16 @@ async function waitForHistoryCalls(predicate, options = {}) {
     report.runtimeInfo = await page.evaluate(() => window.grokbot.info());
     assert.match(report.runtimeInfo.runtime.build.sourceSha256, /^[a-f0-9]{64}$/, 'runtime should report a concrete source fingerprint');
     if (!selectedApp) assert.equal(report.runtimeInfo.runtime.build.sourceSha256, sourceStart.sourceSha256, 'source renderer must match the source fingerprint at fixture start');
-    await enterProjects();
+    const expandLegacyHistory = async () => {
+      const legacyDisclosure = page.locator('.ouw-legacy-history-section .ouw-disclosure');
+      await legacyDisclosure.waitFor();
+      if ((await page.locator('.ouw-legacy-history-mount .ouw-codex-history-section').count()) === 0) await legacyDisclosure.click();
+    };
+    const enterProjectsWithLegacyHistory = async () => {
+      await enterProjects();
+      await expandLegacyHistory();
+    };
+    await enterProjectsWithLegacyHistory();
     assert.deepEqual(await historyCalls(), [], 'default projects navigation must make zero Codex-history IPC requests');
     const defaultOptInButton = page.getByRole('button', { name: 'Connect agent histories' });
     await defaultOptInButton.waitFor();
@@ -474,7 +483,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     assert.equal(chinesePreference.requiresRestart, true, 'language selection should apply on restart');
     await closeAndWaitForArchive();
     await launchOwnedApp();
-    await enterProjects();
+    await enterProjectsWithLegacyHistory();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     assert.equal(await page.getByRole('button', { name: '关闭智能体历史展示' }).count(), 1, 'saved opt-in should restore history after restart');
     const chineseVisualVariants = await captureHistoryVisualMatrix('zh-CN');
@@ -485,7 +494,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     assert.equal(englishPreference.requiresRestart, true);
     await closeAndWaitForArchive();
     await launchOwnedApp();
-    await enterProjects();
+    await enterProjectsWithLegacyHistory();
     await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const sources = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
       id: node.dataset.ouwCodexSource,

@@ -1,4 +1,6 @@
 /* OpenBot macOS appearance. Presentation only; bot/runtime behavior stays in index.html. */
+@import "openbot-buttons.css";
+
 :root {
   color-scheme: light dark;
   --bg: #fff;
@@ -27,7 +29,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1e1e20;
     --bg-side: #28282b;
     --bg-panel: #252527;
@@ -49,8 +51,33 @@
     --mac-scrim: rgb(0 0 0 / 45%);
     --mac-scroll: rgb(212 212 220 / 25%);
   }
-  .ob-avatar { --ob-body: #45464f; --ob-body-deep: #202126; }
+  :where(:root:not([data-theme="light"])) .ob-avatar { --ob-body: #45464f; --ob-body-deep: #202126; }
 }
+:root[data-theme="dark"],
+body[data-theme="dark"],
+body.dark {
+  --bg: #1e1e20;
+  --bg-side: #28282b;
+  --bg-panel: #252527;
+  --bg-hover: #353538;
+  --bg-active: #3b414c;
+  --border: #4b4b50;
+  --border-soft: #3b3b40;
+  --text: #f1f1f3;
+  --text-2: #c4c4cc;
+  --text-3: #aaaab4;
+  --accent: #8dbaff;
+  --accent-soft: #303e54;
+  --danger: #ff9d94;
+  --ok: #87d6aa;
+  --mac-control: #353538;
+  --mac-inset: #2c2c30;
+  --mac-selection: #374963;
+  --mac-action: #2464c5;
+  --mac-scrim: rgb(0 0 0 / 45%);
+  --mac-scroll: rgb(212 212 220 / 25%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-avatar { --ob-body: #45464f; --ob-body-deep: #202126; }
 
 body {
   background: var(--bg);
@@ -118,7 +145,7 @@ button:disabled { opacity: .48; }
 .msg .meta { color: var(--text-3); font-size: 11px; opacity: 1; }
 .msg.streaming::after { color: var(--accent); }
 .msg.error, .msg.look { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 9px; color: var(--text); }
-.msg.error { color: var(--danger); }
+.msg.error { color: var(--text); }
 .msg.status, .tool-event { color: var(--text-3); font-size: 12px; }
 .typing span { background: var(--text-3); }
 .chat-hint .hint-mark { color: var(--text-2); }
@@ -150,12 +177,18 @@ select.t {
   background-size: 10px 6px;
 }
 @media (prefers-color-scheme: dark) {
-  select.t {
+  :where(:root:not([data-theme="light"])) select.t {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23aaaab4' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 12px center;
     background-size: 10px 6px;
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select.t {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23aaaab4' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
 }
 .cfg-note, .ch-meta, .ch-hint, .screen-boundary { color: var(--text-3); }
 .cfg-note.boundary { color: var(--text-2); border-color: var(--border); }
@@ -202,7 +235,7 @@ select.t {
 .runtime-health-status[data-health-status="healthy"] { color:var(--ok); }
 .runtime-health-status[data-health-status="unavailable"] { color:var(--danger); }
 .runtime-health-status[data-health-status="stale"] { color:var(--accent); }
-.runtime-health-meta { color:var(--text-3); font-size:10.5px; margin-top:9px; }
+.runtime-health-meta { color:var(--text-3); font-size:11px; margin-top:9px; }
 .runtime-health-reason { margin-top:5px; line-height:1.5; }
 .runtime-health-action { display:flex; align-items:center; margin-top:10px; }
 .runtime-health-action .btn { min-height:29px; }
@@ -251,11 +284,11 @@ select.t {
 .brand .logo .ob-icon,.brand .logo img { width:32px; height:24px; flex-basis:32px; }
 .brand { padding-bottom:18px; }
 .brand .name { font-size:15px; letter-spacing:-.02em; }
-.brand .tag { margin-left:auto; font-size:10.5px; font-variant-numeric:tabular-nums; }
+.brand .tag { margin-left:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .bot-item { min-height:56px; margin-bottom:4px; }
 .bot-item .meta { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 7px; }
 .bot-item .bname { grid-column:1 / -1; grid-row:1; font-size:13px; }
-.bot-item .meta > .primary-mark { grid-column:2; grid-row:2; margin:0; padding:0; border:0; font-size:10px; }
+.bot-item .meta > .primary-mark { grid-column:2; grid-row:2; margin:0; padding:0; border:0; font-size:11px; }
 .bot-item .bsub { grid-column:1; grid-row:2; margin-top:0; }
 .side-action, .new-bot-btn { justify-content:flex-start; padding-left:13px; min-height:36px; }
 .side-action .ob-icon, .new-bot-btn .ob-icon { color:var(--text-3); margin-right:2px; }
@@ -269,8 +302,7 @@ select.t {
 #bot-header .view-tab .ob-icon { width:14px; height:14px; flex-basis:14px; }
 #btn-more .ob-action-label,
 #org-close .ob-action-label {
-  position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
-  clip:rect(0,0,0,0); white-space:nowrap; border:0;
+  display:none;
 }
 #bot-header #llm-badge { font-size:11px; padding:3px 7px; max-width:172px; overflow:hidden; text-overflow:ellipsis; }
 #messages { padding-top:36px; gap:26px; }
@@ -285,14 +317,14 @@ select.t {
 .screen-workspace-list { max-height:210px; overflow-y:auto; padding-right:3px; margin-right:-3px; }
 .screen-bot-row { gap:8px; padding:7px 6px; height:48px; min-height:48px; flex-shrink:0; }
 .screen-bot-row .primary-mark { border:0; margin-left:4px; padding:0; }
-.screen-owner { font-size:10.5px; padding:2px 5px; }
+.screen-owner { font-size:11px; padding:2px 5px; }
 .screen-workspace-placeholder { display:flex; flex-direction:column; align-items:center; gap:12px; padding:24px 14px; }
 .screen-workspace-placeholder .ob-icon { width:30px; height:30px; flex-basis:30px; stroke-width:1.35; color:var(--text-3); }
 .ob-placeholder-copy { font-size:11.5px; line-height:1.65; }
 .screen-workspace-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:10px; }
 .screen-workspace-actions .btn { min-height:31px; padding:6px 8px; gap:5px; }
 .screen-workspace-actions .ob-icon, .screen-workspace-input .ob-icon { width:14px; height:14px; flex-basis:14px; }
-.screen-workspace-meta { font-size:10.5px; margin-top:9px; }
+.screen-workspace-meta { font-size:11px; margin-top:9px; }
 .screen-control-note { font-size:11px; margin-top:9px; }
 .cfg-section { margin-bottom:22px; }
 .preference-switch { flex-direction:row; align-items:center; gap:16px; padding:13px 0; border:0; border-bottom:1px solid var(--border-soft); border-radius:0; background:transparent; margin:0; }

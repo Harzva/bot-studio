@@ -1,12 +1,12 @@
-# OpenBot Node：Docker + systemd
+# Bot Studio Node：Docker + systemd
 
-复用已安装的 Docker，使用与 `playwright-core` 同版的官方浏览器镜像。OpenBot 仍使用现有 Node CLI、TaskBoard、审批与动作账本，没有另一套执行器。
+复用已安装的 Docker，使用与 `playwright-core` 同版的官方浏览器镜像。Bot Studio 仍使用现有 Node CLI、TaskBoard、审批与动作账本，没有另一套执行器。
 
 此部署默认只在服务器 `127.0.0.1:4718` 提供入口。Mac 通过已有 SSH 连接转发到本机 `14718`；不需要修改 Nginx、域名或公网入站规则。
 
 ## 1. 准备独立数据目录
 
-以下命令适用于首次部署。先确认主机 UID/GID `10001` 未被其他账户占用，再创建 `openbot`；已有 OpenBot 时保留原账号和数据。
+以下命令适用于首次部署。先确认主机 UID/GID `10001` 未被其他账户占用，再创建 `openbot`；已有历史 OpenBot/Bot Studio 部署时保留原账号和数据。
 
 ```bash
 getent passwd 10001
@@ -77,7 +77,7 @@ ssh -N -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
   -L 127.0.0.1:14718:127.0.0.1:4718 wave-aliyun
 ```
 
-OpenBot 的节点地址填 `http://127.0.0.1:14718`。首次令牌保存在服务器的 `/var/lib/openbot/node.json`；需要时通过受信任 SSH 显式运行节点 `token` 命令并私下填入桌面设置。不要把输出复制进共享日志、截图或版本记录。
+Bot Studio 的节点地址填 `http://127.0.0.1:14718`。首次令牌保存在服务器的 `/var/lib/openbot/node.json`；需要时通过受信任 SSH 显式运行节点 `token` 命令并私下填入桌面设置。不要把输出复制进共享日志、截图或版本记录。
 
 桌面保存后显式连接执行会话。在节点配置相同 ID 的执行 Bot、模型与工具权限，再将该 Bot 的“任务与屏幕位置”选为“自建节点”。日常聊天仍在 Mac，节点任务使用节点自己的模型与 Harness。先完成一条任务、预览和接管，再增加第二个 Bot。
 

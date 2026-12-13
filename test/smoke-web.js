@@ -719,18 +719,39 @@ function exePath() {
     const text = JSON.stringify(window.__prefSaved);
     return !text.includes('sk-deepseek-real') && !text.includes('sk-aliyun-real') && text.includes('aliyun-token-plan');
   }));
-  await prefsPage.evaluate(() => {
-    window.grokbot.emitApproval({ id: 'approval-pref', botId: 'bot_pref', title: '打开验收页面', summary: '需要打开本地 fixture 页面', args: { url: 'http://127.0.0.1:4321/alpha', token: 'secret-token' }, risk: 'confirm' });
-    window.grokbot.emitTool({ kind: 'call', botId: 'bot_pref', summary: 'http://127.0.0.1:4321/alpha' });
-  });
+  await prefsPage.evaluate(() => { window.__prefChat = null; });
+  await prefsPage.fill('#chat-input', '读取测试资料以验证审批展示');
+  await prefsPage.click('#btn-send');
+  await prefsPage.waitForFunction(() => !!window.__prefChat);
+  const approvalRunId = await prefsPage.evaluate(() => window.__prefChat.streamId);
+  await prefsPage.evaluate(runId => {
+    window.grokbot.emitStatus({ botId:'bot_pref', streamId:runId, status:'正在处理' });
+    window.grokbot.emitApproval({ id: 'approval-pref', botId: 'bot_pref', runId, title: '打开验收页面', summary: '需要打开本地 fixture 页面', args: { url: 'http://127.0.0.1:4321/alpha', token: 'secret-token' }, risk: 'confirm' });
+    window.grokbot.emitTool({ kind: 'call', botId: 'bot_pref', runId, summary: 'http://127.0.0.1:4321/alpha' });
+  }, approvalRunId);
   await prefsPage.waitForTimeout(140);
   await prefsPage.screenshot({ path: path.join(DOCS, 'app-preferences-default.png') });
-  check('默认聊天保留审批目的/风险但隐藏参数与调用摘要',
+  const approvalCardText = await prefsPage.locator('.tool-approval[data-approval-id="approval-pref"]').innerText();
+  const pendingPresentation = await prefsPage.evaluate(() => ({
+    statusText: document.querySelector('#messages .msg.status')?.textContent || '',
+    statusMarker: document.querySelector('#messages .msg.status')?.dataset.pendingStatusGeneric || '',
+    statusDisplay: document.querySelector('#messages .msg.status') ? getComputedStyle(document.querySelector('#messages .msg.status')).display : '',
+    typingDisplay: document.querySelector('#messages .typing') ? getComputedStyle(document.querySelector('#messages .typing')).display : '',
+    eventText: document.querySelector('#messages .tool-event')?.textContent || '',
+    eventMarker: document.querySelector('#messages .tool-event')?.dataset.pendingStatusGeneric || '',
+    eventDisplay: document.querySelector('#messages .tool-event') ? getComputedStyle(document.querySelector('#messages .tool-event')).display : ''
+  }));
+  check('默认审批卡明确等待本人确认，保留目的、拒绝与停止，隐藏原始参数和枚举风险值',
     await prefsPage.locator('.tool-approval').isVisible() &&
-    (await prefsPage.locator('.tool-approval').innerText()).includes('打开验收页面') &&
-    (await prefsPage.locator('.tool-approval').innerText()).includes('风险：confirm') &&
+    approvalCardText.includes('打开验收页面') && approvalCardText.includes('需要打开本地 fixture 页面') &&
+    approvalCardText.includes('等待你确认') && !approvalCardText.includes('风险：confirm') &&
+    await prefsPage.locator('[data-approval-deny="approval-pref"]').isVisible() &&
+    await prefsPage.locator('[data-approval-stop="approval-pref"]').isVisible() &&
     await prefsPage.locator('.tool-approval-details').count() === 0 &&
-    !(await prefsPage.locator('.tool-event').innerText()).includes('127.0.0.1'));
+    !(await prefsPage.locator('.tool-event').innerText()).includes('127.0.0.1') &&
+    pendingPresentation.statusText === '正在处理' && pendingPresentation.statusMarker === 'true' &&
+    pendingPresentation.statusDisplay === 'none' && pendingPresentation.typingDisplay === 'none' &&
+    pendingPresentation.eventText === '正在处理' && pendingPresentation.eventMarker === 'true' && pendingPresentation.eventDisplay === 'none');
   await prefsPage.click('#btn-settings');
   await prefsPage.waitForTimeout(100);
   await prefsPage.locator('#set-show-tool-details').check();
@@ -750,6 +771,40 @@ function exePath() {
   await prefsPage.click('#set-close');
   await prefsPage.waitForTimeout(120);
   await prefsPage.evaluate(() => window.grokbot.emitTool({ kind: 'approval-resolved', id: 'approval-pref', botId: 'bot_pref', ok: true, reason: '已允许' }));
+  await prefsPage.waitForFunction(() => !document.querySelector('[data-approval-id="approval-pref"]'));
+  await prefsPage.evaluate(runId => {
+    const previousPending = pendingFor('bot_pref');
+    if (!previousPending || previousPending.id !== runId) throw new Error('fixture stream lost before file approval');
+    window.grokbot.emitApproval({ id:'approval-file-pref', botId:'bot_pref', runId, title:'读取 Bot 文件', summary:'Bot “Bot Studio 验收”：读取 Bot 文件 · approval-marker.txt', args:{ path:'approval-marker.txt', token:'secret-token' }, risk:'confirm' });
+    window.grokbot.emitTool({ kind:'call', botId:'bot_pref', runId, summary:'approval-marker.txt' });
+  }, approvalRunId);
+  const fileApproval = prefsPage.locator('.tool-approval[data-approval-id="approval-file-pref"]');
+  await fileApproval.waitFor({ state:'visible' });
+  await prefsPage.screenshot({ path: path.join(DOCS, 'approval-file-pending.png') });
+  const fileApprovalText = await fileApproval.innerText();
+  check('文件审批保留标题、文件名与授权范围并等待显式决定',
+    fileApprovalText.includes('读取 Bot 文件') && fileApprovalText.includes('approval-marker.txt') &&
+    fileApprovalText.includes('Bot Studio 验收') && fileApprovalText.includes('等待你确认') &&
+    !fileApprovalText.includes('风险：confirm') &&
+    await fileApproval.locator('[data-approval-allow="approval-file-pref"]').isVisible() &&
+    await fileApproval.locator('[data-approval-deny="approval-file-pref"]').isVisible() &&
+    await fileApproval.locator('[data-approval-stop="approval-file-pref"]').isVisible() &&
+    (await prefsPage.locator('#messages .msg.status').evaluate(node => getComputedStyle(node).display)) === 'none' &&
+    (await prefsPage.locator('#messages .typing').evaluate(node => getComputedStyle(node).display)) === 'none' &&
+    (await prefsPage.locator('#messages .tool-event').evaluate(node => getComputedStyle(node).display)) === 'none');
+  await prefsPage.evaluate(() => {
+    window.grokbot.emitTool({ kind:'approval-resolved', id:'approval-file-pref', botId:'bot_pref', ok:false, reason:'UI fixture closed without selecting a decision' });
+  });
+  await prefsPage.waitForFunction(() => !document.querySelector('[data-approval-id="approval-file-pref"]'));
+  await prefsPage.evaluate(() => window.grokbot.emitApproval({ id:'approval-danger-pref', botId:'bot_pref', title:'写入共享文件', summary:'将批准的内容写入 runbook.md', args:{ path:'runbook.md' }, risk:'danger' }));
+  const dangerApproval = prefsPage.locator('.tool-approval[data-approval-id="approval-danger-pref"]');
+  await dangerApproval.waitFor({ state:'visible' });
+  check('高风险枚举显示为清晰警示而非原始 danger 值',
+    (await dangerApproval.innerText()).includes('风险：高风险操作') && !(await dangerApproval.innerText()).includes('风险：danger'));
+  await prefsPage.evaluate(() => window.grokbot.emitTool({ kind:'approval-resolved', id:'approval-danger-pref', botId:'bot_pref', ok:false, reason:'UI fixture closed without selecting a decision' }));
+  await prefsPage.waitForFunction(() => !document.querySelector('[data-approval-id="approval-danger-pref"]'));
+  await prefsPage.evaluate(runId => window.grokbot.emitDone({ botId:'bot_pref', streamId:runId, text:'fixture finished', messageId:'approval-ui-final' }), approvalRunId);
+  await prefsPage.waitForFunction(() => !document.querySelector('#messages .msg.status'));
   await prefsPage.fill('#chat-input', '运行一次工具');
   await prefsPage.click('#btn-send');
   await prefsPage.waitForTimeout(120);

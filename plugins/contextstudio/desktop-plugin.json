@@ -1,0 +1,235 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "contextstudio",
+  "name": "ContextStudio",
+  "version": "0.1.0",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "contextstudio.read"
+  ],
+  "requiredHostCapabilities": [
+    "contextstudio.metadata.v1"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "contextstudio.status",
+        "title": "查看当前 Bot 的上下文范围",
+        "description": "只读授权工程、会话、任务和执行的元数据计数。",
+        "method": "status",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "contextstudio.search",
+        "title": "检索当前 Bot 上下文",
+        "description": "本地关键词和关系检索；仅限宿主授权元数据，不读取正文。",
+        "method": "search",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "contextstudio.read",
+        "title": "读取上下文节点",
+        "description": "根据检索返回的节点 ID 读取元数据。",
+        "method": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "contextstudio.graph",
+        "title": "查看上下文关系",
+        "description": "查看授权范围内的真实宿主关系。",
+        "method": "graph",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "contextstudio.pack",
+        "title": "生成上下文元数据包",
+        "description": "返回有大小上限的只读检索结果。",
+        "method": "pack",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "contextstudio.export",
+        "title": "导出 ContextStudio 快照",
+        "description": "导出需显式授权导入的 context.batch/1；不自动写入任何持久数据库。",
+        "method": "export",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "contextstudio.read"
+        ],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "actions": [],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

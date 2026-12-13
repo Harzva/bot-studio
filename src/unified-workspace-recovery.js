@@ -9,6 +9,8 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { DatabaseSync, backup } = require('node:sqlite');
 const { openSqliteReader } = require('./unified-sqlite-reader');
+// 单一真源：当前工作区 schema 窗口上界来自 store（冻结迁移链长度）。
+const { SCHEMA_VERSION } = require('./unified-workspace-store');
 const ARCHIVE_SCHEMA = 'openbot.workspace-archive/1';
 const MIGRATION_SCHEMA = 'openbot.workspace-migration/1';
 const METADATA_TYPES = new Set(['Space','BotInstanceRef','Project','WorkTask','Thread','Run','NativeSessionLink','RootBinding','FileRef','Relation','ActivityEvent','ContextSnapshot']);
@@ -97,7 +99,8 @@ function sourceConfig(sources) {
     });
     if (new Set(sqlite.map(entry => entry.relativePath)).size !== sqlite.length) fail('INVALID_ARGUMENT', 'Duplicate SQLite declaration.');
     if (includePaths && sqlite.some(entry => !includePaths.includes(entry.relativePath.split('/')[0]))) fail('INVALID_ARGUMENT', 'Declared SQLite files must be inside the selected entries.');
-    return { name: source.name, path: sourcePath, sqlite, ...(includePaths ? { includePaths } : {}) };
+    if(source.excludeOrganizationLock!==undefined&&typeof source.excludeOrganizationLock!=='boolean')fail('INVALID_ARGUMENT','Invalid organization lock exclusion.');
+    return { name: source.name, path: sourcePath, sqlite, ...(includePaths ? { includePaths } : {}), ...(source.excludeOrganizationLock?{excludeOrganizationLock:true}:{}) };
   });
   for (let i=0;i<normalized.length;i++) for(let j=i+1;j<normalized.length;j++) if(within(normalized[i].path,normalized[j].path)||within(normalized[j].path,normalized[i].path)) fail('UNSAFE_PATH','Source roots cannot overlap.');
   return normalized;
@@ -115,6 +118,8 @@ async function inventory(source) {
     }
     for (const name of names) {
       const rel = prefix ? prefix + '/' + name : name; relative(rel);
+      // These two fixed runtime lease files are not restorable business data.
+      if(source.excludeOrganizationLock&&['.node-instance.lock','org-workspaces/.node-instance.lock'].includes(rel))continue;
       const file = path.join(dir,name), stat = noLinks(file);
       if (stat.isDirectory()) { result.directories.push(rel); await walk(file,rel); continue; }
       if (!stat.isFile() || stat.nlink !== 1) fail('UNSAFE_PATH','Special files and hardlinks are not supported.');
@@ -156,19 +161,37 @@ async function fenced(withWriteFence, callback) {
 }
 async function copyPrivate(source,destination) {
   await fsp.mkdir(path.dirname(destination),{recursive:true,mode:0o700});
+  const before=noLinks(source);
+  if(!before.isFile()||before.nlink!==1)fail('UNSAFE_PATH','Only unlinked regular files can be archived.');
   const src=await fsp.open(source,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW),out=await fsp.open(destination,'wx',0o600);
+  const hash=crypto.createHash('sha256');let size=0;
   try {
-    const buffer=Buffer.allocUnsafe(1024*1024);
-    for(;;){const {bytesRead}=await src.read(buffer,0,buffer.length,null);if(!bytesRead)break;let offset=0;while(offset<bytesRead){const {bytesWritten}=await out.write(buffer,offset,bytesRead-offset,null);if(!bytesWritten)fail('IO_ERROR','Incomplete archive write.');offset+=bytesWritten;}}
+    const opened=await src.stat();
+    if(opened.dev!==before.dev||opened.ino!==before.ino)fail('SOURCE_CHANGED','Source identity changed while opening.');
+    const buffer=Buffer.allocUnsafe(4*1024*1024);
+    for(;;){const {bytesRead}=await src.read(buffer,0,buffer.length,null);if(!bytesRead)break;const chunk=buffer.subarray(0,bytesRead);hash.update(chunk);size+=bytesRead;let offset=0;while(offset<bytesRead){const {bytesWritten}=await out.write(buffer,offset,bytesRead-offset,null);if(!bytesWritten)fail('IO_ERROR','Incomplete archive write.');offset+=bytesWritten;}}
     await out.sync();
+    const after=await src.stat();
+    if(after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.ctimeMs!==before.ctimeMs||size!==after.size)fail('SOURCE_CHANGED','Source changed during copy.');
   } finally {await src.close();await out.close();}
+  const afterPath=noLinks(source);
+  if(afterPath.dev!==before.dev||afterPath.ino!==before.ino)fail('SOURCE_CHANGED','Source path changed while copying.');
+  return {size,sha256:hash.digest('hex')};
 }
 function syncTree(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true}))if(entry.isDirectory())syncTree(path.join(dir,entry.name));syncDirectory(dir); }
-async function createWorkspaceArchive({destination,sources,withWriteFence,kind='backup',migrationId=null,fault}={}) {
+async function createWorkspaceArchive({destination,sources,withWriteFence,kind='backup',migrationId=null,fault,onProgress}={}) {
   sources=sourceConfig(sources); destination=newDestination(destination,sources.map(source=>source.path));
   if(!['backup','post-upgrade'].includes(kind))fail('INVALID_ARGUMENT','Invalid archive kind.');
   return fenced(withWriteFence,async({lease,assertHeld,state})=>{
     const before=await Promise.all(sources.map(inventory)); assertHeld();
+    const totalFiles=before.reduce((sum,item)=>sum+item.files.filter(entry=>entry.kind!=='sqlite-wal'&&entry.kind!=='sqlite-journal').length,0);
+    const totalBytes=before.reduce((sum,item)=>sum+item.files.filter(entry=>entry.kind!=='sqlite-wal'&&entry.kind!=='sqlite-journal').reduce((bytes,entry)=>bytes+(entry.size||0),0),0);
+    let processedFiles=0,processedBytes=0,lastProgressAt=0;
+    const progress=(phase,extra={})=>{
+      if(typeof onProgress!=='function')return;
+      try{onProgress({phase,processedFiles,totalFiles,processedBytes,totalBytes,...extra});}catch(_){}
+    };
+    progress('archiving');
     const stage=path.join(path.dirname(destination),'.'+path.basename(destination)+'.stage-'+crypto.randomUUID());fs.mkdirSync(stage,{mode:0o700});
     const manifest={schema:ARCHIVE_SCHEMA,archiveId:crypto.randomUUID(),kind,migrationId,createdAt:new Date().toISOString(),sourceState:state,sources:sources.map(source=>({...source})),directories:['data'],files:[]};
     fs.mkdirSync(path.join(stage,'data'),{mode:0o700});
@@ -180,6 +203,7 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
           if(entry.kind==='sqlite-wal'||entry.kind==='sqlite-journal')continue;assertHeld();
           const rel=prefix+'/'+entry.relativePath,from=path.join(source.path,entry.relativePath),to=path.join(stage,rel);
           if(fault)await fault({phase:'before-copy',relativePath:rel});
+          let fileDigest;
           if(entry.kind==='sqlite'){
             const reader=openSqliteReader(from);
             try{await backup(reader.database,to);}finally{reader.close();}
@@ -188,17 +212,23 @@ async function createWorkspaceArchive({destination,sources,withWriteFence,kind='
             // Read-only validation may materialize empty WAL/SHM for WAL-mode
             // archives; checkpoint the private copy and remove only its sidecars.
             const archived=new DatabaseSync(to);try{const row=archived.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(row.busy)fail('SQLITE_BUSY','Private SQLite snapshot checkpoint failed.');archived.exec('PRAGMA journal_mode=DELETE');}finally{archived.close();}
-          }else await copyPrivate(from,to);
-          const digest=await hashFile(to);manifest.files.push({path:rel,kind:entry.kind,...(entry.kind==='sqlite'?{userVersion:entry.userVersion}:{}),...digest});
+            fileDigest=await hashFile(to);
+          }else fileDigest=await copyPrivate(from,to);
+          manifest.files.push({path:rel,kind:entry.kind,...(entry.kind==='sqlite'?{userVersion:entry.userVersion}:{}),...fileDigest});
+          processedFiles+=1;processedBytes+=fileDigest.size||0;
+          if(processedFiles===totalFiles||processedFiles%32===0||Date.now()-lastProgressAt>=150){lastProgressAt=Date.now();progress('archiving');}
           if(fault)await fault({phase:'after-copy',relativePath:rel});
         }
       }
-      assertHeld();const after=await Promise.all(sources.map(inventory)),stateAfter=await lease.readState();assertHeld();
+      assertHeld();progress('verifying',{processedFiles:totalFiles,processedBytes:totalBytes});
+      const after=await Promise.all(sources.map(inventory)),stateAfter=await lease.readState();assertHeld();
       if(stable(before)!==stable(after)||stable(state)!==stable(stateAfter))fail('SOURCE_CHANGED','Source files, WAL, schema, revision or epoch changed during backup.');
       manifest.directories.sort();manifest.files.sort((a,b)=>a.path.localeCompare(b.path));
-      jsonWrite(path.join(stage,'manifest.json'),manifest);await verifyArchive({archiveDirectory:stage});syncTree(stage);
+      jsonWrite(path.join(stage,'manifest.json'),manifest);
+      await verifyArchive({archiveDirectory:stage,onProgress});syncTree(stage);
       if(fault)await fault({phase:'before-publish'});assertHeld();
       if(noLinks(destination,true))fail('DESTINATION_EXISTS','Recovery never overwrites an existing path.');
+      progress('publishing',{processedFiles:totalFiles,processedBytes:totalBytes});
       fs.renameSync(stage,destination);syncDirectory(path.dirname(destination));return {archiveDirectory:destination,archiveId:manifest.archiveId,kind,files:manifest.files.length,bytes:manifest.files.reduce((sum,file)=>sum+file.size,0),manifestSha256:sha(fs.readFileSync(path.join(destination,'manifest.json')))};
     }catch(error){error.stageDirectory=stage;try{jsonWrite(path.join(stage,'failure.json'),{schema:'openbot.recovery-failure/1',code:error.code||'IO_ERROR',at:new Date().toISOString(),state:'incomplete_not_publishable'});}catch(_){}throw error;}
   });
@@ -216,10 +246,20 @@ function manifestAt(archiveDirectory) {
   for(const file of manifest.files){relative(file.path);if(paths.has(file.path)||!['file','sqlite'].includes(file.kind)||!Number.isSafeInteger(file.size)||file.size<0||!/^[a-f0-9]{64}$/.test(file.sha256))fail('INVALID_MANIFEST','Invalid archive file record.');paths.add(file.path);}
   return {archiveDirectory,manifest,paths};
 }
-async function verifyArchive({archiveDirectory}={}) {
+async function verifyArchive({archiveDirectory,onProgress}={}) {
   const loaded=manifestAt(archiveDirectory),{manifest,paths}=loaded;archiveDirectory=loaded.archiveDirectory;
+  const totalFiles=manifest.files.length,totalBytes=manifest.files.reduce((sum,file)=>sum+file.size,0);
+  let processedFiles=0,processedBytes=0,lastProgressAt=0;
+  const progress=()=>{
+    if(typeof onProgress!=='function')return;
+    const now=Date.now();
+    if(processedFiles!==0&&processedFiles!==totalFiles&&now-lastProgressAt<150)return;
+    lastProgressAt=now;
+    try{onProgress({phase:'verifying',processedFiles,totalFiles,processedBytes,totalBytes});}catch(_){/* Progress is advisory. */}
+  };
+  progress();
   for(const directory of manifest.directories){const stat=noLinks(path.join(archiveDirectory,directory));if(!stat.isDirectory()||(stat.mode&0o077))fail('INVALID_ARCHIVE','Archive directories must remain private.');}
-  for(const file of manifest.files){const target=path.join(archiveDirectory,file.path),stat=noLinks(target);if(stat.mode&0o077)fail('INVALID_ARCHIVE','Archive files must remain private.');const actual=await hashFile(target);if(actual.size!==file.size||actual.sha256!==file.sha256)fail('DIGEST_MISMATCH','Archive content does not match its manifest.');}
+  for(const file of manifest.files){const target=path.join(archiveDirectory,file.path),stat=noLinks(target);if(stat.mode&0o077)fail('INVALID_ARCHIVE','Archive files must remain private.');const actual=await hashFile(target);if(actual.size!==file.size||actual.sha256!==file.sha256)fail('DIGEST_MISMATCH','Archive content does not match its manifest.');processedFiles+=1;processedBytes+=actual.size;progress();}
   function unexpected(dir,prefix=''){for(const name of fs.readdirSync(dir)){const rel=prefix?prefix+'/'+name:name;if(!paths.has(rel))fail('INVALID_ARCHIVE','Unlisted content exists in archive.');const stat=noLinks(path.join(dir,name));if(stat.isDirectory())unexpected(path.join(dir,name),rel);}}
   unexpected(archiveDirectory);
   return {valid:true,schema:manifest.schema,archiveId:manifest.archiveId,kind:manifest.kind,files:manifest.files.length,bytes:manifest.files.reduce((sum,file)=>sum+file.size,0),manifestSha256:sha(fs.readFileSync(path.join(archiveDirectory,'manifest.json')))};
@@ -259,13 +299,13 @@ async function readArchiveMetadata({archiveDirectory,relativePath,spaceId,type,a
   if(typeof authorize!=='function'||authorize({spaceId,type,action:'owner-recovery-read'})!==true)fail('ACCESS_DENIED','Private metadata access requires explicit owner authorization.');
   const data=await readArchiveFile({archiveDirectory,relativePath,authorize:()=>true,maxBytes:512*1024*1024});
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-archive-view-'));const file=path.join(temporary,'view.db');let database;
-  try{fs.writeFileSync(file,data,{mode:0o600});database=new DatabaseSync(file,{readOnly:true});if(database.prepare('PRAGMA user_version').get().user_version!==1)fail('UNSUPPORTED_SCHEMA','Metadata viewer supports schema 1 only.');return database.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY id').all(spaceId,type).map(row=>JSON.parse(row.body)).filter(entity=>authorize({spaceId,type,ref:{type,id:entity.id},action:'owner-recovery-read'})===true);}
+  try{fs.writeFileSync(file,data,{mode:0o600});database=new DatabaseSync(file,{readOnly:true});const viewerVersion=database.prepare('PRAGMA user_version').get().user_version;if(viewerVersion<1||viewerVersion>SCHEMA_VERSION)fail('UNSUPPORTED_SCHEMA','Metadata viewer supports workspace schemas 1 through '+SCHEMA_VERSION+'.');return database.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY id').all(spaceId,type).map(row=>JSON.parse(row.body)).filter(entity=>authorize({spaceId,type,ref:{type,id:entity.id},action:'owner-recovery-read'})===true);}
   finally{database?.close();fs.rmSync(temporary,{recursive:true,force:true});}
 }
-async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId,sourceSchema,supportedSourceSchemas,targetSchemaVersion=1,withWriteFence,project,fault}={}) {
+async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId,sourceSchema,supportedSourceSchemas,targetSchemaVersion=SCHEMA_VERSION,withWriteFence,project,fault}={}) {
   const sources=sourceConfig([{name:'legacy',path:source,sqlite}]);destination=absolute(destination);ownedDirectory(path.dirname(destination));
   if(within(sources[0].path,destination)||within(destination,sources[0].path))fail('UNSAFE_PATH','Sidecar migration must use a separate directory.');
-  if(typeof migrationId!=='string'||!migrationId||migrationId.length>200||!Array.isArray(supportedSourceSchemas)||!supportedSourceSchemas.includes(sourceSchema)||targetSchemaVersion!==1)fail('UNSUPPORTED_SCHEMA','Migration schema is outside the supported window.');
+  if(typeof migrationId!=='string'||!migrationId||migrationId.length>200||!Array.isArray(supportedSourceSchemas)||!supportedSourceSchemas.includes(sourceSchema)||!Number.isSafeInteger(targetSchemaVersion)||targetSchemaVersion<1||targetSchemaVersion>SCHEMA_VERSION)fail('UNSUPPORTED_SCHEMA','Migration schema is outside the supported window.');
   if(typeof project!=='function')fail('INVALID_ARGUMENT','The authoritative host projection callback is required.');
   const request={migrationId,source:sources[0],sourceSchema,targetSchemaVersion},requestDigest=sha(stable(request));
   return fenced(withWriteFence,async({lease,assertHeld,state})=>{
@@ -273,7 +313,7 @@ async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId
     if(noLinks(destination,true)){
       const completed=jsonRead(path.join(destination,'migration.json'));
       if(completed.schema!==MIGRATION_SCHEMA||completed.status!=='complete'||completed.requestDigest!==requestDigest||completed.sourceDigest!==sourceDigest)fail('MIGRATION_CONFLICT','Existing destination belongs to another migration or source revision.');
-      function validateExisting(dir){for(const entry of fs.readdirSync(dir)){const target=path.join(dir,entry),stat=noLinks(target);if(stat.isDirectory())validateExisting(target);else{if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe existing sidecar.');if(sqliteHeader(target)){const database=new DatabaseSync(target,{readOnly:true});try{if(database.prepare('PRAGMA user_version').get().user_version>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Existing sidecar needs a newer runtime.');}finally{database.close();}}}}}
+      function validateExisting(dir){for(const entry of fs.readdirSync(dir)){const target=path.join(dir,entry),stat=noLinks(target);if(stat.isDirectory())validateExisting(target);else{if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe existing sidecar.');if(sqliteHeader(target)){const database=new DatabaseSync(target,{readOnly:true});try{const existingVersion=database.prepare('PRAGMA user_version').get().user_version;if(entry==='workspace.db'&&existingVersion!==targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Existing workspace schema must match the declared target.');if(existingVersion>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Existing sidecar needs a newer runtime.');}finally{database.close();}}}}}
       validateExisting(path.join(destination,'metadata'));
       return {destination,migrationId,replayed:true,checkpoint:completed.checkpoint};
     }
@@ -288,7 +328,7 @@ async function migrateWorkspaceSidecar({source,sqlite=[],destination,migrationId
       assertHeld();if(sha(stable(await inventory(sources[0])))!==sourceDigest||stable(await lease.readState())!==stable(state))fail('SOURCE_CHANGED','Authoritative source changed during sidecar projection.');
       // The callback owns IDs and projections. It must close all SQLite handles
       // before returning; new unknown schemas and symlinks are refused here.
-      function checkNew(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const target=path.join(dir,entry.name),stat=noLinks(target);if(stat.isDirectory()){fs.chmodSync(target,0o700);checkNew(target);}else{fs.chmodSync(target,0o600);if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe sidecar object.');const fileFd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{fs.fsyncSync(fileFd);}finally{fs.closeSync(fileFd);}if(sqliteHeader(target)){const db=new DatabaseSync(target);try{if(db.prepare('PRAGMA user_version').get().user_version>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection created an unsupported future schema.');const result=db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(result.busy)fail('SQLITE_BUSY','Projection must close SQLite before commit.');}finally{db.close();}}}}}
+      function checkNew(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const target=path.join(dir,entry.name),stat=noLinks(target);if(stat.isDirectory()){fs.chmodSync(target,0o700);checkNew(target);}else{fs.chmodSync(target,0o600);if(!stat.isFile()||stat.nlink!==1)fail('UNSAFE_PATH','Unsafe sidecar object.');const fileFd=fs.openSync(target,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{fs.fsyncSync(fileFd);}finally{fs.closeSync(fileFd);}if(sqliteHeader(target)){const db=new DatabaseSync(target);try{const projectedVersion=db.prepare('PRAGMA user_version').get().user_version;if(entry.name==='workspace.db'&&projectedVersion!==targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection workspace schema must match the declared target.');if(projectedVersion>targetSchemaVersion)fail('UNSUPPORTED_SCHEMA','Projection created an unsupported future schema.');const result=db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();if(result.busy)fail('SQLITE_BUSY','Projection must close SQLite before commit.');}finally{db.close();}}}}}
       checkNew(path.join(stage,'metadata'));journal={...journal,status:'complete',completedAt:new Date().toISOString()};jsonWrite(path.join(stage,'migration.json'),journal);syncTree(stage);if(fault)await fault({phase:'before-publish'});assertHeld();
       if(noLinks(destination,true))fail('DESTINATION_EXISTS','Migration never overwrites existing metadata.');fs.renameSync(stage,destination);syncDirectory(path.dirname(destination));
       return {destination,migrationId,replayed:false,checkpoint:journal.checkpoint};

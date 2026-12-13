@@ -54,8 +54,8 @@ const metadataPath = fileURLToPath(new URL('../.vitepress/theme/platforms.ts', i
 const releaseManifest = JSON.parse(readFileSync(new URL('../public/downloads/releases.json', import.meta.url), 'utf8'))
 const publishedChecksums = readFileSync(new URL('../public/downloads/SHA256SUMS.txt', import.meta.url), 'utf8')
 const windowsReleaseUrl = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.34-win-x64-preview-setup.exe'
-const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.36'
-const macDownloadUrl = 'https://github.com/Harzva/bot-studio/releases/download/v1.0.36/Bot.Studio-1.0.36-arm64.dmg'
+const macReleaseUrl = 'https://github.com/Harzva/bot-studio/releases/tag/v1.0.39'
+const macDownloadUrl = 'https://github.com/Harzva/bot-studio/releases/download/v1.0.39/Bot.Studio-1.0.39-arm64.dmg'
 const report = {
   base, navigationTimeout, browser: executablePath, startedAt: new Date().toISOString(),
   metadataSha256: createHash('sha256').update(readFileSync(metadataPath)).digest('hex'),
@@ -283,7 +283,7 @@ try {
     const mac = platformCards.find(platform => platform.id === 'macos')
     assert.equal(mac.action.href, '/guide/platforms.html#macos')
     assert(!mac.action.external)
-    assert.equal(mac.detail, '1.0.36 · Apple Silicon · DMG 400.4 MB')
+    assert.equal(mac.detail, '1.0.39 · Apple Silicon · DMG 414.6 MB')
     const windows = platformCards.find(platform => platform.id === 'windows')
     assert.equal(windows.detail, '1.0.34 · Windows 11 x64 实测 · EXE 297.2 MB')
     assert.equal(windows.action.href, '/guide/platforms.html#windows')
@@ -293,10 +293,10 @@ try {
     assert.equal(macRelease.requiresRepositoryAccess, false)
     const [dmg] = macRelease.packages
     const [exe] = releaseManifest.platforms.find(platform => platform.id === 'windows').packages
-    assert.equal(dmg.name, 'Bot.Studio-1.0.36-arm64.dmg')
+    assert.equal(dmg.name, 'Bot.Studio-1.0.39-arm64.dmg')
     assert.equal(dmg.url, macDownloadUrl)
-    assert.equal(dmg.bytes, 400391575)
-    assert.equal(dmg.sha256, '43385911530e871e1a8873d8e69034fdfac60d830b02297caa90fed394dcc82e')
+    assert.equal(dmg.bytes, 414600416)
+    assert.equal(dmg.sha256, 'e53c6641fcd24373e73013b0445834bb7755941246ced6fe201c02a3552f2de7')
     assert.equal(exe.name, new URL(windowsReleaseUrl).pathname.split('/').at(-1))
     assert.equal(exe.bytes, 297193413)
     assert.equal(exe.signing, 'unsigned')
@@ -323,7 +323,7 @@ try {
     await visit(downloadGuide)
     const main = downloadPage()
     const text = await main.innerText()
-    for (const phrase of ['1.0.36', 'arm64', '公开发行', 'Windows 11 x64', '1.0.34', 'Workflow 未签名预览', '297.19 MB', '工作流网页发起任务', '400.39 MB', 'Android 8.0']) {
+    for (const phrase of ['1.0.39', 'arm64', '公开发行', 'Windows 11 x64', '1.0.34', 'Workflow 未签名预览', '297.19 MB', '工作流网页发起任务', '414.60 MB', 'Android 8.0']) {
       assert(text.includes(phrase), 'The download page must disclose: ' + phrase)
     }
     assert(await main.locator(hrefSelector(windowsReleaseUrl)).first().isVisible(), 'The public Windows installer must have a visible link')

@@ -22,6 +22,12 @@ let packagedIdentity,packagedExecutable;
 function ownedPath(file,directory){assert(path.isAbsolute(file)&&path.normalize(file)===file);let cursor=path.parse(file).root;for(const part of file.slice(cursor.length).split(path.sep)){cursor=path.join(cursor,part);assert(!fs.lstatSync(cursor).isSymbolicLink(),'no symlink/alias in owned candidate path');}const st=fs.statSync(file);assert.equal(st.uid,process.getuid());assert(directory?st.isDirectory():st.isFile());return st;}
 function verifyPackage(full=false){
  if(!packagedApp&&!identityFile)return;
+ const office=require('./office-plazas-candidate-helper');
+ if(packagedApp===office.candidateApp){
+  assert.equal(identityFile,office.identityFile,'fixed Office identity required');
+  packagedIdentity=require('./office-page-harness').admit(packagedApp,process.env.OPENBOT_HUMAN_TEAM_EVIDENCE,root,packagedApp);
+  packagedExecutable=path.join(packagedApp,'Contents/MacOS/OpenBot');return;
+ }
  const fullHelper=require('./full-integration-candidate-helper');
  if(packagedApp===fullHelper.candidateApp){
   assert.equal(identityFile,fullHelper.identityFile,'fixed full-integration identity required');
@@ -66,6 +72,7 @@ async function closeApp(){
   app=null;page=null;writeResult();
   try{
     const archive=await preserveProfileArchive({home:data,output,pid});
+    if(require('./office-page-harness').isOffice(packagedApp))require('./office-page-harness').assertArchive(archive,pid,data);
     assert.equal(archive.ok,true);
     assert(['complete','unused'].includes(archive.status.status),'Shutdown archive must be confirmed');
     if(archive.status.status==='complete')assert.equal(archive.copiedVerification.valid,true);

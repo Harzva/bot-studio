@@ -1,20 +1,20 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { uiText } = require('./helpers/ui-copy');
 const assert = require('assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const {createDesktopChatRunnerDomain} = require('../src/main-domains/desktop-chat-runner');
 const crypto = require('crypto');
 
 async function run() {
-  const results = [], source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = source.indexOf('\nfunction requestAgentPermission('), end = source.indexOf('\n/**', start);
+  const results = [];
   const runInfo = { id: 'native_turn', taskId: 'dispatch_task', botId: 'native_bot', hostId: 'local_owned' };
   const options = { options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'allow_always', optionId: 'always' }], toolCall: { toolCallId: 'native_call', kind: 'execute', title: 'Owned action' } };
   const test = async (name, fn) => {
     const events = []; let dialogs = 0, auditFails = false, hostValid = true;
     let answer = async () => ({ response: 1 });
-    const permission = vm.runInNewContext(source.slice(start, end) + '\nrequestAgentPermission;', {
+    const {requestAgentPermission:permission} = createDesktopChatRunnerDomain({
       uiText, crypto, currentState: { bots: [{ id: 'native_bot', name: '自有执行 Bot' }] }, permissionChain: Promise.resolve(), win: { isDestroyed: () => false },
       notifyAttention() {},
       executionTarget: value => ({ hostId: value.hostId }),
@@ -56,6 +56,7 @@ async function run() {
   });
   try {
     let available = true; const approvals = new Map(), events = [];
+    const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     const begin = source.indexOf('\nfunction requestToolPermission('), end = source.indexOf('\n// Health', begin);
     const permission = vm.runInNewContext(source.slice(begin, end) + '\nrequestToolPermission;', {
       crypto, approvals, setTimeout, clearTimeout, win: { isDestroyed: () => false },

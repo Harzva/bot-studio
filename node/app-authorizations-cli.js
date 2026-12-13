@@ -30,8 +30,8 @@ function baseUrl(raw) {
 async function run(argv, env = process.env) {
   const args = argsOf(argv);
   if (args.help || !args._.length) {
-    process.stdout.write('OpenBot application authorizations (running Node required)\n' +
-      'Set OPENBOT_NODE_URL and OPENBOT_NODE_TOKEN; use HTTPS outside loopback.\n' +
+    process.stdout.write('Bot Studio application authorizations (running Node required)\n' +
+      'Set BOTSTUDIO_NODE_URL/OPENBOT_NODE_URL and BOTSTUDIO_NODE_TOKEN/OPENBOT_NODE_TOKEN; use HTTPS outside loopback.\n' +
       'status | connect github | begin github | poll AUTH_ID | cancel AUTH_ID\n' +
       'token github [--label NAME] (read provider token from stdin, never arguments)\n' +
       'grant CONNECTION --bot BOT --actions github.profile.read,github.repos.list\n' +
@@ -49,9 +49,9 @@ async function run(argv, env = process.env) {
   if (!shape || args._.length !== shape[0] || Object.keys(args).some(k => !['_','url',...shape[1]].includes(k))) {
     throw new Error('Invalid command arguments. Use --help.');
   }
-  const url = baseUrl(args.url || env.OPENBOT_NODE_URL || 'http://127.0.0.1:4718');
-  const token = String(env.OPENBOT_NODE_TOKEN || '');
-  if (!token || /[\r\n]/.test(token)) throw new Error('Set OPENBOT_NODE_TOKEN to the Node owner credential.');
+  const url = baseUrl(args.url || env.BOTSTUDIO_NODE_URL || env.OPENBOT_NODE_URL || 'http://127.0.0.1:4718');
+  const token = String(env.BOTSTUDIO_NODE_TOKEN || env.OPENBOT_NODE_TOKEN || '');
+  if (!token || /[\r\n]/.test(token)) throw new Error('Set BOTSTUDIO_NODE_TOKEN or OPENBOT_NODE_TOKEN to the Node owner credential.');
   const lifetime = new AbortController();
   let flowId;
   const onStop = () => lifetime.abort();
@@ -123,7 +123,7 @@ async function run(argv, env = process.env) {
 }
 if (require.main === module) run(process.argv.slice(2)).catch(error => {
   // Errors may originate in fetch/JSON/stdin; do not print their input or stack.
-  process.stderr.write(error?.publicError ? error.message + '\n' : 'OpenBot authorization command did not complete. Check the Node status and --help.\n');
+  process.stderr.write(error?.publicError ? error.message + '\n' : 'Bot Studio authorization command did not complete. Check the Node status and --help.\n');
   process.exitCode = 1;
 });
 module.exports = { run, argsOf, baseUrl };

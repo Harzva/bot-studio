@@ -2,32 +2,29 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+const { createWorkspaceServiceDomain } = require('../src/main-domains/workspace-service');
+const { registerWorkspaceIpc } = require('../src/main-domains/ipc-workspace');
 
 test('actual team host opens once and reuses the native organization authority', async () => {
-  const start = source.indexOf('function getTeamModeService(');
-  const end = source.indexOf('\n// Meetings have their own transcript', start);
-  assert(start >= 0 && end > start);
   let opens = 0, orgOpens = 0, options;
   const notices = [];
   const service = { state: async () => ({ employees: [], tasks: [] }) };
-  const getOrgService = () => { orgOpens++; return { state() {} }; };
   const sandbox = {
     path, teamModeServicePromise: null, app: { getPath: () => '/owned-native-data' },
-    assertExecutionOpen() {}, getOrgWorkspaceService: getOrgService,
+    assertExecutionOpen() {}, assertWorkspaceHostIdentityReady() {},
+    openOrgWorkspaceService() { orgOpens++; return { state() {} }; },
     openTeamModeService(input) { opens++; options = input; return Promise.resolve(service); },
     sendWorkbench(...args) { notices.push(args); }
   };
-  vm.runInNewContext(source.slice(start, end) + '\nthis.get = getTeamModeService;', sandbox);
+  const { getTeamModeService, getOrgWorkspaceService } = createWorkspaceServiceDomain(sandbox);
   assert.equal(opens, 0, 'ordinary startup cannot initialize team state');
-  assert.equal(await sandbox.get(), service);
-  assert.equal(await sandbox.get(), service);
+  assert.equal(await getTeamModeService(), service);
+  assert.equal(await getTeamModeService(), service);
   assert.equal(opens, 1);
+  assert.equal(sandbox.wikiTeamHost, service);
   assert.equal(options.home, '/owned-native-data/team-mode');
-  assert.equal(options.getOrgService, getOrgService);
+  assert.equal(options.getOrgService, getOrgWorkspaceService);
   assert.equal(orgOpens, 0, 'the team host cannot create another organization or executor');
   options.onChanged();
   assert.equal(notices.length, 1);
@@ -35,10 +32,9 @@ test('actual team host opens once and reuses the native organization authority',
 });
 
 function teamHandlers(sandbox) {
-  const start = source.indexOf("  for (const [channel, method] of Object.entries({\n    'team-mode:state'");
-  const end = source.indexOf("\n\n  for (const [channel, method] of Object.entries({\n    'org-workspaces:profile'", start);
-  assert(start >= 0 && end > start);
-  vm.runInNewContext(source.slice(start, end), sandbox);
+  registerWorkspaceIpc({ ctx: sandbox, handle(channel, handler) {
+    if (channel.startsWith('team-mode:')) sandbox.handle(channel, handler);
+  } });
 }
 
 test('actual team IPC rechecks execution availability after asynchronous service lookup', async () => {

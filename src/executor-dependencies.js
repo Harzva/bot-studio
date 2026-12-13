@@ -41,6 +41,7 @@ class ExecutorDependencies {
       if (cleanupFailed(error)) this.cleanupError = error;
       settled(); throw error;
     });
+    completion.catch(() => {});
     let timer, abort;
     try {
       return await Promise.race([completion, new Promise((_, reject) => {

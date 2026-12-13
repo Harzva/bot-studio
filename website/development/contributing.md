@@ -27,7 +27,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 | Linux 容器 | `deploy/node/Dockerfile`、`run-container.sh`、`entrypoint.sh` |
 | 数据与交付 | `src/persistence.js`、`docs/upgrading.md`、`releases/manifest.json` |
 
-模型、Harness、执行主机与屏幕通过薄 Adapter 接入。Bot 身份、记忆、审批、动作预算和持久记录继续归 OpenBot；新增 Adapter 不另建权限状态、恢复队列或未知结果自动重试路径。
+模型、Harness、执行主机与屏幕通过薄 Adapter 接入。Bot 身份、记忆、审批、动作预算和持久记录继续归 Bot Studio；新增 Adapter 不另建权限状态、恢复队列或未知结果自动重试路径。
 
 ## 将改动限制在一个问题
 
@@ -64,7 +64,7 @@ npm run test:release
 对最终包做升级检查时，显式指定其可执行文件；将下方路径替换为实际包路径：
 
 ```shell
-OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgrade
+OPENBOT_E2E_APP="/path/to/Bot Studio.app/Contents/MacOS/Bot Studio" npm run test:upgrade
 ```
 
 未指定时验证源码 Electron，不能替代最终包。可以用 `OPENBOT_E2E_OUT` 指定新证据目录，避免覆盖先前失败记录。

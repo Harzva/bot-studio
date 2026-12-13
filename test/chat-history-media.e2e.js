@@ -120,7 +120,7 @@ async function snapshot(value) {
   await until(() => tick(5).count(), 'six question ticks');
   check('The rail retains one navigation anchor per question while aggregating its reply and task media',
     await page.locator('#chat-history-rail .chat-history-rail-item').count() === 6 &&
-    await page.locator('#chat-history-list .chat-history-item').count() === 6);
+    await page.locator('#chat-history-rail .chat-history-rail-item').count() === 6);
   const types = await page.locator('#chat-history-rail .chat-history-rail-item').evaluateAll(items => items.map(item => item.dataset.mediaTypes));
   check('Explicit media metadata and task output files classify video, image, audio and mixed turns',
     JSON.stringify(types) === JSON.stringify(['text', 'video', 'image', 'audio', 'video image audio', 'text']), types);

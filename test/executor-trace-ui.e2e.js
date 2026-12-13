@@ -37,7 +37,7 @@ const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${macCss}"><link rel="stylesheet" href="${darkCss}">
 <link rel="stylesheet" href="${avatarCss}"><link rel="stylesheet" href="${avatarThemeCss}">
-<link rel="stylesheet" href="${handoffsCss}"><link rel="stylesheet" href="${switchCss}">
+<link rel="stylesheet" href="${files('openbot-agent-brand.css')}"><link rel="stylesheet" href="${handoffsCss}"><link rel="stylesheet" href="${switchCss}">
 <style>
   *{box-sizing:border-box}html,body{height:100%;margin:0}body{overflow:hidden;background:var(--bg);color:var(--text);font:14px -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif}
   #app{display:flex;height:100vh}#sidebar{width:212px;flex:none;background:var(--bg-side);border-right:1px solid var(--border-soft);padding:19px 10px}
@@ -67,7 +67,7 @@ const html = `<!doctype html>
     <div class="task-card"><div class="task-row">4 个 Bot　4 项任务</div><div class="task-row">分析伙伴　任务已完成　　查看交流</div><div class="task-row">校验伙伴　正在运行　　查看交流</div></div>
     <div class="message-line user">请分析这份材料，返回一段文字结果。</div></section><div id="composer"><div class="composer-field"></div></div>
 </main></div>
-<script src="${produceCharacterJs}"></script><script src="${characterJs}"></script><script src="${avatarJs}"></script><script src="${handoffsJs}"></script>
+<script src="${produceCharacterJs}"></script><script src="${characterJs}"></script><script src="${avatarJs}"></script><script src="${files('openbot-agent-brand.js')}"></script><script src="${handoffsJs}"></script>
 <script>
   const date=Date.parse('2026-10-21T11:06:00+08:00');
   const execution={schema:1,runId:'trace_run_1',executorId:'agent:opencode',transport:'acp',generation:3,adapterVersion:'1.2.0',agentVersion:'2.4.0'};

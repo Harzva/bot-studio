@@ -19,6 +19,34 @@ const {
 const FAKE = path.join(__dirname, 'fake-agent.js');
 const NODE = process.execPath;
 
+// Exercise the production App Server client through a local JSON-RPC child.
+// Never resolve a user's installed Codex or read its login for these checks.
+async function codexExchange(dir, model) {
+  const { CodexAppServerClient } = require('../src/codex-app-server');
+  const log = path.join(dir, 'app-server-' + (model ? 'pinned' : 'default') + '.jsonl');
+  const launches = [];
+  const client = new CodexAppServerClient({
+    cwd: dir, requestTimeoutMs: 3000, timeoutMs: 5000,
+    env: { HOME: dir, FAKE_LOG: log },
+    spawn(bin, args, options) {
+      launches.push({ bin, args });
+      return require('child_process').spawn(NODE, [path.join(__dirname, 'fixtures/codex-app-server.cjs')], options);
+    }
+  });
+  try {
+    await client.attach(model ? { model, expectedModelProvider: 'openai' } : {});
+    assert.strictEqual((await client.runTurn({ text: 'fixture' })).text, 'hello');
+  } finally { await client.close(); }
+  assert.deepStrictEqual(launches, [{ bin: 'codex', args: getSpec('codex').appserver.args }]);
+  const requests = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  const params = method => {
+    const matches = requests.filter(row => row.method === method);
+    assert.strictEqual(matches.length, 1, method);
+    return matches[0].params;
+  };
+  return { thread: params('thread/start'), turn: params('turn/start') };
+}
+
 /** 造一个临时目录，里面放一个可执行的 `fake-agent`（指向假智能体脚本） */
 function makeFakeBin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grokbot-agent-'));
@@ -76,7 +104,7 @@ async function run() {
     assert.strictEqual(new Set(ids).size, ids.length, 'id 有重复');
     CATALOG.forEach((c) => {
       assert.ok(c.id && c.name && c.bin, '缺字段：' + c.id);
-      assert.ok(c.cli || c.acp, c.id + ' 两种传输都没有');
+      assert.ok(c.cli || c.acp || c.appserver, c.id + ' 没有可用传输');
     });
   });
 
@@ -120,6 +148,25 @@ async function run() {
     assert.strictEqual(pickVersion('v1.2.3'), '1.2.3');
     assert.strictEqual(pickVersion('没有版本号'), '');
     assert.strictEqual(pickVersion(''), '');
+  });
+
+  await check('探测：绝对路径版本子进程使用显式隔离环境且不修改父进程', async () => {
+    const bin = path.join(fake.dir, 'environment-agent');
+    const receipt = path.join(fake.dir, 'version-environment.json');
+    const home = path.join(fake.dir, 'isolated-home');
+    const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH };
+    const expected = { HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
+      CODEX_SQLITE_HOME: path.join(home, '.codex'), PATH: fake.dir };
+    fs.writeFileSync(bin, '#!' + NODE + '\n' +
+      'const fs = require("fs");\n' +
+      'fs.writeFileSync(' + JSON.stringify(receipt) + ', JSON.stringify(Object.fromEntries(' +
+      JSON.stringify(Object.keys(expected)) + '.map(k => [k, process.env[k]]))));\n' +
+      'console.log("environment-agent 2.3.4");\n', { mode: 0o755 });
+    const list = await detectAgents({ pathEnv: path.join(fake.dir, 'missing-path'), env: expected,
+      catalog: [{ ...fakeSpec, id: 'environment', bin }] });
+    assert.strictEqual(list[0].version, '2.3.4');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), expected);
+    assert.deepStrictEqual({ HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH }, before);
   });
 
   await check('探测：版本拿不到也不影响「已安装」', async () => {
@@ -366,17 +413,50 @@ async function run() {
     assert.ok(err && /提示词是空的/.test(err.message));
   });
 
-  await check('目录：Codex 使用 workspace-write 沙箱，未启用权限绕过', () => {
-    const args = getSpec('codex').cli.args;
-    assert.strictEqual(args[args.indexOf('--sandbox') + 1], 'workspace-write');
+  await check('目录：Codex App Server 使用 workspace-write 沙箱，未启用权限绕过', async () => {
+    const spec = getSpec('codex');
+    assert.strictEqual(spec.cli, null);
+    assert.strictEqual(spec.acp, null);
+    const args = spec.appserver.args;
+    assert.deepStrictEqual(args, ['app-server']);
+    const { thread, turn } = await codexExchange(fake.dir);
+    assert.strictEqual(thread.sandbox, 'workspace-write');
+    assert.ok(!Object.hasOwn(thread, 'model'));
+    assert.deepStrictEqual(turn.sandboxPolicy, { type: 'workspaceWrite', writableRoots: [fs.realpathSync(fake.dir)],
+      networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true });
+    for (const request of [thread, turn]) {
+      assert.strictEqual(request.approvalPolicy, 'on-request');
+      assert.strictEqual(request.approvalsReviewer, 'user');
+    }
     assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'));
     assert.ok(!args.includes('--ignore-user-config'));
-    CATALOG.filter((item) => item.id !== 'codex').forEach((item) => assert.ok(item.desc.includes('权限由该 CLI 自身配置管理')));
+    CATALOG.filter((item) => !['codex', 'agy'].includes(item.id)).forEach((item) => assert.ok(item.desc.includes('权限由该 CLI 自身配置管理')));
+    assert.ok(getSpec('agy').desc.includes('Antigravity 配置与 Bot Studio 审批'));
   });
 
   await check('目录：Claude 本体不会被误报为支持 --acp', () => {
     assert.strictEqual(getSpec('claude').acp, null);
     assert.ok(getSpec('claude').acpNote.includes('适配器'));
+  });
+
+  await check('目录：三档协议分级、ACP 首选、单一 App Server 旗舰及 legacy CLI 标记完整', () => {
+    const acpIds = ['qwen', 'kimi', 'opencode', 'copilot', 'codebuddy', 'workbuddy', 'cline', 'hermes', 'openclaw', 'muse'];
+    for (const id of acpIds) {
+      const spec = getSpec(id);
+      assert.strictEqual(spec.protocolTier, 'acp', id + ' protocolTier must be acp');
+      assert.strictEqual(spec.defaultTransport || spec.preferredTransport, 'acp', id + ' preferredTransport must be acp');
+    }
+    const appServerSpecs = CATALOG.filter((item) => item.protocolTier === 'app-server');
+    assert.deepStrictEqual(appServerSpecs.map((s) => s.id), ['codex']);
+    assert.strictEqual(getSpec('codex').appServerFlagship, true);
+    for (const id of ['goose', 'amp', 'aider']) {
+      const spec = getSpec(id);
+      assert.strictEqual(spec.protocolTier, 'cli');
+      assert.strictEqual(spec.legacyCliFallback, true);
+    }
+    for (const item of CATALOG) {
+      assert.ok(['acp', 'app-server', 'cli'].includes(item.protocolTier), item.id + ' missing protocolTier');
+    }
   });
 
   await check('ACP：JSON-RPC id 0 的初始化响应可正确完成并清理请求', async () => {
@@ -590,17 +670,32 @@ async function run() {
     assert.deepStrictEqual(chunks, []);
   });
 
-  await check('CLI：Codex 单次模型通过独立 argv 覆盖，不修改其它 CLI', async () => {
+  await check('CLI：结构化错误缺失说明时仍拒绝之前的部分输出', async () => {
+    for (const terminal of [{ type: 'result', is_error: true }, { type: 'error' }]) {
+      const source = 'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"partial"}}));' +
+        'console.log(' + JSON.stringify(JSON.stringify(terminal)) + ');';
+      await assert.rejects(runAgent({ spec: { ...fakeSpec, bin: NODE, cli: { args: ['-e', source], stdin: false } },
+        bin: NODE, prompt: 'x', timeoutMs: 5000 }), /报告执行失败/);
+    }
+  });
+
+  await check('Codex 旧 CLI 入口拒绝启动，固定模型仅经 App Server 提交，不修改其它 CLI', async () => {
     let captured;
     const spawn = (...args) => { captured = args[1]; return require('child_process').spawn(...args); };
-    await runAgent({ spec: { ...fakeSpec, id: 'codex' }, bin: fake.bin, prompt: 'x', model: 'provider/gpt-5.6-sol', spawn, timeoutMs: 5000 });
-    assert.strictEqual(captured[captured.indexOf('--model') + 1], 'provider/gpt-5.6-sol');
+    for (const model of ['provider/gpt-5.6-sol', ' ', undefined]) {
+      await assert.rejects(runAgent({ spec: { ...fakeSpec, id: 'codex' }, bin: fake.bin, prompt: 'x', model, spawn }),
+        { code: 'CODEX_APPSERVER_REQUIRED', outcomeUnknown: false });
+    }
+    assert.strictEqual(captured, undefined);
+    const { thread } = await codexExchange(fake.dir, 'verified-model');
+    assert.strictEqual(thread.model, 'verified-model');
     await runAgent({ spec: fakeSpec, bin: fake.bin, prompt: 'x', model: 'ignored for this CLI', spawn, timeoutMs: 5000 });
     assert.ok(!captured.includes('--model'));
-    await runAgent({ spec: { ...fakeSpec, id: 'codex' }, bin: fake.bin, prompt: 'x', model: ' ', spawn, timeoutMs: 5000 });
-    assert.ok(!captured.includes('--model'));
-    for (const model of ['--dangerous', 'name; touch /tmp/nope', 'a'.repeat(121), 123]) {
-      await assert.rejects(runAgent({ spec: { ...fakeSpec, id: 'codex' }, bin: fake.bin, prompt: 'x', model }), /模型名无效/);
+    const { CodexAppServerClient } = require('../src/codex-app-server');
+    for (const model of [' ', '--dangerous', 'name; touch /tmp/nope', 'a'.repeat(121), 123]) {
+      const client = new CodexAppServerClient({ cwd: fake.dir, spawn() { throw new Error('unexpected launch'); } });
+      try { await assert.rejects(client.attach({ model }), { code: 'CODEX_MODEL_INVALID' }); }
+      finally { await client.close(); }
     }
   });
 
@@ -612,8 +707,21 @@ async function run() {
     const client = new AcpClient({ bin: fake.bin, args: ['acp'], env: { ...process.env, FAKE_AGENT_IGNORE_TERM: '1', FAKE_AGENT_PID_FILE: acpPidFile } });
     try {
       await client.start(); await client.initialize();
-      await waitFor(() => fs.existsSync(cliPidFile) && fs.existsSync(acpPidFile));
-      const cliPid = Number(fs.readFileSync(cliPidFile, 'utf8')); const acpPid = Number(fs.readFileSync(acpPidFile, 'utf8'));
+      // writeFileSync creates the file before writing its PID. Existence alone
+      // can observe an empty file; Number('') is 0 (the caller's process group).
+      const readReadyPid = (file) => {
+        try {
+          const text = fs.readFileSync(file, 'utf8');
+          const pid = Number(text);
+          return /^[1-9]\d*$/.test(text) && Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+        } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+      };
+      let cliPid, acpPid;
+      await waitFor(() => {
+        cliPid = readReadyPid(cliPidFile); acpPid = readReadyPid(acpPidFile);
+        return cliPid !== null && acpPid !== null;
+      });
+      assert.ok(cliPid > 0 && acpPid > 0, 'shutdown targets must be real positive PIDs');
       await shutdownAgents(); await rejected;
       assert.strictEqual(client.closed, true);
       assert.strictEqual(alive(cliPid), false, 'CLI process ' + cliPid + ' must terminate before shutdown resolves');

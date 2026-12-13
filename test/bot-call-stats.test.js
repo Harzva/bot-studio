@@ -52,7 +52,7 @@ test('backup-only, corrupt or unsafe files do not restore old statistics or perm
     if (kind === 'symlink-dir') { const alias = path.join(dir, 'alias'); fs.symlinkSync(dir, alias); dir = alias; }
     if (kind === 'hardlink') fs.linkSync(file, path.join(dir, 'hardlink'));
     if (kind === 'public-file') fs.chmodSync(file, 0o644);
-    if (kind === 'public-backup') fs.writeFileSync(file + '.bak', '{}', { mode: 0o644 });
+    if (kind === 'public-backup') { fs.writeFileSync(file + '.bak', '{}'); fs.chmodSync(file + '.bak', 0o644); }
     if (kind === 'writable-home') fs.chmodSync(dir, 0o777);
     if (kind === 'oversize') fs.truncateSync(file, LIMITS.bytes + 1);
     const calls = new BotCallStats({ dir });

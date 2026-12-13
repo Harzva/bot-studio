@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { documentRoutes } from './document-routes.mjs'
+import { documentRoutes as routes } from './document-routes.mjs'
 
 const siteUrl = new URL(process.env.OPENBOT_DOCS_URL || 'http://127.0.0.1:4177')
 assert(!siteUrl.search && !siteUrl.hash, 'OPENBOT_DOCS_URL must not contain a query or fragment')
 const basePath = siteUrl.pathname.replace(/\/+$/, '')
 const base = siteUrl.origin + basePath
-const canonical = route => route.replace(/\/$/, '') || '/'
+const canonical = route => route.replace(/\/index$/, '').replace(/\/$/, '') || '/'
 const pathFor = route => basePath + (route.endsWith('/') ? route : route + '.html')
 const urlFor = route => siteUrl.origin + pathFor(route)
 const output = resolve(process.env.OPENBOT_DOCS_EVIDENCE || fileURLToPath(new URL('../../../developer-docs-evidence', import.meta.url)))
@@ -18,7 +18,6 @@ const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'
 ].find(existsSync)
 assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chromium/Chrome executable')
-const routes = documentRoutes
 const checks = [], errors = [], failedRequests = [], documents = new Map()
 let browser, page, failure
 mkdirSync(output, { recursive: true })
@@ -51,13 +50,35 @@ try {
   for (const route of routes) {
     const response = await page.goto(urlFor(route), { waitUntil: 'networkidle' })
     assert.equal(response.status(), 200, route)
-    const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
+    const contentSelector = route === '/' ? '.product-landing' : route === '/bot-as-anything/index' ? 'body' : '.VPContent'
     await page.locator(contentSelector + ' h1').waitFor()
     assert((await page.title()).includes('BotStudio'), 'Missing brand title on ' + route)
     documents.set(canonical(route), await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
       links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
     }), contentSelector))
+    if (route === '/bot-as-anything/index') {
+      const doc = documents.get(canonical(route))
+      const catalog = await page.evaluate(() => window.BotAsScenarios)
+      assert(catalog?.length > 0)
+      for (const mode of catalog) {
+        const modeLink = page.locator('#mode-list a[href="#' + mode.id + '"]')
+        await modeLink.click()
+        await page.locator('#mode-list a[aria-current="true"][href="#' + mode.id + '"]').waitFor()
+        assert.equal(new URL(page.url()).hash, '#' + mode.id)
+        doc.ids.push(mode.id)
+        for (const target of mode.scenarios) {
+          const key = mode.id + '/' + target.id
+          await page.locator('#target-list a[href="#' + key + '"]').click()
+          await page.locator('#target-list a[aria-current="true"][href="#' + key + '"]').waitFor()
+          assert.equal(new URL(page.url()).hash, '#' + key)
+          assert.equal(await page.locator('#scenario-title').textContent(), target.name)
+          assert.equal(await page.locator('#instruction').textContent(), target.instruction)
+          doc.ids.push(key)
+        }
+      }
+      pass('all Bot as Anything hash routes show the selected connection and instructions')
+    }
   }
   pass(`${routes.length} built documentation routes render with a title and heading`)
   let anchors = 0
@@ -69,8 +90,8 @@ try {
     const belongsToSite = url.pathname === basePath || url.pathname.startsWith(basePath + '/')
     if (!belongsToSite && /^(?:https?:)?\/\//.test(link.rawHref)) continue
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
-    const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
-    if (route.startsWith('/downloads/') || route.startsWith('/compare') || route.startsWith('/bot-engine-runtime')) continue
+    const route = canonical(url.pathname.slice(basePath.length).replace(/\.html$/, ''))
+    if (route.startsWith('/downloads/') || route.startsWith('/bot-engine-runtime')) continue
     if (/^\/research\/[^/]+\.pdf$/.test(route)) {
       paperUrls.add(url.origin + url.pathname)
       continue
@@ -146,6 +167,43 @@ try {
   await search.waitFor({ state: 'hidden' })
   assert.equal(new URL(page.url()).pathname, pathFor('/concepts/bot-communication'))
   pass('A2A search opens the communication boundary document')
+
+  const compareQueries = [
+    { query: 'OpenClaw', route: '/compare/openclaw', forbidPublic: false, navigate: true },
+    { query: 'Cursor', route: '/compare/cursor', forbidPublic: false, navigate: false },
+    { query: 'Claude Code', route: '/compare/claude-code', forbidPublic: true, navigate: false },
+    { query: 'Hermes', route: '/compare/best-ai-agent-apps', forbidPublic: false, navigate: false },
+    { query: '产品对比', route: '/compare', forbidPublic: false, navigate: false },
+  ]
+  for (const item of compareQueries) {
+    await page.getByRole('button', { name: '搜索文档', exact: true }).click()
+    await search.locator('input[type="search"]').fill(item.query)
+    const targetPath = pathFor(item.route)
+    const matching = search.locator(`a.result[href^="${targetPath}#"], a.result[href="${targetPath}"]`).first()
+    await matching.waitFor()
+    if (item.forbidPublic) {
+      const publicCount = await search.locator('a.result[href*="/public/experience/"]').count()
+      assert.equal(publicCount, 0, `Unexpected /public/experience/ result for ${item.query}`)
+    }
+    if (item.navigate) {
+      await matching.click()
+      await search.waitFor({ state: 'hidden' })
+      await page.waitForFunction(
+        ({ path, id }) => location.pathname === path && Boolean(document.getElementById(id)),
+        { path: targetPath, id: decodeURIComponent(new URL(page.url()).hash.slice(1)) || '' },
+        { timeout: 10000 },
+      ).catch(() => {})
+      const resolvedUrl = new URL(page.url())
+      assert.equal(resolvedUrl.pathname, targetPath)
+      const hashId = decodeURIComponent(resolvedUrl.hash.slice(1))
+      assert(hashId.length > 0, `Expected non-empty #hash for ${item.query}`)
+      await page.waitForFunction(id => Boolean(document.getElementById(id)), hashId, { timeout: 10000 })
+    } else {
+      await page.keyboard.press('Escape')
+      await search.waitFor({ state: 'hidden' })
+    }
+  }
+  pass('local search indexes all /compare* routes without /public/experience/ leaks and resolves DOM anchors')
   const theme = page.locator('.VPNavBarAppearance .VPSwitchAppearance')
   await theme.click()
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))

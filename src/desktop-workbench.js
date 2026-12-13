@@ -30,15 +30,18 @@ function registerDesktopWorkbench({ handle, remote, bot, isRemote, assertOpen, g
   };
   const context = request => ({ ...target(request), screenDriverId: 'linux-desktop' });
   handle('desktop:request', safe((id, request) => {
-    if (!['status', 'open', 'capture', 'control', 'input', 'launch', 'close', 'permission', 'files'].includes(request.operation)) fail('BAD_ARGS', '桌面操作无效');
+    if (!['status', 'open', 'capture', 'preview', 'control', 'input', 'launch', 'close', 'permission', 'files'].includes(request.operation)) fail('BAD_ARGS', '桌面操作无效');
+    // Preview stays pinned to the personal linux-desktop target and never
+    // opens sockets, actors or endpoints to renderer-provided fields.
+    if (request.operation === 'preview' && Object.keys(request).some(key => !['botId', 'operation', ...FIELDS].includes(key))) fail('BAD_ARGS', '桌面预览请求包含未开放字段');
     const { operation, ...body } = request;
     return remote.screen(id, operation, { ...body, screenDriverId: 'linux-desktop' });
   }));
   handle('desktop:select-file', safe(async (id, request) => {
-    const connection = remote.status();
+    const connection = remote.statusForBot ? remote.statusForBot(id) : remote.status();
     if (!connection.connected) fail('REMOTE_DISCONNECTED', '请先连接执行节点');
     const checkConnection = () => {
-      const current = remote.status();
+      const current = remote.statusForBot ? remote.statusForBot(id) : remote.status();
       if (!current.connected || current.epoch !== connection.epoch || current.host?.id !== connection.host?.id) {
         fail('STALE_SCREEN', '节点连接已变化，请刷新桌面后重新选择文件');
       }

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 # Keep the short-lived native Electron profile on a supported local filesystem
 # when the main build's TMPDIR points at an external artifact volume.
-TMPDIR="${OPENBOT_ICON_TMPDIR:-${TMPDIR:-/tmp}}" node scripts/make-icon.cjs
+TMPDIR="${OPENBOT_ICON_TMPDIR:-${TMPDIR:-/tmp}}" node scripts/make-icon.cjs "$@"
 
 ICON_TMP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-iconset.XXXXXX")
 trap 'rm -rf "$ICON_TMP"' EXIT

@@ -6,12 +6,20 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { publicBrowserURL: publicURL } = require('./browser-url');
+const { redactText } = require('./protocol-sanitizer');
 const MAX_FILES = 40, MAX_BYTES = 25 * 1024 * 1024, MAX_TABS = 8, MAX_NODES = 300;
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const webURL = value => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch (_) { return false; } };
 const token = prefix => prefix + crypto.randomBytes(12).toString('hex');
 function clean(value, length = 400) {
-  return String(value || '').replace(/(?:Bearer\s+)?(?:gh[pousr]_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g, '[redacted]').slice(0, length);
+  return redactText(value, {
+    replacement: '[redacted]',
+    minSkLength: 16,
+    stripBearerOnToken: true,
+    preserveBearerPrefix: false,
+    tokensOnly: true,
+    includeBroadAuth: true,
+  }).slice(0, length);
 }
 function active(options = {}) {
   if (options.signal && options.signal.aborted) throw failure('ABORTED', '浏览器操作已取消');

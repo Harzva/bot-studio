@@ -1,0 +1,109 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "form-draft",
+  "name": "Form Draft",
+  "version": "0.1.0",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [],
+  "requiredHostCapabilities": [],
+  "contributions": {
+    "tools": [],
+    "actions": [
+      {
+        "id": "form-draft.prepare",
+        "title": "准备表单草稿请求",
+        "description": "按简述生成填写要求和字段清单，供手动使用。不会调用模型。",
+        "method": "prepare",
+        "input": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "bot",
+                "project",
+                "task",
+                "delegation"
+              ]
+            },
+            "brief": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "language": {
+              "type": "string",
+              "enum": [
+                "zh-CN",
+                "en"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "brief"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "form-draft.preview",
+        "title": "预览导入的表单草稿",
+        "description": "校验粘贴的 JSON 文本，仅预览允许的字段，不保存、不创建任务。",
+        "method": "preview",
+        "input": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "bot",
+                "project",
+                "task",
+                "delegation"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 12000
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

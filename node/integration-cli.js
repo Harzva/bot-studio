@@ -22,9 +22,9 @@ function argsFor(argv) {
 async function main(argv) {
   const args = argsFor(argv);
   if (!['create', 'list', 'revoke'].includes(args.command)) throw new Error('用法：node node/integration-cli.js create|list|revoke --id NAME [--channel mcp|feishu|weixin --user USER --out FILE --allow-text-delegation --allow-browser-delegation]');
-  const url = args['node-url'] || process.env.OPENBOT_NODE_URL || 'http://127.0.0.1:4718';
-  const token = process.env.OPENBOT_NODE_TOKEN;
-  if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) throw new Error('请设置 OPENBOT_NODE_TOKEN（节点管理凭据）');
+  const url = args['node-url'] || process.env.BOTSTUDIO_NODE_URL || process.env.OPENBOT_NODE_URL || 'http://127.0.0.1:4718';
+  const token = process.env.BOTSTUDIO_NODE_TOKEN || process.env.OPENBOT_NODE_TOKEN;
+  if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) throw new Error('请设置 BOTSTUDIO_NODE_TOKEN 或 OPENBOT_NODE_TOKEN（节点管理凭据）');
   // Reuse the thin client's URL/credential validation; no optional SDK import.
   const { createGatewayClient } = await import('../integrations/client.mjs');
   createGatewayClient({ url, token, userId: 'admin' });
@@ -67,7 +67,7 @@ async function main(argv) {
 }
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
   // Transport errors can contain URLs, but never interpolate headers/tokens.
-  process.stderr.write('OpenBot 接入配置失败：' + (/fetch|network|abort|timeout/i.test(error.message) ? '节点连接失败，请检查地址和连接状态' : error.message) + '\n');
+  process.stderr.write('Bot Studio 接入配置失败：' + (/fetch|network|abort|timeout/i.test(error.message) ? '节点连接失败，请检查地址和连接状态' : error.message) + '\n');
   process.exitCode = 1;
 });
 module.exports = { main };

@@ -5,7 +5,7 @@
 const { normalizeRoleLabels } = require('./bot-role-labels');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { createAgentSettingsService } = require('./agent-settings-service');
+const { createAgentSettingsService, ASSERT_MODEL_LEASE } = require('./agent-settings-service');
 const { loadBotSettingsSource } = require('./bot-settings-source');
 const { readClassSettings, applyClassSettings } = require('./bot-settings-state');
 const { snapshotBotSettings } = require('./workspace-bot-instance');
@@ -52,7 +52,8 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
     assertOpen(); const state = getState();
     return { revision: preferenceRevision(state), profile: {
       showProgress: state.showProgress !== false, showBotInteractions: state.showBotInteractions !== false,
-      showToolDetails: state.showToolDetails === true, chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
+      showToolDetails: state.showToolDetails === true, developerMode: state.developerMode === true,
+      chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
       companionMode: ['quiet', 'natural', 'lively'].includes(state.companionMode) ? state.companionMode : 'natural',
       boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
       botRoleLabels: normalizeRoleLabels(state.botRoleLabels),
@@ -230,9 +231,9 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
         { authorize: async detail => {
           currentPluginTarget(target, ctx); await beforeCommit(ctx); currentPluginTarget(target, ctx);
           if (typeof approve !== 'function') return false;
-          // The service approval occurs before remote inspection. This second
-          // review includes the exact index/package/artifact information.
-          const approved = detail.phase === 'prepare' ? await approve({ action: 'plugins.install.prepare', ...detail,
+          const action = detail.phase === 'prepare' ? 'plugins.install.prepare'
+            : detail.phase === 'admit' && detail.inspectRunsPluginCode === true ? 'plugins.install.inspect' : null;
+          const approved = action ? await approve({ ...detail, action,
             target: args.target, botId: args.botId, ...(args.spaceId ? { spaceId: args.spaceId } : {}) }, ctx) : true;
           currentPluginTarget(target, ctx); await beforeCommit(ctx); currentPluginTarget(target, ctx);
           return approved === true || approved?.approved === true;
@@ -250,7 +251,8 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
       (input, toolCtx) => {
         assertOpen();
         const signal = toolCtx?.signal ? AbortSignal.any([...(trusted.signal ? [trusted.signal] : []), toolCtx.signal]) : trusted.signal;
-        return method(input, { ...trusted, signal });
+        const assertLease = toolCtx?.[ASSERT_MODEL_LEASE];
+        return method(input, { ...trusted, signal, ...(assertLease === undefined ? {} : { [ASSERT_MODEL_LEASE]: assertLease }) });
       }])));
   }
   async function prepareWorkspaceRuntime({ bot, scope, rootDir, signal } = {}) {

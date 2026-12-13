@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 查看窗口自己的 CSP：脚本只认本文件，内容一律经 openbot-view: 协议供给 -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src openbot-view: data:; media-src openbot-view:; frame-src openbot-view:; connect-src openbot-view:; font-src 'self'">
@@ -11,21 +12,23 @@
 </head>
 <body>
 <header id="fv-head">
-  <span id="fv-icon" class="fv-icon" aria-hidden="true"></span>
+  <span id="fv-icon" class="fv-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h5.2L12.5 5.8V13.5H4z"/><path d="M9 2.5v3.5h3.5"/></svg></span>
   <div class="fv-title-wrap">
     <div id="fv-name" class="fv-name" data-i18n-zh="文件查看" data-i18n-en="File Viewer">文件查看</div>
     <div id="fv-meta" class="fv-meta"></div>
   </div>
   <div class="fv-actions">
+    <button id="fv-edit" class="fv-btn" hidden data-i18n-zh="编辑" data-i18n-en="Edit">编辑</button>
     <button id="fv-toggle" class="fv-btn" hidden></button>
     <button id="fv-reveal" class="fv-btn" disabled data-i18n-zh="在文件夹中显示" data-i18n-en="Show in Folder">在文件夹中显示</button>
     <button id="fv-system" class="fv-btn" disabled data-i18n-zh="用系统应用打开" data-i18n-en="Open in App">用系统应用打开</button>
   </div>
 </header>
-<main id="fv-body">
-  <div id="fv-empty" class="fv-placeholder" data-i18n-zh="从 OpenBot 的空间或对话里选择一个文件开始查看。" data-i18n-en="Choose a file from a Bot conversation or space to preview it.">从 OpenBot 的空间或对话里选择一个文件开始查看。</div>
+<div id="fv-feedback" class="fv-feedback" role="status"></div>
+<main id="fv-body" tabindex="-1" aria-labelledby="fv-name">
+  <div id="fv-empty" class="fv-placeholder" data-i18n-zh="从 Bot Studio 的空间或对话里选择一个文件开始查看。" data-i18n-en="Choose a file from a Bot conversation or space to preview it.">从 Bot Studio 的空间或对话里选择一个文件开始查看。</div>
 </main>
-<div id="fv-foot" class="fv-foot" hidden></div>
+<footer id="fv-foot" class="fv-foot" hidden></footer>
 <script src="openbot-markdown.js"></script>
 <script src="file-viewer.js"></script>
 </body>

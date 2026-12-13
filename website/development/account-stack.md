@@ -4,11 +4,11 @@
 
 ## 决策：复用身份服务，保留自己的业务模型
 
-首版优先验证 **一个成熟身份服务 + 现有 Node 业务 API + PostgreSQL + 对象存储**。身份服务及其 Console 负责登录、身份连接和会话；OpenBot 负责租户、工作空间、Bot 类/实例、记忆、设备授权、同步和服务权益。当前单拥有者 Node API 是可复用起点，仍需增加经过验收的多用户授权层，不能直接对公众开放。
+首版优先验证 **一个成熟身份服务 + 现有 Node 业务 API + PostgreSQL + 对象存储**。身份服务及其 Console 负责登录、身份连接和会话；Bot Studio 负责租户、工作空间、Bot 类/实例、记忆、设备授权、同步和服务权益。当前单拥有者 Node API 是可复用起点，仍需增加经过验收的多用户授权层，不能直接对公众开放。
 
-按 `Search → Adopt → Adapt → Build` 的顺序选择：采用标准和维护成熟的组件，薄适配已有运行服务；只自建 OpenBot 特有的业务与同步逻辑。不要同时把独立身份服务和 Supabase Auth 设为两个必须维护的账号来源。
+按 `Search → Adopt → Adapt → Build` 的顺序选择：采用标准和维护成熟的组件，薄适配已有运行服务；只自建 Bot Studio 特有的业务与同步逻辑。不要同时把独立身份服务和 Supabase Auth 设为两个必须维护的账号来源。
 
-| 层 | 首版处理方式 | 仍需 OpenBot 完成的部分 |
+| 层 | 首版处理方式 | 仍需 Bot Studio 完成的部分 |
 | --- | --- | --- |
 | 登录与会话 | Adopt：选一个 OIDC 身份服务及其官方 SDK/Console | 账号映射、设备绑定、客户端接入与撤销验收 |
 | 业务 API | Adapt：复用现有 Node 路由、审计和执行边界 | 多用户/租户范围、成员角色、凭据与后台隔离 |
@@ -23,10 +23,10 @@ PostgreSQL采用其[开源许可](https://www.postgresql.org/about/licence/)。�
 
 优先验证 Logto OSS 的标准登录路径，Casdoor 作为微信场景和 Apache 许可优先时的替代；Keycloak 保留为企业身份需求增强时的备选。这是针对当前 Node 技术栈和初期运维规模的判断，不是已经完成的选型或性能结论。
 
-| 候选 | 已核实能力和主仓许可 | OpenBot 适配判断 |
+| 候选 | 已核实能力和主仓许可 | Bot Studio 适配判断 |
 | --- | --- | --- |
 | **Logto** | Node.js/PostgreSQL、OIDC/OAuth、用户/组织/RBAC与Console；主仓MPL-2.0；官方有Google/GitHub及微信Web/Native连接器 | **优先PoC / Adopt + thin adapter**。生态接近现有Node服务；但OSS文档列有商业能力边界，先核后台协作、强制Console MFA、自定义UI/去品牌等所需项 |
-| **Casdoor** | 独立Go服务与数据库，用户/组织/应用/Provider管理；OAuth/OIDC与PKCE，Google/GitHub/微信接入文档；主仓Apache-2.0 | **备选 / Adapt**。通过OIDC接Node，不必同语言；优先核微信目标场景、账户绑定与管理员要求，不能把内置订阅功能视为完整OpenBot计费 |
+| **Casdoor** | 独立Go服务与数据库，用户/组织/应用/Provider管理；OAuth/OIDC与PKCE，Google/GitHub/微信接入文档；主仓Apache-2.0 | **备选 / Adapt**。通过OIDC接Node，不必同语言；优先核微信目标场景、账户绑定与管理员要求，不能把内置订阅功能视为完整Bot Studio计费 |
 | **Keycloak** | 用户/会话/角色/组织与管理Console，OIDC/OAuth及PKCE，内置Google/GitHub；主仓Apache-2.0 | **企业备选 / Reference**。企业SSO需求明确时再评估其配置与运维面；微信未列为内置社交Provider，需要扩展或上游身份代理验证 |
 
 官方依据：[Logto主仓](https://github.com/logto-io/logto)、[Logto OSS及商业边界](https://docs.logto.io/logto-oss)、[连接目录](https://docs.logto.io/integrations)；[Casdoor主仓](https://github.com/casdoor/casdoor)、[OAuth/PKCE](https://casdoor.ai/docs/how-to-connect/oauth/)；[Keycloak管理文档](https://www.keycloak.org/docs/latest/server_admin/)、[主仓许可](https://github.com/keycloak/keycloak)。
@@ -41,7 +41,7 @@ PostgreSQL采用其[开源许可](https://www.postgresql.org/about/licence/)。�
 | iOS/Android原生唤起 | 对应移动应用注册、签名/Bundle ID与微信SDK | Logto Native文档明确覆盖iOS/Android；客户端回跳与账号绑定仍需真机验证 |
 | 微信内网页 | 公众号网页授权 | Casdoor文档中的`Mobile`指此场景，不能将它当作原生App SDK路径的证据 |
 
-依据：[Logto WeChat Web](https://docs.logto.io/integrations/wechat-web)、[WeChat Native](https://docs.logto.io/integrations/wechat-native)、[Casdoor微信Provider](https://casdoor.ai/docs/provider/oauth/Wechat/)。跨场景的用户标识关联还取决于微信平台配置，不假定天然统一。OpenBot内部始终使用自己的稳定账号ID，不按昵称或相同邮箱自动合并。
+依据：[Logto WeChat Web](https://docs.logto.io/integrations/wechat-web)、[WeChat Native](https://docs.logto.io/integrations/wechat-native)、[Casdoor微信Provider](https://casdoor.ai/docs/provider/oauth/Wechat/)。跨场景的用户标识关联还取决于微信平台配置，不假定天然统一。Bot Studio内部始终使用自己的稳定账号ID，不按昵称或相同邮箱自动合并。
 
 ## Supabase：整套后端替代路线
 
@@ -51,7 +51,7 @@ PostgreSQL采用其[开源许可](https://www.postgresql.org/about/licence/)。�
 
 数据库RLS可以参与用户/租户隔离，但必须配合grants、每种读写操作策略和服务端鉴权。`service_role`会绕过RLS，不能发给桌面、手机、浏览器或普通Bot。[RLS官方说明](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
-Realtime提供数据库变更订阅。**它不能自动完成OpenBot的离线同步，是本项目的架构判断**：现有本地JSON、CAS冲突、删除传播、断线补齐、成员撤权和执行审批仍需业务协议。不能把“能订阅变更”描述为“所有端登录后自动同步全部资料”。[Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes)
+Realtime提供数据库变更订阅。**它不能自动完成Bot Studio的离线同步，是本项目的架构判断**：现有本地JSON、CAS冲突、删除传播、断线补齐、成员撤权和执行审批仍需业务协议。不能把“能订阅变更”描述为“所有端登录后自动同步全部资料”。[Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes)
 
 ## 业务后台与计费：按需要增加组件
 
@@ -61,7 +61,7 @@ Realtime提供数据库变更订阅。**它不能自动完成OpenBot的离线同
 
 出现复杂用量计量、预付费或订阅组合后，再评估 **Lago**。其主平台采用AGPLv3，Cloud/Premium能力另列；采用前核实际版本、开源能力与许可要求，不能按宣传页把全部功能写为免费。它是后期候选，本轮不引入新的计费平台。[Lago版本与功能边界](https://github.com/getlago/lago/blob/main/README.md)、[许可](https://github.com/getlago/lago/blob/main/LICENSE)
 
-OpenBot的免费/付费套餐、开源身份组件的商业版费用、云资源费用和模型费用是不同项目，应分别核算。
+Bot Studio的免费/付费套餐、开源身份组件的商业版费用、云资源费用和模型费用是不同项目，应分别核算。
 
 ## 下一步验证与采用条件
 

@@ -14,7 +14,7 @@ export const platformCards: readonly PlatformCard[] = [
   {
     id: 'macos', name: 'macOS', status: 'preview', statusLabel: '公开下载',
     description: '在自己的 Mac 上管理 Bot，连接模型与本机智能体。',
-    detail: '1.0.36 · Apple Silicon · DMG 400.4 MB',
+    detail: '1.0.39 · Apple Silicon · DMG 414.6 MB',
     action: { label: '查看 macOS 下载', href: '/guide/platforms.html#macos' },
   },
   {

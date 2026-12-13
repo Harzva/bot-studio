@@ -13,6 +13,10 @@ const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/full-integration-20
 // Only filesystem injection is exposed for rejection tests; production verification
 // always uses the real fingerprint, baseline and complete release verifier.
 function validateFullIntegrationCandidate(candidate, output, root = sourceRoot, io = fs) {
+  const office = require('./office-plazas-candidate-helper');
+  if (candidate === office.candidateApp) {
+    return require('./consolidation-candidate-helper').validateOfficeRegressionCandidate(candidate, output, root);
+  }
   if (candidate !== candidateApp) return false;
   assert.equal(root, sourceRoot, 'full-integration sourceRoot must be the fixed source checkout');
   const owned = file => file === workspace || file.startsWith(workspace + '/') || file === '/Volumes/酷狼/Benchmark' || file.startsWith('/Volumes/酷狼/Benchmark/');
@@ -73,6 +77,16 @@ module.exports = { candidateApp, identityFile, evidenceRoot, sourceRoot, validat
 
 // Shared by this round's source UI harnesses as well as packaged admission.
 function validateFullIntegrationOutput(output) {
+  const office = require('./office-plazas-candidate-helper');
+  if (typeof output === 'string' && (output === office.evidenceRoot || output.startsWith(office.evidenceRoot + '/'))) {
+    assert.equal(process.env.OPENBOT_OFFICE_FORMAL_ACCEPTANCE, '1', 'Office output requires explicit OPENBOT_OFFICE_FORMAL_ACCEPTANCE=1');
+    assert.equal(path.resolve(__dirname, '..'), office.sourceRoot, 'Office output requires the exact executing checkout');
+    const reservation = require('./office-install-window').assertOfficeInstallWindow(office.sourceRoot);
+    assert.equal(reservation.reserved, true, 'Office formal output requires its reserved GUI/install window');
+    const company = require('./company-candidate-helper');
+    assert.equal(company.sourceRoot, office.sourceRoot); assert.equal(company.evidenceRoot, office.evidenceRoot);
+    return company.validateFullIntegrationOutput(output);
+  }
   assert.equal(output, path.resolve(output), 'evidence output must be absolute and normalized');
   assert(output === evidenceRoot || output.startsWith(evidenceRoot + '/'), 'full-integration output must stay in fixed evidence tree');
   let cursor = '/';

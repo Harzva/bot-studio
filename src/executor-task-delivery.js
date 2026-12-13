@@ -1,8 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { LIMITS, clip } = require('./tasks');
+const { LIMITS, clip, validateAguiExecution } = require('./tasks');
 const { validBotId } = require('./persistence');
+const { normalizeTaskReceiptMetrics } = require('./task-receipt-metrics');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 const fail = code => Object.assign(new Error(code), { code });
@@ -15,8 +16,12 @@ function plain(value) {
 }
 function remote(task) { return task.executorKind === 'remote' || task.transport === 'node' || task.remoteExecution !== undefined; }
 function localTask(task) {
+  if (task?.transport === 'agui' || task?.executorKind === 'agui' || task?.aguiExecution !== undefined) {
+    if (task.transport !== 'agui' || task.executorKind !== 'agui' || task.agentId || task.model || task.apiExecution !== undefined) return false;
+    try { validateAguiExecution(task.aguiExecution); } catch (_) { return false; }
+  }
   return plain(task) && identifier(task.id) && validBotId(task.botId) &&
-    (task.runId === undefined || identifier(task.runId)) && ['api', 'cli', 'acp'].includes(task.transport) && !remote(task);
+    (task.runId === undefined || identifier(task.runId)) && ['api', 'cli', 'acp', 'agui', ...(task.agentId === 'codex' ? ['appserver'] : [])].includes(task.transport) && !remote(task);
 }
 function sync(value) {
   if (value && typeof value.then === 'function') {
@@ -46,6 +51,14 @@ function stageExecutorTaskResult(task, result, options = {}) {
   task.output = text;
   task.chars = text.length;
   task.executorDelivery = { schema: 1, runId: task.runId || task.id, ...digest(text) };
+  const supervisedApi = task.supervisionMissionId && task.executorKind === 'api' && task.transport === 'api';
+  const measuredCodex = (task.ownerNative?.version === 1 || task.supervisionMissionId) &&
+    task.agentId === 'codex' && task.transport === 'appserver';
+  if (supervisedApi || measuredCodex) {
+    const metrics = normalizeTaskReceiptMetrics(result.taskReceiptMetrics);
+    if (metrics) task.taskReceiptMetrics = metrics;
+    else delete task.taskReceiptMetrics;
+  }
   if (result.completion !== undefined) task.completionStatus = result.completion.status;
   else delete task.completionStatus;
   // Failure (including an async save) must escape into the lease's unknown path.
@@ -53,8 +66,8 @@ function stageExecutorTaskResult(task, result, options = {}) {
   return { ...result, text };
 }
 
-function recoveryProof(task, bot) {
-  if (!localTask(task) || task.status !== 'interrupted' || typeof task.output !== 'string' || !task.output ||
+function verifiedExecutorTaskDelivery(task, bot) {
+  if (!localTask(task) || typeof task.output !== 'string' || !task.output ||
       task.output !== task.output.trim() || task.output.length > LIMITS.maxOutput + 1 || task.chars !== task.output.length ||
       (task.completionStatus !== undefined && !COMPLETION_STATUS.includes(task.completionStatus))) return false;
   const marker = task.executorDelivery;
@@ -79,7 +92,7 @@ function recoverExecutorTaskResults(tasks, options = {}) {
   const recovered = [];
   for (const task of tasks) {
     if (!localTask(task) || task.status !== 'interrupted') continue;
-    if (recoveryProof(task, sync(options.getBot(task.botId)))) recovered.push(task);
+    if (verifiedExecutorTaskDelivery(task, sync(options.getBot(task.botId)))) recovered.push(task);
   }
   if (!recovered.length) return [];
   const before = recovered.map(task => Object.getOwnPropertyDescriptors(task));
@@ -103,4 +116,4 @@ function recoverExecutorTaskResults(tasks, options = {}) {
   return recovered.map(task => task.id);
 }
 
-module.exports = { stageExecutorTaskResult, recoverExecutorTaskResults };
+module.exports = { stageExecutorTaskResult, recoverExecutorTaskResults, verifiedExecutorTaskDelivery };

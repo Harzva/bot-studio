@@ -1,0 +1,23 @@
+{
+  "name": "@openbot/dsh-superterminal",
+  "version": "0.2.3",
+  "description": "Independently versioned terminal commands for Bot Studio desktop Host API v1",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "protocol.json",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "README.md",
+    "renderer/"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22 <26"
+  }
+}

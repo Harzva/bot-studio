@@ -204,17 +204,17 @@ test('empty projection produces explanatory unknown states without controls', ()
 
 test('supported existing workspace bindings expose per-turn browser use without changing their tools flag', () => {
   const bot = { id: 'bound', toolsEnabled: false, executionLocation: 'local', agentWorkspaceNeedsSetup: false,
-    agent: { id: 'codex', transport: 'cli' }, workspaceBinding: { workspaceId: 'aw_owned', botId: 'workspace_worker', agentInstanceId: 'agent_' + 'a'.repeat(24) } };
+    agent: { id: 'claude', transport: 'cli' }, workspaceBinding: { workspaceId: 'aw_owned', botId: 'workspace_worker', agentInstanceId: 'agent_' + 'a'.repeat(24) } };
   const before = structuredClone(bot);
   const result = project({ bot, cliBridgeSupported: true, workspaceBrowserSupported: true });
   assert.equal(result.nativeBrowserSupported, true); assert.equal(result.permissionMode, 'per-turn');
   assert.equal(result.browserDom.state, 'ready'); assert.equal(result.requestRequired, true); assert.deepEqual(bot, before);
   assert.equal(project({ bot, cliBridgeSupported: true }).nativeBrowserSupported, false);
-  for (const change of [{ toolsEnabled: true }, { workspaceBinding: {} }, { agentWorkspaceNeedsSetup: true }, { agent: { id: 'kimi', transport: 'cli' } }, { agent: { id: 'codex', transport: 'acp' } }]) {
+  for (const change of [{ toolsEnabled: true }, { workspaceBinding: {} }, { agentWorkspaceNeedsSetup: true }, { agent: { id: 'kimi', transport: 'cli' } }, { agent: { id: 'codex', transport: 'cli' } }, { agent: { id: 'codex', transport: 'acp' } }]) {
     const value = project({ bot: { ...bot, ...change }, cliBridgeSupported: true, workspaceBrowserSupported: true });
     assert.equal(value.nativeBrowserSupported, false); assert.equal(value.browserDom.state, 'unsupported');
   }
-  const ordinary = project({ bot: { id: 'ordinary', toolsEnabled: false, agent: { id: 'codex' } }, cliBridgeSupported: true });
+  const ordinary = project({ bot: { id: 'ordinary', toolsEnabled: false, agent: { id: 'claude' } }, cliBridgeSupported: true });
   assert.equal(ordinary.permissionMode, 'tools'); assert.equal(ordinary.browserDom.state, 'disabled');
 });
 

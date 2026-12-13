@@ -8,6 +8,7 @@ const path = require('node:path');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { ExecutorDependencies } = require('../src/executor-dependencies');
 const { runAgentTools } = require('../src/agent-driver');
 const { planApiDispatch, runApiDispatch } = require('../src/delegation');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -112,15 +113,32 @@ for (const engine of ['legacy', 'pi', 'dsh']) test(engine + ': direct adapter ex
 
 test('a private adapter returning early cannot commit success before directly tracked model completion', async t => {
   const f = fixture(t), held = deferred(t), entered = deferred(t), external = [];
+  let pendingCall, workSettled = false, trackedSettled = false;
   const work = f.service.run({ botId: 'a' }, lease => f.dispatch.withLease(lease, () => {
     const options = f.dispatch.api({ botId: 'a', trackDependency: pending => external.push(pending),
       callModel: () => held.promise }, 'pi');
-    assert.equal(options.callModel(), held.promise); entered.resolve();
+    pendingCall = options.callModel();
+    assert.equal(typeof pendingCall?.then, 'function');
+    pendingCall.then(() => { trackedSettled = true; });
+    entered.resolve();
     return { text: 'adapter returned before model' };
   }));
+  work.then(() => { workSettled = true; }, () => { workSettled = true; });
   await entered.promise; await tick();
-  assert.equal(external[0], held.promise); assert.equal(f.service.inspect('a').state.status, 'running');
-  held.resolve(); await work; assert.equal(f.service.inspect('a').state.status, 'idle');
+  assert.equal(external.length, 1);
+  assert.equal(external[0], pendingCall);
+  assert.equal(trackedSettled, false);
+  assert.equal(workSettled, false);
+  assert.equal(f.service.inspect('a').state.status, 'running');
+  assert.equal(f.service.inspect('a').busy, true);
+  assert.ok(f.service.inspect('a').pendingDependencies > 0);
+  held.resolve({ content: 'model completed' });
+  const result = await work;
+  assert.equal(result.text, 'adapter returned before model');
+  assert.equal(trackedSettled, true);
+  assert.equal(workSettled, true);
+  assert.equal(f.service.inspect('a').state.status, 'idle');
+  assert.equal(f.service.inspect('a').busy, false);
 });
 
 test('delegation tracks the original model promise even when its private adapter detaches from it', async t => {
@@ -167,4 +185,29 @@ test('a host callback can drain its dependencies without waiting on itself', asy
   const result = await work;
   assert.equal(result.text, 'drained host output'); assert.equal(f.service.inspect('a').busy, false);
   assert.equal(f.service.inspect('a').state.status, 'idle');
+});
+
+test('timed-out waitExecution late rejection never emits unhandledRejection', async () => {
+  const unhandled = [];
+  const onUnhandled = reason => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const deps = new ExecutorDependencies();
+    let rejectExec;
+    const execution = new Promise((_resolve, reject) => { rejectExec = reject; });
+    const ac = new AbortController();
+    ac.abort();
+
+    await assert.rejects(
+      () => deps.waitExecution(execution, ac.signal, 10),
+      { code: 'EXECUTOR_DRAIN_PENDING' }
+    );
+
+    rejectExec(Object.assign(new Error('late cleanup failure'), { code: 'AGENT_CLEANUP_FAILED' }));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(unhandled.length, 0, 'Late rejection after timeout must not cause unhandledRejection');
+    assert.equal(deps.cleanupError?.code, 'AGENT_CLEANUP_FAILED');
+  } finally {
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
 });

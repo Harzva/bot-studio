@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const workspace = require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', "");
-const sourceRoot = workspace + '/work/native-zhitro-integration';
-const candidateApp = workspace + '/research/zhitro-integration-20261023/candidate/OpenBot.app';
+const sourceRoot = workspace + '/work/native-office-formal';
+const candidateApp = workspace + '/research/office-formal-20261023/candidate/OpenBot.app';
 const identityFile = path.dirname(candidateApp) + '/candidate-identity.json';
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/zhitro-integration-20261023';
+const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/office-formal-20261023';
 
 // Only filesystem injection is exposed for rejection tests; production verification
 // always uses the real fingerprint, baseline and complete release verifier.

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'">
+  <title>Bot Studio MCP 协同动态</title>
+  <link rel="stylesheet" href="mcp-activity-hud.css">
+</head>
+<body data-expanded="false" data-tone="idle">
+  <div id="hud-stage" class="hud-stage">
+    <!-- Collapsed Floating Badge -->
+    <div id="hud-badge-wrap" class="hud-badge-wrap">
+      <button id="hud-badge" class="hud-badge" type="button" aria-expanded="false" aria-label="展开外部 MCP 协同动态">
+        <span class="hud-brand-icon" aria-hidden="true">
+          <svg viewBox="100 300 1050 660" width="16" height="12" focusable="false">
+            <path fill="currentColor" fill-rule="evenodd" d="M198 432C198 391 219 370 260 370H431C513 370 574 423 574 508C574 559 549 598 515 617C558 639 597 683 597 743C597 780 584 812 568 834C579 838 603 839 642 839H852C911 839 944 807 944 748C944 698 910 677 842 677H764C638 677 580 621 580 530C580 432 645 379 760 379H911C975 379 1017 366 1052 340C1031 409 982 452 900 452H764C695 452 662 479 662 529C662 579 695 602 766 602H852C969 602 1030 655 1030 748C1030 857 960 921 847 921H670C594 921 543 907 507 884C486 893 461 898 433 898H260C219 898 198 877 198 836Z M344 448H415A64 64 0 0 1 415 576H344A64 64 0 0 1 344 448Z M349 674H419A69 69 0 0 1 419 812H349A69 69 0 0 1 349 674Z"/>
+            <circle cx="359" cy="512" r="32" fill="currentColor"/>
+            <circle cx="359" cy="743" r="35" fill="currentColor"/>
+          </svg>
+        </span>
+        <span id="hud-badge-dot" class="hud-status-dot" data-tone="idle" aria-hidden="true"></span>
+        <span id="hud-badge-label" class="hud-badge-label">Bot Studio · MCP</span>
+        <span class="hud-badge-chevron" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 9.75 8 6.25l3.5 3.5"/>
+          </svg>
+        </span>
+      </button>
+      <button id="hud-badge-hide" class="hud-badge-hide" type="button" title="隐藏悬浮标志" aria-label="隐藏悬浮标志">×</button>
+    </div>
+
+    <!-- Expanded Frosted Glass Panel -->
+    <section id="hud-panel" class="hud-panel" aria-label="外部 MCP 协同动态" hidden>
+      <header id="hud-panel-header" class="hud-panel-header">
+        <div class="hud-panel-title-group">
+          <span class="hud-brand-icon is-panel" aria-hidden="true">
+            <svg viewBox="100 300 1050 660" width="16" height="12" focusable="false">
+              <path fill="currentColor" fill-rule="evenodd" d="M198 432C198 391 219 370 260 370H431C513 370 574 423 574 508C574 559 549 598 515 617C558 639 597 683 597 743C597 780 584 812 568 834C579 838 603 839 642 839H852C911 839 944 807 944 748C944 698 910 677 842 677H764C638 677 580 621 580 530C580 432 645 379 760 379H911C975 379 1017 366 1052 340C1031 409 982 452 900 452H764C695 452 662 479 662 529C662 579 695 602 766 602H852C969 602 1030 655 1030 748C1030 857 960 921 847 921H670C594 921 543 907 507 884C486 893 461 898 433 898H260C219 898 198 877 198 836Z M344 448H415A64 64 0 0 1 415 576H344A64 64 0 0 1 344 448Z M349 674H419A69 69 0 0 1 419 812H349A69 69 0 0 1 349 674Z"/>
+              <circle cx="359" cy="512" r="32" fill="currentColor"/>
+              <circle cx="359" cy="743" r="35" fill="currentColor"/>
+            </svg>
+          </span>
+          <h1 id="hud-panel-title" class="hud-panel-title">外部 MCP 协同动态</h1>
+          <span id="hud-active-pill" class="hud-active-pill" hidden>0 项进行中</span>
+        </div>
+        <div class="hud-panel-actions">
+          <button id="hud-btn-pin" class="hud-action-chip" type="button" aria-pressed="true" title="固定在桌面，空闲时不自动隐藏">已固定</button>
+          <button id="hud-btn-collapse" class="hud-icon-btn" type="button" title="收起面板" aria-label="收起面板">—</button>
+          <button id="hud-btn-hide" class="hud-icon-btn" type="button" title="隐藏悬浮标志" aria-label="隐藏悬浮标志">×</button>
+        </div>
+      </header>
+
+      <div id="hud-task-list" class="hud-task-list" role="list"></div>
+
+      <footer class="hud-panel-footer">
+        <span id="hud-footer-hint" class="hud-footer-hint">支持跨桌面感知外部调用动态</span>
+        <button id="hud-btn-open-main" class="hud-open-main-btn" type="button">打开 Bot Studio</button>
+      </footer>
+    </section>
+  </div>
+  <script src="mcp-activity-hud.js"></script>
+</body>
+</html>

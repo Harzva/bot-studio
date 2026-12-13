@@ -1,0 +1,58 @@
+name: openbot-sso
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set a private database password}
+    volumes:
+      - keycloak-db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [identity]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: [start, --import-realm]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8180:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set a private database password}
+      KC_HOSTNAME: ${KEYCLOAK_ORIGIN:?Set the public HTTPS login origin}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      # Host Caddy reaches this Linux Docker bridge through its gateway.
+      KC_PROXY_TRUSTED_ADDRESSES: "127.0.0.1/32,172.30.74.1/32"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Set a bootstrap admin name}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set a private admin password}
+      OPENBOT_IDENTITY_ORIGIN: ${OPENBOT_IDENTITY_ORIGIN:?Set the OpenBot HTTPS identity origin}
+      OPENBOT_OIDC_CLIENT_SECRET: ${OPENBOT_OIDC_CLIENT_SECRET:?Set a private client secret}
+      KEYCLOAK_SMTP_HOST: ${KEYCLOAK_SMTP_HOST:?Set a mail relay host}
+      KEYCLOAK_SMTP_PORT: ${KEYCLOAK_SMTP_PORT:-587}
+      KEYCLOAK_SMTP_USER: ${KEYCLOAK_SMTP_USER:?Set a mail relay user}
+      KEYCLOAK_SMTP_PASSWORD: ${KEYCLOAK_SMTP_PASSWORD:?Set a mail relay password}
+      KEYCLOAK_SMTP_FROM: ${KEYCLOAK_SMTP_FROM:?Set the sender email}
+      KEYCLOAK_SMTP_SSL: ${KEYCLOAK_SMTP_SSL:-false}
+      KEYCLOAK_SMTP_STARTTLS: ${KEYCLOAK_SMTP_STARTTLS:-true}
+    volumes:
+      - ./openbot-realm.json:/opt/keycloak/data/import/openbot-realm.json:ro
+    networks: [identity]
+networks:
+  identity:
+    ipam:
+      config:
+        - subnet: 172.30.74.0/28
+          gateway: 172.30.74.1
+volumes:
+  keycloak-db:

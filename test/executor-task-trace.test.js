@@ -79,3 +79,19 @@ test('late executor uncertainty keeps canceled intent but publishes the unknown 
   assert.equal(events.length, 1); assert.equal(events[0].executionEvent.phase, 'unknown');
   board.close();
 });
+
+test('AG-UI tasks preserve a distinct validated descriptor and portable execution trace', () => {
+  const { newTask, publicTask, validateAguiExecution } = require('../src/tasks');
+  const descriptor = { id: '0123456789abcdef', revision: 2 };
+  const input = { id: 'task-agui', botId: 'a', executorKind: 'agui', transport: 'agui', aguiExecution: descriptor, instruction: 'hello' };
+  const task = newTask(input);
+  assert.equal(task.transport, 'agui'); assert.deepEqual(publicTask(task).aguiExecution, descriptor);
+  for (const patch of [{ transport: 'cli' }, { executorKind: 'api' }, { agentId: 'codex' }, { model: 'm' }, { attach: ['file'] }, { aguiExecution: { ...descriptor, endpoint: 'https://private.invalid' } }]) {
+    assert.throws(() => newTask({ ...input, ...patch }), { code: 'INVALID_AGUI_TASK' });
+  }
+  let accessed = false;
+  assert.throws(() => validateAguiExecution({ get id() { accessed = true; return descriptor.id; }, revision: 2 }), { code: 'INVALID_AGUI_TASK' });
+  assert.equal(accessed, false);
+  task.execution = { schema: 1, runId: task.id, executorId: 'agui:' + descriptor.id, transport: 'agui', generation: 7 };
+  assert.equal(publicTask(task).execution.transport, 'agui'); assert.equal(publicTask(task).executionEvent.execution.generation, 7);
+});

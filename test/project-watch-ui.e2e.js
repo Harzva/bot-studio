@@ -123,7 +123,7 @@ async function main() {
     await page.locator('[data-pw-focus="modelRequests"]').fill('5');
     await page.locator('[data-pw-focus="toolCalls"]').fill('9');
     await page.locator('.pw-advanced summary').click();
-    assert((await page.locator('.pw-advanced').innerText()).includes('仅在 OpenBot 运行时持续检查'));
+    assert((await page.locator('.pw-advanced').innerText()).includes('仅在 Bot Studio 运行时持续检查'));
     check('runtime-and-restart-boundary-is-stated', await page.locator('.pw-advanced').innerText());
     const formShot = path.join(evidence, 'project-watch-advance-form.png');
     await page.screenshot({ path: formShot, fullPage: true, animations: 'disabled' });

@@ -38,7 +38,7 @@ async function run() {
   fs.writeFileSync(path.join(h.report.evidenceDirectory, 'ui-notice-ready.json'), JSON.stringify(ready, null, 2) + '\n', { mode: 0o600 });
   try {
     await h.waitForPage(async () => (await h.app.evaluate(() => globalThis.__watchNativeNoticeEvents)).some(e => e.event === 'click'), 'real system click event', 120000, 500);
-    await h.page.waitForFunction(({ projectId, watchId }) => document.querySelector('[data-opc-focus="project-picker"]')?.value === projectId && document.querySelector('.pw-root')?.dataset.pwWatchId === watchId,
+    await h.page.waitForFunction(({ projectId, watchId }) => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === projectId && document.querySelector('.pw-root')?.dataset.pwWatchId === watchId,
       { projectId: h.seeded.beta.id, watchId: observed.id });
     h.report.notificationSystemUi.status = 'passed';
     await h.screenshot('real-system-click-exact-project-watch');

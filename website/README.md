@@ -1,19 +1,19 @@
 # BotStudio 产品站与开发者文档
 
-网站源码位于 `website/`，使用 VitePress 1.6.4。0.1.20 候选包含新版产品页、使用指南、架构报告和开发者接入指南。交互演示使用合成资料，安装渠道与能力范围见 `guide/platforms.md` 和 `guide/status.md`。
+网站源码位于 `website/`，使用 VitePress 1.6.4。网站包含产品页、使用指南、架构报告和开发者接入指南。交互演示使用合成资料，安装渠道与能力范围见 `guide/platforms.md` 和 `guide/status.md`。
 
-[Wave](https://wave.sh.cn/openbot/) 使用 `/openbot/`，[GitHub Pages](https://harzva.github.io/bot-studio/) 使用 `/bot-studio/`。两站共享 0.1.20 的内容和 1.0.33 合成预览。构建和冻结步骤见 [网站发布快照](../docs/published-site.md)。
+[Wave](https://wave.sh.cn/openbot/) 使用 `/openbot/`，[GitHub Pages](https://harzva.github.io/bot-studio/) 使用 `/bot-studio/`。线上快照和工作区预览分别核验。构建和冻结步骤见 [网站发布快照](../docs/published-site.md)。
 
 ## 本地预览
 
-需要Node.js22.19+。在仓库根目录执行：
+需要 Node.js 22.19 或以上版本。在仓库根目录执行以下命令。
 
 ```bash
 npm ci --prefix website
 npm run dev --prefix website
 ```
 
-本地默认 `http://127.0.0.1:4176/`。首页点击“点击体验”后加载真实renderer的浏览器模式，可以切换Bot、跳转聊天、展开高级设置和矩阵。示例保存在内存，不接模型、不连接本机、不保存输入；手机可在窗口内横向浏览桌面界面。收起返回原截图，重置重新加载示例。公开工具页保持现有结构；文档首页为`guide/overview.md`，内容状态集中在`guide/status.md`。
+本地默认 `http://127.0.0.1:4176/`。首页点击“点击体验”后加载真实renderer的浏览器模式，可以切换Bot、跳转聊天、编辑交互风格或查看矩阵。示例保存在内存，不接模型、不连接本机、不保存输入；手机可在窗口内横向浏览桌面界面。收起返回原截图，重置重新加载示例。公开工具页保持现有结构；文档首页为`guide/overview.md`，内容状态集中在`guide/status.md`。
 
 `predev`/`prebuild`自动生成`public/experience/`，不提交生成资源。导出器只适配生成HTML，原生renderer保持原样；manifest记录来源/生成SHA、App版本及排除的桌面辅助窗口。首页使用`allow-scripts`隔离iframe，保留App的`connect-src 'none'`，不注入preload桥。生成锚点失配时停止构建，先审阅再适配。详见仓库`docs/web-product-preview.md`。
 
@@ -70,4 +70,4 @@ OPENBOT_DOCS_BASE=/openbot/ npm run check:artifact --prefix website
 
 ## 参考与许可
 
-阅读结构参考[DeepSeek API文档](https://api-docs.deepseek.com/)，采用VitePress默认文档主题，保留OpenBot自有标志与品牌变量；未复制上游品牌资产。框架和文档依赖许可随静态产物的 `THIRD_PARTY_NOTICES.txt`提供，OpenBot自有内容按仓库MIT许可。
+阅读结构参考[DeepSeek API文档](https://api-docs.deepseek.com/)，采用VitePress默认文档主题，保留Bot Studio自有标志与品牌变量；未复制上游品牌资产。框架和文档依赖许可随静态产物的 `THIRD_PARTY_NOTICES.txt`提供，Bot Studio自有内容按仓库MIT许可。

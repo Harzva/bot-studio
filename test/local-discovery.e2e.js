@@ -131,7 +131,7 @@ async function waitDiscoveryTerminal(status) {
   const backend = discovery();
   assert.equal(backend.status,status,'backend must reach the requested terminal state');
   const lang = await page.evaluate(()=>document.documentElement.lang);
-  const labels = {scanned:['扫描完成','Scan complete'],ready:['建议已就绪','Recommendations ready'],applied:['初始化完成','Initialized'],cancelled:['已停止','Stopped'],failed:['失败','Failed']};
+  const labels = {scanned:['扫描完成','Scan complete'],ready:['建议已就绪','Recommendations ready'],applied:['组织空间方案已应用','Organization plan applied'],cancelled:['已停止','Stopped'],failed:['失败','Failed']};
   const expected = backend.error?.message || labels[status][lang === 'en' ? 1 : 0];
   await page.waitForFunction(expected => {
     const dialog = document.querySelector('[role="dialog"][aria-labelledby="owld-title"]');
@@ -267,6 +267,7 @@ async function run() {
   await setAppearance('light','en');
   await until(() => JSON.parse(fs.readFileSync(path.join(profile,'ui-appearance.json'))).language === 'en','language preference committed');
   report.restartQuit = await gracefulClose(app,output,{timeoutMs:45000}); app = null;
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,output,root,process.argv[2]);
   app = await _electron.launch({executablePath:executable || require('electron'),args:executable?[]:[root],cwd:root,env,timeout:45000});
   app.process().stderr.on('data',chunk => { if(stderr.join('').length < 200000) stderr.push(String(chunk)); });
   page = await app.firstWindow(); page.setDefaultTimeout(15000);
@@ -306,6 +307,11 @@ async function run() {
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-message').first().waitFor();
   check('Codex source opens as visibly read-only with original roles and no native resume', (await page.locator('.ouw-page:not([hidden])').innerText()).includes('Read-only history') && await page.locator('.ouw-composer-host').isHidden());
   await shot('codex-source-dark-en-980');
+  async function revealHistoryContinuation() {
+    const continuation = page.locator('.ouw-page:not([hidden]) .ouw-codex-continuation');
+    if (!(await continuation.evaluate(node => node.open))) await continuation.locator('summary').click();
+  }
+  await revealHistoryContinuation();
   await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
   await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({ state:'visible' });
@@ -323,6 +329,7 @@ async function run() {
   const beforeReplayRequests = requests.length;
   await page.locator('.ouw-codex-project-open').first().click();
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').filter({hasText:'原始文旅对话'}).click();
+  await revealHistoryContinuation();
   await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
   await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({state:'visible'});
@@ -341,6 +348,7 @@ async function run() {
     const sourceText = await page.locator('.ouw-page:not([hidden])').innerText();
     check(runtime+' native history displays original visible roles without reasoning',sourceText.includes('HISTORY_CONFIRMATION_MARKER') && sourceText.includes('HISTORY_PRIOR_ASSISTANT') && !sourceText.includes('DO_NOT_EXPORT_REASONING_OR_AUTH'));
     await shot(runtime+'-source-dark-en-980');
+    await revealHistoryContinuation();
     await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
     await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
     await page.locator('.ouw-composer-input').waitFor({state:'visible'});

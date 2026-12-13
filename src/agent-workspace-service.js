@@ -1,6 +1,8 @@
+const { assertMacComputerAuthority, claimMacComputerAuthority } = require('./mac-computer-tools');
 'use strict';
 const { assertAppObservationAuthority, claimAppObservationAuthority } = require('./app-observation-tools');
 
+const { assertAndroidPhoneAuthority, claimAndroidPhoneAuthority } = require('./android-device-tools');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -9,18 +11,23 @@ const agents = require('./agents');
 const { ExecutorCatalog } = require('./executor-catalog');
 const { createOpenBotBridge } = require('./agent-workspace/openbot-bridge.cjs');
 const { fail } = require('./agent-workspace/store.cjs');
-const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
+const { hasWorkspaceBinding, isStrandedCodexAppServer, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
   assertWorkspaceSettingsAuthority, claimWorkspaceSettingsAuthority } = require('./agent-workspace-binding');
 const { portableProfile, validatePortableProfile } = require('./agent-workspace-portable');
 const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
 const clone = value => structuredClone(value);
 const digest = value => crypto.createHash('sha256').update(value).digest('hex').slice(0, 24);
+const workspaceNativeSessionKey = (binding, hostBotId, lane) =>
+  'workspace:' + binding.workspaceId + ':host:' + hostBotId + ':bot:' + binding.botId + ':lane:' + digest(lane || 'oneshot');
 const modelValue = value => typeof value === 'string' && value ? value : null;
 const sameBinding = (binding, workspaceId, bot) => binding?.workspaceId === workspaceId &&
   binding.botId === bot.id && binding.agentInstanceId === bot.binding.agentInstanceId;
-const retiredBinding = (host, workspaceId, bot) => host.executorOrigin?.agentId === bot.binding.agentId &&
-  sameBinding(host.executorOrigin?.workspaceBinding, workspaceId, bot);
+const retiredBinding = (host, workspaceId, bot) =>
+  (host.executorOrigin?.agentId === bot.binding.agentId &&
+    sameBinding(host.executorOrigin?.workspaceBinding, workspaceId, bot)) ||
+  (isStrandedCodexAppServer(host) && bot.binding.agentId === 'codex' &&
+    sameBinding(host.workspaceBinding, workspaceId, bot));
 const revision = state => Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0
   ? state.agentWorkspaceRevision : 0;
 
@@ -42,7 +49,7 @@ function portableRevision(profile) {
 /** The local host owns Bot identity and policy; the workspace owns native inventory. */
 class AgentWorkspaceService {
   constructor({ dir, runtime = agents, env = process.env, getState, commitState,
-    executeNative, assertAllowed, inspector, isBusy = () => false, executorCatalog } = {}) {
+    executeNative, assertAllowed, inspector, isBusy = () => false, executorCatalog, managedOpenCode } = {}) {
     if (typeof dir !== 'string' || !dir || [getState, commitState, executeNative, assertAllowed, isBusy].some(fn => typeof fn !== 'function')) {
       throw fail('HOST_POLICY_REQUIRED', '智能体工作空间需要独立资料目录和现有宿主执行策略');
     }
@@ -58,8 +65,24 @@ class AgentWorkspaceService {
     this.active = new Set();
     this.mutations = Promise.resolve();
     this.detected = null;
+    this.managedOpenCode = managedOpenCode;
     this.scanning = null;
     this.bridge = createOpenBotBridge({ dir: this.dir, runtime, env, inspector, executorCatalog: this.executorCatalog,
+      ...(managedOpenCode ? {
+        discover: options => {
+          let executable;
+          try { executable = managedOpenCode.activeExecutable(); } catch (_) { executable = ''; }
+          return runtime.detectAgents({ ...options, catalog: (options.catalog || runtime.CATALOG).map(spec =>
+            spec.id === 'opencode' && executable !== null && executable !== undefined ? { ...spec, bin: executable } : spec) });
+        },
+        selectRunExecutable: binding => {
+          const original = this.original.getStore();
+          const bin = original?.bin;
+          if (binding.agentId !== 'opencode' || typeof bin !== 'string') return null;
+          if (bin === binding.executable || original.openCodeRuntimeResolved === true) return bin;
+          return null;
+        }
+      } : {}),
       getHostBot: id => this._state().bots.find(bot => bot.id === id),
       assertAllowed: (hostBotId, workspaceBotId) => {
         this._bound(hostBotId);
@@ -79,10 +102,12 @@ class AgentWorkspaceService {
         assertPinnedExecutable();
         // cwd and approval/output limits came from a trusted host call, never the renderer.
         // Preserve its lane while keeping the workspace/session identity distinct.
-        const lane = digest(original.sessionKey || 'oneshot');
-        return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), cwd: original.cwd,
-          sessionKey: options.sessionKey + ':lane:' + lane,
+        const binding = this._bound(link.hostBotId).host.workspaceBinding;
+        return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), ...(original.openCodeEnvironment ? { env: { ...options.env, ...original.openCodeEnvironment } } : {}), cwd: original.cwd,
+          ...(original.isolated ? { isolated: true, sessionKey: undefined, botId: link.hostBotId }
+            : { sessionKey: workspaceNativeSessionKey(binding, link.hostBotId, original.sessionKey) }),
           onPermission: original.onPermission,
+          onUserInput: original.onUserInput,
           onSession: original.onSession,
           onProtocolEvidence: original.onProtocolEvidence,
           onDispatch: original.onDispatch,
@@ -93,7 +118,7 @@ class AgentWorkspaceService {
             assertPinnedExecutable();
             agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
           },
-          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}) } : {}) }, link);
+          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority || original.workspaceMacComputerAuthority || original.openbotMcpSessionIdentity ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}), ...(original.workspaceMacComputerAuthority ? { macComputerSessionIdentity: original.macComputerSessionIdentity } : {}), ...(original.openbotMcpSessionIdentity ? { openbotMcpSessionIdentity: original.openbotMcpSessionIdentity } : {}) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -130,6 +155,15 @@ class AgentWorkspaceService {
 
   hasBinding(bot) { return hasWorkspaceBinding(bot); }
 
+  codexCapabilityScope(bot) {
+    if (!bot || bot.agent?.id !== 'codex' || bot.executorBinding?.codexHomeId) return null;
+    if (!hasWorkspaceBinding(bot)) return this.workspace.contextKey('codex');
+    const state = this.workspace.store.read();
+    if (!state) return null;
+    const bound = state.bots.find(item => sameBinding(bot.workspaceBinding, state.id, item));
+    return bound?.binding?.agentId === 'codex' ? bound.binding.scopeKey || null : null;
+  }
+
   _assertMutable(host) {
     if (host.executorState && !['idle', 'running', 'unknown'].includes(host.executorState.status)) throw fail('EXECUTOR_STATE_INVALID', '执行器状态无法核实');
     if (host.executorState?.status === 'unknown' || host.executorState?.status === 'running') throw fail('EXECUTOR_OUTCOME_UNKNOWN', '上一轮执行结果尚未核实，不能更改绑定');
@@ -160,12 +194,27 @@ class AgentWorkspaceService {
     return { host, bot, state };
   }
 
+  boundOpenCodeExecutable(botId) {
+    const { bot } = this._bound(botId);
+    return bot.binding.agentId === 'opencode' ? bot.binding.executable : null;
+  }
+
   validateNative(hostBotOrId, request = {}) {
     const id = typeof hostBotOrId === 'string' ? hostBotOrId : hostBotOrId?.id;
     const { host, bot } = this._bound(id);
     const authority = request.workspaceBrowserAuthority;
     const grantedServers = agents.normalizeMcpServers(request.mcpServers);
-    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone', 'openbot_computer', 'openbot_mcp'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    const openbotMcpServers = grantedServers.filter(s => s.name === 'openbot_mcp');
+    if (openbotMcpServers.length && (!request.openbotMcpSessionIdentity || typeof request.openbotMcpSessionIdentity !== 'object' || Array.isArray(request.openbotMcpSessionIdentity) || request.openbotMcpSessionIdentity.capability !== 'openbot-mcp-v1')) {
+      throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', 'openbot-mcp 需要本轮宿主会话授权');
+    }
+    const computerServers = grantedServers.filter(s => s.name === 'openbot_computer');
+    if (request.workspaceMacComputerAuthority !== undefined) assertMacComputerAuthority(host, request.workspaceMacComputerAuthority, { ...request, mcpServers: computerServers });
+    if (computerServers.length && !request.workspaceMacComputerAuthority) throw fail('MAC_COMPUTER_AUTHORITY_REQUIRED', 'Mac 工具需要本轮宿主授权');
+    const phoneServers = grantedServers.filter(s => s.name === 'android_phone');
+    if (request.workspaceAndroidPhoneAuthority !== undefined) assertAndroidPhoneAuthority(host, request.workspaceAndroidPhoneAuthority, { ...request, mcpServers: phoneServers });
+    if (phoneServers.length && !request.workspaceAndroidPhoneAuthority) throw fail('PHONE_AUTHORITY_REQUIRED', '手机工具需要本轮宿主授权');
     const observationServers = grantedServers.filter(s => s.name === 'app_observation');
     if (request.workspaceAppObservationAuthority !== undefined) assertAppObservationAuthority(host, request.workspaceAppObservationAuthority, { ...request, mcpServers: observationServers });
     if (authority !== undefined) assertWorkspaceBrowserAuthority(host, authority, request);
@@ -226,7 +275,11 @@ class AgentWorkspaceService {
       const found = this.detected?.find(item => item.id === bot.binding.agentId);
       let installed = !!bot.installed && bot.binding.scopeKey === this.workspace.contextKey(bot.binding.agentId);
       if (found) {
-        try { installed = installed && found.installed && fs.realpathSync(found.path) === bot.binding.executable; }
+        try {
+          installed = installed && (bot.binding.agentId === 'opencode' && this.managedOpenCode
+            ? fs.realpathSync(bot.binding.executable) === bot.binding.executable
+            : found.installed && fs.realpathSync(found.path) === bot.binding.executable);
+        }
         catch (_) { installed = false; }
       }
       bots.push({ id: host.id, workspaceBotId: bot.id, name: host.name, agentId: bot.binding.agentId,
@@ -237,8 +290,8 @@ class AgentWorkspaceService {
         configurationSynced: host.workspaceBinding.configRevision === configRevision(bot) && modelValue(host.agent?.model) === bot.model && profileMatches(host, bot) });
     }
     const catalog = this._catalog(this.detected, state);
-    for (const host of this._state().bots.filter(bot => bot.agentWorkspaceNeedsSetup === true ||
-      (bot.agentWorkspaceProfile && !hasWorkspaceBinding(bot)))) {
+    for (const host of this._state().bots.filter(bot => !isStrandedCodexAppServer(bot) && (bot.agentWorkspaceNeedsSetup === true ||
+      (bot.agentWorkspaceProfile && !hasWorkspaceBinding(bot))))) {
       let desired;
       try { desired = validatePortableProfile(host.agentWorkspaceProfile); }
       catch (_) {
@@ -477,6 +530,8 @@ class AgentWorkspaceService {
     }
     if (options.workspaceSettingsAuthority) claimWorkspaceSettingsAuthority(this._bound(options.botId).host, options.workspaceSettingsAuthority, agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_settings'));
     if (options.workspaceAppObservationAuthority) claimAppObservationAuthority(this._bound(options.botId).host, options.workspaceAppObservationAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'app_observation') });
+    if (options.workspaceAndroidPhoneAuthority) claimAndroidPhoneAuthority(this._bound(options.botId).host, options.workspaceAndroidPhoneAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'android_phone') });
+    if (options.workspaceMacComputerAuthority) claimMacComputerAuthority(this._bound(options.botId).host, options.workspaceMacComputerAuthority, { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers).filter(s => s.name === 'openbot_computer') });
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {
@@ -488,4 +543,4 @@ class AgentWorkspaceService {
   }
 }
 
-module.exports = { AgentWorkspaceService, configRevision };
+module.exports = { AgentWorkspaceService, configRevision, workspaceNativeSessionKey };

@@ -16,6 +16,9 @@ const state = () => ({ bots: [
 ] });
 const task = (id = 'node_one', extra = {}) => ({ id, hostId: host, botId: 'worker', status: 'running', createdAt: 1, title: id, ...extra });
 const snapshot = (tasks = [task()], extra = {}) => ({ hostId: host, epoch: 3, cursor: 8, tasks, ...extra });
+const artifact = { name: 'saved.txt', sha256: 'a'.repeat(64) };
+const desktop = (extra = {}) => task('desktop_saved', { mode: 'desktop', screenDriverId: 'linux-desktop', status: 'done',
+  completionStatus: 'confirmed', desktopArtifact: artifact, desktopArtifactResult: { ...artifact, bytes: 24 }, ...extra });
 
 test('a valid snapshot creates stable read-only cards without altering local task lifecycle', () => {
   const projection = new RemoteTaskProjection(), s = state(), c = connection();
@@ -165,4 +168,58 @@ test('large valid fleets keep the latest 500 unique records with a stable cap an
   projection.replace(snapshot([...many].reverse()), c, s);
   assert.deepEqual(projection.list([], c, s), views);
   projection.clear(); assert.equal(projection.truncated, false);
+});
+
+test('desktop mode and canonical file evidence survive a new connection snapshot without execution', () => {
+  const projection = new RemoteTaskProjection(), s = state(), c = connection(), raw = desktop();
+  projection.replace(snapshot([raw]), c, s);
+  const view = projection.list([], c, s)[0];
+  assert.equal(view.mode, 'desktop'); assert.equal(view.screenDriverId, 'linux-desktop');
+  assert.equal(view.status, 'done'); assert.deepEqual(view.desktopArtifactResult, { ...artifact, bytes: 24 });
+  assert.deepEqual(projection.list([], { ...c, connected: false }, s), []);
+  const reconnected = { ...c, epoch: 4 };
+  assert.deepEqual(projection.list([], reconnected, s), []);
+  projection.replace(snapshot([raw], { epoch: 4 }), reconnected, s);
+  assert.equal(projection.list([], reconnected, s)[0].status, 'done');
+  view.desktopArtifact.name = 'mutated'; view.desktopArtifactResult.sha256 = 'b'.repeat(64);
+  assert.deepEqual(projection.list([], reconnected, s)[0].desktopArtifact, artifact);
+  assert.equal(raw.status, 'done'); assert.equal(raw.desktopArtifactResult.sha256, artifact.sha256);
+});
+
+test('only compatible mode and driver pairs enter desktop history, and foreign hosts stay excluded', () => {
+  const projection = new RemoteTaskProjection(), s = state(), c = connection();
+  projection.replace(snapshot([desktop(), desktop({ id: 'foreign', hostId: otherHost }),
+    desktop({ id: 'wrong_driver', screenDriverId: 'chromium-browser' }), desktop({ id: 'missing_driver', screenDriverId: undefined }),
+    desktop({ id: 'bad_mode', mode: 'text' }), desktop({ id: 'mode_missing', mode: undefined }),
+    desktop({ id: 'browser_desktop', mode: 'browser' }), task('legacy_browser'),
+    task('current_browser', { mode: 'browser', screenDriverId: 'chromium-browser' })]), c, s);
+  const views = projection.list([], c, s);
+  assert.deepEqual(views.map(value => value.remoteTaskId).sort(), ['current_browser','desktop_saved','legacy_browser']);
+  assert.equal(views.find(value => value.remoteTaskId === 'current_browser').screenDriverId, 'chromium-browser');
+});
+
+test('unsupported desktop completion claims become review-only display failures without altering authority', () => {
+  const projection = new RemoteTaskProjection(), s = state(), c = connection();
+  const invalid = [
+    { desktopArtifactResult: undefined }, { desktopArtifactResult: { ...artifact, bytes: 1048577 } },
+    { desktopArtifactResult: { ...artifact, bytes: -1 } }, { desktopArtifactResult: { ...artifact, bytes: 0.5 } },
+    { desktopArtifactResult: { ...artifact, name: 'other.txt', bytes: 24 } },
+    { desktopArtifactResult: { ...artifact, sha256: 'b'.repeat(64), bytes: 24 } },
+    { desktopArtifactResult: { ...artifact, bytes: 24, content: 'PRIVATE_CONTENT' } },
+    { desktopArtifact: { ...artifact, name: '../secret' } }, { desktopArtifact: { ...artifact, botId: 'peer' } },
+    { desktopArtifact: null }, { completionStatus: 'unknown' }, { completionStatus: 'not-required' }, { completionStatus: undefined }
+  ];
+  for (const patch of invalid) {
+    const raw = desktop(patch), original = JSON.stringify(raw);
+    projection.replace(snapshot([raw]), c, s);
+    const view = projection.list([], c, s)[0];
+    assert.equal(view.status, 'failed'); assert.equal(view.reportedStatus, 'done');
+    assert.equal(view.errorCode, 'DESKTOP_TASK_INCOMPLETE'); assert.equal(view.completionStatus, 'unknown');
+    assert.equal(view.error, '节点报告已完成，但文件核验证据缺失或不一致，请核查。');
+    assert.equal(view.desktopArtifactResult, undefined); assert.equal(JSON.stringify(raw), original);
+    assert(!JSON.stringify(view).includes('PRIVATE_CONTENT'));
+  }
+  const legacy = desktop(); delete legacy.desktopArtifact; delete legacy.desktopArtifactResult;
+  projection.replace(snapshot([legacy]), c, s);
+  assert.equal(projection.list([], c, s)[0].status, 'done', 'legacy tasks without a declaration retain their reported state');
 });

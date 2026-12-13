@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {DatabaseSync}=require('node:sqlite');
 const {prepareUnifiedProfile,archiveUnifiedProfileOnClose,archiveAtBoundary,MARKER}=require('../src/unified-workspace-profile');
 const {verifyArchive,restoreWorkspaceArchive}=require('../src/unified-workspace-recovery');
+const {SCHEMA_VERSION}=require('../src/unified-workspace-store');
 function fixture(t){const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'openbot-profile-boundary-'))),home=path.join(base,'home');fs.mkdirSync(home,{mode:0o700});t.after(()=>fs.rmSync(base,{recursive:true,force:true}));return{base,home};}
 test('profile boundary: original fields and scoped files backed up before sidecar; runtime links excluded explicitly',async t=>{
  const {home}=fixture(t),bot={id:'old',avatar:'orbit',messages:[{text:'same'},{text:'same'}],fixedVersion:7};
@@ -31,7 +32,7 @@ test('profile boundary: final archive restores new IDs, original data, SQLite WA
 });
 test('profile boundary: a future workspace schema stops startup before modifying original bytes',async t=>{
  const {home}=fixture(t);fs.writeFileSync(path.join(home,'bots.json'),'ORIGINAL-BYTES');fs.mkdirSync(path.join(home,'unified-workspace'));
- const db=new DatabaseSync(path.join(home,'unified-workspace/workspace.db'));db.exec('PRAGMA user_version=2');db.close();
+ const db=new DatabaseSync(path.join(home,'unified-workspace/workspace.db'));db.exec('PRAGMA user_version='+(SCHEMA_VERSION+1));db.close();
  await assert.rejects(prepareUnifiedProfile({home,isBoundaryHeld:()=>true}),{code:'UW_PROFILE_SCHEMA_UNSUPPORTED'});
  assert.equal(fs.readFileSync(path.join(home,'bots.json'),'utf8'),'ORIGINAL-BYTES');assert.equal(fs.existsSync(path.join(home,MARKER)),false);
 });

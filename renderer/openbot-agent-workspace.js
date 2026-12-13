@@ -23,6 +23,8 @@
     drafts: Object.create(null),
     focusBefore: null
   };
+  var versions = { panel:null, snapshot:null, action:null, unsubscribe:null,
+    epoch:0, reading:false, refreshPending:false, message:'', tone:'' };
 
   function query(selector, context){
     return (context || document).querySelector(selector);
@@ -134,6 +136,7 @@
 
     queryAll('button:not([data-aw-close]), select, textarea', state.root).forEach(function(control){
       if (control === onboard || control === refresh) return;
+      if (versions.panel && versions.panel.contains(control)) return;
       if (state.busy) {
         // Requests can overlap (for example a refresh followed immediately by
         // closing and reopening the dialog). Preserve the original disabled
@@ -150,6 +153,190 @@
           control.removeAttribute('data-aw-busy-disabled');
         }
       }
+    });
+  }
+
+  function versionSource(source){
+    switch (source) {
+      case 'bundled': return tr('Bot Studio 内置', 'Bundled with Bot Studio');
+      case 'system': return tr('本机安装', 'Local installation');
+      case 'desktop': return tr('桌面应用自带', 'Bundled with another desktop app');
+      case 'explicit': return tr('手动指定', 'Custom executable');
+      case 'managed': return tr('Bot Studio 管理', 'Managed by Bot Studio');
+      case 'remote': return tr('远端管理', 'Managed remotely');
+      default: return tr('来源未知', 'Source unknown');
+    }
+  }
+
+  function versionLabel(row){
+    if (row && row.version) return 'v' + row.version + ' · ' + versionSource(row.source);
+    if (row && row.installed === false) return tr('未安装', 'Not installed');
+    return tr('版本未知', 'Version unknown') + (row ? ' · ' + versionSource(row.source) : '');
+  }
+
+  function ensureVersionsPanel(){
+    if (versions.panel) return versions.panel;
+    var bridge = state.bridge || window.grokbot;
+    var listNode = query('#aw-agent-list', state.root);
+    if (!bridge || typeof bridge.executorVersionStatus !== 'function' || !listNode || !listNode.parentNode) return null;
+    var section = document.createElement('section');
+    section.className = 'aw-versions';
+    section.innerHTML =
+      '<div class="aw-versions-heading"><h4>' + tr('执行器版本与来源', 'Executor versions and sources') + '</h4>' +
+      '<button class="btn" type="button" data-aw-runtime-check>' + tr('检查更新', 'Check for updates') + '</button></div>' +
+      '<div class="aw-version-row" data-aw-runtime-pilot hidden><div><strong>OpenCode</strong><span data-aw-runtime-current></span></div>' +
+      '<div class="aw-version-actions">' +
+      '<button class="btn primary" type="button" data-aw-runtime-update hidden></button>' +
+      '<button class="btn" type="button" data-aw-runtime-rollback hidden>' + tr('回退 OpenCode', 'Roll back OpenCode') + '</button></div></div>' +
+      '<p class="aw-version-note" data-aw-runtime-note hidden>' +
+      tr('已有会话保留原版本；新会话使用当前默认版本，首次使用可能需要重新连接 OpenCode 账号。', 'Existing sessions keep their original version. New sessions use the current default and may need you to reconnect your OpenCode account.') + '</p>' +
+      '<p class="aw-version-status" role="status" data-aw-runtime-status></p>' +
+      '<details class="aw-version-details" hidden><summary>' + tr('其他执行器', 'Other executors') + '</summary>' +
+      '<ul class="aw-version-list" role="list" data-aw-runtime-rows></ul></details>';
+    listNode.parentNode.insertBefore(section, listNode);
+    var emptyText = query('#aw-empty span', state.root);
+    if (emptyText) {
+      // The main localization initializer also uses these attributes on language changes.
+      var zh = '安装支持的智能体后，点击“刷新状态”重新检测。也可以在上方查看执行器版本和更新。';
+      var en = 'Install a supported agent and select Refresh status, or see executor versions and updates above.';
+      emptyText.setAttribute('data-i18n-zh', zh);
+      emptyText.setAttribute('data-i18n-en', en);
+      emptyText.textContent = tr(zh, en);
+    }
+    versions.panel = section;
+    return section;
+  }
+
+  function renderVersions(){
+    var panel = versions.panel;
+    if (!panel || !state.open) return;
+    var snapshot = versions.snapshot;
+    var rows = snapshot && Array.isArray(snapshot.executors) ? snapshot.executors : [];
+    var openCode = snapshot?.openCode || {};
+    var pilot = rows.find(function(row){ return row && (row.id === 'agent:opencode' || row.id === 'opencode'); });
+    var integrityFailed = openCode.error === 'OPENCODE_RUNTIME_INTEGRITY';
+    var current = pilot || (openCode.activeVersion ? { version:null, source:'managed' } : null);
+    var check = query('[data-aw-runtime-check]', panel);
+    var update = query('[data-aw-runtime-update]', panel);
+    var rollback = query('[data-aw-runtime-rollback]', panel);
+    var focused = document.activeElement;
+    var busy = Boolean(versions.action || openCode.checking || openCode.updating);
+    // Keep these nodes mounted so checks and progress events do not steal focus.
+    [check, update, rollback].forEach(function(button){ button.setAttribute('aria-disabled', busy ? 'true' : 'false'); });
+    check.hidden = !(state.bridge || window.grokbot)?.checkExecutorVersions || openCode.supported === false;
+    update.hidden = !openCode.supported || !openCode.availableVersion || integrityFailed;
+    rollback.hidden = !openCode.supported || !openCode.canRollback;
+    if (!update.hidden) update.textContent = (pilot?.installed === false && !openCode.activeVersion
+      ? tr('安装 v', 'Install v') : tr('更新至 v', 'Update to v')) + openCode.availableVersion;
+    if ((focused === update && update.hidden) || (focused === rollback && rollback.hidden)) {
+      var next = !rollback.hidden ? rollback : !update.hidden ? update : check;
+      if (!next.hidden) next.focus();
+    }
+    query('[data-aw-runtime-pilot]', panel).hidden = !pilot && !openCode.supported;
+    query('[data-aw-runtime-current]', panel).textContent = (current?.source === 'managed' && current.version
+      ? tr('新会话默认：', 'New session default: ') : '') + versionLabel(current);
+    query('[data-aw-runtime-note]', panel).hidden = !openCode.supported || !(openCode.availableVersion || openCode.activeVersion);
+    var otherRows = rows.filter(function(row){ return row && row !== pilot; });
+    var listHtml = otherRows.map(function(row){
+      return '<li class="aw-version-row"><strong>' + escapeHtml(row.name || row.id) + '</strong><span>' + escapeHtml(versionLabel(row)) + '</span></li>';
+    }).join('');
+    var listNode = query('[data-aw-runtime-rows]', panel);
+    if (listNode.innerHTML !== listHtml) listNode.innerHTML = listHtml;
+    query('.aw-version-details', panel).hidden = otherRows.length === 0;
+    var message = versions.message;
+    var tone = versions.tone;
+    if (openCode.availableVersion && !tone) message = '';
+    if (!message && (versions.action === 'updateOpenCode' || openCode.updating)) message = tr('正在更新 OpenCode…', 'Updating OpenCode…');
+    if (!message && versions.action === 'rollbackOpenCode') message = tr('正在回退 OpenCode…', 'Rolling back OpenCode…');
+    if (!message && (versions.action === 'checkExecutorVersions' || openCode.checking)) message = tr('正在检查更新…', 'Checking for updates…');
+    if (integrityFailed) {
+      message = tr('无法验证 Bot Studio 管理的 OpenCode。请回退或刷新核对。', 'Could not verify the managed OpenCode. Roll back or refresh to check again.');
+      tone = 'error';
+    } else if (!message && openCode.error) {
+      message = tr('OpenCode 更新或回退未完成；未切换版本。', 'The OpenCode update or rollback did not complete. The version was not switched.');
+      tone = 'error';
+    }
+    if (!message && openCode.checkFailed) {
+      message = tr('暂时无法检查 OpenCode 更新，请稍后重试。', 'Could not check for OpenCode updates. Try again later.');
+      tone = 'error';
+    }
+    if (!message && openCode.availableVersion) message = tr('OpenCode 有新版：v', 'OpenCode update available: v') + openCode.availableVersion;
+    if (!message && !snapshot) message = tr('正在读取执行器版本…', 'Reading executor versions…');
+    var status = query('[data-aw-runtime-status]', panel);
+    if (status.textContent !== message) status.textContent = message;
+    if (tone) status.setAttribute('data-tone', tone); else status.removeAttribute('data-tone');
+  }
+
+  function readVersions(){
+    if (!state.open || !ensureVersionsPanel()) return;
+    if (versions.reading || versions.action) { versions.refreshPending = true; return; }
+    versions.reading = true;
+    var epoch = versions.epoch;
+    callBridge('executorVersionStatus').then(function(result){
+      if (epoch === versions.epoch) {
+        versions.snapshot = result;
+        // Only clear a read error on the next successful read.
+        if (versions.tone === 'read-error') { versions.message = ''; versions.tone = ''; }
+      }
+    }, function(){
+      if (epoch === versions.epoch) {
+        versions.message = tr('暂时无法读取执行器版本。', 'Could not read executor versions.');
+        versions.tone = 'read-error';
+      }
+    }).finally(function(){
+      if (epoch !== versions.epoch) return;
+      versions.reading = false;
+      renderVersions();
+      if (versions.refreshPending) { versions.refreshPending = false; readVersions(); }
+    });
+  }
+
+  function watchVersions(){
+    if (!ensureVersionsPanel()) return;
+    var bridge = state.bridge || window.grokbot;
+    if (!versions.unsubscribe && typeof bridge.onExecutorVersionsChanged === 'function') {
+      var remove = bridge.onExecutorVersionsChanged(readVersions);
+      if (typeof remove === 'function') versions.unsubscribe = remove;
+    }
+    versions.message = ''; versions.tone = '';
+    renderVersions();
+    readVersions();
+  }
+
+  function runVersionAction(method, payload){
+    var current = versions.snapshot?.openCode;
+    if (versions.action || current?.supported === false || current?.checking || current?.updating) return;
+    if (method === 'rollbackOpenCode' && !current?.canRollback) return;
+    if (versions.reading) {
+      versions.epoch += 1;
+      versions.reading = false;
+    }
+    versions.action = method;
+    versions.message = ''; versions.tone = '';
+    var epoch = versions.epoch;
+    renderVersions();
+    callBridge(method, payload).then(function(result){
+      if (epoch !== versions.epoch) return;
+      versions.snapshot = result;
+      if (!result.openCode?.error && !result.openCode?.checkFailed) {
+        if (method === 'updateOpenCode' && result.openCode?.activeVersion === payload?.version) {
+          versions.message = tr('OpenCode 已更新；新会话将使用新版。', 'OpenCode is updated. New sessions will use the new version.');
+        }
+        if (method === 'rollbackOpenCode') versions.message = tr('OpenCode 已回退；新会话将使用此前的版本。', 'OpenCode was rolled back. New sessions will use the previous version.');
+        if (method === 'checkExecutorVersions' && !result.openCode?.availableVersion) versions.message = tr('没有可用的 OpenCode 更新。', 'No OpenCode update is available.');
+      }
+    }, function(){
+      if (epoch !== versions.epoch) return;
+      versions.message = method === 'checkExecutorVersions'
+        ? tr('暂时无法检查 OpenCode 更新，请稍后重试。', 'Could not check for OpenCode updates. Try again later.')
+        : tr('OpenCode 更新或回退未完成，请刷新核对当前版本。', 'Could not finish the OpenCode update or rollback. Refresh to check the current version.');
+      versions.tone = 'error';
+    }).finally(function(){
+      if (epoch !== versions.epoch) return;
+      versions.action = null;
+      renderVersions();
+      versions.refreshPending = false;
+      readVersions();
     });
   }
 
@@ -596,6 +783,12 @@
     };
   }
 
+  function cardForBot(botId){
+    if (!state.root || botId == null || botId === '') return null;
+    var escapedId = window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(String(botId)) : String(botId).replace(/(["\\])/g, '\\$1');
+    return query('[data-aw-bot="' + escapedId + '"]', state.root);
+  }
+
   function restoreFocus(snapshot){
     if (!snapshot) return;
     var target = snapshot.id ? document.getElementById(snapshot.id) : null;
@@ -615,7 +808,7 @@
       if (errors.length > 2) detail += tr('；另有 ',"; plus ") + (errors.length - 2) + tr(' 项未完成'," incomplete");
       setStatus((message || tr('工作空间已更新',"Local agents updated")) + tr('，但部分状态未读取：',", but some status information could not be loaded: ") + detail, 'warn');
     } else if (message) {
-      setStatus(message, tone || 'ok');
+      setStatus(message, tone !== undefined ? tone : 'ok');
     }
   }
 
@@ -623,13 +816,17 @@
     if (!state.root) return Promise.reject(new Error(tr('智能体工作空间尚未初始化',"Local agents are not initialized")));
     var requestId = ++state.requestId;
     var focus = snapshotFocus();
+    clearError();
     setBusy(true);
     setLoading(!state.snapshot);
     if (busyMessage) setStatus(busyMessage);
     return callBridge(method, payload).then(function(snapshot){
       if (requestId !== state.requestId) return snapshot;
       state.busy = false;
-      acceptSnapshot(snapshot, successMessage, 'ok');
+      var resolved = typeof successMessage === 'function' ? successMessage(snapshot) : successMessage;
+      var msg = resolved && typeof resolved === 'object' ? resolved.message : resolved;
+      var tone = resolved && typeof resolved === 'object' ? resolved.tone : 'ok';
+      acceptSnapshot(snapshot, msg, tone);
       restoreFocus(focus);
       setBusy(false);
       return snapshot;
@@ -661,6 +858,7 @@
     state.open = true;
     state.root.classList.remove('hidden');
     state.root.setAttribute('aria-hidden', 'false');
+    watchVersions();
     if (!state.snapshot) {
       setLoading(true);
       setStatus(tr('正在读取本机智能体…',"Loading local agents…"));
@@ -678,8 +876,13 @@
     if (!state.root) return;
     state.requestId += 1;
     state.open = false;
+    versions.epoch += 1;
+    versions.reading = versions.refreshPending = false;
+    versions.action = null;
+    if (versions.unsubscribe) { versions.unsubscribe(); versions.unsubscribe = null; }
     // Restore controls before hiding the dialog. The in-flight promise is
     // invalidated above, so its eventual completion cannot re-disable them.
+    clearError();
     setBusy(false);
     state.root.classList.add('hidden');
     state.root.setAttribute('aria-hidden', 'true');
@@ -696,6 +899,18 @@
     ensureInitialized();
     if (!state.root) return Promise.reject(new Error(tr('智能体工作空间尚未初始化',"Local agents are not initialized")));
     return expose(request('refreshAgentWorkspace', {}, tr('正在刷新本机智能体状态…',"Refreshing local agent status…"), tr('已刷新本机智能体状态',"Local agent status refreshed")));
+  }
+
+  // Fast discovery is intentionally read-only. It is used by the unified
+  // discovery entry before the full workspace dialog is opened, so users get
+  // an immediate Agent count without waiting for the slower onboarding path.
+  function quickScan(){
+    ensureInitialized();
+    return callBridge('agentWorkspaceSnapshot', {}).then(function(snapshot){
+      state.snapshot = snapshot || {};
+      notifyParent(state.snapshot);
+      return state.snapshot;
+    });
   }
 
   function onboard(){
@@ -759,7 +974,12 @@
   function inspectBot(item){
     if (!item || !item.id) return;
     setRowStatus(item.card, tr('正在读取…',"Loading…"));
-    request('refreshAgentWorkspace', { botId:item.id }, tr('正在读取该 Bot 的最新状态…',"Loading the latest status for this Bot…"), tr('已读取最新状态',"Latest status loaded")).catch(function(error){ setRowStatus(item.card, error.message || tr('读取失败',"Failed to load"), 'error'); });
+    var promise = request('refreshAgentWorkspace', { botId:item.id }, tr('正在读取该 Bot 的最新状态…',"Loading the latest status for this Bot…"), tr('已读取最新状态',"Latest status loaded"));
+    var reqId = state.requestId;
+    promise.catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('读取失败',"Failed to load"), 'error');
+    });
   }
 
   function rebindBot(item){
@@ -769,9 +989,15 @@
     // scoped to the host Bot; the global onboard action remains create-only.
     delete state.drafts[item.id];
     setRowStatus(item.card, tr('正在重新绑定…',"Rebinding…"));
-    request('onboardAgentWorkspace', { botId:item.id }, tr('正在重新绑定本机智能体…',"Rebinding local agent…"), tr('已重新绑定本机智能体',"Local agent rebound")).then(function(){
-      setRowStatus(item.card, tr('已重新绑定',"Rebound"), 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || tr('重新绑定失败',"Rebind failed"), 'error'); });
+    var promise = request('onboardAgentWorkspace', { botId:item.id }, tr('正在重新绑定本机智能体…',"Rebinding local agent…"), tr('已重新绑定本机智能体',"Local agent rebound"));
+    var reqId = state.requestId;
+    promise.then(function(){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id), tr('已重新绑定',"Rebound"), 'ok');
+    }).catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('重新绑定失败',"Rebind failed"), 'error');
+    });
   }
 
   function configureBot(item){
@@ -793,9 +1019,15 @@
       payload.reasoningEffort = draft.reasoningEffort || null;
     }
     setRowStatus(item.card, tr('正在保存…',"Saving…"));
-    request('configureAgentWorkspace', payload, tr('正在保存 Bot 配置…',"Saving Bot configuration…"), tr('已保存 Bot 配置',"Bot configuration saved")).then(function(){
-      setRowStatus(item.card, tr('已保存',"Saved"), 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || tr('保存失败',"Save failed"), 'error'); });
+    var promise = request('configureAgentWorkspace', payload, tr('正在保存 Bot 配置…',"Saving Bot configuration…"), tr('已保存 Bot 配置',"Bot configuration saved"));
+    var reqId = state.requestId;
+    promise.then(function(){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id), tr('已保存',"Saved"), 'ok');
+    }).catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('保存失败',"Save failed"), 'error');
+    });
   }
 
   function openBot(item){
@@ -816,7 +1048,23 @@
       if (target.closest && target.closest('#aw-refresh')) { event.preventDefault(); refresh().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-onboard')) { event.preventDefault(); onboard().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-error-retry')) { event.preventDefault(); refresh().catch(function(){}); return; }
-      if (target.closest && target.closest('[data-aw-adapter-import]')) { event.preventDefault(); request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), tr('已更新适配器目录', 'Adapter catalog updated')).catch(function(){}); return; }
+      if (target.closest && target.closest('[data-aw-runtime-check]')) { runVersionAction('checkExecutorVersions'); return; }
+      if (target.closest && target.closest('[data-aw-runtime-update]')) {
+        var offered = versions.snapshot?.openCode?.availableVersion;
+        if (offered && versions.snapshot?.openCode?.error !== 'OPENCODE_RUNTIME_INTEGRITY') runVersionAction('updateOpenCode', { version:offered });
+        return;
+      }
+      if (target.closest && target.closest('[data-aw-runtime-rollback]')) { runVersionAction('rollbackOpenCode'); return; }
+      if (target.closest && target.closest('[data-aw-adapter-import]')) {
+        event.preventDefault();
+        request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), function(snapshot){
+          var canceled = !!(snapshot && (snapshot.cancelled === true || snapshot.canceled === true || (snapshot.adapterImport && (snapshot.adapterImport.cancelled === true || snapshot.adapterImport.canceled === true))));
+          return canceled
+            ? { message: tr('已取消导入适配器', 'Adapter import canceled'), tone: '' }
+            : { message: tr('已更新适配器目录', 'Adapter catalog updated'), tone: 'ok' };
+        }).catch(function(){});
+        return;
+      }
       var item = botFromEvent(target);
       if (!item) return;
       if (target.closest('[data-aw-rebind]')) { event.preventDefault(); rebindBot(item); return; }
@@ -867,6 +1115,382 @@
     else if (!state.bridge && window.grokbot) state.bridge = window.grokbot;
   }
 
-  var api = { init:init, open:open, close:close, refresh:refresh };
+  var api = { init:init, open:open, close:close, refresh:refresh, quickScan:quickScan };
   window.OpenBotAgentWorkspace = api;
 })();
+
+// The unified discovery hub keeps the three discovery speeds visible in one
+// place while preserving the existing Agent and project flows. It is created
+// at runtime so the legacy sidebar markup and its baseline remain stable.
+(function(root){
+  'use strict';
+  if (!root || !root.document) return;
+  var doc = root.document;
+  function tr(zh, en){
+    var i18n = root.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en) : zh;
+  }
+  function el(tag, className, text){
+    var node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function countLabel(value, zh, en){
+    var number = Number(value) || 0;
+    return root.OpenBotI18n && root.OpenBotI18n.locale === 'en'
+      ? number + ' ' + en + (number === 1 ? '' : 's')
+      : number + zh;
+  }
+
+  var hub = {
+    dialog: null,
+    opener: null,
+    refreshId: 0,
+    status: null,
+    agentSummary: null,
+    botSummary: null,
+    botSources: null
+  };
+
+  function close(){
+    if (!hub.dialog) return;
+    ++hub.refreshId;
+    if (hub.dialog.open) hub.dialog.close();
+    hub.dialog.hidden = true;
+    var opener = hub.opener;
+    hub.opener = null;
+    if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+  }
+
+  function open(){
+    ensureDialog();
+    hub.opener = doc.activeElement;
+    hub.dialog.hidden = false;
+    if (typeof hub.dialog.showModal === 'function') hub.dialog.showModal();
+    else hub.dialog.setAttribute('open', '');
+    if (hub.status) hub.status.textContent = tr('选择一种发现方式。Agent 扫描会立即返回，工程发现会在后台继续。', 'Choose a discovery path. Agent scanning returns quickly, while project discovery continues in the background.');
+    quickScanAgents();
+    refreshBotDirectory(false);
+    var first = hub.dialog.querySelector('[data-discovery-action]');
+    if (first) root.setTimeout(function(){ first.focus(); }, 0);
+  }
+
+  function runAction(action){
+    if (action === 'bot') {
+      return refreshBotDirectory(true);
+    }
+    close();
+    if (action === 'agent') {
+      var button = doc.getElementById('btn-agents');
+      if (button) button.click();
+      return;
+    }
+    if (action === 'project') {
+      if (root.OpenBotUnifiedWorkspace && typeof root.OpenBotUnifiedWorkspace.openLocalDiscovery === 'function') {
+        root.OpenBotUnifiedWorkspace.openLocalDiscovery({ discoverHistory: true });
+        return;
+      }
+      var discover = doc.getElementById('empty-discover-projects');
+      if (discover) discover.click();
+      return;
+    }
+    var newBot = doc.getElementById('btn-new-bot');
+    if (newBot) newBot.click();
+  }
+
+  function setCardSummary(node, text, tone){
+    if (!node) return;
+    node.textContent = text;
+    if (tone) node.dataset.tone = tone;
+    else delete node.dataset.tone;
+  }
+
+  function quickScanAgents(){
+    if (!hub.agentSummary || !root.OpenBotAgentWorkspace || typeof root.OpenBotAgentWorkspace.quickScan !== 'function') return;
+    setCardSummary(hub.agentSummary, tr('正在快速扫描…', 'Scanning quickly…'));
+    root.OpenBotAgentWorkspace.quickScan().then(function(snapshot){
+      var agents = snapshot && Array.isArray(snapshot.agents) ? snapshot.agents : [];
+      var installed = agents.filter(function(agent){ return agent && agent.installed === true; }).length;
+      var bound = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots.length : 0;
+      setCardSummary(hub.agentSummary, countLabel(installed, ' 个已安装 Agent', 'installed Agent') + ' · ' + countLabel(bound, ' 个已接入 Bot', 'connected Bot'), installed ? 'ok' : 'muted');
+    }).catch(function(error){
+      setCardSummary(hub.agentSummary, (error && error.message) || tr('快速扫描暂不可用', 'Quick scan unavailable'), 'error');
+    });
+  }
+
+  async function refreshBotDirectory(announce){
+    var requestId = ++hub.refreshId;
+    if (announce) hub.status.textContent = tr('正在刷新 BOT 来源和当前列表…', 'Refreshing BOT sources and the current roster…');
+    var results = await Promise.all([loadBotCount(requestId), discoverBotSources(requestId)]);
+    if (requestId !== hub.refreshId || !hub.status) return;
+    if (results[1]) hub.status.textContent = results[1];
+    else if (results[0]) hub.status.textContent = results[0];
+    else if (announce) hub.status.textContent = tr('BOT 来源和当前列表已更新。','BOT sources and the current roster are up to date.');
+  }
+
+  function loadBotCount(requestId){
+    if (!hub.botSummary) return;
+    var bridge = root.grokbot;
+    if (!bridge || typeof bridge.loadState !== 'function') {
+      setCardSummary(hub.botSummary, tr('当前 BOT 列表将在主界面查看', 'Open the main view to see the current BOT roster'), 'muted');
+      return tr('当前 BOT 列表未能刷新。','The current BOT roster could not be refreshed.');
+    }
+    return bridge.loadState().then(function(state){
+      if (requestId !== hub.refreshId) return;
+      var bots = state && Array.isArray(state.bots) ? state.bots : [];
+      setCardSummary(hub.botSummary, countLabel(bots.length, ' 个现有 BOT', 'existing BOT'), bots.length ? 'ok' : 'muted');
+    }).catch(function(){
+      if (requestId !== hub.refreshId) return;
+      setCardSummary(hub.botSummary, tr('BOT 列表读取失败，可继续新建', 'BOT roster unavailable. You can still create a new one.'), 'error');
+      return tr('当前 BOT 列表读取失败，可再次刷新。','The current BOT roster could not be loaded. Try refreshing.');
+    });
+  }
+
+  function sourceStatusLabel(status){
+    switch (String(status || '')) {
+      case 'available': return tr('可导入', 'Available');
+      case 'imported': return tr('已有导入', 'Imported');
+      case 'unsupported': return tr('已找到目录，但没有可识别 manifest', 'Directory found, no supported manifest');
+      case 'not_detected': return tr('未检测到', 'Not detected');
+      default: return tr('待核验', 'Needs verification');
+    }
+  }
+
+  function sourceStatusTone(status){
+    return status === 'available' || status === 'imported' ? 'ok' : status === 'unsupported' ? 'warn' : 'muted';
+  }
+
+  function bridgeCall(method, payload){
+    var bridge = root.grokbot;
+    if (!bridge || typeof bridge[method] !== 'function') return Promise.reject(new Error(tr('桌面版尚未提供此 BOT 来源接口', 'This BOT source API is not available in the desktop app')));
+    try { return Promise.resolve(bridge[method](payload || {})); } catch (error) { return Promise.reject(error); }
+  }
+
+  function sourceRow(source){
+    var row = el('section', 'discovery-bot-source');
+    row.dataset.sourceId = String(source.id || '');
+    var head = el('div', 'discovery-bot-source-head');
+    var title = el('strong', '', source.name || source.id || tr('未命名来源', 'Unnamed source'));
+    head.appendChild(title);
+    var statusText = sourceStatusLabel(source.status);
+    if (Number(source.importedCount) > 0) statusText += ' · ' + countLabel(source.importedCount, ' 个已导入', 'imported');
+    var status = el('span', 'discovery-bot-source-status', statusText);
+    status.dataset.tone = sourceStatusTone(source.status);
+    head.appendChild(status);
+    row.appendChild(head);
+    if (source.root) row.appendChild(el('p', 'discovery-bot-source-root', String(source.root)));
+    var candidates = Array.isArray(source.candidates) ? source.candidates : [];
+    if (!candidates.length) {
+      row.appendChild(el('p', 'discovery-bot-source-empty', source.status === 'unsupported'
+        ? tr('目录存在，但没有可导入的白名单配置文件。', 'The directory exists, but no supported manifest was found.')
+        : source.status === 'not_detected'
+          ? tr('没有找到这个来源的本机目录。', 'No local directory was found for this source.')
+          : tr('当前来源没有可导入候选。', 'This source has no importable candidates yet.')));
+      return row;
+    }
+    var list = el('div', 'discovery-bot-candidates');
+    candidates.forEach(function(candidate){
+      var item = el('div', 'discovery-bot-candidate');
+      item.dataset.sourceId = String(source.id || '');
+      item.dataset.candidateId = String(candidate.id || '');
+      var copy = el('div', 'discovery-bot-candidate-copy');
+      copy.appendChild(el('strong', '', candidate.name || tr('未命名 BOT', 'Untitled BOT')));
+      var detail = [candidate.provider, candidate.version, candidate.executorId].filter(Boolean).join(' · ');
+      if (detail) copy.appendChild(el('span', '', detail));
+      if (candidate.description) copy.appendChild(el('span', '', String(candidate.description).slice(0, 180)));
+      item.appendChild(copy);
+      var actions = el('div', 'discovery-bot-candidate-actions');
+      var importButton = el('button', 'btn discovery-bot-import', tr('导入', 'Import'));
+      importButton.type = 'button';
+      importButton.dataset.externalImport = 'true';
+      importButton.dataset.sourceId = String(source.id || '');
+      importButton.dataset.candidateId = String(candidate.id || '');
+      actions.appendChild(importButton);
+      item.appendChild(actions);
+      list.appendChild(item);
+    });
+    row.appendChild(list);
+    return row;
+  }
+
+  function renderBotSources(sources){
+    if (!hub.botSources) return;
+    hub.botSources.replaceChildren();
+    if (!Array.isArray(sources) || !sources.length) {
+      hub.botSources.appendChild(el('p', 'discovery-bot-source-empty', tr('暂无外部 BOT 来源回执。', 'No external BOT source receipt yet.')));
+      return;
+    }
+    sources.forEach(function(source){ hub.botSources.appendChild(sourceRow(source || {})); });
+  }
+
+  function discoverBotSources(requestId){
+    if (!hub.botSources) return;
+    if (!root.grokbot || typeof root.grokbot.discoverBotSources !== 'function') {
+      renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
+      return tr('外部 BOT 来源暂不可用。','External BOT sources are unavailable.');
+    }
+    hub.botSources.replaceChildren(el('p', 'discovery-bot-source-empty', tr('正在读取 Muse、GrokBot、Bot Studio 和 OpenManusBot…', 'Reading Muse, GrokBot, Bot Studio and OpenManusBot…')));
+    return bridgeCall('discoverBotSources').then(function(result){
+      if (requestId !== hub.refreshId) return;
+      if (!result || result.ok === false) throw new Error(result && (result.message || result.code) || tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.'));
+      renderBotSources(result && Array.isArray(result.sources) ? result.sources : []);
+    }).catch(function(error){
+      if (requestId !== hub.refreshId) return;
+      renderBotSources([{ id:'external', name:tr('外部来源', 'External sources'), status:'unsupported', candidates:[] }]);
+      return error && error.message ? error.message : tr('外部 BOT 来源读取失败。', 'Could not read external BOT sources.');
+    });
+  }
+
+  function showImportPreview(row, preview){
+    var actions = row.querySelector('.discovery-bot-candidate-actions');
+    if (!actions) return;
+    var old = actions.querySelector('[data-external-confirm], [data-external-import]');
+    if (old) old.remove();
+    var request = preview && preview.request ? preview.request : {};
+    var previewNode = el('p', 'discovery-bot-preview', tr('将导入：', 'Will import: ') + String(request.name || tr('未命名 BOT', 'Untitled BOT')) + (request.executorId ? ' · ' + request.executorId : '') + (request.model ? ' · ' + request.model : ''));
+    row.appendChild(previewNode);
+    var confirmButton = el('button', 'btn primary', tr('确认导入', 'Confirm import'));
+    confirmButton.type = 'button';
+    confirmButton.dataset.externalConfirm = 'true';
+    confirmButton.dataset.sourceId = row.dataset.sourceId || '';
+    confirmButton.dataset.candidateId = row.dataset.candidateId || '';
+    actions.appendChild(confirmButton);
+  }
+
+  function previewExternalImport(button){
+    var row = button.closest('.discovery-bot-candidate');
+    if (!row) return;
+    button.disabled = true;
+    button.textContent = tr('正在预览…', 'Previewing…');
+    bridgeCall('importExternalBot', { sourceId:button.dataset.sourceId, candidateId:button.dataset.candidateId, confirmed:false }).then(function(result){
+      if (!result || result.ok !== true || !result.requiresConfirmation) throw new Error(result && (result.message || result.code) || tr('没有收到导入预览。', 'No import preview was returned.'));
+      showImportPreview(row, result.preview);
+    }).catch(function(error){
+      button.disabled = false;
+      button.textContent = tr('重试导入', 'Retry import');
+      var note = row.querySelector('.discovery-bot-preview');
+      if (note) note.textContent = error && error.message ? error.message : tr('导入预览失败。', 'Import preview failed.');
+    });
+  }
+
+  function confirmExternalImport(button){
+    var row = button.closest('.discovery-bot-candidate');
+    if (!row) return;
+    button.disabled = true;
+    button.textContent = tr('正在导入…', 'Importing…');
+    bridgeCall('importExternalBot', { sourceId:button.dataset.sourceId, candidateId:button.dataset.candidateId, confirmed:true }).then(function(result){
+      if (!result || result.ok !== true) throw new Error(result && (result.message || result.code) || tr('外部 BOT 导入失败。', 'External BOT import failed.'));
+      button.textContent = tr('已导入', 'Imported');
+      var note = row.querySelector('.discovery-bot-preview');
+      if (note) note.dataset.tone = 'ok';
+      if (hub.status) hub.status.textContent = tr('外部 BOT 已导入，主界面会刷新当前列表。', 'External BOT imported. The main view will refresh its roster.');
+      refreshBotDirectory(false);
+    }).catch(function(error){
+      button.disabled = false;
+      button.textContent = tr('确认导入', 'Confirm import');
+      if (hub.status) hub.status.textContent = error && error.message ? error.message : tr('外部 BOT 导入失败。', 'External BOT import failed.');
+    });
+  }
+
+  function card(kind, title, description, summary, actionLabel){
+    var article = el('article', 'discovery-hub-card');
+    article.dataset.discoveryKind = kind;
+    article.appendChild(el('div', 'discovery-hub-card-kicker', kind === 'bot' ? 'BOT' : kind === 'agent' ? 'AGENT' : tr('工程', 'PROJECT')));
+    article.appendChild(el('h3', '', title));
+    article.appendChild(el('p', 'discovery-hub-card-copy', description));
+    var meta = el('p', 'discovery-hub-card-summary', summary);
+    article.appendChild(meta);
+    var button = el('button', 'btn primary discovery-hub-card-action', actionLabel);
+    button.type = 'button';
+    button.dataset.discoveryAction = kind;
+    article.appendChild(button);
+    return { article: article, summary: meta };
+  }
+
+  function ensureDialog(){
+    if (hub.dialog) return hub.dialog;
+    var dialog = el('dialog', 'discovery-hub-dialog');
+    dialog.id = 'discovery-hub-dialog';
+    dialog.setAttribute('aria-labelledby', 'discovery-hub-title');
+    dialog.setAttribute('aria-describedby', 'discovery-hub-subtitle');
+    var header = el('header', 'discovery-hub-header');
+    var heading = el('div', 'discovery-hub-heading');
+    heading.appendChild(el('p', 'discovery-hub-eyebrow', tr('本机发现', 'LOCAL DISCOVERY')));
+    heading.appendChild(el('h2', '', tr('发现并接入', 'Discover and connect')));
+    heading.lastChild.id = 'discovery-hub-title';
+    heading.appendChild(el('p', 'discovery-hub-subtitle', tr('三类入口分开统计。Agent 先快扫，工程再慢扫，BOT 只导入已验证来源。', 'Three paths stay separately measured. Scan Agents first, scan projects in the background, and import BOTs only from verified sources.')));
+    heading.lastChild.id = 'discovery-hub-subtitle';
+    header.appendChild(heading);
+    var closeButton = el('button', 'discovery-hub-close', '×');
+    closeButton.type = 'button';
+    closeButton.setAttribute('aria-label', tr('关闭发现入口', 'Close discovery entry'));
+    closeButton.addEventListener('click', close);
+    header.appendChild(closeButton);
+    dialog.appendChild(header);
+    var status = el('p', 'discovery-hub-status', '');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    dialog.appendChild(status);
+    hub.status = status;
+    var grid = el('div', 'discovery-hub-grid');
+    var bot = card('bot', tr('BOT 发现', 'BOT discovery'), tr('查看当前 BOT 列表并刷新外部来源。每个来源都单独显示核验状态和导入入口。', 'Review the current BOT roster and refresh external sources. Each source shows its own verification status and import action.'), tr('正在读取 BOT 列表…', 'Reading BOT roster…'), tr('刷新 BOT 来源', 'Refresh BOT sources'));
+    var agent = card('agent', tr('Agent 发现', 'Agent discovery'), tr('先做快速本机探测，显示安装、协议和接入状态，再决定是否打开完整工作空间。', 'Run a fast local probe for installation, protocol and connection status before opening the full workspace.'), tr('等待快速扫描…', 'Waiting for quick scan…'), tr('打开 Agent 工作空间', 'Open Agent workspace'));
+    var project = card('project', tr('工程发现', 'Project discovery'), tr('工程扫描会读取目录、历史和会话边界，属于慢任务，完成后仍生成模板 HTML 报告。', 'Project discovery reads directories, history and session boundaries. It is slower and still produces the template HTML report.'), tr('慢扫描 · 后台运行', 'Slow scan · runs in background'), tr('发现工程', 'Discover projects'));
+    grid.appendChild(bot.article); grid.appendChild(agent.article); grid.appendChild(project.article);
+    dialog.appendChild(grid);
+    var sourceNote = el('p', 'discovery-hub-source-note', tr('外部 BOT 来源：Muse · GrokBot · Bot Studio · OpenManusBot。只有检测到可验证 manifest 或运行时，才会出现导入按钮。', 'External BOT sources: Muse · GrokBot · Bot Studio · OpenManusBot. Import appears only when a verifiable manifest or runtime is detected.'));
+    dialog.appendChild(sourceNote);
+    var sourcePanel = el('div', 'discovery-bot-sources-panel');
+    sourcePanel.appendChild(el('h3', '', tr('外部 BOT 候选', 'External BOT candidates')));
+    var sourceList = el('div', 'discovery-bot-sources');
+    sourcePanel.appendChild(sourceList);
+    dialog.appendChild(sourcePanel);
+    dialog.addEventListener('click', function(event){
+      if (event.target === dialog) close();
+      var action = event.target.closest && event.target.closest('[data-discovery-action]');
+      if (action) runAction(action.dataset.discoveryAction);
+      var importButton = event.target.closest && event.target.closest('[data-external-import]');
+      if (importButton) { event.preventDefault(); previewExternalImport(importButton); return; }
+      var confirmButton = event.target.closest && event.target.closest('[data-external-confirm]');
+      if (confirmButton) { event.preventDefault(); confirmExternalImport(confirmButton); return; }
+    });
+    dialog.addEventListener('close', function(){
+      dialog.hidden = true;
+      var opener = hub.opener;
+      hub.opener = null;
+      if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+    });
+    doc.body.appendChild(dialog);
+    hub.dialog = dialog;
+    hub.agentSummary = agent.summary;
+    hub.botSummary = bot.summary;
+    hub.botSources = sourceList;
+    return dialog;
+  }
+
+  function init(){
+    var agents = doc.getElementById('btn-agents');
+    if (!agents || doc.getElementById('btn-discovery-hub')) return;
+    var parent = agents.parentNode;
+    var button = el('button', 'side-action discovery-hub-entry', tr('发现入口', 'Discover'));
+    button.type = 'button';
+    button.id = 'btn-discovery-hub';
+    button.title = tr('BOT、Agent、工程发现', 'BOT, Agent and project discovery');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.addEventListener('click', open);
+    parent.insertBefore(button, agents);
+    ensureDialog();
+  }
+
+  root.OpenBotDiscoveryHub = { init: init, open: open, close: close, quickScanAgents: quickScanAgents };
+  function scheduleInit(){
+    var ready = root.OpenBotI18n && root.OpenBotI18n.ready;
+    Promise.resolve(ready).then(function(){
+      if (root.OpenBotI18n && typeof root.OpenBotI18n.localize === 'function') root.OpenBotI18n.localize(doc);
+      init();
+    });
+  }
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', scheduleInit, { once: true });
+  else scheduleInit();
+})(window);

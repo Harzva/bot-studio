@@ -195,18 +195,20 @@ test('a trusted DSH host reloads its catalog on each run and the next real model
 test('the actual delegated browser options neither advertise nor bind settings operations for selfOnly workers', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('function browserToolOptions(');
-  const end = source.indexOf('\nfunction desktopTurnCanPublish', start);
+  const end = source.indexOf('\nfunction guardBotGeneratedOutput', start);
   assert(start >= 0 && end > start);
   let settingsBindings = 0;
-  const optionsFactory = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
+  const optionsFactory = vm.runInNewContext('(' + source.slice(start, end).trim() + '\n)', {
     delegation, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS:require('../src/supervision-authority').SUPERVISION_TOOLS, currentState: { primaryBotId: 'brain' }, process,
     browserFileRuns: new Map(), browserFileFactories: new Map(),
+    androidPhoneDeps() { throw new Error('selfOnly browser workers must never bind phone authority'); },
     settingsDependencies() { settingsBindings++; return { settingsUpdate: async () => { throw new Error('unexpected settings binding'); } }; },
     desktopTools: { assertScope() {}, depsFor(_botId, _observations, _touched, scope) { assert.equal(scope.selfOnly, true); return { screenCapture: async () => ({ ok: true }) }; } }
   });
   const options = optionsFactory({ run: { botId: 'worker', id: 'delegated-browser-run' }, signal: new AbortController().signal,
     actionTask: { id: 'task' }, observations: new Map(), touched: new Set(), selfOnly: true });
   assert.equal(settingsBindings, 0);
+  assert.equal(options.allowedTools.some(name => name.startsWith('phone_')), false);
   assert.deepEqual(Array.from(options.allowedTools), Array.from(delegation.BROWSER_TOOLS));
   assert.equal(options.allowedTools.some(name => SETTINGS_TOOL_NAMES.includes(name)), false);
   assert.equal(Object.keys(options.deps).some(name => name.startsWith('settings')), false);

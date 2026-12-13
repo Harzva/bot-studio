@@ -1,0 +1,178 @@
+{
+  "schema": "openbot.optional-runtime-packs-release/1",
+  "repository": "Harzva/bot-studio-plugins",
+  "tag": "bot-studio-plugins-20261123.1",
+  "generatedAt": "2026-11-23T03:15:10.576Z",
+  "packs": {
+    "cua": {
+      "id": "cua",
+      "name": "CUA Native Driver Runtime",
+      "version": "0.38.0",
+      "archiveName": "openbot-pack-cua-0.38.0-darwin-arm64.tgz",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/download/bot-studio-plugins-20261123.1/openbot-pack-cua-0.38.0-darwin-arm64.tgz",
+      "archiveBytes": 51590968,
+      "archiveSha256": "35996fd8b38d78d1d372242c950a993a06c3cbc0c597bcc7cdc28ba592f8ef39",
+      "unpackedBytes": 147320517,
+      "fileCount": 175,
+      "manifestSha256": "036ea6c2e4b363afd8c4a991d2225591f0aabf30a988222efe8dc5a543477f8e",
+      "platforms": [
+        "darwin"
+      ],
+      "architectures": [
+        "arm64"
+      ],
+      "minimumOS": {},
+      "runtime": {
+        "kind": "node-process",
+        "nativeAddons": true,
+        "node": ">=22 <26"
+      },
+      "packagesIncluded": [
+        "@trycua/cua-driver",
+        "@trycua/cua-driver-darwin-arm64",
+        "@ubjs/core",
+        "@ubjs/node",
+        "@ubjs/node-darwin-arm64"
+      ]
+    },
+    "local-voice": {
+      "id": "local-voice",
+      "name": "Local Voice ASR/VAD/Opus Runtime",
+      "version": "1.13.8",
+      "archiveName": "openbot-pack-local-voice-1.13.8-darwin-arm64.tgz",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/download/bot-studio-plugins-20261123.1/openbot-pack-local-voice-1.13.8-darwin-arm64.tgz",
+      "archiveBytes": 10147338,
+      "archiveSha256": "fa5226fc0dca7c16bba7036dc551373a2c88c926368df2a14822a9a269501ce7",
+      "unpackedBytes": 35106783,
+      "fileCount": 35,
+      "manifestSha256": "dcb8e92ab5221215ffaffea6e30cc201b00fc9a76ac33a1ded3397997b540d54",
+      "platforms": [
+        "darwin"
+      ],
+      "architectures": [
+        "arm64"
+      ],
+      "minimumOS": {},
+      "runtime": {
+        "kind": "node-process",
+        "nativeAddons": true,
+        "node": ">=22 <26"
+      },
+      "packagesIncluded": [
+        "opusscript",
+        "sherpa-onnx-darwin-arm64",
+        "sherpa-onnx-node"
+      ]
+    },
+    "feishu-channel": {
+      "id": "feishu-channel",
+      "name": "Feishu Channel SDK Runtime",
+      "version": "1.76.0",
+      "archiveName": "openbot-pack-feishu-channel-1.76.0.tgz",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/download/bot-studio-plugins-20261123.1/openbot-pack-feishu-channel-1.76.0.tgz",
+      "archiveBytes": 1741835,
+      "archiveSha256": "ac8cacd1cb59d210f5d86f8a95ef7d15a7be3e2cc9ee12f065b5af956a333a4d",
+      "unpackedBytes": 16061620,
+      "fileCount": 482,
+      "manifestSha256": "666f9a0250aac501349b937aa44305b879da298806c8f50ffa0718515c68d9c7",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "architectures": [
+        "arm64",
+        "x64"
+      ],
+      "minimumOS": {},
+      "runtime": {
+        "kind": "node-process",
+        "nativeAddons": false,
+        "node": ">=22 <26"
+      },
+      "packagesIncluded": [
+        "@larksuiteoapi/node-sdk",
+        "@protobufjs/aspromise",
+        "@protobufjs/base64",
+        "@protobufjs/codegen",
+        "@protobufjs/eventemitter",
+        "@protobufjs/fetch",
+        "@protobufjs/float",
+        "@protobufjs/path",
+        "@protobufjs/pool",
+        "@protobufjs/utf8",
+        "agent-base",
+        "asynckit",
+        "axios",
+        "call-bind-apply-helpers",
+        "call-bound",
+        "combined-stream",
+        "debug",
+        "delayed-stream",
+        "dunder-proto",
+        "es-define-property",
+        "es-errors",
+        "es-object-atoms",
+        "es-set-tostringtag",
+        "follow-redirects",
+        "form-data",
+        "function-bind",
+        "get-intrinsic",
+        "get-proto",
+        "gopd",
+        "has-symbols",
+        "has-tostringtag",
+        "hasown",
+        "https-proxy-agent",
+        "lodash.identity",
+        "lodash.merge",
+        "lodash.pickby",
+        "long",
+        "math-intrinsics",
+        "mime-db",
+        "mime-types",
+        "ms",
+        "object-inspect",
+        "protobufjs",
+        "proxy-agent-negotiate",
+        "proxy-from-env",
+        "qs",
+        "side-channel",
+        "side-channel-list",
+        "side-channel-map",
+        "side-channel-weakmap",
+        "ws"
+      ]
+    },
+    "browser-automation": {
+      "id": "browser-automation",
+      "name": "Browser Automation Runtime (Playwright Core)",
+      "version": "1.62.1",
+      "archiveName": "openbot-pack-browser-automation-1.62.1.tgz",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/download/bot-studio-plugins-20261123.1/openbot-pack-browser-automation-1.62.1.tgz",
+      "archiveBytes": 2770825,
+      "archiveSha256": "ccc1c56eaac9ec0c60086393f97242bdf2f001a7639b1207d5bbdc50828cbe9e",
+      "unpackedBytes": 11523461,
+      "fileCount": 106,
+      "manifestSha256": "8e1bb5a67ccafe3e94fd8132417949f7a1674e2ca88fb893f933f725413dc6dd",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "architectures": [
+        "arm64",
+        "x64"
+      ],
+      "minimumOS": {},
+      "runtime": {
+        "kind": "node-process",
+        "nativeAddons": false,
+        "node": ">=22 <26"
+      },
+      "packagesIncluded": [
+        "playwright-core"
+      ]
+    }
+  }
+}

@@ -5,35 +5,39 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const vm = require('vm');
+const { createTaskExecutionDomain } = require('../src/main-domains/task-execution');
 const { Store, safeName } = require('../src/store');
 const { writeJson, readJson } = require('../src/persistence');
 const tasksLib = require('../src/tasks');
 const { mergeTaskResults } = require('../src/state');
+const personalMemory = require('../src/personal-memory');
 
 const copy = value => JSON.parse(JSON.stringify(value));
-const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-const start = source.indexOf('\nfunction taskResultFile(');
-const end = source.indexOf('\n/* ---------- 云上节点', start);
-
 function task(extra) {
   return { ...tasksLib.newTask({ id: 'task_result_fixture', botId: 'bot_fixture', agentId: 'codex', agentName: 'Codex', title: '可靠回写',
-    createdAt: 1700000000000 }), status: 'done', endedAt: 1700000001000, ms: 1000, output: '完整产出'.repeat(1750), ...extra };
+    createdAt: 1700000000000 }), personalMemoryRevision: 0, status: 'done', endedAt: 1700000001000, ms: 1000, output: '完整产出'.repeat(1750), ...extra };
 }
 function seed() {
   return { bots: [{ id: 'bot_fixture', name: '测试', supervisionEnabled:false, messages: [], files: [], memory: { profile: '既有画像', journal: [] } }], activeId: 'bot_fixture' };
 }
 function harness(dir, state, list) {
-  assert(start >= 0 && end > start, 'actual main-process delivery helpers must be available');
   const store = new Store(dir);
   const tasksFile = path.join(dir, 'tasks.json');
   let runs = 0;
   const board = new tasksLib.TaskBoard({ persist: tasks => writeJson(tasksFile, { tasks }), runner: () => { runs++; return { text: 'must not replay' }; } });
   board.load(list || readJson(tasksFile, { tasks: [] }).value.tasks);
-  const helpers = vm.runInNewContext(source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
-    supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} }
-  });
-  return { ...helpers, store, board, task: board.tasks[0], getRuns: () => runs };
+  const context = {
+    supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, fs, path,
+    botById: id => context.currentState.bots.find(row => row.id === id),
+    sendWorkbench() {}, reflectTaskBoardResult() {},
+    // No reply speech host is active in the durable result-delivery fixture.
+    syncReplySpeechContext() {},
+    guardBotGeneratedOutput: (id, text) => new (require('../src/desktop-tools').DesktopTools)({ store }).guardMemoryOutput(id, text)
+  };
+  const { ingestTaskResult, deliverTaskResult, taskResultFile } = createTaskExecutionDomain(context);
+  assert([ingestTaskResult, deliverTaskResult, taskResultFile].every(fn => typeof fn === 'function'),
+    'actual main-process delivery helpers must be available');
+  return { ingestTaskResult, deliverTaskResult, getState: () => context.currentState, store, board, task: board.tasks[0], getRuns: () => runs };
 }
 function artifacts(h, t = h.task) {
   const bot = h.getState().bots.find(bot => bot.id === t.botId);
@@ -128,10 +132,16 @@ async function run() {
       h.getState().bots[0].memory.journal.push({ ts: 8, taskId: h.task.id, text: '已有结论' });
       assert.equal(h.store.save(h.getState()).ok, true);
       assert(h.ingestTaskResult(h.task)); const got = assertComplete(h); assert.equal(got.messages[0].ts, 7); assert.equal(got.journal[0].text, '已有结论');
-      delete got.messages[0].taskResultSaved; got.bot.memory.journal = [];
-      fs.unlinkSync(path.join(h.store.spaceDir(h.task.botId), got.files[0].name));
-      assert.equal(h.store.save(h.getState()).ok, true);
-      const cold = harness(h.dir); assert(cold.ingestTaskResult(cold.task));
+      // A legacy partial snapshot never had a native journal revision. Clearing
+      // a newly committed canonical journal instead represents a real user
+      // deletion and must not be treated as a missing legacy artifact.
+      const repair = fresh(), repairBot = repair.getState().bots[0];
+      repairBot.messages = [copy(got.messages[0])]; delete repairBot.messages[0].taskResultSaved;
+      repairBot.files = [copy(got.files[0])];
+      assert.equal(repair.store.writeFile(repair.task.botId, got.files[0].name, got.files[0].content).ok, true);
+      fs.unlinkSync(path.join(repair.store.spaceDir(repair.task.botId), got.files[0].name));
+      assert.equal(repair.store.save(repair.getState()).ok, true);
+      const cold = harness(repair.dir); assert(cold.ingestTaskResult(cold.task));
       const repaired = assertComplete(cold); assert.equal(repaired.files[0].name, got.files[0].name);
     });
     await check('正常裁剪的 journal 重启不重灌，旧 renderer 快照回存保留投递标记', () => {
@@ -158,11 +168,46 @@ async function run() {
     });
     await check('删除 Bot 后迟到结果与冷启动均不复活；interrupted 明确回写为已中断', () => {
       const h = fresh(); assert.equal(h.store.save({ bots: [] }).ok, true);
-      const cold = harness(h.dir); assert.equal(cold.ingestTaskResult(cold.task), null); assert.deepEqual(cold.store.load().bots, []);
+      const cold = harness(h.dir); assert.throws(() => cold.ingestTaskResult(cold.task), e => e.code === 'TASK_ORIGINAL_BOT_REMOVED'); assert.deepEqual(cold.store.load().bots, []);
       assert.equal(fs.existsSync(cold.store.spacesDir), false);
       const stopped = fresh({ status: 'interrupted', output: '', error: '应用退出，任务没跑完' });
       const result = stopped.ingestTaskResult(stopped.task); assert.match(result.message.text, /^派单已中断/); assert.doesNotMatch(result.message.text, /^派单失败/);
       assert.equal(result.file, null); assert.equal(artifacts(stopped).journal.length, 0);
+    });
+    await check('历史任务缺 memory revision 仍交付文件消息，但不自动追加长期记忆', () => {
+      const h = fresh(); delete h.task.personalMemoryRevision; h.board.save();
+      const before = copy(h.getState().bots[0].memory), result = h.deliverTaskResult(h.task), got = artifacts(h);
+      assert(result.message); assert(result.file); assert.equal(result.task.resultPending, false);
+      assert.equal(got.messages.length, 1); assert.equal(got.messages[0].taskResultSaved, true);
+      assert.equal(got.files.length, 1); assert.equal(got.journal.length, 0);
+      assert.equal(h.store.readFile(h.task.botId, got.files[0].name), got.files[0].content);
+      assert.deepEqual(copy(got.bot.memory), before);
+      const cold = harness(h.dir); assert.equal(cold.ingestTaskResult(cold.task), null);
+      assert.equal(artifacts(cold).journal.length, 0); assert.equal(artifacts(cold).messages.length, 1);
+    });
+    await check('派单后记忆 revision 已变化，迟到结果仍交付但不能自动污染 journal', () => {
+      const h = fresh(), bot = h.getState().bots[0];
+      bot.memory = personalMemory.applyPersonalMemory(bot.memory, bot.id, { operation: 'remember', expectedRevision: 0, text: '用户已更正的当前记忆', section: 'profile' });
+      assert.equal(h.store.save(h.getState()).ok, true);
+      assert.equal(personalMemory.personalMemoryRevision(bot.memory, bot.id), 1);
+      const before = copy(bot.memory), result = h.deliverTaskResult(h.task), got = artifacts(h);
+      assert(result.message); assert(result.file); assert.equal(result.task.resultPending, false);
+      assert.equal(got.messages.length, 1); assert.equal(got.messages[0].taskResultSaved, true);
+      assert.equal(got.files.length, 1); assert.equal(got.journal.length, 0);
+      assert.equal(h.store.readFile(h.task.botId, got.files[0].name), got.files[0].content);
+      assert.deepEqual(copy(got.bot.memory), before);
+      assert.deepEqual(h.store.load().bots[0].memory, before);
+      const cold = harness(h.dir); assert.equal(cold.ingestTaskResult(cold.task), null);
+      assert.equal(artifacts(cold).journal.length, 0); assert.equal(artifacts(cold).messages.length, 1);
+    });
+    await check('组织受理任务交付消息和文件，跳过可选journal以保留后续授权上下文', () => {
+      const h = fresh({ organizationAdmission: { schema: 2 } });
+      const before = copy(h.getState().bots[0].memory);
+      const result = h.deliverTaskResult(h.task), got = artifacts(h);
+      assert(result.message); assert(result.file); assert.equal(result.task.resultPending, false);
+      assert.equal(got.messages.length, 1); assert.equal(got.files.length, 1); assert.equal(got.journal.length, 0);
+      assert.deepEqual(got.bot.memory, before); assert.equal(h.task.memoryNoteSkipped, 'QUEUED_CONTEXT_PINNED');
+      assert.equal(h.ingestTaskResult(h.task), null); assert.equal(artifacts(h).messages.length, 1);
     });
     await check('publicTask 只公开有限 pending/error 字段', () => {
       const t = task({ resultPending: true, resultError: 'x'.repeat(3000), prompt: 'PRIVATE_PROMPT', resultPrivate: { secret: true } });

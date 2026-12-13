@@ -23,7 +23,7 @@ const result = await host.runAgentTools({
 
 随附 runtime tarball 随 `vendor` 固定到生产 lockfile，构建快照、云安装源码与 Docker 都携带该文件；不依赖开发机器路径或 npm 私人凭据。生产依赖在 App 中物理解包，真实 DSH 子进程使用物理 runtime 模块。
 
-DSH 当前加载器不接受 Electron44.9.0 的 Node24.22/V8 指纹。macOS arm64 包固定兼容 Node22.23.3，二进制与 Node.js 官方归档逐字节核验，许可随依赖保留。宿主选择该可执行文件，仍使用固定官方 SDK 的子进程、JSON-RPC、取消和关闭；SDK 内部 process descriptor 在升级时必须复核。普通 Node 宿主使用自己的兼容 Node，其他 Electron 平台尚未完成适配。
+DSH `0.2.2-rc.5` 要求 Node `24.9.0` 或更新版本。macOS arm64 包固定独立的 Node `24.22.3`，二进制与 Node.js 官方归档逐字节核验，许可随依赖保留。宿主使用该可执行文件运行官方 SDK 子进程，沿用 JSON-RPC、取消和关闭。普通 Node 宿主使用自己的兼容 Node，其他 Electron 平台尚未完成适配。 [Node.js 官方归档](https://nodejs.org/dist/v24.22.3/)
 
 ## 选用 BOT 插件
 

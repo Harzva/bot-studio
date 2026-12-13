@@ -6,6 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { openSqliteReader } = require('../src/unified-sqlite-reader');
 const { prepareUnifiedProfile, archiveUnifiedProfileOnClose, MARKER } = require('../src/unified-workspace-profile');
 const { verifyArchive, restoreWorkspaceArchive } = require('../src/unified-workspace-recovery');
+const { SCHEMA_VERSION } = require('../src/unified-workspace-store');
 function fixture(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-sqlite-crash-')));
   const home = path.join(base, 'home'); fs.mkdirSync(home, { mode: 0o700 });
@@ -67,7 +68,7 @@ test('first startup and shutdown archive hot journals into one consistent restor
   assert.deepEqual(bytes(file), before);
 });
 test('future committed schema still fails before profile writes, even with a hot journal', async t => {
-  const { home, file } = fixture(t); hotJournal(file, 2); const before = bytes(file);
+  const { home, file } = fixture(t); hotJournal(file, SCHEMA_VERSION + 1); const before = bytes(file);
   await assert.rejects(prepareUnifiedProfile({ home, isBoundaryHeld: () => true }), { code: 'UW_PROFILE_SCHEMA_UNSUPPORTED' });
   assert.equal(fs.existsSync(path.join(home, MARKER)), false); assert.deepEqual(bytes(file), before);
 });

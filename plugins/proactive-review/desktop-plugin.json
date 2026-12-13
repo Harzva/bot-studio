@@ -1,0 +1,95 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "proactive-review",
+  "name": "Proactive Review",
+  "version": "0.1.1",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "proactive-review.read",
+    "proactive-review.manage"
+  ],
+  "requiredHostCapabilities": [
+    "proactive-review.metadata.v1",
+    "proactive-review.evidence.v1",
+    "proactive-review.automation.v1"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "proactive-review.scan",
+        "title": "检查待核对任务",
+        "description": "按授权状态生成建议，或用 evidenceId 核对原建议在本次范围内是否仍有效。不会执行任务。",
+        "method": "scan",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "evidenceId": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "proactive-review.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "proactive-review.automation",
+        "title": "自动化规则与回执",
+        "description": "为当前个人 Bot 管理巡查、定时、事件、PR 等待和运行回执。新建规则默认暂停，启用与采纳需在本机确认。",
+        "method": "automation",
+        "input": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "proactive-review.manage"
+        ],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "actions": [],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

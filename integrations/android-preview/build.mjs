@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const project = path.dirname(fileURLToPath(import.meta.url));
-const toolHome = process.env.OPENBOT_ANDROID_TOOLS || path.join(os.homedir(), '.local/share/openbot/android-tools');
+const toolHome = process.env.BOTSTUDIO_ANDROID_TOOLS || process.env.OPENBOT_ANDROID_TOOLS || path.join(os.homedir(), '.local/share/openbot/android-tools');
 const sdk = process.env.ANDROID_SDK_ROOT || path.join(toolHome, 'sdk');
 const javaHome = process.env.JAVA_HOME || findJava();
-const tools = path.join(sdk, 'build-tools', process.env.OPENBOT_ANDROID_BUILD_TOOLS || '35.0.0');
+const tools = path.join(sdk, 'build-tools', process.env.BOTSTUDIO_ANDROID_BUILD_TOOLS || process.env.OPENBOT_ANDROID_BUILD_TOOLS || '35.0.0');
 const androidJar = path.join(sdk, 'platforms', 'android-35', 'android.jar');
 const args = process.argv.slice(2);
 if (args.length && !(args.length === 2 && args[0] === '--out' && args[1])) {
@@ -121,7 +121,7 @@ try {
   fs.renameSync(staged, apk);
   const inputs = ['AndroidManifest.xml', 'build.mjs', 'verify-config.py', ...walk(path.join(project, 'res'), '').map(file => path.relative(project, file)),
     ...walk(path.join(project, 'src'), '.java').map(file => path.relative(project, file))];
-  const metadata = { app: 'OpenBot 预览', package: 'com.openbot.preview', version: '0.9.2-dev.2', versionCode: 2,
+  const metadata = { app: 'Bot Studio 预览', package: 'com.openbot.preview', version: '0.9.2-dev.2', versionCode: 2,
     debugOnly: true, minSdk: 26, targetSdk: 35, permissions, apk, apkSha256: sha(apk), bytes: fs.statSync(apk).size,
     certificateSha256: signature.match(/Signer #1 certificate SHA-256 digest: (\S+)/)?.[1] || null,
     toolVersions: { javac: run(path.join(javaHome, 'bin', 'javac'), ['-version']).trim(),

@@ -1,0 +1,41 @@
+{
+  "baseline": "325561a86a08008b2f88194aa139ca3106e6f62f",
+  "purpose": "Reviewed native identity, recording lifecycle, explicit approval and anti-replay primitives; never import these from downloaded packages. Helper paths must be injected from an admitted generation.",
+  "files": [
+    {
+      "source": "plugins/desktop-capture/lib/app-observation-macos.cjs",
+      "host": "src/desktop-native/lib/app-observation-macos.cjs",
+      "sha256": "6b3e2b01ce2f3fc00cc5b9abd88552c8ef0f8dc21f263c6b16b701fbe733cb91"
+    },
+    {
+      "source": "plugins/desktop-capture/lib/app-recording-native.cjs",
+      "host": "src/desktop-native/lib/app-recording-native.cjs",
+      "sha256": "6f8a2c75e00fc2c8e6aa4e392deefbc815137c3ca15cd9863433df6cef989dff"
+    },
+    {
+      "source": "plugins/desktop-capture/demo/action/index.mjs",
+      "host": "src/desktop-native/demo/action/index.mjs",
+      "sha256": "1617e062cacbc091310a4aa9ee52b7a82690dbfbda99fae0be7fc573a2a54e91"
+    },
+    {
+      "source": "plugins/desktop-capture/demo/director/index.mjs",
+      "host": "src/desktop-native/demo/director/index.mjs",
+      "sha256": "486cbe098c726dba06bb44a8ec84bd8f3c06434697794071eeba9bd053605f93"
+    },
+    {
+      "source": "plugins/desktop-capture/demo/adapters/index.mjs",
+      "host": "src/desktop-native/demo/adapters/index.mjs",
+      "sha256": "d3a75519ab9f624c7f02d65ad13e4f8c82d211e454bb9228f0a4d18083499686"
+    },
+    {
+      "source": "plugins/desktop-capture/demo/adapters/recording.mjs",
+      "host": "src/desktop-native/demo/adapters/recording.mjs",
+      "sha256": "8d2e85533f13e92cfc22375b670450e17f6ed7b2629c44cad107ab0af660f551"
+    },
+    {
+      "source": "plugins/desktop-capture/demo/adapters/persistence.mjs",
+      "host": "src/desktop-native/demo/adapters/persistence.mjs",
+      "sha256": "b7118a57879d9443994e38e104b57e929ea0151c56a9a6a1be76a30d68ef4efa"
+    }
+  ]
+}

@@ -25,6 +25,21 @@
   var replayTurn = 0;
   var replayData = null;
   var activeView = 'leaderboard';
+  var activeChatChannel = 'table';
+  var chatPanelState = 'auto';
+  var chatOpenedAt = 0;
+  var chatComposingKey = '';
+  var chatFocusMessageId = '';
+  var chatFocusComposerKey = '';
+  var speechRefreshTimer = null;
+  var speechAnimatedIds = new Set();
+  var chatReadMessageIds = Object.create(null);
+  var chatScrollState = Object.create(null);
+  var chatFollowLatest = Object.create(null);
+  var chatDrafts = Object.create(null);
+  var chatPending = Object.create(null);
+  var chatErrors = Object.create(null);
+  var chatRetries = Object.create(null);
   var viewBotByHall = Object.create(null);
   var pendingModelHallId = '';
   var busyAction = '';
@@ -80,7 +95,8 @@
     hallName: '',
     hallBotIds: [],
     gameId: 'doudizhu',
-    controller: 'rules'
+    controller: 'rules',
+    communication: 'table-talk'
   };
 
   function tr(zh, en, params) {
@@ -128,6 +144,83 @@
   function botId(bot) { return bot && bot.id !== undefined && bot.id !== null ? String(bot.id) : ''; }
   function botName(bot) { return value(bot && bot.name, botId(bot) || tr('未知 BOT', 'Unknown BOT')); }
   function safeColor(color) { return /^#[0-9a-f]{6}$/i.test(String(color || '')) ? String(color) : ''; }
+
+  function normalizeChat(raw) {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    var lobbies = raw.lobbies && typeof raw.lobbies === 'object' ? raw.lobbies : {};
+    var tables = raw.tables && typeof raw.tables === 'object' ? raw.tables : {};
+    return {
+      schema: raw.schema === 'openbot.game-chat/1' ? raw.schema : 'openbot.game-chat/1',
+      revision: Number.isSafeInteger(raw.revision) ? raw.revision : 0,
+      self: raw.self && typeof raw.self === 'object' ? raw.self : { id: 'local-human', name: '我', kind: 'human' },
+      limits: raw.limits && typeof raw.limits === 'object' ? raw.limits : { humanText: 280, botText: 80, retainedPerChannel: 200 },
+      lobbies: lobbies,
+      tables: tables
+    };
+  }
+
+  function chatMessages(channel, scopeId) {
+    var chat = state && state.chat;
+    if (!chat || !scopeId) return [];
+    var source = channel === 'table' ? chat.tables : chat.lobbies;
+    var list = source && Array.isArray(source[String(scopeId)]) ? source[String(scopeId)] : [];
+    return list.filter(function (message) {
+      return message && message.channel === channel && message.id !== undefined && message.sender
+        && typeof message.sender.id === 'string' && typeof message.text === 'string';
+    });
+  }
+
+  function chatScopeKey(channel, spaceId, hallId) {
+    return channel === 'table' ? 'table:' + String(hallId || '') : 'lobby:' + String(spaceId || '');
+  }
+
+  function chatScopeMessages(channel, spaceId, hallId) {
+    return chatMessages(channel, channel === 'table' ? hallId : spaceId);
+  }
+
+  function chatScopeIsRendered(channel, scopeKey, spaceId, hallId) {
+    if (!isOpen || activeView !== 'hall' || !isChatPanelVisible()) return false;
+    var currentSpace = selectedSpace();
+    if (!currentSpace || String(currentSpace.id) !== String(spaceId)) return false;
+    var currentHall = selectedHall();
+    var renderedChannel = currentHall ? activeChatChannel : 'lobby';
+    var renderedScopeKey = chatScopeKey(renderedChannel, String(currentSpace.id), currentHall ? String(currentHall.id) : '');
+    if (renderedChannel !== channel || renderedScopeKey !== scopeKey) return false;
+    return channel !== 'table' || (currentHall && String(currentHall.id) === String(hallId));
+  }
+
+  function unreadCount(channel, spaceId, hallId) {
+    var key = chatScopeKey(channel, spaceId, hallId);
+    var seen = chatReadMessageIds[key] || Object.create(null);
+    return chatScopeMessages(channel, spaceId, hallId).filter(function (message) {
+      return message.sender.kind !== 'human' && !seen[String(message.id)];
+    }).length;
+  }
+
+  function markChatRead(channel, spaceId, hallId, messages) {
+    var key = chatScopeKey(channel, spaceId, hallId);
+    var seen = chatReadMessageIds[key] || (chatReadMessageIds[key] = Object.create(null));
+    (messages || chatScopeMessages(channel, spaceId, hallId)).forEach(function (message) {
+      if (message && message.id !== undefined) seen[String(message.id)] = true;
+    });
+  }
+
+  function seedChatReadState() {
+    if (!state || !state.chat) return;
+    Object.keys(state.chat.lobbies || {}).forEach(function (spaceId) { markChatRead('lobby', spaceId, '', state.chat.lobbies[spaceId]); });
+    Object.keys(state.chat.tables || {}).forEach(function (hallId) { markChatRead('table', '', hallId, state.chat.tables[hallId]); });
+  }
+
+  function isNarrowChatLayout() {
+    try { return Boolean(root.matchMedia && root.matchMedia('(max-width: 1380px)').matches); }
+    catch (_) { return false; }
+  }
+
+  function isChatPanelVisible() {
+    return chatPanelState === 'open' || (chatPanelState === 'auto' && !isNarrowChatLayout());
+  }
+
+  function chatTextLength(text) { return Array.from(String(text || '')).length; }
 
   function readSkinPreference() {
     try {
@@ -284,6 +377,7 @@
     });
     dialog.addEventListener('close', onClosed);
     dialog.addEventListener('keydown', trapTab);
+    dialog.addEventListener('scroll', onChatScroll, true);
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('input', onInput);
     dialog.addEventListener('compositionstart', onCompositionStart);
@@ -296,6 +390,22 @@
 
   function trapTab(event) {
     if (!dialog) return;
+    var composer = event.target && event.target.closest ? event.target.closest('[data-gs-chat-composer]') : null;
+    if (composer && event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      var form = composer.closest('form');
+      if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+      return;
+    }
+    var chatTab = event.target && event.target.closest ? event.target.closest('[data-gs-chat-channel]') : null;
+    if (chatTab && dialog.contains(chatTab) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) >= 0) {
+      var chatTabs = Array.prototype.filter.call(dialog.querySelectorAll('[data-gs-chat-channel]'), function (item) { return !item.disabled; });
+      var chatIndex = chatTabs.indexOf(chatTab);
+      var nextChatIndex = event.key === 'Home' ? 0 : event.key === 'End' ? chatTabs.length - 1
+        : (chatIndex + (event.key === 'ArrowRight' ? 1 : chatTabs.length - 1)) % chatTabs.length;
+      if (chatTabs[nextChatIndex]) { event.preventDefault(); chatTabs[nextChatIndex].click(); }
+      return;
+    }
     var viewTab = event.target && event.target.closest ? event.target.closest('[data-gs-view]') : null;
     if (viewTab && dialog.contains(viewTab) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) >= 0) {
       var tabs = Array.prototype.slice.call(dialog.querySelectorAll('[data-gs-view]'));
@@ -317,8 +427,11 @@
   function onClosed() {
     isOpen = false;
     composingSearchKey = '';
+    chatComposingKey = '';
     if (root.OpenBotGameBenchmark && typeof root.OpenBotGameBenchmark.cancelComposition === 'function') root.OpenBotGameBenchmark.cancelComposition();
     replayId += 1;
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = null;
     pendingModelHallId = '';
     if (typeof unsubscribe === 'function') {
       try { unsubscribe(); } catch (_) { }
@@ -354,7 +467,8 @@
       bots: Array.isArray(raw.bots) ? raw.bots.filter(function (bot) { return bot && bot.id !== undefined; }) : [],
       spaces: Array.isArray(raw.spaces) ? raw.spaces.filter(function (space) { return space && space.id !== undefined; }) : [],
       games: Array.isArray(raw.games) ? raw.games.filter(function (game) { return game && game.id !== undefined; }) : [],
-      halls: Array.isArray(raw.halls) ? raw.halls.filter(function (hall) { return hall && hall.id !== undefined; }) : []
+      halls: Array.isArray(raw.halls) ? raw.halls.filter(function (hall) { return hall && hall.id !== undefined; }) : [],
+      chat: normalizeChat(raw.chat)
     };
   }
 
@@ -449,6 +563,7 @@
     if (state && next.revision < state.revision) return false;
     var changedRevision = state && next.revision !== state.revision;
     state = next;
+    if (activeView !== 'hall' || !isOpen) seedChatReadState();
     if (changedRevision && root.OpenBotGameBenchmark && typeof root.OpenBotGameBenchmark.invalidate === 'function') root.OpenBotGameBenchmark.invalidate();
     stateError = '';
     var space = selectedSpace();
@@ -516,18 +631,130 @@
 
   function buttonBusy() { return Boolean(busyAction); }
 
+  function captureChatScrollState() {
+    if (!dialog) return;
+    var log = dialog.querySelector('.obgs-chat-log');
+    if (!log) return;
+    var key = log.dataset.gsChatScopeKey;
+    if (chatFollowLatest[key]) {
+      chatScrollState[key] = { top: 0, stickToBottom: true };
+      return;
+    }
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    chatScrollState[key] = { top: log.scrollTop, stickToBottom: gap <= 34 };
+  }
+
+  function restoreChatScrollState() {
+    if (!dialog) return;
+    var log = dialog.querySelector('.obgs-chat-log');
+    if (!log || !isChatPanelVisible()) return;
+    var key = log.dataset.gsChatScopeKey;
+    var saved = chatScrollState[key];
+    if (saved && !saved.stickToBottom) log.scrollTop = saved.top;
+    else log.scrollTop = log.scrollHeight;
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    chatScrollState[key] = { top: log.scrollTop, stickToBottom: gap <= 34 };
+    delete chatFollowLatest[key];
+    if (chatScrollState[key].stickToBottom) {
+      markChatRead(log.dataset.gsChatChannel, log.dataset.gsChatSpaceId, log.dataset.gsChatHallId, chatMessages(log.dataset.gsChatChannel, log.dataset.gsChatChannel === 'table' ? log.dataset.gsChatHallId : log.dataset.gsChatSpaceId));
+      var latestButton = dialog.querySelector('.obgs-chat-latest');
+      if (latestButton) latestButton.remove();
+    }
+  }
+
+  function onChatScroll(event) {
+    var log = event.target;
+    if (!log || !log.classList || !log.classList.contains('obgs-chat-log')) return;
+    var gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    var atBottom = gap <= 34;
+    chatScrollState[log.dataset.gsChatScopeKey] = { top: log.scrollTop, stickToBottom: atBottom };
+    if (atBottom && isChatPanelVisible() && log.dataset.gsChatChannel === activeChatChannel) {
+      var messages = chatMessages(log.dataset.gsChatChannel, log.dataset.gsChatChannel === 'table' ? log.dataset.gsChatHallId : log.dataset.gsChatSpaceId);
+      markChatRead(log.dataset.gsChatChannel, log.dataset.gsChatSpaceId, log.dataset.gsChatHallId, messages);
+      var latestButton = dialog.querySelector('.obgs-chat-latest');
+      if (latestButton) latestButton.remove();
+    }
+    updateChatUnreadBadges();
+  }
+
+  function updateChatUnreadBadges() {
+    if (!dialog) return;
+    var space = selectedSpace();
+    var hall = selectedHall();
+    var spaceId = space ? String(space.id) : '';
+    var hallId = hall ? String(hall.id) : '';
+    var tableUnread = hall ? unreadCount('table', spaceId, hallId) : 0;
+    var lobbyUnread = space ? unreadCount('lobby', spaceId, '') : 0;
+    var tabs = dialog.querySelectorAll('[data-gs-chat-channel]');
+    Array.prototype.forEach.call(tabs, function (tab) {
+      var count = tab.dataset.gsChatChannel === 'table' ? tableUnread : lobbyUnread;
+      var badge = tab.querySelector('.obgs-chat-unread');
+      if (!badge) return;
+      badge.textContent = count ? String(count) : '';
+      badge.hidden = !count;
+      tab.setAttribute('aria-label', (tab.dataset.gsChatChannel === 'table' ? tr('牌桌', 'Table') : tr('大厅', 'Lobby')) + (count ? tr('，{count} 条未读', ', {count} unread', { count: count }) : ''));
+    });
+    var toggleBadge = dialog.querySelector('.obgs-chat-toggle-count');
+    if (toggleBadge) {
+      var total = tableUnread + lobbyUnread;
+      toggleBadge.textContent = total ? String(total) : '';
+      toggleBadge.hidden = !total;
+    }
+  }
+
+  function restorePendingChatFocus() {
+    if (!dialog) return;
+    if (chatFocusComposerKey) {
+      var composerKey = chatFocusComposerKey;
+      chatFocusComposerKey = '';
+      root.setTimeout(function () {
+        var controls = dialog && dialog.querySelectorAll('[data-gs-focus-key]');
+        if (!controls) return;
+        for (var i = 0; i < controls.length; i++) {
+          if (controls[i].dataset.gsFocusKey === composerKey && !controls[i].disabled) {
+            controls[i].focus();
+            try { controls[i].setSelectionRange(controls[i].value.length, controls[i].value.length); } catch (_) { }
+            return;
+          }
+        }
+      }, 0);
+    }
+    if (chatFocusMessageId) {
+      var messageId = chatFocusMessageId;
+      chatFocusMessageId = '';
+      root.setTimeout(function () {
+        var messages = dialog && dialog.querySelectorAll('.obgs-chat-message[data-gs-chat-message-id]');
+        if (!messages) return;
+        for (var i = 0; i < messages.length; i++) {
+          if (messages[i].dataset.gsChatMessageId !== messageId) continue;
+          var target = messages[i];
+          try { target.scrollIntoView({ block: 'nearest' }); } catch (_) { }
+          target.classList.add('is-focused');
+          try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
+          root.setTimeout(function () { target.classList.remove('is-focused'); }, 1800);
+          return;
+        }
+      }, 0);
+    }
+  }
+
   function render() {
     if (!body) return;
     // State refreshes can arrive while an IME candidate is open. Keep the
     // focused input node alive until compositionend so the candidate window,
     // caret, and uncommitted text remain attached to the same control.
-    if (composingSearchKey) return;
+    if (composingSearchKey || chatComposingKey) return;
+    captureChatScrollState();
     if (dialog) dialog.dataset.view = activeView;
     var focus = focusRecord();
     var currentHall = selectedHall();
     var layout = node('div', 'obgs-layout' + (activeView === 'leaderboard' ? ' is-benchmark' : '')
       + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'doudizhu' ? ' is-doudizhu' : '')
-      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'sealed-bid' ? ' is-sealed-bid' : ''));
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'sealed-bid' ? ' is-sealed-bid' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'rails' ? ' is-rails' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'tycoon' ? ' is-tycoon' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'caravan' ? ' is-caravan' : '')
+      + (activeView !== 'leaderboard' && currentHall && currentHall.game === 'lantern-watch' ? ' is-lantern-watch' : ''));
     var main = node('main', 'obgs-main');
     if (activeView !== 'leaderboard') {
       var rail = node('aside', 'obgs-space-rail');
@@ -539,6 +766,9 @@
     layout.appendChild(main);
     body.replaceChildren(layout);
     restoreFocus(focus);
+    restoreChatScrollState();
+    restorePendingChatFocus();
+    updateChatUnreadBadges();
   }
 
   function renderSpaceRail(host) {
@@ -624,7 +854,7 @@
         empty.appendChild(emptyError);
       }
       if (spaceFormOpen) append(empty, renderSpaceForm());
-      if (!state.bots.length) append(empty, node('p', 'obgs-empty-note', tr('当前没有可用 BOT。先在 OpenBot 中创建至少两个 BOT。', 'No BOTs are available. Create at least two BOTs in OpenBot first.')));
+      if (!state.bots.length) append(empty, node('p', 'obgs-empty-note', tr('当前没有可用 BOT。先在 Bot Studio 中创建至少两个 BOT。', 'No BOTs are available. Create at least two BOTs in Bot Studio first.')));
       host.appendChild(empty);
       return;
     }
@@ -726,7 +956,14 @@
       append(noHall, node('p', '', games().map(function (meta) {
         return tr('{game} 需要 {seats}', '{game} uses {seats}', { game: gameLabel(meta.id), seats: gameSeatsText(meta) });
       }).join('；') || tr('选择游戏后即可创建牌局。', 'Choose a game to create a table.')));
-      detail.appendChild(noHall);
+      var noHallLayout = node('div', 'obgs-table-social-layout');
+      noHallLayout.dataset.gsChatState = chatPanelState;
+      var noHallColumn = node('div', 'obgs-game-column');
+      noHall.appendChild(renderChatToggle());
+      noHallColumn.appendChild(noHall);
+      noHallLayout.appendChild(noHallColumn);
+      noHallLayout.appendChild(renderChatPanel(String(space.id), null));
+      detail.appendChild(noHallLayout);
     }
     grid.appendChild(detail);
     host.appendChild(grid);
@@ -912,6 +1149,26 @@
     controllerField.appendChild(controllerLabel);
     controllerField.appendChild(controller);
     form.appendChild(controllerField);
+    var communicationField = node('fieldset', 'obgs-communication-choice');
+    append(communicationField, node('legend', '', tr('桌内交流', 'Table chat')));
+    [
+      ['table-talk', tr('允许聊天', 'Allow chat')],
+      ['silent', tr('安静对局', 'Quiet table')]
+    ].forEach(function (entry) {
+      var option = node('label', 'obgs-communication-option');
+      var radio = node('input', '');
+      radio.type = 'radio';
+      radio.name = 'obgs-hall-communication';
+      radio.value = entry[0];
+      radio.checked = drafts.communication === entry[0];
+      radio.dataset.gsDraft = 'communication';
+      setFocusKey(radio, 'hall-communication-' + entry[0]);
+      append(option, radio);
+      append(option, node('span', '', entry[1]));
+      communicationField.appendChild(option);
+    });
+    form.appendChild(communicationField);
+    append(form, node('p', 'obgs-form-note', tr('设置在创建后固定；安静对局不纳入允许聊天的排行榜。', 'This choice stays fixed for the table. Quiet-table results are ranked separately from games with chat.')));
     append(form, node('p', 'obgs-form-note', drafts.controller === 'model'
       ? tr('模型牌局只会在你确认启动后发起调用。', 'Model calls start only after you confirm the table start.')
       : tr('规则 BOT 完全在本机按规则推进，不调用模型。', 'Rules BOTs play locally and do not call a model.')));
@@ -1162,6 +1419,7 @@
     append(meta, renderGameLabel(hall.game));
     append(meta, statusBadge(hall.status));
     append(meta, node('span', 'obgs-controller-label', controllerLabel(hall.controller)));
+    append(meta, node('span', 'obgs-communication-label', communicationLabel(hall)));
     if (hall.game === 'mahjong' && hall.controller === 'rules') {
       append(meta, node('span', 'obgs-spectator-note', tr('观战 · BOT 自动对局', 'Spectating · BOTs play automatically')));
     }
@@ -1171,6 +1429,7 @@
     append(actions, hallAction(hall));
     var recordingButton = roomRecordingEntryButton(hall);
     if (recordingButton) actions.appendChild(recordingButton);
+    if (!replayOpen) actions.appendChild(renderChatToggle());
     if (Array.isArray(hall.rounds) && hall.rounds.length) {
       var replayButton = button(replayOpen ? tr('退出回放', 'Exit replay') : tr('回放', 'Replay'), 'toggle-replay', 'obgs-text-button', buttonBusy());
       replayButton.id = 'obgs-replay-toggle';
@@ -1204,19 +1463,232 @@
       host.appendChild(node('p', 'obgs-loading', tr('正在读取回放…', 'Loading replay…')));
       return;
     }
+    var socialLayout = node('div', 'obgs-table-social-layout');
+    socialLayout.dataset.gsChatState = chatPanelState;
+    var gameColumn = node('div', 'obgs-game-column');
     if (replayOpen && replayData && !replayData.table) {
-      host.appendChild(node('p', 'obgs-empty-note', tr('这个回合没有可显示的公开牌桌快照。', 'No public table snapshot is available for this turn.')));
+      gameColumn.appendChild(node('p', 'obgs-empty-note', tr('这个回合没有可显示的公开牌桌快照。', 'No public table snapshot is available for this turn.')));
     } else if (!table) {
       var waiting = node('div', 'obgs-empty-state obgs-table-empty');
       append(waiting, node('h4', '', hall.status === 'running' ? tr('牌局正在准备', 'Preparing the table') : tr('牌局尚未开始', 'Table has not started')));
       append(waiting, node('p', '', hall.status === 'running'
         ? tr('等待本机牌局状态更新。', 'Waiting for the local table state.')
         : tr('开始后会显示当前座位、手牌数量与牌局事件。', 'Seats, hand counts, and table events appear after the game starts.')));
-      host.appendChild(waiting);
+      gameColumn.appendChild(waiting);
     } else {
-      host.appendChild(renderBoard(hall, table, result, replayOpen));
+      gameColumn.appendChild(renderBoard(hall, table, result, replayOpen));
     }
-    host.appendChild(renderMessages(messages));
+    if (messages && messages.length) gameColumn.appendChild(renderMessages(messages));
+    socialLayout.appendChild(gameColumn);
+    if (!replayOpen) socialLayout.appendChild(renderChatPanel(String(hall.spaceId), hall));
+    host.appendChild(socialLayout);
+  }
+
+  function renderChatPanel(spaceId, hall) {
+    var channel = hall ? activeChatChannel : 'lobby';
+    var hallId = hall ? String(hall.id) : '';
+    var scopeId = channel === 'table' ? hallId : String(spaceId || '');
+    var scopeKey = chatScopeKey(channel, spaceId, hallId);
+    var messages = chatScopeMessages(channel, spaceId, hallId);
+    var savedScroll = chatScrollState[scopeKey];
+    // A newly opened chat and a chat already following the latest message both
+    // start at the bottom. Mark those messages read before building the badges
+    // so the unread action cannot flash for a frame while scroll is restored.
+    if (isChatPanelVisible() && channel === activeChatChannel && (!savedScroll || savedScroll.stickToBottom)) {
+      markChatRead(channel, String(spaceId || ''), hallId, messages);
+    }
+    var limits = state && state.chat && state.chat.limits ? state.chat.limits : {};
+    var maxText = Number(channel === 'table' ? limits.humanText : limits.humanText) || 280;
+    var disabledReason = !hall && channel === 'table' ? tr('先选择一张牌桌。', 'Select a table first.')
+      : channel === 'table' && hall && hall.communication !== 'table-talk' ? tr('本桌为安静对局，未开放聊天。', 'Chat is disabled for this quiet table.') : '';
+    var panel = node('aside', 'obgs-chat-panel');
+    panel.id = 'obgs-chat-panel';
+    panel.setAttribute('aria-label', tr('游戏聊天', 'Game chat'));
+    var tabs = node('nav', 'obgs-chat-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', tr('聊天频道', 'Chat channels'));
+    [
+      { id: 'table', label: tr('牌桌', 'Table'), disabled: !hall },
+      { id: 'lobby', label: tr('大厅', 'Lobby'), disabled: false }
+    ].forEach(function (entry) {
+      var tab = button('', 'select-chat-channel', 'obgs-chat-tab' + (channel === entry.id ? ' is-selected' : ''), entry.disabled);
+      tab.id = entry.id === 'table' ? 'obgs-chat-channel-table' : 'obgs-chat-channel-lobby';
+      tab.dataset.gsChatChannel = entry.id;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', channel === entry.id ? 'true' : 'false');
+      tab.setAttribute('tabindex', channel === entry.id ? '0' : '-1');
+      setFocusKey(tab, 'chat-tab-' + entry.id);
+      append(tab, node('span', '', entry.label));
+      var badge = node('span', 'obgs-chat-unread');
+      var unread = hall || entry.id === 'lobby' ? unreadCount(entry.id, String(spaceId || ''), hallId) : 0;
+      badge.textContent = unread ? String(unread) : '';
+      badge.hidden = !unread;
+      badge.setAttribute('aria-hidden', 'true');
+      tab.appendChild(badge);
+      tabs.appendChild(tab);
+    });
+    panel.appendChild(tabs);
+
+    var log = node('ol', 'obgs-chat-log');
+    log.id = 'obgs-chat-log';
+    log.setAttribute('aria-label', channel === 'table' ? tr('牌桌聊天记录', 'Table chat history') : tr('大厅聊天记录', 'Lobby chat history'));
+    log.dataset.gsChatChannel = channel;
+    log.dataset.gsChatScopeKey = scopeKey;
+    log.dataset.gsChatSpaceId = String(spaceId || '');
+    log.dataset.gsChatHallId = hallId;
+    var visibleMessages = messages.slice(-200);
+    if (!visibleMessages.length) {
+      var empty = node('li', 'obgs-chat-empty', disabledReason || (channel === 'table'
+        ? tr('牌桌里还没有聊天。', 'No one has chatted at this table yet.')
+        : tr('大厅里还没有聊天。', 'No one has chatted in this lobby yet.')));
+      log.appendChild(empty);
+    } else {
+      visibleMessages.forEach(function (message) {
+        var row = node('li', 'obgs-chat-message');
+        row.dataset.gsChatMessageId = String(message.id);
+        row.dataset.gsChatSenderId = String(message.sender.id);
+        row.dataset.gsChatSenderSource = String(message.sender.source || '');
+        row.dataset.gsChatSenderKind = String(message.sender.kind || '');
+        row.tabIndex = -1;
+        var author = node('div', 'obgs-chat-author');
+        append(author, node('strong', 'obgs-chat-name', chatSenderName(message.sender)));
+        var senderKind = chatSenderKind(message.sender);
+        if (senderKind) append(author, node('span', 'obgs-chat-kind', senderKind));
+        append(row, author);
+        append(row, node('p', 'obgs-chat-text', message.text));
+        log.appendChild(row);
+      });
+    }
+    panel.appendChild(log);
+
+    var unread = unreadCount(channel, String(spaceId || ''), hallId);
+    if (unread) {
+      var latest = button(tr('{count} 条新消息 · 回到最新', '{count} new messages · Jump to latest', { count: unread }), 'chat-latest', 'obgs-chat-latest');
+      latest.setAttribute('aria-label', tr('滚动到最新聊天消息', 'Scroll to the latest chat message'));
+      panel.appendChild(latest);
+    }
+
+    var quick = node('div', 'obgs-chat-quick');
+    quick.setAttribute('aria-label', tr('快捷短句', 'Quick phrases'));
+    [
+      tr('这手打得漂亮！', 'Nice move!'),
+      tr('轮到你啦', 'Your turn.'),
+      tr('慢慢来，稳住。', 'Take your time.')
+    ].forEach(function (entry, index) {
+      var phrase = button(entry, 'quick-chat', 'obgs-chat-phrase', Boolean(disabledReason || chatPending[scopeKey]));
+      phrase.dataset.gsQuickText = entry;
+      phrase.dataset.gsChatIndex = String(index);
+      quick.appendChild(phrase);
+    });
+    panel.appendChild(quick);
+
+    var form = node('form', 'obgs-chat-composer-form');
+    form.dataset.gsChatForm = 'true';
+    form.dataset.gsChatScopeKey = scopeKey;
+    var composerLabel = node('label', 'obgs-chat-composer-label', tr('发送消息', 'Message'));
+    composerLabel.htmlFor = 'obgs-chat-composer';
+    form.appendChild(composerLabel);
+    var composerRow = node('div', 'obgs-chat-composer-row');
+    var composer = node('textarea', 'obgs-chat-composer');
+    composer.id = 'obgs-chat-composer';
+    composer.rows = 2;
+    composer.value = chatDrafts[scopeKey] || '';
+    composer.maxLength = maxText * 2;
+    composer.disabled = Boolean(disabledReason || chatPending[scopeKey]);
+    composer.placeholder = disabledReason || tr('说点什么…', 'Say something…');
+    composer.setAttribute('aria-label', channel === 'table' ? tr('发送牌桌消息', 'Send a table message') : tr('发送大厅消息', 'Send a lobby message'));
+    composer.dataset.gsChatComposer = 'true';
+    composer.dataset.gsChatScopeKey = scopeKey;
+    composer.dataset.gsChatChannel = channel;
+    setFocusKey(composer, 'chat-composer-' + scopeKey);
+    composerRow.appendChild(composer);
+    var send = node('button', 'obgs-primary obgs-chat-send', chatPending[scopeKey] ? tr('发送中…', 'Sending…') : tr('发送', 'Send'));
+    send.id = 'obgs-chat-send';
+    send.type = 'submit';
+    send.disabled = Boolean(disabledReason || chatPending[scopeKey] || !String(composer.value).trim() || chatTextLength(composer.value) > maxText);
+    setFocusKey(send, 'chat-send-' + scopeKey);
+    composerRow.appendChild(send);
+    form.appendChild(composerRow);
+    var composerFooter = node('div', 'obgs-chat-composer-footer');
+    var count = node('span', 'obgs-chat-count' + (chatTextLength(composer.value) > maxText ? ' is-over-limit' : ''), chatTextLength(composer.value) + ' / ' + maxText);
+    count.dataset.gsChatCount = 'true';
+    composerFooter.appendChild(count);
+    if (disabledReason) append(composerFooter, node('span', 'obgs-chat-disabled-note', disabledReason));
+    else append(composerFooter, node('span', 'obgs-chat-limit-note', tr('最多 {count} 个字符', 'Up to {count} characters', { count: maxText })));
+    form.appendChild(composerFooter);
+    if (chatPending[scopeKey]) append(form, node('p', 'obgs-chat-status', tr('正在发送…', 'Sending…')));
+    if (chatErrors[scopeKey]) {
+      var error = node('div', 'obgs-chat-error');
+      error.setAttribute('role', 'alert');
+      append(error, node('span', '', chatErrors[scopeKey]));
+      var retry = button(tr('重试', 'Retry'), 'retry-chat', 'obgs-text-button');
+      retry.dataset.gsChatScopeKey = scopeKey;
+      retry.disabled = Boolean(chatPending[scopeKey]);
+      error.appendChild(retry);
+      form.appendChild(error);
+    }
+    panel.appendChild(form);
+    return panel;
+  }
+
+  function chatSenderKind(sender) {
+    if (!sender || sender.kind === 'human' || (state && state.chat && state.chat.self && sender.id === state.chat.self.id)) return '';
+    if (sender.source === 'model') return tr('模型', 'Model');
+    if (sender.source === 'rules') return tr('预设台词', 'Preset line');
+    return tr('BOT', 'BOT');
+  }
+
+  function chatSenderName(sender) {
+    if (!sender) return tr('未知 BOT', 'Unknown BOT');
+    if (sender.kind === 'human' || (state && state.chat && state.chat.self && sender.id === state.chat.self.id)) return tr('我', 'Me');
+    return sender.name || botLabel(sender.id);
+  }
+
+  function renderChatToggle() {
+    var buttonNode = button('', 'toggle-chat', 'obgs-text-button obgs-chat-toggle');
+    buttonNode.id = 'obgs-chat-toggle';
+    buttonNode.setAttribute('aria-expanded', isChatPanelVisible() ? 'true' : 'false');
+    setFocusKey(buttonNode, 'chat-toggle');
+    append(buttonNode, node('span', '', isChatPanelVisible() ? tr('收起聊天', 'Hide chat') : tr('打开聊天', 'Open chat')));
+    var space = selectedSpace();
+    var hall = selectedHall();
+    var count = node('span', 'obgs-chat-toggle-count');
+    count.textContent = String((hall ? unreadCount('table', String(space && space.id || ''), String(hall.id)) : 0)
+      + (space ? unreadCount('lobby', String(space.id), '') : 0));
+    count.hidden = count.textContent === '0';
+    buttonNode.appendChild(count);
+    return buttonNode;
+  }
+
+  function recentTableSpeech(hall, table, isReplay) {
+    var messagesByBot = Object.create(null);
+    if (!hall || !table || isReplay || hall.status === 'finished' || hall.communication !== 'table-talk') {
+      if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+      speechRefreshTimer = null;
+      return messagesByBot;
+    }
+    var rounds = Array.isArray(hall.rounds) ? hall.rounds : [];
+    var currentRound = rounds.length ? rounds[rounds.length - 1] : null;
+    var roundId = String(currentRound && currentRound.id !== undefined ? currentRound.id : table.roundId || '');
+    if (!roundId) return messagesByBot;
+    var ids = Array.isArray(hall.botIds) ? hall.botIds.map(String)
+      : (Array.isArray(table.players) ? table.players.map(function (player) { return String(player.botId); }) : []);
+    var now = Date.now();
+    var nearestExpiry = 0;
+    chatMessages('table', hall.id).forEach(function (message) {
+      var createdAt = Number(message.createdAt);
+      var senderId = String(message.sender.id);
+      if (message.sender.kind !== 'bot' || ids.indexOf(senderId) < 0 || String(message.roundId || '') !== roundId
+        || !Number.isFinite(createdAt) || createdAt <= chatOpenedAt || createdAt > now || now - createdAt >= 7000) return;
+      if (!messagesByBot[senderId] || Number(messagesByBot[senderId].createdAt) < createdAt) messagesByBot[senderId] = message;
+      var expiry = createdAt + 7000;
+      if (!nearestExpiry || expiry < nearestExpiry) nearestExpiry = expiry;
+    });
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = nearestExpiry
+      ? root.setTimeout(function () { speechRefreshTimer = null; if (isOpen) render(); }, Math.max(20, nearestExpiry - now + 20))
+      : null;
+    return messagesByBot;
   }
 
   function renderViewerPicker(hall) {
@@ -1375,18 +1847,73 @@
     }
 
     var players = Array.isArray(table.players) ? table.players : [];
+    var speechByBot = recentTableSpeech(hall, table, isReplay);
+    var tableMessages = chatScopeMessages('table', hall.spaceId, hall.id);
+    function seatOptions(player, extra) {
+      var id = String(player && player.botId !== undefined ? player.botId : '');
+      var options = Object.assign({
+        speech: speechByBot[id] || null,
+        hasChat: !isReplay && tableMessages.some(function (message) { return message.sender.id === id; }),
+        hasSpeechSlot: !isReplay && hall.status !== 'finished' && hall.communication !== 'silent' && tableMessages.some(function (message) {
+          return message.sender.kind === 'bot' && message.sender.id === id;
+        }),
+        isReplay: isReplay,
+        tableId: String(hall.id),
+        spaceId: String(hall.spaceId)
+      }, extra || {});
+      return options;
+    }
     if (hall.game === 'sealed-bid') {
-      section.appendChild(renderSealedBidTable(hall, table, players, currentId, result));
+      section.appendChild(renderSealedBidTable(hall, table, players, currentId, result, seatOptions));
       if (result) section.appendChild(renderResult(result));
       return section;
     }
     if (hall.game === 'doudizhu') {
-      section.appendChild(renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator));
+      section.appendChild(renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions));
+      return section;
+    }
+    if (hall.game === 'rails' && root.OpenBotGameRails && typeof root.OpenBotGameRails.render === 'function') {
+      var railsTable = Object.assign({}, table);
+      var railsViewerId = isPublicSpectator ? '' : String(hall.viewBotId || '');
+      if (result) railsTable.result = result;
+      if (isPublicSpectator || (!result && (!railsViewerId || railsViewerId !== String(table.currentBotId || '')))) delete railsTable.offer;
+      root.OpenBotGameRails.render(section, {
+        table: railsTable,
+        result: result,
+        viewBotId: railsViewerId,
+        isPublicSpectator: Boolean(isPublicSpectator),
+        helpers: { botById: botById, botName: botName, botLabel: botLabel, avatar: avatar }
+      });
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'tycoon' && root.OpenBotGameTycoon && typeof root.OpenBotGameTycoon.render === 'function') {
+      root.OpenBotGameTycoon.render(section, {
+        table: table,
+        result: result,
+        viewBotId: isPublicSpectator ? '' : String(hall.viewBotId || ''),
+        isPublicSpectator: Boolean(isPublicSpectator),
+        helpers: { botById: botById, botName: botName, botLabel: botLabel, avatar: avatar }
+      });
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'caravan') {
+      section.appendChild(renderCaravanTable(hall, table, players, currentId, result, Boolean(isPublicSpectator)));
+      if (result) section.appendChild(renderResult(result));
+      return section;
+    }
+    if (hall.game === 'lantern-watch') {
+      section.appendChild(renderLanternWatchTable(hall, table, players, currentId, result, Boolean(isPublicSpectator)));
+      if (result) section.appendChild(renderResult(result));
       return section;
     }
     var seats = node('div', 'obgs-seats');
     seats.setAttribute('aria-label', tr('牌桌座位', 'Table seats'));
-    players.forEach(function (player) { seats.appendChild(renderSeat(player, currentId, hall.game)); });
+    players.forEach(function (player, index) {
+      var position = index % 2 === 0 ? 'left' : 'right';
+      seats.appendChild(renderSeat(player, currentId, hall.game, seatOptions(player, { position: position })));
+    });
     if (!players.length) append(seats, node('p', 'obgs-empty-note', tr('当前牌桌没有公开座位信息。', 'No public seat information is available.')));
     section.appendChild(seats);
 
@@ -1413,7 +1940,110 @@
     return section;
   }
 
-  function renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator) {
+  // 灯塔守夜牌桌：四座塔按真实方位（北/东/南/西）排布，灯罩叠在塔身上，
+  // 风暴落在塔顶。守夜人席位、各家得分与上一轮结算都放在牌桌周围。
+  function renderLanternWatchTable(hall, table, players, currentId, result, isPublicSpectator) {
+    var board = node('div', 'obgs-lw-table');
+    board.id = 'obgs-lantern-watch-board';
+    board.setAttribute('aria-label', tr('灯塔守夜牌桌', 'Lantern Watch table'));
+    var english = spectatorLanguage ? spectatorLanguage === 'en' : Boolean(root.OpenBotI18n && root.OpenBotI18n.locale === 'en');
+    function towerLabel(tower) { return english && tower.labelEn ? tower.labelEn : tower.label; }
+    var towers = Array.isArray(table.towers) ? table.towers : [];
+    var candidates = Array.isArray(table.candidates) ? table.candidates : [];
+    if (!towers.length) {
+      append(board, node('p', 'obgs-empty-note', tr('当前牌桌没有灯塔信息。', 'No tower information is available.')));
+      return board;
+    }
+    var neededByTower = {};
+    candidates.forEach(function (candidate) { neededByTower[candidate.tower] = candidate.needed; });
+    var counts = Array.isArray(table.lampCounts) && (!isPublicSpectator || result) ? table.lampCounts : null;
+
+    var field = node('div', 'obgs-lw-field');
+    field.setAttribute('aria-label', tr('四座灯塔', 'The four towers'));
+    // 塔按方位排布：北在上、东在右、南在下、西在左。
+    var layout = { north: 'is-north', east: 'is-east', south: 'is-south', west: 'is-west' };
+    towers.forEach(function (tower) {
+      var cell = node('div', 'obgs-lw-tower ' + (layout[tower.id] || ''));
+      cell.dataset.gsTower = String(tower.index);
+      var isCandidate = tower.isCandidate;
+      if (isCandidate) cell.classList.add('is-candidate');
+      var art = node('div', 'obgs-lw-tower-art');
+      var img = node('img', 'obgs-lw-tower-img');
+      img.src = 'assets/game/towers/' + tower.id + '.svg';
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      img.decoding = 'async';
+      art.appendChild(img);
+      // 风暴落在塔顶：结算后公开，未结算时不显示。
+      if (result && table.lastRound && table.lastRound.stormTower === tower.index) {
+        var storm = node('img', 'obgs-lw-storm');
+        storm.src = 'assets/game/towers/storm.svg';
+        storm.alt = tr('风暴', 'Storm');
+        art.appendChild(storm);
+      }
+      cell.appendChild(art);
+
+      var lamps = node('div', 'obgs-lw-lamps');
+      lamps.setAttribute('aria-label', tr('{name} 上的灯', 'Lamps on {name}', { name: towerLabel(tower) }));
+      var lampCount = counts ? Number(counts[tower.index]) || 0 : null;
+      if (lampCount === null) {
+        // 未结算时各塔灯数是私有的，只对候选塔显示所需灯数——
+        // 非候选塔这一轮不可能落风暴，没有「需要几盏」这回事。
+        var neededHere = Number(neededByTower[tower.index]) || 0;
+        if (neededHere) append(lamps, node('span', 'obgs-lw-needed', tr('需 {n} 盏', '{n} needed', { n: neededHere })));
+        else append(lamps, node('span', 'obgs-lw-quiet', tr('本轮无风暴', 'No storm')));
+      } else {
+        for (var i = 0; i < lampCount; i++) {
+          var lamp = node('img', 'obgs-lw-lamp');
+          lamp.src = 'assets/game/towers/lamp.svg';
+          lamp.alt = tr('灯', 'Lamp');
+          lamp.setAttribute('aria-hidden', 'true');
+          lamps.appendChild(lamp);
+        }
+        if (!lampCount) append(lamps, node('span', 'obgs-lw-quiet', tr('无灯', 'No lamps')));
+        var needed = Number(neededByTower[tower.index]) || 0;
+        if (needed) {
+          var ok = lampCount >= needed;
+          append(lamps, node('span', 'obgs-lw-needed' + (ok ? ' is-held' : ''), tr('需 {n} 盏', '· {n} needed', { n: needed })));
+        }
+      }
+      cell.appendChild(lamps);
+      append(cell, node('span', 'obgs-lw-tower-name', towerLabel(tower)));
+      field.appendChild(cell);
+    });
+    board.appendChild(field);
+
+    // 各家得分与守夜人身份。
+    var seats = node('div', 'obgs-lw-seats');
+    seats.setAttribute('aria-label', tr('各席位', 'Seats'));
+    players.forEach(function (player) {
+      var entry = node('div', 'obgs-lw-seat' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+      if (String(player.botId) === String(currentId)) entry.setAttribute('aria-current', 'true');
+      var face = node('span', 'obgs-seat-avatar');
+      avatar(face, botById(player.botId), 'mini');
+      entry.appendChild(face);
+      var name = node('span', 'obgs-lw-seat-name', botLabel(player.botId));
+      entry.appendChild(name);
+      append(entry, node('span', 'obgs-lw-seat-score', tr('{n} 分', '{n} pts', { n: Number(player.score) || 0 })));
+      if (player.isWatchman) entry.appendChild(node('span', 'obgs-lw-watchman', tr('守夜人', 'Watchman')));
+      if (player.deployed) entry.appendChild(node('span', 'obgs-lw-deployed', tr('已布防', 'Deployed')));
+      seats.appendChild(entry);
+    });
+    board.appendChild(seats);
+
+    // 上一轮结算。
+    if (table.lastRound) {
+      var last = node('div', 'obgs-lw-last');
+      append(last, node('h4', 'obgs-subsection-title', tr('上一轮', 'Last round')));
+      append(last, node('p', 'obgs-quiet', table.lastRound.held
+        ? tr('风暴落在{place}，被守住了。', 'The storm hit {place} and was held.', { place: english ? (table.lastRound.stormTowerLabelEn || table.lastRound.stormTowerLabel) : table.lastRound.stormTowerLabel })
+        : tr('风暴落在{place}，没守住。', 'The storm hit {place} and got through.', { place: english ? (table.lastRound.stormTowerLabelEn || table.lastRound.stormTowerLabel) : table.lastRound.stormTowerLabel })));
+      board.appendChild(last);
+    }
+    return board;
+  }
+
+  function renderDoudizhuTable(hall, table, players, currentId, result, isPublicSpectator, seatOptions) {
     var board = node('div', 'obgs-dz-table');
     board.id = 'obgs-doudizhu-board';
     board.setAttribute('aria-label', tr('斗地主三方牌桌', 'Three-player Doudizhu table'));
@@ -1436,10 +2066,17 @@
     var leftPlayer = ordered[(viewerIndex + 1) % ordered.length];
     var rightPlayer = ordered[(viewerIndex + 2) % ordered.length];
     var ownPlayer = ordered[viewerIndex];
+    var leftOptions = seatOptions(leftPlayer, { position: 'left', revealHand: Boolean(result) });
+    var rightOptions = seatOptions(rightPlayer, { position: 'right', revealHand: Boolean(result) });
+    var ownOptions = seatOptions(ownPlayer, { position: 'bottom', isViewer: true, revealHand: true });
+    if (leftOptions.speech || rightOptions.speech) {
+      board.classList.add('has-top-speech', 'has-side-speech');
+    }
     var top = node('div', 'obgs-dz-top');
-    top.appendChild(renderSeat(leftPlayer, currentId, 'doudizhu', { position: 'left', revealHand: Boolean(result) }));
+    top.appendChild(renderSeat(leftPlayer, currentId, 'doudizhu', leftOptions));
 
     var center = node('section', 'obgs-dz-center');
+    if (leftOptions.speech || rightOptions.speech) center.classList.add('has-side-speech');
     center.setAttribute('aria-label', tr('底牌与最近出牌', 'Bottom cards and last play'));
     var centerHead = node('div', 'obgs-dz-center-head');
     var bottom = node('div', 'obgs-dz-bottom-cards');
@@ -1484,11 +2121,11 @@
     }
     center.appendChild(play);
     top.appendChild(center);
-    top.appendChild(renderSeat(rightPlayer, currentId, 'doudizhu', { position: 'right', revealHand: Boolean(result) }));
+    top.appendChild(renderSeat(rightPlayer, currentId, 'doudizhu', rightOptions));
     board.appendChild(top);
 
     var bottomSeat = node('div', 'obgs-dz-bottom-seat');
-    bottomSeat.appendChild(renderSeat(ownPlayer, currentId, 'doudizhu', { position: 'bottom', isViewer: true, revealHand: true }));
+    bottomSeat.appendChild(renderSeat(ownPlayer, currentId, 'doudizhu', ownOptions));
     board.appendChild(bottomSeat);
     return board;
   }
@@ -1503,7 +2140,7 @@
     })[count] || ['left', 'top-left', 'top-center', 'top-right', 'right'];
   }
 
-  function renderSealedBidTable(hall, table, players, currentId, result) {
+  function renderSealedBidTable(hall, table, players, currentId, result, seatOptions) {
     var board = node('div', 'obgs-sb-table');
     board.id = 'obgs-sealed-bid-board';
     board.setAttribute('aria-label', tr('暗标拍卖会牌桌', 'Sealed-bid auction table'));
@@ -1531,18 +2168,20 @@
     others.forEach(function (player, index) {
       var position = pose[index] || pose[pose.length - 1];
       placed[position] = true;
-      grid.appendChild(renderAuctionSeat(player, currentId, position, String(player.botId) === String(viewerId), table));
+      grid.appendChild(renderAuctionSeat(player, currentId, position, String(player.botId) === String(viewerId), table, seatOptions(player)));
     });
     var center = renderAuctionLot(table, hall);
     center.dataset.gsSeatPosition = 'center';
     grid.appendChild(center);
     var own = node('div', 'obgs-sb-bottom');
-    own.appendChild(renderAuctionSeat(ordered[viewerIndex], currentId, 'bottom', true, table));
+    var ownOptions = seatOptions(ordered[viewerIndex]);
+    own.appendChild(renderAuctionSeat(ordered[viewerIndex], currentId, 'bottom', true, table, ownOptions));
     grid.appendChild(own);
     board.appendChild(grid);
     if (!placed['top-center'] && !placed['left'] && !placed['right']) {
       // Two-seat tables still need an opponent; ensure the ring never collapses.
-      var fallback = renderAuctionSeat(ordered[(viewerIndex + 1) % ordered.length], currentId, 'top-center', false, table);
+      var fallbackPlayer = ordered[(viewerIndex + 1) % ordered.length];
+      var fallback = renderAuctionSeat(fallbackPlayer, currentId, 'top-center', false, table, seatOptions(fallbackPlayer));
       grid.appendChild(fallback);
     }
     var awards = Array.isArray(table.awards) ? table.awards : [];
@@ -1576,17 +2215,18 @@
     return board;
   }
 
-  function renderAuctionSeat(player, currentId, position, isViewer, table) {
+  function renderAuctionSeat(player, currentId, position, isViewer, table, options) {
+    options = Object.assign({}, options || {}, { position: position });
     var bot = botById(player.botId);
     var seat = node('article', 'obgs-sb-seat is-position-' + position
       + (String(player.botId) === String(currentId) ? ' is-current' : '')
       + (player.passed ? ' is-out' : ''));
+    if (options.hasSpeechSlot && position !== 'bottom') seat.classList.add('has-speech-slot');
+    if (options.speech && String(options.speech.sender && options.speech.sender.id) === String(player.botId)) seat.classList.add('has-speech');
     seat.dataset.gsSeatPosition = position;
     if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
     var head = node('div', 'obgs-seat-head');
-    var face = node('span', 'obgs-seat-avatar');
-    avatar(face, bot, 'mini');
-    head.appendChild(face);
+    head.appendChild(renderSeatVisual(player.botId, bot, options));
     var identity = node('div', 'obgs-seat-identity');
     append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
     var state = player.passed ? tr('已退出本件', 'Out of this lot')
@@ -1675,19 +2315,288 @@
     return center;
   }
 
+  // Caravan Routes: the board is drawn from the same generated layout the
+  // rules engine uses, so seats read the map exactly as the engine judged it.
+  var CARAVAN_SEAT_COLORS = ['#bf713e', '#7b718d', '#548d80', '#828951', '#8f5b52'];
+
+  function caravanBoard() { return root.OpenBotCaravanMap || null; }
+
+  function caravanSeatColor(hall, botId) {
+    var ids = Array.isArray(hall.botIds) ? hall.botIds.map(String) : [];
+    var index = ids.indexOf(String(botId));
+    return index >= 0 ? CARAVAN_SEAT_COLORS[index % CARAVAN_SEAT_COLORS.length] : '#8b8b93';
+  }
+
+  function svgNode(tag, attrs) {
+    var item = root.document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var key in attrs) if (Object.prototype.hasOwnProperty.call(attrs, key)) item.setAttribute(key, attrs[key]);
+    return item;
+  }
+
+  function caravanGoods(board, id) {
+    for (var i = 0; i < board.goods.length; i++) if (board.goods[i].id === id) return board.goods[i];
+    return null;
+  }
+
+  function caravanGoodsColor(board, id) {
+    if (id === board.anyColor) return '#9aa0a6';
+    var good = caravanGoods(board, id);
+    return good ? good.color : '#9aa0a6';
+  }
+
+  function renderCaravanTable(hall, table, players, currentId, result, isPublicSpectator) {
+    var wrap = node('div', 'obgs-cv-table');
+    wrap.id = 'obgs-caravan-board';
+    wrap.setAttribute('aria-label', tr('驿路通商地图', 'Caravan board'));
+    var board = caravanBoard();
+    if (!board) {
+      append(wrap, node('p', 'obgs-empty-note', tr('地图模块未加载。', 'The board layout is unavailable.')));
+      return wrap;
+    }
+    wrap.appendChild(renderCaravanMap(hall, table, board));
+    var panels = node('div', 'obgs-cv-panels');
+    panels.appendChild(renderCaravanSeason(table, board));
+    panels.appendChild(renderCaravanMarket(table));
+    panels.appendChild(renderCaravanClaims(hall, table, board));
+    wrap.appendChild(panels);
+    wrap.appendChild(renderCaravanPlayers(hall, table, players, currentId, result, isPublicSpectator));
+    if (result && Array.isArray(result.details)) wrap.appendChild(renderCaravanBreakdown(hall, result));
+    return wrap;
+  }
+
+  function renderCaravanMap(hall, table, board) {
+    var frame = node('div', 'obgs-cv-frame');
+    var svg = svgNode('svg', { viewBox: '0 0 ' + board.view.width + ' ' + board.view.height,
+      preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': tr('驿路通商线路图', 'Caravan route map') });
+    svg.setAttribute('class', 'obgs-cv-map');
+    var back = svgNode('rect', { x: 0, y: 0, width: board.view.width, height: board.view.height, rx: 18,
+      fill: 'var(--bg-board, #f4efe4)' });
+    svg.appendChild(back);
+    // Decorative terrain: three hand-authored landmasses and one river, purely
+    // ornamental and never part of the rules.
+    svg.appendChild(svgNode('path', { d: 'M0 210 C120 150 210 190 300 140 C370 105 430 150 520 120 C600 95 660 130 760 110 L1000 150 L1000 0 L0 0 Z',
+      fill: 'color-mix(in srgb, #8b8f6d 22%, transparent)' }));
+    svg.appendChild(svgNode('path', { d: 'M0 470 C120 430 200 500 320 520 C430 540 520 470 640 500 C740 524 850 560 1000 520 L1000 620 L0 620 Z',
+      fill: 'color-mix(in srgb, #6f8a86 18%, transparent)' }));
+    svg.appendChild(svgNode('path', { d: 'M610 250 C680 300 700 350 760 400 C820 450 860 470 940 470',
+      fill: 'none', stroke: 'color-mix(in srgb, #4b7f96 30%, transparent)', 'stroke-width': 16, 'stroke-linecap': 'round' }));
+    var ownerOf = {};
+    (Array.isArray(table.routes) ? table.routes : []).forEach(function (route) { ownerOf[route.id] = route.ownerBotId; });
+    var byCity = {};
+    board.cities.forEach(function (city) { byCity[city.id] = city; });
+    board.routes.forEach(function (route) {
+      var a = byCity[route.from], b = byCity[route.to];
+      if (!a || !b) return;
+      var owner = ownerOf[route.id];
+      var paint = owner ? caravanSeatColor(hall, owner) : caravanGoodsColor(board, route.color);
+      svg.appendChild(svgNode('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: 'var(--bg-panel, #fafafa)',
+        'stroke-width': 15, 'stroke-linecap': 'round' }));
+      var line = svgNode('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: paint,
+        'stroke-width': owner ? 9 : 6, 'stroke-linecap': 'round' });
+      if (!owner && route.color === board.anyColor) line.setAttribute('stroke-dasharray', '13 9');
+      svg.appendChild(line);
+      // One wagon slot per unit of cost: the line itself tells you the price.
+      for (var i = 0; i < route.length; i++) {
+        var t = (i + 0.5) / route.length;
+        svg.appendChild(svgNode('circle', { cx: a.x + (b.x - a.x) * t, cy: a.y + (b.y - a.y) * t, r: 5.5,
+          fill: owner ? 'var(--bg-panel, #fafafa)' : 'var(--bg-panel, #fafafa)', stroke: paint, 'stroke-width': 2.4 }));
+      }
+    });
+    board.cities.forEach(function (city) {
+      svg.appendChild(svgNode('circle', { cx: city.x, cy: city.y, r: 15, fill: 'var(--bg-panel, #fafafa)',
+        stroke: 'var(--text-2, #51515a)', 'stroke-width': 2.4 }));
+      svg.appendChild(svgNode('circle', { cx: city.x, cy: city.y, r: 4.5, fill: 'var(--text-3, #686871)' }));
+    });
+    frame.appendChild(svg);
+    var labels = node('div', 'obgs-cv-cities');
+    labels.setAttribute('aria-hidden', 'true');
+    board.cities.forEach(function (city) {
+      var label = node('span', 'obgs-cv-city', value(root.OpenBotI18n && root.OpenBotI18n.isEnglish && root.OpenBotI18n.isEnglish() ? city.en : city.zh));
+      label.style.left = (city.x / board.view.width * 100) + '%';
+      label.style.top = (city.y / board.view.height * 100) + '%';
+      labels.appendChild(label);
+    });
+    frame.appendChild(labels);
+    return frame;
+  }
+
+  function renderCaravanSeason(table, board) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('季节行情', 'Season')));
+    var season = table && table.season ? table.season : null;
+    if (!season) { append(panel, node('p', 'obgs-quiet', tr('行情暂不可用。', 'No season is published.'))); return panel; }
+    var row = node('div', 'obgs-cv-season');
+    var swatch = node('span', 'obgs-cv-swatch');
+    swatch.style.background = caravanGoodsColor(board, season.hot);
+    row.appendChild(swatch);
+    var hot = caravanGoods(board, season.hot);
+    append(row, node('strong', 'obgs-cv-season-name', hot ? value(hot.zh) : value(season.hot)));
+    append(row, node('span', 'obgs-cv-season-mult', tr('×2', '×2')));
+    panel.appendChild(row);
+    var order = Array.isArray(season.order) ? season.order : [];
+    var next = order[(Number(season.index) + 1) % order.length];
+    var nextGood = caravanGoods(board, next);
+    append(panel, node('p', 'obgs-cv-note', nextGood
+      ? tr('下一段行情：{goods}（届时该色线路翻倍）', 'Next season: {goods} (that cargo scores double)', { goods: value(nextGood.zh) })
+      : tr('线路按长度计点。', 'Corridors score by length.')));
+    if (table.finalTurns !== null && table.finalTurns !== undefined) {
+      append(panel, node('p', 'obgs-cv-final', tr('最后一轮：还剩 {count} 手', 'Final round: {count} turns left', { count: Number(table.finalTurns) || 0 })));
+    }
+    return panel;
+  }
+
+  function renderCaravanMarket(table) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('货市', 'Market')));
+    var supply = table && table.supply ? table.supply : {};
+    var list = node('div', 'obgs-piece-row obgs-goods-row obgs-cv-market');
+    var market = Array.isArray(supply.market) ? supply.market : [];
+    if (!market.length) append(panel, node('p', 'obgs-quiet', tr('货市已空。', 'The market is empty.')));
+    else market.forEach(function (label) { list.appendChild(renderPiece(value(label), 'caravan')); });
+    panel.appendChild(list);
+    append(panel, node('p', 'obgs-cv-note', tr('牌堆 {deck} · 弃牌 {discard} · 密契 {contracts}',
+      'Draw {deck} · discard {discard} · contracts {contracts}', {
+        deck: Number(supply.deck) || 0, discard: Number(supply.discard) || 0, contracts: Number(supply.contractDeck) || 0
+      })));
+    return panel;
+  }
+
+  function renderCaravanClaims(hall, table, board) {
+    var panel = node('section', 'obgs-cv-panel');
+    append(panel, node('h4', 'obgs-subsection-title', tr('已占线路', 'Claimed corridors')));
+    var routes = Array.isArray(table.routes) ? table.routes : [];
+    var byCity = {};
+    board.cities.forEach(function (city) { byCity[city.id] = city; });
+    var claimed = routes.filter(function (route) { return route.ownerBotId; });
+    if (!claimed.length) { append(panel, node('p', 'obgs-quiet', tr('还没有线路被占。', 'No corridor is claimed yet.'))); return panel; }
+    var groups = {};
+    claimed.forEach(function (route) {
+      var key = String(route.ownerBotId);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(route);
+    });
+    var list = node('ul', 'obgs-cv-claims');
+    Object.keys(groups).forEach(function (owner) {
+      var line = node('li', 'obgs-cv-claim');
+      var dot = node('span', 'obgs-cv-dot');
+      dot.style.background = caravanSeatColor(hall, owner);
+      line.appendChild(dot);
+      append(line, node('strong', '', botLabel(owner)));
+      var names = groups[owner].map(function (route) {
+        var a = byCity[route.from], b = byCity[route.to];
+        var text = (a ? value(a.zh) : route.from) + '–' + (b ? value(b.zh) : route.to);
+        return text + ' +' + (Number(route.points) || 0);
+      }).join('，');
+      append(line, node('span', 'obgs-cv-claim-list', names));
+      list.appendChild(line);
+    });
+    panel.appendChild(list);
+    return panel;
+  }
+
+  function renderCaravanPlayers(hall, table, players, currentId, result, isPublicSpectator) {
+    var wrap = node('div', 'obgs-cv-players');
+    wrap.setAttribute('aria-label', tr('商队', 'Caravans'));
+    var viewerId = isPublicSpectator ? '' : String(hall.viewBotId || '');
+    var board = caravanBoard();
+    (Array.isArray(players) ? players : []).forEach(function (player) {
+      var bot = botById(player.botId);
+      var seat = node('article', 'obgs-cv-player' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+      if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
+      var head = node('div', 'obgs-seat-head');
+      var face = node('span', 'obgs-seat-avatar');
+      avatar(face, bot, 'mini');
+      head.appendChild(face);
+      var identity = node('div', 'obgs-seat-identity');
+      append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
+      append(identity, node('span', 'obgs-seat-role', tr('车队 {left}/{total}', 'Wagons {left}/{total}', {
+        left: Number(player.wagons) === undefined ? 0 : Number(player.wagons),
+        total: Number(table.wagonStart) || 0
+      })));
+      head.appendChild(identity);
+      var stats = node('div', 'obgs-cv-stats');
+      append(stats, node('span', 'obgs-cv-stat', tr('线路 {points}', 'Routes {points}', { points: Number(player.routePoints) || 0 })));
+      append(stats, node('span', 'obgs-cv-stat', tr('已占 {count} 段', '{count} corridors', { count: Number(player.claimed) || 0 })));
+      append(stats, node('span', 'obgs-cv-stat', tr('密契 {count} 张', '{count} contracts', { count: Number(player.contractCount) || 0 })));
+      if (!isPublicSpectator && String(player.botId) === String(viewerId) && Array.isArray(player.contracts)) {
+        var board1 = board || caravanBoard();
+        append(stats, node('span', 'obgs-cv-stat is-private', player.contracts.map(function (contract) {
+          return value(contractLabel(board1, contract.from)) + '–' + value(contractLabel(board1, contract.to))
+            + ' ' + value(contract.value) + (contract.done ? tr('（已达成）', ' (done)') : tr('（未达成）', ' (open)'));
+        }).join('；') || tr('暂无密契', 'No contracts')));
+      }
+      seat.appendChild(head);
+      seat.appendChild(stats);
+      if (!isPublicSpectator && Array.isArray(player.hand)) {
+        var hand = node('div', 'obgs-piece-row obgs-goods-row obgs-hand');
+        if (player.hand.length) {
+          player.hand.forEach(function (label) { hand.appendChild(renderPiece(value(label), 'caravan')); });
+        } else {
+          append(hand, node('span', 'obgs-cv-hand-empty', tr('手牌已用尽', 'Hand spent')));
+        }
+        seat.appendChild(hand);
+      } else if (Number(player.count)) {
+        seat.appendChild(renderConcealedHand(Math.min(6, Math.max(0, Math.floor(Number(player.count)))), 'caravan'));
+      }
+      if (result && Array.isArray(result.details)) {
+        var detail = null;
+        result.details.forEach(function (row) { if (String(row.botId) === String(player.botId)) detail = row; });
+        if (detail) {
+          append(seat, node('p', 'obgs-cv-note', tr('结算 {score} 分（线路 {routes} · 密契 {contracts} · 最长车队 {bonus}）',
+            'Settles at {score} (routes {routes} · contracts {contracts} · longest caravan {bonus})', {
+              score: Number(detail.score) || 0, routes: Number(detail.routePoints) || 0,
+              contracts: Number(detail.contractScore) || 0, bonus: Number(detail.networkBonus) || 0
+            })));
+        }
+      }
+      wrap.appendChild(seat);
+    });
+    if (!wrap.childElementCount) append(wrap, node('p', 'obgs-empty-note', tr('当前牌桌没有公开座位信息。', 'No public seat information is available.')));
+    return wrap;
+  }
+
+  function contractLabel(board, id) {
+    for (var i = 0; i < board.cities.length; i++) if (board.cities[i].id === id) return board.cities[i].zh;
+    return id;
+  }
+
+  function renderCaravanBreakdown(hall, result) {
+    var panel = node('section', 'obgs-cv-result');
+    append(panel, node('h4', 'obgs-subsection-title', tr('结算明细', 'Score breakdown')));
+    var rows = node('ul', 'obgs-cv-breakdown');
+    result.details.forEach(function (row) {
+      var line = node('li', 'obgs-cv-breakdown-row');
+      var dot = node('span', 'obgs-cv-dot');
+      dot.style.background = caravanSeatColor(hall, row.botId);
+      line.appendChild(dot);
+      append(line, node('strong', 'obgs-cv-breakdown-name', botLabel(row.botId)));
+      append(line, node('span', 'obgs-cv-breakdown-detail', tr('线路 {routes} + 长度 {length} · 密契 {done}/{all}（{points}）· 最长车队 {network}',
+        'Corridors {routes} + length {length} · contracts {done}/{all} ({points}) · longest caravan {network}', {
+          routes: Number(row.routePoints) || 0, length: Number(row.network) || 0,
+          done: Number(row.completed) || 0, all: Array.isArray(row.contracts) ? row.contracts.length : 0,
+          points: Number(row.contractScore) || 0, network: Number(row.networkBonus) || 0
+        })));
+      append(line, node('span', 'obgs-cv-breakdown-score', String(Number(row.score) || 0)));
+      rows.appendChild(line);
+    });
+    panel.appendChild(rows);
+    if (result.draw) append(panel, node('p', 'obgs-cv-note', tr('本局出现并列第一。', 'This round ended in a shared win.')));
+    return panel;
+  }
+
   function renderSeat(player, currentId, game, options) {
     options = options || {};
     var bot = botById(player.botId);
     var seat = node('article', 'obgs-seat' + (String(player.botId) === String(currentId) ? ' is-current' : ''));
+    if (options.hasSpeechSlot && options.position !== 'bottom') seat.classList.add('has-speech-slot');
+    if (options.speech && String(options.speech.sender && options.speech.sender.id) === String(player.botId)) seat.classList.add('has-speech');
     if (options.position) {
       seat.dataset.gsSeatPosition = options.position;
       seat.classList.add('obgs-dz-seat', 'is-position-' + options.position);
     }
     if (String(player.botId) === String(currentId)) seat.setAttribute('aria-current', 'true');
     var head = node('div', 'obgs-seat-head');
-    var face = node('span', 'obgs-seat-avatar');
-    avatar(face, bot, 'mini');
-    head.appendChild(face);
+    head.appendChild(renderSeatVisual(player.botId, bot, options));
     var identity = node('div', 'obgs-seat-identity');
     append(identity, node('strong', 'obgs-seat-name', bot ? botName(bot) : botLabel(player.botId)));
     var role = roleLabel(player.role);
@@ -1724,6 +2633,44 @@
       seat.appendChild(melds);
     }
     return seat;
+  }
+
+  function renderSeatVisual(botIdValue, bot, options) {
+    options = options || {};
+    var id = String(botIdValue);
+    var visual = node('span', 'obgs-seat-visual');
+    if (options.position) visual.dataset.gsSpeechPosition = options.position;
+    var hasChat = Boolean(options.hasChat && !options.isReplay);
+    var face = hasChat
+      ? button('', 'focus-chat-sender', 'obgs-seat-avatar obgs-seat-avatar-button')
+      : node('span', 'obgs-seat-avatar');
+    if (hasChat) {
+      face.dataset.gsBotId = id;
+      face.setAttribute('aria-label', tr('查看 {name} 的牌桌聊天记录', 'View {name} in table chat', { name: bot ? botName(bot) : botLabel(id) }));
+    }
+    avatar(face, bot, 'mini');
+    visual.appendChild(face);
+    var speech = options.speech;
+    if (speech && String(speech.sender && speech.sender.id) === id) {
+      var bubble = button('', 'focus-chat-message', 'obgs-speech-bubble');
+      bubble.appendChild(node('span', 'obgs-speech-text', speech.text));
+      bubble.dataset.gsChatBubble = 'true';
+      bubble.dataset.gsChatMessageId = String(speech.id);
+      bubble.dataset.gsChatSenderId = id;
+      bubble.dataset.gsChatSenderSource = String(speech.sender.source || '');
+      bubble.dataset.gsChatSenderKind = String(speech.sender.kind || '');
+      bubble.dataset.gsChatCreatedAt = String(Number(speech.createdAt) || 0);
+      bubble.setAttribute('aria-label', tr('查看 {name} 的聊天消息：{text}', 'View {name}\'s chat message: {text}', {
+        name: speech.sender.name || (bot ? botName(bot) : botLabel(id)), text: speech.text
+      }));
+      bubble.title = tr('打开这条聊天消息', 'Open this chat message');
+      if (!speechAnimatedIds.has(String(speech.id))) {
+        bubble.classList.add('is-entering');
+        speechAnimatedIds.add(String(speech.id));
+      }
+      visual.appendChild(bubble);
+    }
+    return visual;
   }
 
   function renderCardRow(cards, type) {
@@ -1769,7 +2716,7 @@
     image.title = label;
     image.draggable = false;
     image.decoding = 'async';
-    if (art.kind === 'mahjong' || art.kind === 'poker') image.classList.add('is-' + art.kind);
+    if (art.kind === 'mahjong' || art.kind === 'poker' || art.kind === 'caravan') image.classList.add('is-' + art.kind);
     if (art.back) image.classList.add('is-back');
     return image;
   }
@@ -1777,7 +2724,7 @@
   function renderMessages(messages) {
     var section = node('section', 'obgs-messages');
     var head = node('div', 'obgs-messages-head');
-    append(head, node('h4', 'obgs-subsection-title', tr('牌局交流', 'Table activity')));
+    append(head, node('h4', 'obgs-subsection-title', tr('牌局进展', 'Game progress')));
     var list = Array.isArray(messages) ? messages.slice(-60) : [];
     append(head, node('span', 'obgs-message-count', String(list.length)));
     section.appendChild(head);
@@ -1786,7 +2733,7 @@
       return section;
     }
     var log = node('ol', 'obgs-message-list');
-    log.setAttribute('aria-label', tr('牌局交流记录', 'Table activity log'));
+    log.setAttribute('aria-label', tr('牌局进展记录', 'Game progress log'));
     list.forEach(function (message) {
       var row = node('li', 'obgs-message');
       append(row, node('strong', 'obgs-message-author', botLabel(message.botId)));
@@ -1880,12 +2827,18 @@
     };
   }
 
+  function roomRecordingRenderState() {
+    return JSON.stringify([recordingStatus, recordingStatusLoaded, recordingStatusError,
+      recordingBots, recordingActive, recordingRecent, recordingRecords, recordingPluginStatus]);
+  }
+
   function acceptRoomRecordingStatus(raw, fallback) {
     if (!raw || typeof raw !== 'object') return false;
+    var previousRenderState = roomRecordingRenderState();
     if (raw.ok === false) {
       recordingStatusError = recordingText(raw.message, 320) || tr('无法读取房间录制状态。', 'Could not read game-room recording status.');
       recordingStatusLoaded = true;
-        if (isOpen) render();
+      if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
       return false;
     }
     var next = raw.status && typeof raw.status === 'object' ? raw.status : raw;
@@ -1913,7 +2866,9 @@
       if (queryBotId && Object.prototype.hasOwnProperty.call(next, 'recent') && !recordingRecent && recordingRecords.length) recordingRecent = recordingRecords[0];
     }
     if (next.plugin || next.capturePlugin) recordingPluginStatus = next.plugin || next.capturePlugin;
-    if (isOpen) render();
+    // Unchanged one-second polls must not replace an open native select/menu.
+    // Actual capability, ownership and recording changes still render promptly.
+    if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
     ensureRoomRecordingPoll();
     return true;
   }
@@ -1939,10 +2894,11 @@
       return result;
     } catch (error) {
       if (requestId !== recordingRequestId) return null;
+      var previousRenderState = roomRecordingRenderState();
       recordingStatusLoaded = true;
       recordingStatusError = recordingText(error && error.message || String(error), 320) || tr('无法读取房间录制状态。', 'Could not read game-room recording status.');
-      if (isOpen) render();
-        ensureRoomRecordingPoll();
+      if (isOpen && roomRecordingRenderState() !== previousRenderState) render();
+      ensureRoomRecordingPoll();
       return null;
     }
   }
@@ -2363,6 +3319,10 @@
     return controller === 'model' ? tr('BOT 模型（会产生调用）', 'BOT model (model calls)') : tr('规则 BOT（不调用模型）', 'Rules BOT (no model calls)');
   }
 
+  function communicationLabel(hall) {
+    return hall && hall.communication === 'table-talk' ? tr('允许聊天', 'Chat allowed') : tr('安静对局', 'Quiet table');
+  }
+
   function phaseLabel(phase) {
     return ({ bid: tr('叫分', 'Bidding'), play: tr('出牌', 'Playing'), discard: tr('打牌', 'Discarding'), claim: tr('响应', 'Claiming'), auction: tr('竞价', 'Auction'), finished: tr('已结束', 'Finished') })[phase] || value(phase, tr('等待开始', 'Waiting'));
   }
@@ -2419,6 +3379,7 @@
           drafts.hallName = '';
           drafts.hallBotIds = [];
           drafts.controller = 'rules';
+          drafts.communication = 'table-talk';
         }
       } else if (input.type === 'new-round') {
         modelApprovedHalls.delete(String(input.hallId));
@@ -2434,6 +3395,81 @@
       return null;
     } finally {
       busyAction = '';
+      if (isOpen) render();
+    }
+  }
+
+  function newChatClientMessageId() {
+    try {
+      if (root.crypto && typeof root.crypto.randomUUID === 'function') return 'ui_' + root.crypto.randomUUID();
+    } catch (_) { }
+    return 'ui_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 14);
+  }
+
+  async function submitChat(channel, scopeKey, retryOnly, restoreFocusAfterSend) {
+    var bridge = root.grokbot;
+    var space = selectedSpace();
+    var hall = channel === 'table' ? selectedHall() : null;
+    var submissionSpaceId = space ? String(space.id) : '';
+    var submissionHallId = hall ? String(hall.id) : '';
+    var composerFocusKey = 'chat-composer-' + scopeKey;
+    var sendFocusKey = 'chat-send-' + scopeKey;
+    var activeElement = root.document && root.document.activeElement;
+    var activeFocusKey = activeElement && activeElement.dataset ? activeElement.dataset.gsFocusKey : '';
+    restoreFocusAfterSend = Boolean(restoreFocusAfterSend || activeFocusKey === composerFocusKey || activeFocusKey === sendFocusKey);
+    var text = String(chatDrafts[scopeKey] || '').trim();
+    var retry = chatRetries[scopeKey];
+    if (!space || !text || chatPending[scopeKey]) return null;
+    if (channel === 'table' && (!hall || hall.communication !== 'table-talk')) return null;
+    if (!bridge || typeof bridge.gameSpaceCommand !== 'function') {
+      chatErrors[scopeKey] = tr('聊天接口尚未连接。', 'The chat API is unavailable.');
+      render();
+      return null;
+    }
+    var limit = Number(state && state.chat && state.chat.limits && state.chat.limits.humanText) || 280;
+    if (chatTextLength(text) > limit) {
+      chatErrors[scopeKey] = tr('消息超过 {count} 个字符。', 'Messages are limited to {count} characters.', { count: limit });
+      render();
+      return null;
+    }
+    if (retryOnly && (!retry || retry.text !== text)) return null;
+    var clientMessageId = retry && retry.text === text ? retry.clientMessageId : newChatClientMessageId();
+    var request = {
+      type: 'send-chat',
+      channel: channel,
+      spaceId: String(space.id),
+      text: text,
+      clientMessageId: clientMessageId
+    };
+    if (channel === 'table') request.hallId = String(hall.id);
+    Object.assign(request, stateViewOptions(hall) || {});
+    chatPending[scopeKey] = true;
+    chatErrors[scopeKey] = '';
+    chatRetries[scopeKey] = { clientMessageId: clientMessageId, text: text };
+    render();
+    try {
+      var result = await bridge.gameSpaceCommand(request);
+      if (result && result.ok === false) throw new Error(result.message || tr('发送聊天消息失败。', 'Could not send the chat message.'));
+      var next = statePayload(result);
+      acceptState(next);
+      if (String(chatDrafts[scopeKey] || '').trim() === text) chatDrafts[scopeKey] = '';
+      chatErrors[scopeKey] = '';
+      chatRetries[scopeKey] = null;
+      chatFollowLatest[scopeKey] = true;
+      return result;
+    } catch (error) {
+      chatErrors[scopeKey] = value(error && error.message, tr('发送失败，请重试。', 'Message failed to send. Try again.'));
+      return null;
+    } finally {
+      chatPending[scopeKey] = false;
+      if (restoreFocusAfterSend && chatScopeIsRendered(channel, scopeKey, submissionSpaceId, submissionHallId)) {
+        var focusAtCompletion = root.document && root.document.activeElement;
+        var completionFocusKey = focusAtCompletion && focusAtCompletion.dataset ? focusAtCompletion.dataset.gsFocusKey : '';
+        var focusWasLostToPendingRender = !focusAtCompletion || focusAtCompletion === root.document.body || focusAtCompletion === dialog;
+        if (focusWasLostToPendingRender || completionFocusKey === composerFocusKey || completionFocusKey === sendFocusKey) {
+          chatFocusComposerKey = composerFocusKey;
+        }
+      }
       if (isOpen) render();
     }
   }
@@ -2539,6 +3575,75 @@
     if (!target || !dialog.contains(target)) return;
     var action = target.dataset.gsAction;
     if (action === 'close') { close(); return; }
+    if (action === 'toggle-chat') {
+      chatPanelState = isChatPanelVisible() ? 'closed' : 'open';
+      render();
+      return;
+    }
+    if (action === 'select-chat-channel') {
+      if (target.disabled) return;
+      activeChatChannel = target.dataset.gsChatChannel === 'lobby' ? 'lobby' : 'table';
+      render();
+      return;
+    }
+    if (action === 'quick-chat') {
+      var quickSpace = selectedSpace();
+      var quickHall = selectedHall();
+      if (!quickSpace) return;
+      var quickChannel = quickHall ? activeChatChannel : 'lobby';
+      var quickScopeKey = chatScopeKey(quickChannel, String(quickSpace.id), quickHall ? String(quickHall.id) : '');
+      chatDrafts[quickScopeKey] = String(target.dataset.gsQuickText || '');
+      chatErrors[quickScopeKey] = '';
+      if (chatRetries[quickScopeKey] && chatRetries[quickScopeKey].text !== chatDrafts[quickScopeKey]) chatRetries[quickScopeKey] = null;
+      chatFocusComposerKey = 'chat-composer-' + quickScopeKey;
+      render();
+      return;
+    }
+    if (action === 'retry-chat') {
+      var retrySpace = selectedSpace();
+      var retryHall = selectedHall();
+      var retryChannel = retryHall ? activeChatChannel : 'lobby';
+      var retryScopeKey = String(target.dataset.gsChatScopeKey || '');
+      if (retrySpace && retryScopeKey) submitChat(retryChannel, retryScopeKey, true);
+      return;
+    }
+    if (action === 'chat-latest') {
+      var latestLog = dialog.querySelector('.obgs-chat-log');
+      if (latestLog) {
+        latestLog.scrollTop = latestLog.scrollHeight;
+        chatScrollState[latestLog.dataset.gsChatScopeKey] = { top: latestLog.scrollTop, stickToBottom: true };
+        markChatRead(latestLog.dataset.gsChatChannel, latestLog.dataset.gsChatSpaceId, latestLog.dataset.gsChatHallId,
+          chatMessages(latestLog.dataset.gsChatChannel, latestLog.dataset.gsChatChannel === 'table' ? latestLog.dataset.gsChatHallId : latestLog.dataset.gsChatSpaceId));
+      }
+      updateChatUnreadBadges();
+      target.remove();
+      return;
+    }
+    if (action === 'focus-chat-message') {
+      var bubbleMessageId = String(target.dataset.gsChatMessageId || '');
+      if (!bubbleMessageId) return;
+      activeChatChannel = 'table';
+      chatPanelState = 'open';
+      chatFocusMessageId = bubbleMessageId;
+      render();
+      return;
+    }
+    if (action === 'focus-chat-sender') {
+      var senderHall = selectedHall();
+      var senderId = String(target.dataset.gsBotId || '');
+      if (!senderHall || !senderId) return;
+      var senderMessages = chatMessages('table', senderHall.id);
+      for (var senderIndex = senderMessages.length - 1; senderIndex >= 0; senderIndex--) {
+        if (senderMessages[senderIndex].sender.id === senderId) {
+          activeChatChannel = 'table';
+          chatPanelState = 'open';
+          chatFocusMessageId = String(senderMessages[senderIndex].id);
+          render();
+          return;
+        }
+      }
+      return;
+    }
     if (action === 'retry') { refresh(); return; }
     if (action === 'clear-space-search') { viewFilters.spaceQuery = ''; render(); return; }
     if (action === 'clear-hall-filters') {
@@ -2680,6 +3785,27 @@
   function onInput(event) {
     var target = event.target;
     if (!target) return;
+    if (target.dataset.gsChatComposer === 'true') {
+      var scopeKey = target.dataset.gsChatScopeKey;
+      var draft = String(target.value || '');
+      chatDrafts[scopeKey] = draft;
+      if (event.isComposing) chatComposingKey = scopeKey;
+      if (chatRetries[scopeKey] && chatRetries[scopeKey].text !== draft.trim()) chatRetries[scopeKey] = null;
+      if (chatErrors[scopeKey]) chatErrors[scopeKey] = '';
+      var form = target.closest('form');
+      var maxText = Number(state && state.chat && state.chat.limits && state.chat.limits.humanText) || 280;
+      var length = chatTextLength(draft);
+      var counter = form && form.querySelector('[data-gs-chat-count]');
+      var send = form && form.querySelector('.obgs-chat-send');
+      if (counter) {
+        counter.textContent = length + ' / ' + maxText;
+        counter.classList.toggle('is-over-limit', length > maxText);
+      }
+      if (send) send.disabled = Boolean(target.disabled || chatPending[scopeKey] || !draft.trim() || length > maxText);
+      var error = form && form.querySelector('.obgs-chat-error');
+      if (error && !chatErrors[scopeKey]) error.remove();
+      return;
+    }
     if (target.dataset.gsSearch) {
       viewFilters[target.dataset.gsSearch] = target.value;
       if (event.isComposing) composingSearchKey = target.dataset.gsSearch;
@@ -2691,6 +3817,7 @@
     else if (target.dataset.gsDraft === 'hallName') drafts.hallName = target.value;
     else if (target.dataset.gsDraft === 'gameId') drafts.gameId = String(target.value || '');
     else if (target.dataset.gsDraft === 'controller') drafts.controller = target.value === 'model' ? 'model' : 'rules';
+    else if (target.dataset.gsDraft === 'communication') drafts.communication = target.value === 'silent' ? 'silent' : 'table-talk';
     if (target.dataset.gsDraft && (event.isComposing || composingSearchKey === 'draft:' + target.dataset.gsDraft)) {
       composingSearchKey = 'draft:' + target.dataset.gsDraft;
       return;
@@ -2702,6 +3829,7 @@
     if (!target || !target.dataset) return;
     if (target.dataset.gsSearch) composingSearchKey = target.dataset.gsSearch;
     else if (target.dataset.gsBenchmarkSearch === 'true') composingSearchKey = 'benchmark-search';
+    else if (target.dataset.gsChatComposer === 'true') chatComposingKey = target.dataset.gsChatScopeKey;
     else if (target.dataset.gsDraft === 'spaceName' || target.dataset.gsDraft === 'hallName') composingSearchKey = 'draft:' + target.dataset.gsDraft;
   }
 
@@ -2710,6 +3838,14 @@
     if (!target || !target.dataset) return;
     var key = target.dataset.gsSearch || (target.dataset.gsBenchmarkSearch === 'true' ? 'benchmark-search' : '');
     if (!key && (target.dataset.gsDraft === 'spaceName' || target.dataset.gsDraft === 'hallName')) key = 'draft:' + target.dataset.gsDraft;
+    if (target.dataset.gsChatComposer === 'true') {
+      var chatKey = target.dataset.gsChatScopeKey;
+      if (chatKey !== chatComposingKey) return;
+      chatDrafts[chatKey] = String(target.value || '');
+      chatComposingKey = '';
+      root.setTimeout(function () { if (isOpen) render(); }, 0);
+      return;
+    }
     if (key !== composingSearchKey) return;
     if (target.dataset.gsSearch) viewFilters[key] = target.value;
     else if (target.dataset.gsDraft === 'spaceName') drafts.spaceName = target.value;
@@ -2775,6 +3911,8 @@
     } else if (target.dataset.gsDraft === 'controller') {
       drafts.controller = target.value === 'model' ? 'model' : 'rules';
       render();
+    } else if (target.dataset.gsDraft === 'communication') {
+      drafts.communication = target.value === 'silent' ? 'silent' : 'table-talk';
     } else if (target.dataset.gsReplayRound) {
       var roundHall = selectedHall();
       if (roundHall) loadReplay(roundHall.id, target.value, 0);
@@ -2786,7 +3924,26 @@
 
   function onSubmit(event) {
     var form = event.target;
-    if (!form || !form.dataset || !form.dataset.gsForm) return;
+    if (!form || !form.dataset) return;
+    if (form.dataset.gsChatForm === 'true') {
+      event.preventDefault();
+      var channel = activeChatChannel;
+      var hall = selectedHall();
+      var space = selectedSpace();
+      if (!space) return;
+      if (!hall) channel = 'lobby';
+      var scopeKey = chatScopeKey(channel, String(space.id), hall ? String(hall.id) : '');
+      var expectedComposerKey = 'chat-composer-' + scopeKey;
+      var expectedSendKey = 'chat-send-' + scopeKey;
+      var activeFocusKey = root.document.activeElement && root.document.activeElement.dataset
+        ? root.document.activeElement.dataset.gsFocusKey : '';
+      var submitterFocusKey = event.submitter && event.submitter.dataset ? event.submitter.dataset.gsFocusKey : '';
+      var restoreFocus = [expectedComposerKey, expectedSendKey].indexOf(activeFocusKey) >= 0
+        || [expectedComposerKey, expectedSendKey].indexOf(submitterFocusKey) >= 0;
+      submitChat(channel, scopeKey, false, restoreFocus);
+      return;
+    }
+    if (!form.dataset.gsForm) return;
     event.preventDefault();
     if (form.dataset.gsForm === 'space') {
       var name = drafts.spaceName.trim();
@@ -2806,7 +3963,7 @@
         render();
         return;
       }
-      submitCommand({ type: 'create-hall', spaceId: selectedSpaceId, name: hallName, gameId: chosenGame.id, botIds: drafts.hallBotIds.slice(), controller: drafts.controller });
+      submitCommand({ type: 'create-hall', spaceId: selectedSpaceId, name: hallName, gameId: chosenGame.id, botIds: drafts.hallBotIds.slice(), controller: drafts.controller, communication: drafts.communication === 'silent' ? 'silent' : 'table-talk' });
     }
   }
 
@@ -2816,6 +3973,12 @@
     options = options || {};
     opener = options.opener || root.document.activeElement;
     isOpen = true;
+    chatOpenedAt = Date.now();
+    chatPanelState = 'auto';
+    chatComposingKey = '';
+    seedChatReadState();
+    if (speechRefreshTimer) root.clearTimeout(speechRefreshTimer);
+    speechRefreshTimer = null;
     replayId += 1;
     stateError = '';
     actionError = '';
@@ -2838,18 +4001,49 @@
   function safeSpectatorHall(input) {
     if (!input || typeof input !== 'object') return null;
     function text(item, max) { return typeof item === 'string' || typeof item === 'number' ? String(item).slice(0, max || 160) : ''; }
+    function number(item, fallback) { var n = Number(item); return Number.isFinite(n) ? n : fallback === undefined ? 0 : fallback; }
+    function boundedList(items, limit, maxLength) {
+      return Array.isArray(items) ? items.slice(0, limit).filter(function (item) { return typeof item === 'string' || typeof item === 'number'; }).map(function (item) { return String(item).slice(0, maxLength || 80); }) : [];
+    }
     function safePieces(items) {
       return Array.isArray(items) ? items.slice(0, 64).filter(function (item) { return typeof item === 'string' || typeof item === 'number'; }).map(function (item) { return String(item).slice(0, 40); }) : [];
     }
     var rawTable = input.table && typeof input.table === 'object' ? input.table : null;
-    var players = rawTable && Array.isArray(rawTable.players) ? rawTable.players.slice(0, 4).map(function (player) {
+    var rawResult = input.result && typeof input.result === 'object' ? input.result : rawTable && rawTable.result;
+    var hasResult = Boolean(rawResult && typeof rawResult === 'object');
+    var knownGames = ['doudizhu', 'mahjong', 'sealed-bid', 'rails', 'tycoon', 'caravan', 'lantern-watch'];
+    var gameId = knownGames.indexOf(input.game) >= 0 ? input.game : 'unknown';
+    var players = rawTable && Array.isArray(rawTable.players) ? rawTable.players.slice(0, 8).map(function (player) {
       if (!player || typeof player !== 'object') return null;
       var safePlayer = { botId: text(player.botId, 128), count: Number(player.count) || 0 };
       if (typeof player.name === 'string') safePlayer.name = text(player.name, 100);
-      if (typeof player.role === 'string') safePlayer.role = text(player.role, 40);
-      if (Array.isArray(player.melds)) safePlayer.melds = player.melds.slice(0, 8).map(function (meld) {
-        return meld && typeof meld === 'object' ? { type: text(meld.type, 40), tiles: safePieces(meld.tiles) } : null;
-      }).filter(Boolean);
+      if (gameId === 'rails') {
+        safePlayer.trains = Math.max(0, number(player.trains));
+        safePlayer.routes = Math.max(0, number(player.routes));
+        if (hasResult && Array.isArray(player.tickets)) safePlayer.tickets = boundedList(player.tickets, 24, 120);
+      } else if (gameId === 'tycoon') {
+        safePlayer.cash = number(player.cash);
+        safePlayer.position = Math.max(0, Math.min(23, Math.floor(number(player.position))));
+        safePlayer.bankrupt = player.bankrupt === true;
+        safePlayer.properties = Array.isArray(player.properties) ? player.properties.slice(0, 24).map(function (item) { return Math.max(0, Math.min(23, Math.floor(number(item)))); }) : [];
+        safePlayer.netWorth = number(player.netWorth);
+      } else if (gameId === 'caravan') {
+        safePlayer.wagons = Math.max(0, number(player.wagons));
+        safePlayer.routePoints = number(player.routePoints);
+        safePlayer.contractCount = Math.max(0, number(player.contractCount));
+        safePlayer.claimed = Math.max(0, number(player.claimed));
+        // An empty hand is public state; a non-empty hand stays concealed here.
+        if (safePlayer.count === 0) safePlayer.hand = [];
+      } else if (gameId === 'lantern-watch') {
+        safePlayer.score = number(player.score);
+        safePlayer.isWatchman = player.isWatchman === true;
+        safePlayer.deployed = player.deployed === true;
+      } else {
+        if (typeof player.role === 'string') safePlayer.role = text(player.role, 40);
+        if (Array.isArray(player.melds)) safePlayer.melds = player.melds.slice(0, 8).map(function (meld) {
+          return meld && typeof meld === 'object' ? { type: text(meld.type, 40), tiles: safePieces(meld.tiles) } : null;
+        }).filter(Boolean);
+      }
       return safePlayer.botId ? safePlayer : null;
     }).filter(Boolean) : [];
     var botList = Array.isArray(input.bots) ? input.bots.slice(0, 20).filter(function (bot) {
@@ -2865,10 +4059,10 @@
     var safeHall = {
       id: text(input.id, 128),
       name: text(input.name, 120) || tr('牌局', 'Table'),
-      game: input.game === 'doudizhu' || input.game === 'mahjong' ? input.game : 'unknown',
+      game: gameId,
       status: text(input.status, 40),
       controller: input.controller === 'model' ? 'model' : 'rules',
-      botIds: Array.isArray(input.botIds) ? input.botIds.slice(0, 4).map(function (id) { return text(id, 128); }).filter(Boolean) : players.map(function (player) { return player.botId; }),
+      botIds: Array.isArray(input.botIds) ? input.botIds.slice(0, 8).map(function (id) { return text(id, 128); }).filter(Boolean) : players.map(function (player) { return player.botId; }),
       bots: botList,
       messages: Array.isArray(input.messages) ? input.messages.slice(-60).filter(function (message) { return message && typeof message === 'object'; }).map(function (message) {
         return { botId: text(message.botId, 128), text: text(message.text, 1200) };
@@ -2876,33 +4070,86 @@
     };
     if (rawTable) {
       var safeTable = { players: players, turn: Number(rawTable.turn) || 0, phase: text(rawTable.phase, 40), currentBotId: text(rawTable.currentBotId, 128) };
-      if (Number.isFinite(Number(rawTable.wallRemaining))) safeTable.wallRemaining = Math.max(0, Number(rawTable.wallRemaining));
-      if (Array.isArray(rawTable.discards)) safeTable.discards = rawTable.discards.slice(-120).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
-        return { botId: text(item.botId, 128), tile: text(item.tile, 40) };
-      });
-      if (rawTable.pending && typeof rawTable.pending === 'object') safeTable.pending = { botId: text(rawTable.pending.botId, 128), tile: text(rawTable.pending.tile, 40) };
-      if (Array.isArray(rawTable.bottom)) safeTable.bottom = safePieces(rawTable.bottom);
-      if (Array.isArray(rawTable.bids)) safeTable.bids = rawTable.bids.slice(0, 4).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
-        return { botId: text(item.botId, 128), amount: Number(item.amount) || 0 };
-      });
-      if (rawTable.lastPlay && typeof rawTable.lastPlay === 'object') safeTable.lastPlay = {
-        botId: text(rawTable.lastPlay.botId, 128), label: text(rawTable.lastPlay.label, 40), cards: safePieces(rawTable.lastPlay.cards)
-      };
-      if (Number.isFinite(Number(rawTable.multiplier))) safeTable.multiplier = Math.max(1, Number(rawTable.multiplier));
+      if (['doudizhu', 'mahjong', 'sealed-bid'].indexOf(gameId) >= 0) {
+        if (Number.isFinite(Number(rawTable.wallRemaining))) safeTable.wallRemaining = Math.max(0, Number(rawTable.wallRemaining));
+        if (Array.isArray(rawTable.discards)) safeTable.discards = rawTable.discards.slice(-120).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
+          return { botId: text(item.botId, 128), tile: text(item.tile, 40) };
+        });
+        if (rawTable.pending && typeof rawTable.pending === 'object') safeTable.pending = { botId: text(rawTable.pending.botId, 128), tile: text(rawTable.pending.tile, 40) };
+        if (Array.isArray(rawTable.bottom)) safeTable.bottom = safePieces(rawTable.bottom);
+        if (Array.isArray(rawTable.bids)) safeTable.bids = rawTable.bids.slice(0, 8).filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
+          return { botId: text(item.botId, 128), amount: Number(item.amount) || 0 };
+        });
+        if (rawTable.lastPlay && typeof rawTable.lastPlay === 'object') safeTable.lastPlay = {
+          botId: text(rawTable.lastPlay.botId, 128), label: text(rawTable.lastPlay.label, 40), cards: safePieces(rawTable.lastPlay.cards)
+        };
+        if (Number.isFinite(Number(rawTable.multiplier))) safeTable.multiplier = Math.max(1, Number(rawTable.multiplier));
+      }
+      if (gameId === 'rails') {
+        safeTable.market = Array.isArray(rawTable.market) ? rawTable.market.slice(0, 5).map(function (item) { return typeof item === 'string' || typeof item === 'number' ? text(item, 40) : null; }) : [];
+        ['deckCount', 'discardCount', 'ticketDeckCount'].forEach(function (key) { safeTable[key] = Math.max(0, number(rawTable[key])); });
+        safeTable.routes = Array.isArray(rawTable.routes) ? rawTable.routes.slice(0, 64).map(function (route) {
+          return route && typeof route === 'object' ? { id: text(route.id, 40), from: text(route.from, 80), to: text(route.to, 80), color: text(route.color, 20), length: Math.max(0, number(route.length)), claimedBy: route.claimedBy ? text(route.claimedBy, 128) : null } : null;
+        }).filter(Boolean) : [];
+      } else if (gameId === 'tycoon') {
+        safeTable.tiles = Array.isArray(rawTable.tiles) ? rawTable.tiles.slice(0, 24).map(function (tile) {
+          return tile && typeof tile === 'object' ? { index: Math.max(0, Math.min(23, Math.floor(number(tile.index)))), name: text(tile.name, 80), kind: text(tile.kind, 24), group: tile.group ? text(tile.group, 24) : null, price: Number.isFinite(Number(tile.price)) ? Number(tile.price) : null, owner: tile.owner ? text(tile.owner, 128) : null, level: Math.max(0, Math.min(3, Math.floor(number(tile.level)))) } : null;
+        }).filter(Boolean) : [];
+        if (rawTable.lastRoll && typeof rawTable.lastRoll === 'object') safeTable.lastRoll = { botId: text(rawTable.lastRoll.botId, 128), dice: Array.isArray(rawTable.lastRoll.dice) ? rawTable.lastRoll.dice.slice(0, 2).map(function (die) { return Math.max(1, Math.min(6, Math.floor(number(die, 1)))); }) : [] };
+        if (rawTable.lastEvent && typeof rawTable.lastEvent === 'object') safeTable.lastEvent = { botId: text(rawTable.lastEvent.botId, 128), text: text(rawTable.lastEvent.text, 240) };
+        safeTable.eventDeckCount = Math.max(0, number(rawTable.eventDeckCount));
+      } else if (gameId === 'caravan') {
+        safeTable.season = rawTable.season && typeof rawTable.season === 'object' ? { index: Math.max(0, number(rawTable.season.index)), hot: text(rawTable.season.hot, 24), order: boundedList(rawTable.season.order, 8, 24), roundsPerSeason: Math.max(0, number(rawTable.season.roundsPerSeason)) } : null;
+        var supply = rawTable.supply && typeof rawTable.supply === 'object' ? rawTable.supply : {};
+        safeTable.supply = { deck: Math.max(0, number(supply.deck)), discard: Math.max(0, number(supply.discard)), market: boundedList(supply.market, 8, 40), contractDeck: Math.max(0, number(supply.contractDeck)) };
+        safeTable.finalTurns = rawTable.finalTurns === null ? null : Math.max(0, number(rawTable.finalTurns));
+        safeTable.wagonStart = Math.max(0, number(rawTable.wagonStart));
+        safeTable.routes = Array.isArray(rawTable.routes) ? rawTable.routes.slice(0, 64).map(function (route) {
+          return route && typeof route === 'object' ? { id: text(route.id, 40), from: text(route.from, 80), to: text(route.to, 80), length: Math.max(0, number(route.length)), color: text(route.color, 24), ownerBotId: route.ownerBotId ? text(route.ownerBotId, 128) : null, points: Math.max(0, number(route.points)) } : null;
+        }).filter(Boolean) : [];
+      } else if (gameId === 'lantern-watch') {
+        safeTable.candidates = Array.isArray(rawTable.candidates) ? rawTable.candidates.slice(0, 4).map(function (item) {
+          return item && typeof item === 'object' ? { tower: Math.max(0, Math.min(3, Math.floor(number(item.tower)))), id: text(item.id, 24), label: text(item.label, 40), labelEn: text(item.labelEn, 40), needed: Math.max(0, Math.floor(number(item.needed))) } : null;
+        }).filter(Boolean) : [];
+        safeTable.towers = Array.isArray(rawTable.towers) ? rawTable.towers.slice(0, 4).map(function (item) {
+          return item && typeof item === 'object' ? { index: Math.max(0, Math.min(3, Math.floor(number(item.index)))), id: text(item.id, 24), label: text(item.label, 40), labelEn: text(item.labelEn, 40), isCandidate: item.isCandidate === true } : null;
+        }).filter(Boolean) : [];
+        safeTable.lampCounts = hasResult && Array.isArray(rawTable.lampCounts) ? rawTable.lampCounts.slice(0, 4).map(function (count) { return Math.max(0, Math.min(2, Math.floor(number(count)))); }) : null;
+        if (Array.isArray(rawTable.heldTowers)) safeTable.heldTowers = rawTable.heldTowers.slice(0, 4).map(function (tower) { return Math.max(0, Math.min(3, Math.floor(number(tower)))); });
+        safeTable.lampsAvailable = Math.max(0, number(rawTable.lampsAvailable));
+        if (rawTable.lastRound && typeof rawTable.lastRound === 'object') safeTable.lastRound = {
+          held: rawTable.lastRound.held === true,
+          stormTower: Number.isFinite(Number(rawTable.lastRound.stormTower)) ? Math.max(0, Math.min(3, Math.floor(number(rawTable.lastRound.stormTower)))) : null,
+          stormTowerLabel: text(rawTable.lastRound.stormTowerLabel, 40),
+          stormTowerLabelEn: text(rawTable.lastRound.stormTowerLabelEn, 40),
+          heldTowers: Array.isArray(rawTable.lastRound.heldTowers) ? rawTable.lastRound.heldTowers.slice(0, 4).map(function (tower) { return Math.max(0, Math.min(3, Math.floor(number(tower)))); }) : []
+        };
+      }
       safeHall.table = safeTable;
     }
-    var rawResult = input.result && typeof input.result === 'object' ? input.result : rawTable && rawTable.result;
-    if (rawResult && typeof rawResult === 'object') {
+    if (hasResult) {
       var scores = {};
-      if (rawResult.scores && typeof rawResult.scores === 'object') Object.keys(rawResult.scores).slice(0, 4).forEach(function (id) {
+      if (rawResult.scores && typeof rawResult.scores === 'object') Object.keys(rawResult.scores).slice(0, 8).forEach(function (id) {
         var score = Number(rawResult.scores[id]);
         if (Number.isFinite(score)) scores[text(id, 128)] = score;
       });
       safeHall.result = {
-        winnerBotIds: Array.isArray(rawResult.winnerBotIds) ? rawResult.winnerBotIds.slice(0, 4).map(function (id) { return text(id, 128); }) : [],
+        winnerBotIds: Array.isArray(rawResult.winnerBotIds) ? rawResult.winnerBotIds.slice(0, 8).map(function (id) { return text(id, 128); }) : [],
         reason: text(rawResult.reason, 100),
         scores: scores
       };
+      if (gameId === 'caravan' && Array.isArray(rawResult.details)) {
+        safeHall.result.details = rawResult.details.slice(0, 8).map(function (row) {
+          return row && typeof row === 'object' ? {
+            botId: text(row.botId, 128), routePoints: number(row.routePoints), claimed: Math.max(0, number(row.claimed)),
+            spent: Math.max(0, number(row.spent)), wagons: Math.max(0, number(row.wagons)),
+            contracts: Array.isArray(row.contracts) ? row.contracts.slice(0, 16).map(function (contract) { return contract && typeof contract === 'object' ? { value: number(contract.value), done: contract.done === true } : null; }).filter(Boolean) : [],
+            completed: Math.max(0, number(row.completed)), contractScore: number(row.contractScore), network: Math.max(0, number(row.network)),
+            networkBonus: number(row.networkBonus), score: number(row.score)
+          } : null;
+        }).filter(Boolean);
+        safeHall.result.draw = rawResult.draw === true;
+      }
     }
     return safeHall;
   }

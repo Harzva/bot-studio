@@ -9,7 +9,7 @@ fs.writeFileSync(path.join(ud,'bots.json'),JSON.stringify({version:3,bots,active
 let instance,release,requests=0;const checks=[];
 const server=http.createServer((req,res)=>{req.resume();req.on('end',()=>{requests++;if(requests===2){release=()=>{if(res.writableEnded)return;res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'Fixture unavailable'}}));};return;}res.writeHead(200,{'Content-Type':'text/event-stream'});res.write('data: '+JSON.stringify({choices:[{delta:{content:'正在核对桌面伙伴。'}}]})+'\n\n');release=()=>{if(res.writableEnded)return;res.end('data: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');};});});
 async function poll(fn){for(let i=0;i<150;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out waiting for persisted state');}
-async function launch(){const env={...process.env,OPENBOT_USERDATA:ud};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;instance=await electron.launch({executablePath:process.argv[2]?path.join(process.argv[2],'Contents/MacOS/OpenBot'):require('electron'),args:process.argv[2]?[]:[root],env,timeout:45000});await poll(()=>instance.windows().some(p=>p.url().endsWith('/renderer/index.html')));return instance.windows().find(p=>p.url().endsWith('/renderer/index.html'));}
+async function launch(){const env={...process.env,OPENBOT_USERDATA:ud};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;instance=await electron.launch({executablePath:process.argv[2]?path.join(process.argv[2],'Contents/MacOS/Bot Studio'):require('electron'),args:process.argv[2]?[]:[root],env,timeout:45000});await poll(()=>instance.windows().some(p=>p.url().endsWith('/renderer/index.html')));return instance.windows().find(p=>p.url().endsWith('/renderer/index.html'));}
 async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsWith('/renderer/desktop-pet.html')));const p=instance.windows().find(p=>p.url().endsWith('/renderer/desktop-pet.html'));await p.waitForSelector('#pet-avatar .ob-avatar');return p;}
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));fs.writeFileSync(path.join(ud,'config.json'),JSON.stringify({apiKey:'fixture-private-key',baseUrl:'http://127.0.0.1:'+server.address().port+'/v1'}),{mode:0o600});
@@ -18,7 +18,7 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  assert.equal(await main.locator('.brand .logo .ob-brand-mark').getAttribute('viewBox'),require('../renderer/openbot-brand').viewBox);
  assert.equal(await main.locator('.brand .logo .ob-brand-mark path').getAttribute('d'),require('../renderer/openbot-brand').path);
  const identity=await instance.evaluate(({app,nativeImage})=>({name:app.getName(),version:app.getVersion(),packaged:app.isPackaged,icon:nativeImage.createFromPath(app.getAppPath()+'/renderer/assets/openbot-icon.png').getSize()}));
- assert.equal(identity.name,'OpenBot');assert.deepEqual(identity.icon,{width:1024,height:1024});
+ assert.equal(identity.name,'Bot Studio');assert.deepEqual(identity.icon,{width:1024,height:1024});
  if(process.argv[2]){assert.equal(identity.packaged,true);assert.equal(identity.version,require('../package.json').version);}
  checks.push('Product OB mark, 1024px app icon, and all 32 identities load in the real app');
  await main.click('#btn-settings');await main.locator('#set-desktop-companion').check();let pet=await petPage();await main.screenshot({path:path.join(out,'01-settings-enabled.png')});await main.click('#set-close');checks.push('Settings toggle opens companion through the shipped UI');
@@ -28,7 +28,7 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  await pet.click('#pet-touch');assert.match(await pet.locator('#pet-speech').innerText(),/偷偷|摸|嘿|收到|呼噜/);assert.equal(requests,0);checks.push('Local touch reaction makes no model request');
  assert.equal(await pet.locator('.ob-avatar').getAttribute('data-expression'),'pet');assert.equal(await pet.locator('.ob-face-happy').isVisible(),true);
  if(!await main.locator('#config-panel .avatar-option').first().isVisible())await more(main,'#toggle-config');
- if(!await main.locator('#inspector-appearance').evaluate(e=>e.open))await main.click('#inspector-appearance-toggle');
+ if(await main.locator('#inspector-appearance').isHidden())await main.click('#inspector-appearance-toggle');
  for(const id of ['orbit','sprout','pebble','wink','luma','nook','peek']){
    await main.locator('#config-panel .avatar-option[data-avatar="'+id+'"]').click();
    await pet.waitForFunction(id=>document.querySelector('#pet-avatar .ob-avatar')?.dataset.avatar===id,id);
@@ -56,9 +56,9 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  await main.click('[data-companion-action="desktop"]');pet=await petPage();
  await main.waitForFunction(()=>document.querySelector('[data-companion-action="desktop"]').textContent==='收起桌面伙伴');
  checks.push('Companion panel toggle closes/reopens window with accurate pressed state and label');
- await main.click('[data-org-tab="office"]');await main.screenshot({path:path.join(out,'03-office.png')});
- await main.locator('[data-office-bot="pet_0"]').click();assert.match(await main.locator('#bot-header').innerText(),/门门/);
- checks.push('Office desk click returns to its Bot chat');
+ await main.click('[data-org-tab="bots"]');await main.screenshot({path:path.join(out,'03-workspace-bots.png')});
+ await main.locator('[data-org-bot-open="pet_0"]').click();assert.match(await main.locator('#bot-header').innerText(),/门门/);
+ checks.push('Workspace Bot row opens its chat with Office uninstalled');
 
  await pet.emulateMedia({colorScheme:'light'});await pet.waitForTimeout(400);await pet.screenshot({path:path.join(out,'desktop-pet-light.png')});
  await pet.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});await pet.waitForTimeout(400);assert.equal(await pet.locator('#pet-avatar .ob-avatar').evaluate(el=>getComputedStyle(el).animationName),'none');await pet.screenshot({path:path.join(out,'desktop-pet-dark.png')});checks.push('Light/dark themes and reduced motion');

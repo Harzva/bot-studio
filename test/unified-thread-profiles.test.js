@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { Config } = require('../src/config');
 const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
+const { rememberModelCapabilities, endpointDigest, clearModelCapabilities } = require('../src/model-capabilities');
+test.beforeEach(() => clearModelCapabilities());
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-thread-profiles-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -36,6 +38,17 @@ test('selected profile keeps its model, detects endpoint change and credential w
   f.config.data.profiles[0].baseUrl = 'http://127.0.0.1:1236/v1';
   assert.throws(() => f.profiles.api(binding), { code: 'UW_THREAD_CONNECTION_CHANGED' });
 });
+test('API tuning preserves the frozen connection and refuses an unverifiable old binding', t => {
+  const f = fixture(t), binding = f.profiles.bind({ executionChoice: 'api:deepseek' });
+  const changed = f.profiles.bind({ fixedBinding: binding, model: 'requested-model' });
+  assert.equal(changed.model, 'requested-model');
+  assert.equal(changed.providerId, binding.providerId);
+  assert.equal(changed.endpointDigest, binding.endpointDigest);
+  assert.throws(() => f.profiles.bind({ executionChoice: 'default', fixedBinding: binding }), { code: 'EXECUTOR_FIXED_BINDING' });
+  const { executorId, ...unknownExecutor } = binding;
+  assert.throws(() => f.profiles.bind({ fixedBinding: unknownExecutor, model: 'requested-model' }), { code: 'EXECUTOR_BINDING_INVALID' });
+  assert.throws(() => f.profiles.resolve({ binding: unknownExecutor, thread: { id: 'unverifiable' } }), { code: 'EXECUTOR_BINDING_INVALID' });
+});
 test('native Kimi is a separate configured execution path and adapter changes fail closed', async t => {
   const f = fixture(t), binding = f.profiles.bind({ executionChoice: 'agent:kimi' });
   const bot = f.profiles.resolve({ binding, thread: { id: 'thread_native' } });
@@ -43,4 +56,35 @@ test('native Kimi is a separate configured execution path and adapter changes fa
   assert.equal((await f.profiles.catalog()).choices.find(c => c.id === 'api:deepseek').model, 'deepseek-test');
   f.native.acp.args.push('--changed');
   assert.throws(() => f.profiles.resolve({ binding, thread: { id: 'thread_native' } }), { code: 'EXECUTOR_CATALOG_CHANGED' });
+});
+
+test('a thread binding freezes model capability and records later drift without mixing old values', t => {
+  const f = fixture(t);
+  const endpoint = 'http://127.0.0.1:1234/v1';
+  rememberModelCapabilities({ providerId: '', endpoint, accountIdentityDigest: endpointDigest('owned-key'),
+    models: [{ id: 'initial-model', contextWindowTokens: 1000, maxOutputTokens: 500 }] });
+  const binding = f.profiles.bind({});
+  assert.equal(binding.capabilityDigest.length, 64);
+  assert.equal(binding.modelCapability.contextWindowTokens, 1000);
+  assert.equal(JSON.stringify(binding).includes('owned-key'), false);
+
+  rememberModelCapabilities({ providerId: '', endpoint, accountIdentityDigest: endpointDigest('owned-key'),
+    models: [{ id: 'initial-model', contextWindowTokens: 2000, maxOutputTokens: 1000 }] });
+  const bot = f.profiles.resolve({ binding, thread: { id: 'thread_drift' } });
+  assert.equal(bot.modelCapability.contextWindowTokens, 2000);
+  assert.equal(bot.capabilityDrift.previousDigest, binding.capabilityDigest);
+  assert.equal(bot.capabilityDrift.currentDigest, bot.modelCapability.digest);
+  assert.equal(binding.modelCapability.contextWindowTokens, 1000);
+});
+
+test('default Codex App Server thread resolves an authorized default-Home executor binding', t => {
+  const f = fixture(t);
+  const runtime = require('../src/agents');
+  f.profiles.agents = runtime;
+  const binding = f.profiles.bind({ executionChoice: 'codex-appserver' });
+  const bot = f.profiles.resolve({ binding, thread: { id: 'default-codex-thread' } });
+  const { executorBindingFromBot } = require('../src/executor-catalog');
+  assert.deepEqual(executorBindingFromBot(bot), {
+    executorId: 'agent:codex', model: '', transport: 'appserver', codexHomeMode: 'default',
+  });
 });

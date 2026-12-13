@@ -15,7 +15,7 @@ const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve()
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
 class Element {
-  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.ownerDocument = document; this.children = []; this.parentNode = null; this.dataset = {}; this.attributes = {}; this.listeners = {}; this.disabled = false; this.style = {}; this.value = ''; this.textContent = ''; this.id = ''; this.classList = { toggle() {}, add() {}, remove() {} }; }
+  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.ownerDocument = document; this.children = []; this.parentNode = null; this.dataset = {}; this.attributes = {}; this.listeners = {}; this.disabled = false; this.style = {}; this.value = ''; this.textContent = ''; this.id = ''; if (this.tagName === 'DETAILS') this.open = false; this.classList = { toggle() {}, add() {}, remove() {} }; }
   get isConnected() { return this === this.ownerDocument.body || !!(this.parentNode && this.parentNode.isConnected); }
   appendChild(child) { if (child.parentNode) child.parentNode.removeChild(child); this.children.push(child); child.parentNode = this; return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
@@ -27,6 +27,7 @@ class Element {
   getAttribute(key) { return this.attributes[key] ?? null; }
   addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
   focus() { this.ownerDocument.activeElement = this; }
+  getClientRects() { return this.isConnected ? [{}] : []; }
   setSelectionRange() {}
   matches(selector) {
     if (selector[0] === '#') return this.id === selector.slice(1);
@@ -49,7 +50,8 @@ function fixture(options = {}) {
     { version: 2, digest: 'digest-2', revoked: false, knowledgeCount: 2, skillCount: 2 }
   ] };
   const bridge = {
-    orgWorkspaceView() { return { messages: [], runs: [], memories: [] }; },
+    orgWorkspaceState() { return options.onState ? options.onState() : clone(options.navigationState || {}); },
+    orgWorkspaceView(input) { return { ...input, messages: [], runs: [], memories: [] }; },
     orgWorkspaceAssets(input) {
       calls.push({ kind: 'assets', input: clone(input) });
       if (options.onAssets) { const result = options.onAssets(input, calls); if (result !== undefined) return result; }
@@ -69,19 +71,19 @@ function fixture(options = {}) {
     }
   };
   const expose = `
-    root.__assetsTest = { setup: function(value){ bridge=value.bridge; open=true; lifeEpoch=1; view='chat'; model={revision:1,bots:[{id:'bot_a',name:'Bot A'}],spaces:[{id:'space_a',name:'A',leaderBotId:'bot_a',memberBotIds:['bot_a']}],instances:[{instanceId:'instance_00000000-0000-4000-8000-000000000000',spaceId:'space_a',botId:'bot_a',revision:3,name:'Bot A',avatar:'orbit',color:'#5b8cff',sharedAssets:{version:1,disabledSkillIds:['skill-old']},sharedAssetsLatestVersion:2,sharedAssetsUpdateAvailable:true}]}; current={spaceId:'space_a',botId:'bot_a',mode:'private'}; dom.main=value.main; dom.status=value.status; }, open:openAssetsPanel, close:closeAssetsPanel, cancel:function(){bindAssetVersion('');}, write:writeAssetFile, remove:removeAssetFile, snapshot:function(){return JSON.parse(JSON.stringify({ui:assetsUi,drafts:assetsDrafts}));} };
+    root.__assetsTest = { prepareNavigation: function(){ dom=Object.create(null);createModal();initialized=true; }, setup: function(value){ bridge=value.bridge; open=true; lifeEpoch=1; view='chat'; model={revision:1,bots:[{id:'bot_a',name:'Bot A'}],spaces:[{id:'space_a',name:'A',leaderBotId:'bot_a',memberBotIds:['bot_a']}],instances:[{instanceId:'instance_00000000-0000-4000-8000-000000000000',spaceId:'space_a',botId:'bot_a',revision:3,name:'Bot A',avatar:'orbit',color:'#5b8cff',sharedAssets:{version:1,disabledSkillIds:['skill-old']},sharedAssetsLatestVersion:2,sharedAssetsUpdateAvailable:true}]}; current={spaceId:'space_a',botId:'bot_a',mode:'private'}; dom.main=value.main; dom.status=value.status; }, open:openAssetsPanel, close:closeAssetsPanel, cancel:function(){bindAssetVersion('');}, write:writeAssetFile, remove:removeAssetFile, snapshot:function(){return JSON.parse(JSON.stringify({ui:assetsUi,drafts:assetsDrafts}));} };
   `;
-  const window = { crypto: { randomUUID: () => '11111111-2222-4333-8444-555555555555' }, confirm: message => { confirms.push(message); return options.confirm ? options.confirm(message) : true; } };
+  const window = { OpenBotI18n: options.language === 'en' ? { locale: 'en', t: (_zh, en) => en } : undefined, crypto: { randomUUID: () => '11111111-2222-4333-8444-555555555555' }, confirm: message => { confirms.push(message); return options.confirm ? options.confirm(message) : true; } };
   const context = vm.createContext({ window, document, setTimeout, clearTimeout, console });
   vm.runInContext(renderer.replace('  root.OpenBotOrgWorkspaces={', expose + '  root.OpenBotOrgWorkspaces={'), context, { filename: 'openbot-org-workspaces.js' });
   const editor = window.__assetsTest; editor.setup({ bridge, main, status });
-  return { editor, document, main, status, calls, confirms, type(selector, value) { const node = main.querySelector(selector); assert(node); node.value = value; (node.listeners.input || []).forEach(callback => callback({ target: node })); return node; }, click(node) { assert(node); assert.equal(node.disabled, false, 'a disabled control must not receive a user click'); (node.listeners.click || []).forEach(callback => callback({ target: node })); }, submit(form) { (form.listeners.submit || []).forEach(callback => callback({ preventDefault() {} })); } };
+  return { editor, api: window.OpenBotOrgWorkspaces, document, main, status, calls, confirms, type(selector, value) { const node = main.querySelector(selector); assert(node); node.value = value; (node.listeners.input || []).forEach(callback => callback({ target: node })); return node; }, click(node) { assert(node); assert.equal(node.disabled, false, 'a disabled control must not receive a user click'); (node.listeners.click || []).forEach(callback => callback({ target: node })); }, submit(form) { (form.listeners.submit || []).forEach(callback => callback({ preventDefault() {} })); } };
 }
 
 test('private assets panel loads class catalog and upgrade comparison without group files', async () => {
   const longSkillDesc = 'long-skill-description-'.repeat(320), f = fixture({ longSkillDesc }); f.editor.open(); await flush();
   assert.ok(f.main.querySelector('#org-workspaces-assets-panel'));
-  assert.equal(f.main.querySelector('h3').textContent, '资料与技能');
+  assert.equal(f.main.querySelector('h3').textContent, '实例设置');
   assert.equal(f.status.textContent, '', 'successful asset loading clears the global loading status');
   assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'catalog').length, 1);
   assert.equal(f.calls.find(call => call.kind === 'assets' && call.input.action === 'read').input.version, 2);
@@ -90,8 +92,12 @@ test('private assets panel loads class catalog and upgrade comparison without gr
   assert.equal(details.querySelector('summary').textContent, '查看详细变化');
   const changes = details.querySelectorAll('[data-assets-diff-change]');
   assert.equal(changes.length, 4);
-  assert.equal(changes[0].querySelectorAll('pre')[0].textContent, '标识：k1\n标题：K1\n正文：text');
-  assert.equal(changes[0].querySelectorAll('pre')[1].textContent, '标识：k1\n标题：K1\n正文：changed');
+  assert.equal(changes[0].querySelectorAll('pre')[0].textContent, '标题：K1\n正文：text');
+  assert.equal(changes[0].querySelectorAll('pre')[1].textContent, '标题：K1\n正文：changed');
+  const identityEvidence = changes[0].querySelector('details');
+  assert(identityEvidence, 'exact entry identities remain available in a disclosure');
+  assert.equal(identityEvidence.open, false, 'entry identities do not compete with the human-readable change');
+  assert.match(visibleText(identityEvidence), /k1/);
   f.click(f.document.getElementById('org-workspaces-assets-load-current'));
   assert.ok(f.main.querySelector('[data-assets-skills]').value.includes(longSkillDesc), 'load current keeps the full skill description');
   f.editor.cancel(); await flush();
@@ -114,6 +120,96 @@ test('a stale instance file write keeps the local draft visible', async () => {
   const filesTab = f.document.getElementById('org-workspaces-assets-tab-files'); f.click(filesTab); f.type('[data-assets-file-name]', 'draft.md'); f.type('[data-assets-file-content]', 'local draft'); f.editor.write();
   pending.reject(Object.assign(new Error('stale'), { code: 'STALE_REVISION' })); await flush();
   assert.equal(f.main.querySelector('[data-assets-file-content]').value, 'local draft'); assert.match(f.status.textContent, /草稿已保留/);
+});
+
+test('the single adoption action precedes the long diff and confirms the exact current-instance CAS payload', async () => {
+  let accepted = false;
+  const f = fixture({ confirm: () => accepted });
+  f.editor.open(); await flush();
+  const actions = f.main.querySelectorAll('#org-workspaces-assets-upgrade');
+  assert.equal(actions.length, 1, 'one current-instance adoption action is shown');
+  const action = actions[0], details = f.document.getElementById('org-workspaces-assets-diff-details');
+  assert.match(action.textContent, /采用.*v2.*当前实例/);
+  function order(node) { return [node, ...node.children.flatMap(order)]; }
+  const nodes = order(f.main);
+  assert(nodes.indexOf(action) < nodes.indexOf(details), 'the action remains before arbitrarily long detailed changes');
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
+  f.click(action); await flush();
+  assert.equal(f.confirms.length, 1);
+  assert.match(f.confirms[0], /v1.*v2/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0, 'declining confirmation preserves the binding');
+  accepted = true;
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const writes = f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].input, { action: 'bind', spaceId: 'space_a', botId: 'bot_a', version: 2,
+    expectedRevision: 3, disabledSkillIds: ['skill-old'] });
+});
+
+function unreferencedFixture(version, options = {}) {
+  return fixture({ ...options, onAssets(input) {
+    if (input.action !== 'catalog') return undefined;
+    return { catalog: { botId: 'bot_a', revision: 1, latestVersion: 1,
+      releases: [{ version: 1, revoked: false, knowledgeCount: 2, skillCount: 2 }] },
+      binding: { ...(version === undefined ? {} : { version }), disabledSkillIds: ['skill-old'], instanceRevision: 7 }, currentRelease: null };
+  } });
+}
+
+for (const version of [0, '0']) for (const language of ['zh', 'en']) test('explicit host zero remains unreferenced but renders v0: ' + typeof version + '/' + language, async () => {
+  const f = unreferencedFixture(version, { language, confirm: () => false });
+  f.editor.open(); await flush();
+  const state = f.editor.snapshot(), text = visibleText(f.main);
+  assert.equal(state.ui.binding.version, '', 'keep the existing internal unreferenced sentinel');
+  assert.equal(state.ui.binding.versionZero, true);
+  assert.match(text, language === 'en' ? /Current v0 → v1/ : /当前 v0 → v1/);
+  assert.match(text, language === 'en' ? /No shared version referenced \(v0\)/ : /未引用共享版本（v0）/);
+  assert.equal(f.main.querySelectorAll('button').filter(n => /^(Cancel reference|取消引用)$/.test(n.textContent)).length, 0, 'zero is not a bound release');
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  assert.match(f.confirms[0], language === 'en' ? /from v0 to v1/ : /从 v0 升级到 v1/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0, 'declining the corrected text still leaves the binding untouched');
+});
+
+for (const version of [undefined, null, '']) test('missing or unknown reference is not relabelled as v0: ' + String(version), async () => {
+  const f = unreferencedFixture(version, { language: 'en', confirm: () => false });
+  f.editor.open(); await flush();
+  assert.equal(f.editor.snapshot().ui.binding.versionZero, false);
+  assert.match(visibleText(f.main), /Current — → v1/);
+  assert.doesNotMatch(visibleText(f.main), /Current v0|referenced \(v0\)/);
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  assert.match(f.confirms[0], /from — to v1/);
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
+});
+
+test('v0 display metadata never enters the existing instance adoption CAS payload', async () => {
+  const f = unreferencedFixture(0, { language: 'en' });
+  f.editor.open(); await flush();f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const writes = f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].input, { action: 'bind', spaceId: 'space_a', botId: 'bot_a', version: 1, expectedRevision: 7, disabledSkillIds: ['skill-old'] });
+});
+
+test('an unconfirmed adoption remains blocked through the visible action instead of silently retrying', async () => {
+  const f = fixture({ postCommitReadback: true });
+  f.editor.open(); await flush();
+  f.click(f.document.getElementById('org-workspaces-assets-upgrade')); await flush();
+  const action = f.document.getElementById('org-workspaces-assets-upgrade');
+  assert(action && action.disabled);
+  assert.match(visibleText(f.main), /结果未确认|需核对/);
+  f.editor.cancel(); await flush();
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 1);
+});
+
+for (const invalid of ['mismatched', 'withdrawn']) test('adoption refuses ' + invalid + ' comparison content instead of using catalog-only metadata', async () => {
+  const f = fixture({ onAssets(input) {
+    if (input.action === 'read') return { version: invalid === 'mismatched' ? 9 : input.version,
+      revoked: invalid === 'withdrawn', skills: [{ id: 'skill-old', name: 'Keep disabled', desc: 'Full content' }], knowledge: [] };
+  } });
+  f.editor.open(); await flush();
+  const action = f.document.getElementById('org-workspaces-assets-upgrade');
+  if (action && !action.disabled) f.click(action);
+  await flush();
+  assert.equal(f.confirms.length, 0, 'invalid material must be refused before confirming adoption');
+  assert.equal(f.calls.filter(call => call.kind === 'assets' && call.input.action === 'bind').length, 0);
 });
 
 test('a committed but unconfirmed file mutation keeps the draft and does not auto-refresh or retry', async () => {
@@ -309,4 +405,35 @@ test('a trimmed new-file name can recover from a concurrent create without leavi
   assert.equal(f.main.querySelector('[data-assets-file-content]').value, 'SPACE_DRAFT');
   f.click(f.document.getElementById('org-workspaces-assets-conflict-save-draft')); await flush();
   assert.equal(f.calls.filter(call => call.kind === 'files' && call.input.action === 'write').length, 2);
+});
+
+
+function navigationState() {
+  return { revision: 1, bots: [{ id: 'bot_a', name: 'Bot A' }, { id: 'bot_b', name: 'Bot B' }],
+    spaces: [{ id: 'space_a', name: 'A', leaderBotId: 'bot_a', memberBotIds: ['bot_a', 'bot_b'] }], instances: [] };
+}
+test('imported-space resources navigation selects the exact non-leader instance after normal view loading', async () => {
+  const f = fixture({ navigationState: navigationState() }); f.editor.prepareNavigation();
+  await f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' }); await flush();
+  assert.deepEqual(clone(f.api.getSelection()), { spaceId: 'space_a', botId: 'bot_b', mode: 'private' });
+  assert.equal(f.editor.snapshot().ui.botId, 'bot_b'); assert.equal(f.editor.snapshot().ui.open, true);
+  assert(f.calls.some(c => c.kind === 'files' && c.input.botId === 'bot_b' && c.input.spaceId === 'space_a'));
+});
+test('resources navigation cannot reopen after close or override a later user selection', async () => {
+  for (const action of ['close', 'select']) {
+    const pending = deferred(), f = fixture({ onState: () => pending.promise }); f.editor.prepareNavigation();
+    const open = f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' });
+    if (action === 'close') f.api.close(); else f.api.select({ mode: 'group' });
+    pending.resolve(navigationState()); await open; await flush();
+    assert.equal(f.editor.snapshot().ui.open, false);
+    assert.equal(f.calls.filter(c => c.kind === 'files').length, 0);
+  }
+});
+test('a later resource navigation supersedes an earlier pending target', async () => {
+  const first = deferred(); let reads = 0;
+  const f = fixture({ onState: () => ++reads === 1 ? first.promise : navigationState() }); f.editor.prepareNavigation();
+  const old = f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_a' });
+  await f.api.openAssetsFor({ spaceId: 'space_a', botId: 'bot_b' });
+  first.resolve(navigationState()); await old; await flush();
+  assert.equal(f.editor.snapshot().ui.botId, 'bot_b');
 });

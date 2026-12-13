@@ -1,0 +1,23 @@
+{
+  "schema": "openbot.extension-descriptor/1",
+  "id": "openbot-game-tycoon",
+  "packageName": "@openbot/dsh-game-tycoon",
+  "version": "0.1.0",
+  "hostApiVersion": "1.2.0",
+  "runtimeKind": "dsh-tool",
+  "entry": "./plugin.mjs",
+  "engine": "./engine.cjs",
+  "extensionPoints": [
+    {
+      "kind": "game-action",
+      "id": "openbot.game-tycoon.play",
+      "toolName": "game_play",
+      "requiredServices": [
+        "tools"
+      ],
+      "capabilities": [
+        "game.turn"
+      ]
+    }
+  ]
+}

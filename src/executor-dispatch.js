@@ -1,17 +1,10 @@
 'use strict';
 const { AsyncLocalStorage } = require('node:async_hooks');
-const fs = require('node:fs');
 const { validateApiResult } = require('./delegation');
+const { assertExecutorExecutable } = require('./executor-file-identity');
+const { observeModelRequest } = require('./llm');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const combinedSignal = (lease, local) => local && local !== lease ? AbortSignal.any([lease, local]) : lease;
-
-function assertExecutorExecutable(identity) {
-  try {
-    const stat = fs.statSync(identity.path);
-    if (!stat.isFile() || fs.realpathSync(identity.path) !== identity.path ||
-        ['dev', 'ino', 'size', 'mtimeMs'].some(key => stat[key] !== identity[key])) throw new Error('Changed executable');
-  } catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查'); }
-}
 
 /** All three API adapters return createToolPolicy.finish(), not the provider's
  * finish_reason or Pi's private stopReason. Only these public completion states
@@ -40,24 +33,101 @@ class ExecutorDispatch {
   api(options, engine) {
     const lease = this.current(options.botId);
     if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
-    lease.guard();
-    if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
+    try {
+      lease.guard();
+      if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
     const before = options.beforeModel, signal = combinedSignal(lease.signal, options.signal);
     const trackDependency = promise => {
       lease.trackDependency?.(promise);
       if (options.trackDependency !== lease.trackDependency) options.trackDependency?.(promise);
       return promise;
     };
-    return { ...options, signal, trackDependency,
+    let modelSequence = 0;
+    const boundary = value => { lease.guard(); lease.dispatch?.markSent(value); options.onExecutionBoundary?.(value); lease.guard(); };
+    const timing = lease.budget ? {
+      dshTimeoutMs: lease.remainingTimeoutMs(3600000),
+      modelTimeoutMs: lease.remainingTimeoutMs(options.modelTimeoutMs || lease.budget.policy.modelTimeoutMs || 120000),
+    } : {};
+    return { ...options, ...timing, signal, executorSignal: lease.signal, trackDependency, onExecutionBoundary: boundary,
+      ...(typeof options.approve === 'function' && lease.budget ? { approve: async (...args) => {
+        lease.setApprovalPending(true);
+        try { return await options.approve(...args); }
+        finally { lease.setApprovalPending(false); }
+      } } : {}),
       ...(typeof options.callModel === 'function' ? { callModel: (...args) => {
         lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
-        const result = options.callModel(...args);
-        if (result && typeof result.then === 'function') trackDependency(result);
-        return result;
+        options.beforeModelDispatch?.();
+        boundary({ kind: 'model-request' });
+        const sequence = ++modelSequence;
+        const acknowledge = value => {
+          lease.guard();
+          lease.dispatch?.markAcknowledged({ evidenceRef: 'model-reply:' + lease.dispatch.attemptId + ':' + sequence });
+          return value;
+        };
+        const tracked = (lease.dispatch?.markModelOutputLimit || lease.dispatch?.markStatelessModelFailure)
+          ? observeModelRequest(lease.signal, () => options.callModel(...args)) : null;
+        const result = tracked ? tracked.result : options.callModel(...args);
+        if (result && typeof result.then === 'function') return trackDependency(Promise.resolve(result).then(acknowledge, error => {
+          if (sequence === 1 && tracked && !signal.aborted) {
+            if (engine === 'dsh') lease.dispatch.markModelOutputLimit?.(tracked.receipt, error);
+            lease.dispatch.markStatelessModelFailure?.(tracked.receipt, error);
+          }
+          throw error;
+        }));
+        return acknowledge(result);
       } } : {}), beforeModel: (...args) => {
       lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
       return before?.(...args);
     } };
+  }
+  agui(options) {
+    const lease = this.current(options.botId);
+    if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
+    const guard = () => {
+      lease.guard();
+      const connection = lease.prepared.connection;
+      if (lease.prepared.kind !== 'agui' || lease.binding.transport !== 'agui' ||
+          lease.prepared.id !== lease.binding.executorId || !connection ||
+          connection.id !== lease.binding.connectionId || connection.revision !== lease.binding.connectionRevision ||
+          options.connection?.id !== connection.id || options.connection?.revision !== connection.revision) {
+        throw fail('EXECUTOR_BINDING_CHANGED', '外部连接与本轮绑定不一致');
+      }
+      return options.guard?.();
+    };
+    try {
+      guard();
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
+    return { ...options, guard, signal: combinedSignal(lease.signal, options.signal), trackDependency: lease.trackDependency };
+  }
+  markPreDispatchNotSent(botId, error) {
+    try {
+      const lease = this.current(botId);
+      if (!lease || !lease.dispatch?.markNotSent) return false;
+      return lease.dispatch.markNotSent({
+        adapterId: (lease.effectiveBinding || lease.binding).executorId,
+        evidenceRef: 'pre-dispatch:' + lease.dispatch.attemptId,
+        boundary: 'before-business-write',
+        businessBytesWritten: false,
+        partialWrite: false,
+        backpressure: false,
+        writeThrew: false,
+        firstAck: 'not-started',
+        modelRequestCount: 0,
+        toolEffectCount: 0,
+        pluginEffectCount: 0,
+        sideEffectHooksEntered: false,
+        reason: error?.code || 'PRE_DISPATCH_FAILED'
+      });
+    } catch (_) {
+      return false;
+    }
   }
   native(options) {
     const lease = this.current(options.botId);
@@ -70,11 +140,25 @@ class ExecutorDispatch {
         throw fail('EXECUTOR_BINDING_CHANGED', '本机执行器与本轮绑定不一致');
       }
       assertExecutorExecutable(identity);
+      for (const component of prepared.launchIdentity || []) assertExecutorExecutable(component);
       return options.beforeExecute?.();
     };
-    guard();
-    return { ...options, bin: identity.path, signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
-      ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + lease.binding.executorId + ':' + lease.binding.generation } : {}) };
+    try {
+      guard();
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
+    return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity, executorSignal: lease.signal,
+      ...(prepared.agent?.reasoningEffort && options.reasoningEffort === undefined ? { reasoningEffort: prepared.agent.reasoningEffort } : {}),
+      ...(prepared.agent?.executionMode && options.executionMode === undefined ? { executionMode: prepared.agent.executionMode } : {}),
+      ...(prepared.openCodeRuntimeResolved ? { openCodeRuntimeResolved: true } : {}),
+      ...(prepared.openCodeEnvironment ? { openCodeEnvironment: prepared.openCodeEnvironment,
+        env: { ...(options.env || process.env), ...prepared.openCodeEnvironment } } : {}),
+      signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
+      ...(lease.budget ? { timeoutMs: lease.remainingTimeoutMs(options.timeoutMs || 3600000) } : {}),
+      onDispatch: async (...args) => { guard(); lease.dispatch?.markSent({ kind: 'harness-start' }); await options.onDispatch?.(...args); guard(); },
+      ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + (lease.effectiveBinding || lease.binding).executorId + ':' + lease.binding.generation } : {}) };
   }
 }
 module.exports = { ExecutorDispatch, validateApiExecutorResult, assertExecutorExecutable };

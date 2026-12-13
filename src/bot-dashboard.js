@@ -7,7 +7,9 @@ const { validBotId } = require('./persistence');
 const { primaryIdentity } = require('./primary-identity');
 const { normalizeOrganization } = require('./organization-scopes');
 const { normalizeCallStats } = require('./bot-call-stats');
+const { buildBotActivity } = require('./bot-activity-query');
 const { normalizeTags } = require('./bot-scope');
+const { looksLikeSecretValue } = require('./protocol-sanitizer');
 
 const TASK_FIELDS = ['taskCount', 'activeTasks', 'startedTasks', 'doneTasks', 'failedTasks',
   'canceledTasks', 'interruptedTasks', 'incomingDelegations', 'outgoingDelegations'];
@@ -16,10 +18,12 @@ const plain = value => !!value && Object.getPrototypeOf(value) === Object.protot
 const safeInt = value => Number.isSafeInteger(value) && value >= 0;
 const fail = (code, message) => ({ ok: false, code, message });
 
+const SECRET_TEXT = /(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|xai-|obn_|Bearer\s|Basic\s)[A-Za-z0-9._~+/=-]{6,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:api[_-]?key|password|x-api-key|x-goog-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|auth[_-]?token)\s*[:=]\s*\S{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i;
+
 function text(value, cap = 120) {
   if (typeof value !== 'string') return '';
   const result = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|obn_|Bearer\s)[A-Za-z0-9._-]{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i.test(result)) return '';
+  if (SECRET_TEXT.test(result) || looksLikeSecretValue(result, { includeXApiKey: true })) return '';
   return Array.from(result).slice(0, cap).join('');
 }
 
@@ -111,7 +115,7 @@ function invocations(calls, ids, spaceIds) {
 }
 
 function buildBotDashboard(input = {}, request = {}) {
-  if (!plain(request) || Reflect.ownKeys(request).some(key => !['view', 'botId', 'spaceId'].includes(key)) ||
+  if (!plain(request) || Reflect.ownKeys(request).some(key => !['view', 'botId', 'spaceId', 'range', 'from', 'to', 'timeZone', 'scope', 'instanceId'].includes(key)) ||
       (request.view !== undefined && !['ceo', 'leader', 'bot'].includes(request.view)) ||
       (request.botId !== undefined && !validBotId(request.botId)) ||
       (request.spaceId !== undefined && !validBotId(request.spaceId))) return fail('INVALID_DASHBOARD_REQUEST', '面板请求无效。');
@@ -147,7 +151,17 @@ function buildBotDashboard(input = {}, request = {}) {
   if (calls.status === 'unavailable') errors.push('CALLS_UNAVAILABLE');
   if (retained.invalid) errors.push('TASK_RECORDS_INCOMPLETE');
   if (retained.duplicates) errors.push('DUPLICATE_TASK_IDS');
+  let activity;
+  if (request.range !== undefined && !input.deferActivity) {
+    try {
+      const query = Object.fromEntries(['range', 'from', 'to', 'timeZone', 'scope', 'instanceId', 'spaceId']
+        .filter(key => request[key] !== undefined).map(key => [key, request[key]]));
+      activity = buildBotActivity(input.activity, query, { now: input.generatedAt, bots: subjects,
+        botIds: [...ids], ...(view === 'leader' ? { spaceIds } : {}), selectedBotId, view });
+    } catch (_) { return fail('INVALID_ACTIVITY_REQUEST', '统计时间或实例范围无效。'); }
+  }
   return { ok: true, schema: 1, at: safeInt(input.generatedAt) ? input.generatedAt : null, view, selectedBotId, primaryBotId,
+    ...(activity ? { activity } : {}),
     organization: { status: org.status, message: org.message }, subjects, profile,
     summary: { botCount: ids.size, spaceCount: scopeSpaces === null ? null : scopeSpaces.length,
       managedSpaceCount: profile.managedSpaceCount, memberSpaceCount: profile.memberSpaceCount, ...metrics(ids) },

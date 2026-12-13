@@ -97,6 +97,22 @@ async function run() {
     assert.equal(compatible.section, '品牌部');
   });
 
+  await check('a host output-limit notice survives a stale snapshot only while its source remains unresolved', async () => {
+    const source = { id: 'source', role: 'user', text: 'owned input' };
+    const failure = { id: 'msg_executor_failure_run', role: 'error', kind: 'executor-failure',
+      errorCode: 'MODEL_OUTPUT_LIMIT', errorSourceMessageId: source.id, runId: 'run' };
+    const later = { id: 'later', role: 'user', text: 'edited request' };
+    const current = { bots: [{ id: 'owned', messages: [source, failure] }] };
+    const merge = (...messages) => mergeTaskResults({ bots: [{ id: 'owned', messages }] }, current).bots[0].messages;
+    assert.deepEqual(merge(source, later), [source, failure, later]);
+    assert.deepEqual(merge(source, { ...failure, text: 'renderer overwrite' }), [source, failure]);
+    assert.deepEqual(merge(later, failure), [later]);
+    const reply = { id: 'reply', kind: 'executor-result', role: 'bot', text: 'done' };
+    assert.deepEqual(merge(source, later, reply, failure), [source, later, reply]);
+    const newBot = mergeTaskResults({ bots: [{ id: 'new', messages: [source, failure] }] }, current).bots[0];
+    assert.deepEqual(newBot.messages, [source]);
+  });
+
   await check('metadata合并不复活已从传入列表删除的Bot，也不拦截UI新建Bot', async () => {
     const current = profile();
     current.bots.push({ id: 'deleted_bot', title: '旧职衔', section: '旧部门', messages: [{ id: 'deleted_task', kind: 'task' }] });

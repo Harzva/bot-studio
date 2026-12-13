@@ -1,6 +1,6 @@
 # 身份、执行与连接
 
-OpenBot 持有 Bot 身份、持久状态与责任记录。模型服务、Harness、执行机器和屏幕后端分别适配，替换其中一个部分不应隐式改变权限。
+Bot Studio 持有 Bot 身份、持久状态与责任记录。模型服务、Harness、执行机器和屏幕后端分别适配，替换其中一个部分不应隐式改变权限。
 
 ## 当前系统
 
@@ -19,7 +19,7 @@ Mac App
 
 Mac 和 Node 各自有安装身份。配置相同的 Bot ID 不代表对话、记忆、附件或凭据已经同步；当前跨主机派单依赖显式绑定与代理任务。
 
-同一 OpenBot 内部使用宿主函数接口；客户端连接自己的 Node 使用现有 HTTP(S) JSON 接口。不同账号的独立 OpenBot 拟通过单独的 A2A Adapter 互通，该 Adapter 尚未实现。完整约定见 [Bot 协作与通信边界](/concepts/bot-communication)。
+同一 Bot Studio 内部使用宿主函数接口；客户端连接自己的 Node 使用现有 HTTP(S) JSON 接口。不同账号的独立 Bot Studio 拟通过单独的 A2A Adapter 互通，该 Adapter 尚未实现。完整约定见 [Bot 协作与通信边界](/concepts/bot-communication)。
 
 ## 四个可替换部分
 
@@ -30,7 +30,7 @@ Mac 和 Node 各自有安装身份。配置相同的 Bot ID 不代表对话、�
 | 执行机器 | 工具副作用发生的位置 | Mac 本机或自建 Node |
 | 屏幕后端 | 画面、输入和接管 | 本机 Chromium 与 Node Playwright Chromium |
 
-DSH、Pi与原有循环共用 OpenBot 的工具策略、审批、取消和动作账本。尚未适配的框架不会因为模型已接通就变为可用。
+DSH、Pi与原有循环共用 Bot Studio 的工具策略、审批、取消和动作账本。尚未适配的框架不会因为模型已接通就变为可用。
 
 ## 常驻优先
 

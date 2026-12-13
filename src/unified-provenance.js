@@ -2,6 +2,8 @@
 const crypto = require('node:crypto');
 const context = require('./context');
 const { unifiedContextLocator } = require('./unified-org-context');
+const { insertKnowledgeMessage, knowledgeSourceId } = require('./knowledge-context');
+const { formatUntrustedBriefMessage } = require('./project-living-brief');
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const sha = value => crypto.createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(canonical(value))).digest('hex');
@@ -15,6 +17,10 @@ function sessionIdentity({ spaceId, botInstanceId, botId, threadId, adapterId, h
   // Retain the desktop prefix so existing deleted-Bot/reset handling can find
   // this lane. The thread/config/root identity is never the display name.
   return { ...parts, sessionKey: 'desktop:' + botId + ':unified:' + sha(parts), identitySha256: sha(parts) };
+}
+
+function projectAgentSessionThreadId(key) {
+  return /^desktop:thread_exec_([A-Za-z0-9][A-Za-z0-9_.-]{0,199}):unified:[a-f0-9]{64}$/.exec(key)?.[1] || null;
 }
 
 function modelEvidence({ requested, resolved, requestedModel, resolvedModel, adapterId, providerId, result, at = new Date().toISOString() }) {
@@ -57,9 +63,10 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
 // Exact submitted prompt parts are captured by the assembler. A source ref and
 // digest describe EACH item, rather than re-labelling an entire current prompt
 // as historical context. The reader must re-authorize every source before text.
-function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [] }) {
+function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null, livingBrief = null, delegationSummary = null }) {
   const scopedPersona = spaceId !== 'personal' && !bot.unifiedRoleStyleApplied ? [bot.persona, bot.role ? '本空间角色说明：' + bot.role : '', bot.style ? '本空间表达风格：' + bot.style : ''].filter(Boolean).join('\n') : bot.persona;
-  const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null }, { returnEvidence: true });
+  const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null },
+    { ...(contextOptions || {}), returnEvidence: true });
   const storeId = spaceId + ':' + botRef.id;
   const items = assembled.evidence.map(item => {
     const sourceRef = item.messageId ? ref('unified-message', thread.id, item.messageId)
@@ -93,6 +100,12 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
       revision: sha(text), digest: sha(text), text, truncated: message.text.length > 16000, phase: 'planned',
       evidence: 'completed-run-result-reference', returnMessageId: message.id, runId: result.runId, taskId: result.taskId });
   }
+  if (delegationSummary) {
+    assembled.messages.push({ role: 'system', content: delegationSummary });
+    items.push({ kind: 'task-delegation', sourceRef: task ? ref('work-task', spaceId, task.id) : ref('unified-thread', spaceId, thread.id),
+      spaceId, revision: task?.revision || thread.revision, digest: sha(delegationSummary), text: delegationSummary,
+      truncated: false, phase: 'planned', evidence: 'scoped-host-context' });
+  }
   if (task) {
     const text = ['工作目标：' + task.goal, '验收标准：' + String(task.acceptanceCriteria || '用户确认交付结果')].join('\n');
     assembled.messages.push({ role: 'system', content: text });
@@ -102,6 +115,35 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
     assembled.messages.push({ role: 'system', content: item.text });
     items.push({ ...item, spaceId, phase: 'planned', digest: sha(item.text), evidence: item.evidence || 'explicit-context-selection' });
   }
+  if (marketKnowledge) {
+    const text = marketKnowledge.message.content;
+    const sourceId = knowledgeSourceId(marketKnowledge);
+    assembled.messages = insertKnowledgeMessage(assembled.messages, marketKnowledge.message);
+    items.push({ kind: 'market-knowledge-reference', sourceRef: ref('market-knowledge-reference', storeId, sourceId),
+      spaceId, revision: sourceId, digest: sha(text), text,
+      truncated: marketKnowledge.documents.some(document => document.truncated === true), phase: 'planned',
+      evidence: sourceId.startsWith('local:') ? 'scoped-knowledge-reference' : 'pinned-knowledge-pack' });
+  }
+  if (livingBrief && typeof livingBrief.content === 'string' && livingBrief.content.trim() && thread?.primaryProjectId) {
+    const briefContent = livingBrief.promptText || formatUntrustedBriefMessage(livingBrief);
+    const briefMsg = { role: 'user', content: briefContent };
+    assembled.messages = insertKnowledgeMessage(assembled.messages, briefMsg);
+    items.push({
+      kind: 'project-living-brief',
+      sourceRef: ref('project-living-brief', spaceId, String(livingBrief.id) + ':rev:' + String(livingBrief.revision || 1)),
+      spaceId,
+      revision: livingBrief.revision || 1,
+      digest: sha(briefContent),
+      text: briefContent,
+      truncated: false,
+      untrusted: true,
+      provenance: 'untrusted',
+      phase: 'planned',
+      evidence: livingBrief.crossEngineSwitch ? 'project-living-brief-cross-engine-mount' : 'project-living-brief-auto-mount',
+      briefRevision: livingBrief.revision || 1,
+      projectId: thread.primaryProjectId
+    });
+  }
   return { messages: assembled.messages, items, completeness: 'openbot-submission-only', executorInternalContext: 'unavailable' };
 }
-module.exports = { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest };
+module.exports = { sha, botAssetToken, sessionIdentity, projectAgentSessionThreadId, modelEvidence, capabilityMatrix, assembleManifest };

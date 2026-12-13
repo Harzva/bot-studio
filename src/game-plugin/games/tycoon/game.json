@@ -1,0 +1,37 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "tycoon",
+  "name": "大富翁",
+  "nameEn": "Tycoon",
+  "icon": "assets/game/icons/tycoon.svg",
+  "rulesVersion": "tycoon/1",
+  "rulesDoc": "src/game-tycoon/RULES.md",
+  "seats": {
+    "min": 2,
+    "max": 4
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "public",
+    "playerPerspective": false,
+    "public": [
+      "positions",
+      "cash",
+      "properties",
+      "dice"
+    ]
+  },
+  "registration": {
+    "autoSeats": null
+  },
+  "engine": "engine.cjs",
+  "entry": {
+    "view": "tycoon-table"
+  },
+  "benchmark": {
+    "scoreKind": "points",
+    "zeroSum": false
+  },
+  "summary": "24 格环形棋盘；买地、升级、收租；15 轮后按净身价结算。",
+  "summaryEn": "Buy and upgrade properties; net worth wins after 15 rounds."
+}

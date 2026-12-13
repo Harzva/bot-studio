@@ -16,6 +16,7 @@ const { FeishuManager } = require('../src/feishu-manager');
 const { BotServiceManager } = require('../src/bot-service-manager');
 const { MagpieManager } = require('../src/magpie-manager');
 const { createMagpieHost } = require('../vendor/dsh-magpie-openbot');
+const { createHarnessMagpieBridge } = require('../src/harness-magpie-bridge');
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-settings-parity-'));
@@ -26,7 +27,8 @@ function fixture(t) {
   const appearance = context.protect(new Appearance(home, { themeSource: 'system', shouldUseDarkColors: false }, { systemLocale: 'zh-CN' }), ['save']);
   const handlers = new Map([
     ['appearance:get', () => appearance.view()], ['appearance:set', theme => appearance.set(theme)],
-    ['appearance:set-language', language => appearance.setLanguage(language)]
+    ['appearance:set-language', language => appearance.setLanguage(language)],
+    ['appearance:set-chat-typography', value => appearance.setChatTypography(value)]
   ]), calls = [], approvals = [];
   const invoke = async (channel, ...args) => { calls.push({ channel, args }); return handlers.get(channel)(...args); };
   invoke.supports = channel => handlers.has(channel);
@@ -64,6 +66,80 @@ test('ordinary appearance settings persist without a permission prompt and read 
   assert.equal(restarted.view().requiresRestart, false);
 });
 
+test('chat typography discovery exposes both languages, exact accepted values and current readback', async t => {
+  const f = fixture(t);
+  for (const query of ['字体', '字号', 'font', 'size', 'typography']) {
+    const result = await f.owner.settingsDescribe({ query });
+    const entry = result.items.find(item => item.id === 'appearance.chat-typography');
+    assert.equal(entry.status, 'allowed'); assert.equal(entry.operation, 'write');
+    assert.equal(entry.readbackAction, 'appearance.read');
+    assert.equal(entry.argsSchema.additionalProperties, false);
+    assert.deepEqual(entry.argsSchema.required, ['chatFont', 'chatFontSize']);
+    assert.deepEqual(entry.argsSchema.properties.chatFont.enum, ['system', 'pingfang', 'serif', 'mono']);
+    assert.deepEqual(entry.argsSchema.properties.chatFontSize.enum, [13, 14, 15, 16, 18, 20]);
+  }
+  const current = await f.owner.settingsAction({ actionId: 'appearance.read' });
+  assert.equal(current.chatFont, 'system'); assert.equal(current.chatFontSize, 14);
+});
+
+test('every advertised chat typography pair persists through the shared store and reopen without approval', async t => {
+  const f = fixture(t);
+  await f.owner.settingsAction({ actionId: 'appearance.theme', args: { theme: 'dark' } });
+  await f.owner.settingsAction({ actionId: 'appearance.language', args: { language: 'en' } });
+  for (const chatFont of ['system', 'pingfang', 'serif', 'mono']) {
+    for (const chatFontSize of [13, 14, 15, 16, 18, 20]) {
+      const args = { chatFont, chatFontSize };
+      const result = await f.owner.settingsAction({ actionId: 'appearance.chat-typography', args });
+      assert.equal(result.committed, true); assert.equal(result.readbackAction, 'appearance.read');
+      assert.equal(result.readback.chatFont, chatFont); assert.equal(result.readback.chatFontSize, chatFontSize);
+      assert.deepEqual(JSON.parse(fs.readFileSync(f.appearance.file)), { schema: 1, theme: 'dark', language: 'en', ...args, sidebarAvatarSize: 'medium' });
+      const reopened = new Appearance(f.home, { themeSource: 'system' }, { systemLocale: 'zh-CN' }).view();
+      assert.equal(reopened.chatFont, chatFont); assert.equal(reopened.chatFontSize, chatFontSize);
+      assert.equal(reopened.theme, 'dark'); assert.equal(reopened.activeLanguage, 'en');
+    }
+  }
+  assert.equal(f.approvals.length, 0);
+  assert.deepEqual(f.calls.at(-2), { channel: 'appearance:set-chat-typography', args: [{ chatFont: 'mono', chatFontSize: 20 }] });
+  assert.equal(f.calls.at(-1).channel, 'appearance:get');
+  await f.owner.settingsAction({ actionId: 'appearance.theme', args: { theme: 'light' } });
+  await f.owner.settingsAction({ actionId: 'appearance.language', args: { language: 'system' } });
+  const reopened = new Appearance(f.home, { themeSource: 'system' }).view();
+  assert.equal(reopened.chatFont, 'mono'); assert.equal(reopened.chatFontSize, 20);
+});
+
+test('typography rejects unknown fields, unsupported CSS/fonts/sizes and incomplete pairs before IPC', async t => {
+  const f = fixture(t);
+  const invalid = [{}, { chatFont: 'serif' }, { chatFontSize: 18 },
+    { chatFont: 'serif', chatFontSize: 18, actor: 'brain' }, { chatFont: 'serif', chatFontSize: 18, channel: 'state:save' }];
+  for (const chatFont of ['Arial', 'Serif', '', 'url(https://example.com)', null, 1]) invalid.push({ chatFont, chatFontSize: 18 });
+  for (const chatFontSize of [12, 17, 19, 21, 14.5, '14', null, NaN, Infinity]) invalid.push({ chatFont: 'serif', chatFontSize });
+  let getter = false;
+  const accessor = { chatFontSize: 18 };
+  Object.defineProperty(accessor, 'chatFont', { get() { getter = true; return 'serif'; } });
+  invalid.push(accessor, JSON.parse('{"chatFont":"serif","chatFontSize":18,"__proto__":{}}'));
+  for (const args of invalid) await assert.rejects(f.ownerAction('appearance.chat-typography', args, f.ctx), { code: 'SETTINGS_INVALID' });
+  assert.equal(getter, false); assert.equal(f.calls.length, 0);
+  assert.equal(fs.existsSync(f.appearance.file), false);
+});
+
+for (const loss of ['role', 'cancel']) test('typography blocks a delayed commit after ' + loss, async t => {
+  const f = fixture(t), args = { chatFont: 'mono', chatFontSize: 18 };
+  const worker = f.service.depsFor({ botId: 'worker', spaceId: null, mode: 'private' });
+  await assert.rejects(worker.settingsAction({ actionId: 'appearance.chat-typography', args }), { code: 'SETTINGS_SCOPE_DENIED' });
+  assert.equal(f.calls.length, 0);
+  // Seed the actual store so a rejected update must preserve existing bytes.
+  await f.owner.settingsAction({ actionId: 'appearance.chat-typography', args: { chatFont: 'serif', chatFontSize: 16 } });
+  const before = fs.readFileSync(f.appearance.file), wait = deferred();
+  f.handlers.set('appearance:set-chat-typography', async value => { await wait.promise; return f.appearance.setChatTypography(value); });
+  const pending = f.ownerAction('appearance.chat-typography', args, f.ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  if (loss === 'role') f.state.primaryBotId = 'worker'; else f.controller.abort();
+  wait.resolve();
+  await assert.rejects(pending, { code: loss === 'role' ? 'SETTINGS_SCOPE_DENIED' : 'ABORTED' });
+  assert.deepEqual(fs.readFileSync(f.appearance.file), before);
+  assert.equal(f.appearance.view().chatFont, 'serif'); assert.equal(f.appearance.view().chatFontSize, 16);
+});
+
 test('worker and forged authority cannot change global settings; primary replacement stops a delayed save', async t => {
   const f = fixture(t);
   const worker = f.service.depsFor({ botId: 'worker', spaceId: null, mode: 'private' });
@@ -88,6 +164,22 @@ test('a committed write with failed readback reports a receipt, not an invitatio
   assert.equal(result.readbackAction, 'appearance.read');
   assert.equal(JSON.parse(fs.readFileSync(f.appearance.file)).theme, 'dark');
   assert.equal(f.calls.filter(call => call.channel === 'appearance:set').length, 1);
+});
+
+test('typography requires the shared readback host and reports a receipt if readback fails after commit', async t => {
+  const f = fixture(t), args = { chatFont: 'pingfang', chatFontSize: 15 };
+  f.handlers.delete('appearance:get');
+  const unavailable = await f.owner.settingsDescribe({ actionId: 'appearance.chat-typography' });
+  assert.equal(unavailable.items[0].status, 'unsupported');
+  await assert.rejects(f.ownerAction('appearance.chat-typography', args, f.ctx), { code: 'SETTINGS_UNAVAILABLE' });
+  assert.equal(f.calls.length, 0);
+  f.handlers.set('appearance:get', () => { throw Error('view unavailable'); });
+  const result = await f.ownerAction('appearance.chat-typography', args, f.ctx);
+  assert.equal(result.committed, true); assert.equal(result.readbackRequired, true);
+  assert.equal(result.readbackAction, 'appearance.read');
+  assert.equal(f.calls.filter(call => call.channel === 'appearance:set-chat-typography').length, 1);
+  const reopened = new Appearance(f.home, { themeSource: 'system' }).view();
+  assert.equal(reopened.chatFont, 'pingfang'); assert.equal(reopened.chatFontSize, 15);
 });
 
 test('executor switching routes version and idempotency key unchanged and verifies the resulting binding', async t => {
@@ -220,12 +312,14 @@ for (const engine of ['dsh', 'pi', 'legacy']) test(engine + ': real model tool l
   const actions = [
     ['settings_describe', { query: 'language' }],
     ['settings_action', { actionId: 'appearance.language', args: { language: 'en' } }],
+    ['settings_describe', { query: '字体' }],
+    ['settings_action', { actionId: 'appearance.chat-typography', args: { chatFont: 'serif', chatFontSize: 18 } }],
     ['settings_action', { actionId: 'appearance.read' }]
   ];
   let steps = 0, last;
   const result = await runtime.runAgentTools({ botId: 'brain', context: { botId: 'brain', runId: 'appearance-loop' },
-    messages: [{ role: 'user', content: '把界面语言改成英文并检查是否生效。' }], allowedTools: [...SETTINGS_TOOL_NAMES],
-    maxSteps: 6, deps: f.owner, callModel: async request => {
+    messages: [{ role: 'user', content: '把界面语言改成英文，聊天字体改成衬线18号并检查保存。' }], allowedTools: [...SETTINGS_TOOL_NAMES],
+    maxSteps: 8, deps: f.owner, callModel: async request => {
       last = request;
       if (steps === actions.length) return { message: { content: 'English saved; normal restart required.' } };
       const [name, args] = actions[steps++];
@@ -234,5 +328,153 @@ for (const engine of ['dsh', 'pi', 'legacy']) test(engine + ': real model tool l
   assert.equal(result.stop, 'done'); assert(result.calls.every(call => call.ok));
   const readback = JSON.parse(last.messages.filter(message => message.role === 'tool').at(-1).content).data;
   assert.equal(readback.language, 'en'); assert.equal(readback.requiresRestart, true);
+  assert.equal(readback.chatFont, 'serif'); assert.equal(readback.chatFontSize, 18);
+  const reopened = new Appearance(f.home, { themeSource: 'system' }).view();
+  assert.equal(reopened.chatFont, 'serif'); assert.equal(reopened.chatFontSize, 18);
   assert.equal(JSON.parse(fs.readFileSync(f.appearance.file)).language, 'en'); assert.equal(f.approvals.length, 0);
+});
+
+test('Magpie provider router capabilities are discoverable, primary-only, approval-gated, and wire real Config + Bridge end-to-end', async t => {
+  const f = fixture(t), config = new Config(f.home), cliHome = path.join(f.home, 'cli-home');
+  fs.mkdirSync(cliHome, { recursive: true });
+  const magpieProviders = new Map(), cliCalls = [];
+  let blockInCli = false;
+  const bridge = createHarnessMagpieBridge({
+    userDataDir: f.home,
+    config,
+    assertAuthorized: () => f.context.assertCurrent(),
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, OPENBOT_MAGPIE_BIN: '/mock/bin/magpie' },
+    execFileImpl: async (_bin, args) => {
+      cliCalls.push(args);
+      if (args[0] === 'providers') {
+        if (blockInCli) f.controller.abort();
+        return { stdout: [...magpieProviders.keys()].map(id => `  Provider  ${id}  api.example.com  ● active`).join('\n'), stderr: '' };
+      }
+      if (args[0] === 'provider' && args[1] === 'add') {
+        const idArg = args.find(a => a.startsWith('id='));
+        if (idArg) magpieProviders.set(idArg.slice(3), args);
+        return { stdout: 'added', stderr: '' };
+      }
+      if (args[0] === 'accounts' && args[1] === '--json') return { stdout: '[]', stderr: '' };
+      return { stdout: 'ok', stderr: '' };
+    }
+  });
+  f.handlers.set('magpie:hub-summary', () => bridge.getMagpieHubSummary());
+  f.handlers.set('magpie:provider-upsert', input => bridge.upsertProviderAndSync(input));
+  f.handlers.set('magpie:providers-sync', () => bridge.syncStudioToMagpie());
+
+  for (const query of ['供应商', '路由器', 'Magpie']) {
+    const res = await f.owner.settingsDescribe({ query });
+    const ids = res.items.map(i => i.id);
+    assert(ids.includes('magpie.provider-upsert'), `query=${query} missing magpie.provider-upsert`);
+    assert(ids.includes('magpie.providers-sync'), `query=${query} missing magpie.providers-sync`);
+    assert(ids.includes('magpie.hub-status'), `query=${query} missing magpie.hub-status`);
+  }
+  for (const query of ['供应商', '路由器']) {
+    const res5 = await f.owner.settingsDescribe({ query, limit: 5 });
+    const ids5 = res5.items.map(i => i.id);
+    assert(ids5.includes('magpie.provider-upsert'), `limit=5 query=${query} missing magpie.provider-upsert`);
+    assert(ids5.includes('magpie.providers-sync'), `limit=5 query=${query} missing magpie.providers-sync`);
+    assert(ids5.includes('magpie.hub-status'), `limit=5 query=${query} missing magpie.hub-status`);
+  }
+  const exact = await f.owner.settingsDescribe({ actionId: 'magpie.provider-upsert' });
+  assert.equal(exact.items[0].status, 'requires-user');
+  assert.equal(exact.items[0].readbackAction, 'magpie.hub-status');
+
+  const worker = f.service.depsFor({ botId: 'worker', spaceId: null, mode: 'private' });
+  await assert.rejects(worker.settingsAction({ actionId: 'magpie.hub-status' }), { code: 'SETTINGS_SCOPE_DENIED' });
+  await assert.rejects(worker.settingsAction({
+    actionId: 'magpie.provider-upsert',
+    args: { id: 'qwen-vip', baseUrl: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', apiKey: 'sk-worker-blocked' }
+  }), { code: 'SETTINGS_SCOPE_DENIED' });
+
+  const secretKey = 'sk-parity-secret-value-123456';
+  const result = await f.owner.settingsAction({
+    actionId: 'magpie.provider-upsert',
+    args: { id: 'qwen-vip', name: 'Qwen VIP', baseUrl: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', apiKey: secretKey }
+  });
+  assert.equal(result.committed, true);
+  assert.equal(result.magpieSynced, true);
+  assert.equal(result.readbackAction, 'magpie.hub-status');
+  assert(result.readback.providerIds.includes('qwen-vip'));
+  assert.equal(config.view().profiles.some(p => p.id === 'qwen-vip'), true);
+  assert.equal(JSON.stringify(result).includes(secretKey), false);
+  assert.equal(f.approvals.length, 1);
+
+  // Credential-bearing baseUrl must be stripped from approval detail.arguments BEFORE approval UI & tool-history
+  await assert.rejects(f.owner.settingsAction({
+    actionId: 'magpie.provider-upsert',
+    args: { id: 'poisoned', baseUrl: 'https://user:URL_SECRET@example.test/v1?api_key=QUERY_SECRET', apiKey: 'sk-poisoned-123' }
+  }), { code: 'SETTINGS_INVALID' });
+  const lastApproval = f.approvals.at(-1);
+  assert.doesNotMatch(JSON.stringify(lastApproval), /URL_SECRET|QUERY_SECRET|sk-poisoned-123/);
+
+  const { ToolHistory } = require('../src/tool-history');
+  const th = new ToolHistory(f.home);
+  th.record({
+    type: 'tool', botId: 'brain', name: 'settings_manage',
+    args: { actionId: 'magpie.provider-upsert', baseUrl: ' https://user:URL_SECRET@example.test/v1?api_key=QUERY_SECRET', apiKey: 'sk-poisoned-123' }
+  });
+  assert.doesNotMatch(fs.readFileSync(th.file, 'utf8'), /URL_SECRET|QUERY_SECRET|sk-poisoned-123/);
+
+  // Mid-flight abort stops both Studio config persistence and Magpie CLI mutation
+  const callsBeforeAbort = cliCalls.length;
+  blockInCli = true;
+  await assert.rejects(f.ownerAction('magpie.provider-upsert', {
+    id: 'aborted-prov', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-aborted-secret'
+  }, f.ctx), { code: 'ABORTED' });
+  assert.equal(config.view().profiles.some(p => p.id === 'aborted-prov'), false);
+  assert.equal(cliCalls.slice(callsBeforeAbort).some(a => a[0] === 'provider'), false);
+});
+
+test('dsh: real model tool loop discovers and upserts provider into Studio + Magpie router via settings_manage', { timeout: 60000 }, async t => {
+  const f = fixture(t), config = new Config(f.home), cliHome = path.join(f.home, 'cli-home');
+  fs.mkdirSync(cliHome, { recursive: true });
+  const magpieProviders = new Map();
+  const bridge = createHarnessMagpieBridge({
+    userDataDir: f.home,
+    config,
+    assertAuthorized: () => f.context.assertCurrent(),
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, OPENBOT_MAGPIE_BIN: '/mock/bin/magpie' },
+    execFileImpl: async (_bin, args) => {
+      if (args[0] === 'providers') return { stdout: [...magpieProviders.keys()].map(id => `  Provider  ${id}  api.example.com  ● active`).join('\n'), stderr: '' };
+      if (args[0] === 'provider' && args[1] === 'add') {
+        const idArg = args.find(a => a.startsWith('id='));
+        if (idArg) magpieProviders.set(idArg.slice(3), args);
+        return { stdout: 'added', stderr: '' };
+      }
+      if (args[0] === 'accounts' && args[1] === '--json') return { stdout: '[]', stderr: '' };
+      return { stdout: 'ok', stderr: '' };
+    }
+  });
+  f.handlers.set('magpie:hub-summary', () => bridge.getMagpieHubSummary());
+  f.handlers.set('magpie:provider-upsert', input => bridge.upsertProviderAndSync(input));
+  f.handlers.set('magpie:providers-sync', () => bridge.syncStudioToMagpie());
+
+  const runtime = createDshHost({ rootDir: path.join(f.home, 'dsh') });
+  const actions = [
+    ['settings_manage', { actionId: 'settings.describe', json: '{"query":"路由器"}' }],
+    ['settings_manage', { actionId: 'magpie.provider-upsert', json: JSON.stringify({
+      id: 'qwen-vip', name: 'Qwen VIP', baseUrl: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', apiKey: 'sk-loop-secret-654321'
+    }) }]
+  ];
+  let steps = 0;
+  const result = await runtime.runAgentTools({
+    botId: 'brain',
+    context: { botId: 'brain', runId: 'magpie-router-loop' },
+    messages: [{ role: 'user', content: '把这个供应商添加到 Bot Studio 并同步到 Magpie 路由器。' }],
+    allowedTools: [...SETTINGS_TOOL_NAMES],
+    maxSteps: 6,
+    deps: f.owner,
+    callModel: async () => {
+      if (steps === actions.length) return { message: { content: 'Done.' } };
+      const [name, args] = actions[steps++];
+      return { message: { role: 'assistant', content: '', tool_calls: [{ id: 'm-' + steps, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } };
+    }
+  }, 'dsh');
+  assert.equal(result.stop, 'done');
+  assert(result.calls.every(c => c.ok));
+  assert.equal(magpieProviders.has('qwen-vip'), true);
+  assert.equal(config.view().profiles.some(p => p.id === 'qwen-vip'), true);
+  assert.equal(f.approvals.length, 1);
 });

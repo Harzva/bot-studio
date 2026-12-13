@@ -167,3 +167,38 @@ test('openSpaceFile：流使用已校验描述符，不因随后换路径而改�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('统一令牌门面：issueViewerHandle 签发单一令牌供 openbot-view:// 与 openbot-file:// 共享并支持流式校验', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-viewer-unified-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const store = new Store(tmpDir);
+  const botId = 'bot_viewer';
+  store.ensureSpace(botId);
+  store.writeFile(botId, 'demo.md', '# Unified Viewer\nhello');
+
+  const broker = viewer.createOpaqueFileBroker({
+    store,
+    botExists: (id) => id === botId,
+  });
+  const handle = viewer.issueViewerHandle(broker, {
+    viewId: 'file-viewer',
+    botId,
+    name: 'demo.md',
+    writable: true,
+  });
+
+  assert.strictEqual(broker.size(), 1);
+  assert.strictEqual(broker.parseUri(handle.uri).token, viewer.parseViewUrl(handle.viewUrl).token);
+
+  const opened = viewer.resolveViewerStream(broker, handle.viewUrl);
+  try {
+    assert.ok(opened && opened.fd > 0);
+    assert.strictEqual(fs.readFileSync(opened.fd, 'utf8'), '# Unified Viewer\nhello');
+  } finally {
+    if (opened && opened.fd) fs.closeSync(opened.fd);
+  }
+
+  broker.revokeView('file-viewer');
+  assert.strictEqual(viewer.resolveViewerStream(broker, handle.viewUrl), null);
+});

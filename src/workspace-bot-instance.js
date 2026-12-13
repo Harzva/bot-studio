@@ -146,7 +146,7 @@ function snapshotBotSettings(bot, { includeSkills = false } = {}) {
 function normalizeExecution(value) {
   const input = dataObject(value, ['kind', 'agentId', 'transport', 'nodeHostId']);
   if (!['api', 'native', 'node'].includes(input.kind) ||
-      (input.agentId !== '' && !validBotId(input.agentId)) || !['', 'cli', 'acp'].includes(input.transport) ||
+      (input.agentId !== '' && !validBotId(input.agentId)) || !['', 'cli', 'acp', 'appserver', 'agui'].includes(input.transport) ||
       typeof input.nodeHostId !== 'string' || (input.nodeHostId !== '' &&
         (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(input.nodeHostId) || ['__proto__', 'constructor', 'prototype'].includes(input.nodeHostId)))) {
     invalid('Bot 实例执行来源声明无效。');

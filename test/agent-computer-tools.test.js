@@ -13,6 +13,12 @@ const { AgentRuntime } = require('../src/agent-runtime');
 const FAKE = path.join(__dirname, 'fake-agent.js');
 const fakeSpec = id => ({ id, name: 'Owned fixture', bin: process.execPath,
   cli: { args: [FAKE, 'exec', '--json', '-'], stdin: true }, acp: { args: [FAKE, 'acp'] } });
+// Codex itself is App Server only; the `-c mcp_servers.*` TOML argv format remains
+// available to approved third-party CLI adapters that declare mcp:'codex-cli'.
+let tomlSequence = 0;
+const tomlCliSpec = () => registerAdapter({ schema: 'openbot.agent-adapter', version: 1, id: `owned-toml-cli-${++tomlSequence}`,
+  name: 'Owned TOML MCP fixture', command: 'owned-toml-fixture', transports: { cli: { args: [FAKE, 'exec', '--json', '-'], prompt: 'stdin', output: 'events' } },
+  capabilities: { mcp: 'codex-cli' } });
 const bridge = (secret = 'owned-test-lease-A') => [{ name: 'openbot_browser', command: process.execPath,
   args: ['/owned/bridge with space.cjs', 'unicode-中文-😀', 'quote"slash\\\nline', '$(touch /must-not-execute)'],
   env: [{ name: 'OPENBOT_BRIDGE_LEASE', value: secret }, { name: 'OPENBOT_BRIDGE_URL', value: 'http://127.0.0.1:12345/' }] }];
@@ -31,9 +37,9 @@ function fixture(t) {
     runtime() { const runtime = new AgentRuntime({ dir }); runtimes.push(runtime); return runtime; } };
 }
 
-test('Codex bridge configuration is per-invocation TOML argv, preserving literal values', async t => {
+test('codex-cli adapter bridge configuration is per-invocation TOML argv, preserving literal values', async t => {
   const f = fixture(t), servers = bridge();
-  const result = await runAgent({ ...f.options, spec: fakeSpec('codex'), mcpServers: servers });
+  const result = await runAgent({ ...f.options, bin: process.execPath, spec: tomlCliSpec(), mcpServers: servers });
   assert.match(result.text, /假智能体收到/);
   const argv = f.events()[0].argv;
   assert.deepEqual(argv.slice(0, 3), ['exec', '--json', '-']);
@@ -58,16 +64,16 @@ test('Claude receives JSON MCP configuration without bypassing provider permissi
 
 test('ordinary CLI invocations preserve their original argv and accept explicit empty tools', async t => {
   const f = fixture(t);
-  for (const id of ['codex', 'claude', 'pi']) {
+  for (const id of ['claude', 'pi']) {
     await runAgent({ ...f.options, spec: fakeSpec(id) });
     await runAgent({ ...f.options, spec: fakeSpec(id), mcpServers: [] });
   }
   for (const event of f.events()) assert.deepEqual(event.argv, ['exec', '--json', '-']);
 });
 
-test('the settings bridge keeps its own name in Codex, Claude and ACP provider adapters', async t => {
+test('the settings bridge keeps its own name in codex-cli, Claude and ACP provider adapters', async t => {
   const f = fixture(t), servers = bridge().map(server => ({ ...server, name: 'openbot_settings' }));
-  await runAgent({ ...f.options, spec: fakeSpec('codex'), mcpServers: servers });
+  await runAgent({ ...f.options, bin: process.execPath, spec: tomlCliSpec(), mcpServers: servers });
   assert.match(f.events().at(-1).argv.at(-1), /^mcp_servers\.openbot_settings=/);
   await runAgent({ ...f.options, spec: fakeSpec('claude'), mcpServers: servers });
   const argv = f.events().at(-1).argv;
@@ -93,7 +99,7 @@ test('unsupported adapters and invalid bridge configurations fail before spawnin
     [{ ...bridge()[0], env: [{ name: 'bad.name', value: 'secret' }] }],
     [{ ...bridge()[0], env: [{ name: 'SECRET', value: 'secret', extra: true }] }]];
   for (const mcpServers of invalid) {
-    await assert.rejects(runAgent({ ...f.options, spec: fakeSpec('codex'), mcpServers, spawn }), { code: 'BAD_AGENT_MCP_CONFIG' });
+    await assert.rejects(runAgent({ ...f.options, spec: fakeSpec('claude'), mcpServers, spawn }), { code: 'BAD_AGENT_MCP_CONFIG' });
   }
   assert.deepEqual(f.events(), []);
 });
@@ -144,7 +150,7 @@ test('queued turns capture the trusted bridge configuration before callers can m
     return { text: 'owned fixture' };
   } });
   t.after(() => runtime.closeAll());
-  const base = { ...f.options, spec: fakeSpec('codex'), sessionKey: 'owned:queued', mcpServers: bridge() };
+  const base = { ...f.options, spec: fakeSpec('claude'), sessionKey: 'owned:queued', mcpServers: bridge() };
   const first = runtime.run(base);
   await started;
   const second = runtime.run(base);

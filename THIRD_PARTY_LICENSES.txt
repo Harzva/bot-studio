@@ -1,9 +1,21 @@
 OpenBot third-party notices
 ==========================
 
+WorkBuddy native credential startup uses an adapted CodexHost component
+(BytePioneer-AI/codex-host, LGPL-3.0).
+Source: https://github.com/BytePioneer-AI/codex-host/blob/main/packages/adapters/workbuddy/src/credential-bootstrap.ts
+Corresponding upstream and modified source, notices, LGPL-3.0 and GPL-3.0
+texts are included in vendor/codexhost-workbuddy-bootstrap/. This component
+remains LGPL-3.0; it is loaded as source and can be replaced and rebuilt as
+documented in that directory's NOTICE.md.
+
 Adapter package compatibility uses the already locked semver 7.8.5 (ISC).
 Source: https://github.com/npm/node-semver
 Its distributed LICENSE remains in production node_modules/semver/LICENSE.
+
+Knowledge document import uses saxes 6.0.0 (ISC) for local Office XML parsing.
+License text: https://github.com/lddubeau/saxes/blob/v6.0.0/LICENSE
+The npm tarball omits LICENSE. The upstream license is included below.
 
 BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
 zod 4.6.7 (MIT). Their license files are retained in production node_modules.
@@ -359,9 +371,9 @@ Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185
 
 DSH primary runtime distribution
 
-@openbot/bot-agent-runtime 0.6.0 is supplied as a reviewed private source tarball. It uses fixed DeepSeek Harness0.2.1-rc.2 MIT dependencies and Ajv8.20.0 MIT; license copies are in node_modules/@openbot/bot-agent-runtime/docs/.
+@openbot/bot-agent-runtime 0.6.0 is supplied as a reviewed private source tarball. It uses fixed DeepSeek Harness 0.2.2-rc.5 MIT dependencies and Ajv8.20.0 MIT; license copies are in node_modules/@openbot/bot-agent-runtime/docs/.
 
-The macOS arm64 package includes node-bin-darwin-arm64 22.23.3 (MIT), with its full Node.js and bundled-component notices in node_modules/node-bin-darwin-arm64/LICENSE. The executable bytes were compared with the corresponding nodejs.org v22.23.3 official archive. This separate Node executable runs the official DSH child process; Electron44.9.0 internal V8 is not a supported DSH loader fingerprint.
+The macOS arm64 package includes node-bin-darwin-arm64 24.22.3 (MIT), with its full Node.js and bundled-component notices in node_modules/node-bin-darwin-arm64/LICENSE. The executable bytes were compared with the corresponding nodejs.org v24.22.3 official archive. This separate Node executable provides the supported Node 24 runtime for the official DSH child process.
 
 qrcode-generator 2.0.4
 ----------------------
@@ -371,7 +383,7 @@ Copyright (c) 2009 Kazuhiko Arase. The full license and pinned source/integrity
 record are distributed beside it as LICENSE and provenance.json.
 Source: https://github.com/kazuhikoarase/qrcode-generator
 
-@deepseek-ai/dsh-schedule 0.2.1-rc.2 (calendar calculation)
+@deepseek-ai/dsh-schedule 0.2.2-rc.5 (calendar calculation)
 ------------------------------------------------------
 OpenBot reuses only the already-locked package's pure occurrence calculation functions. Meeting persistence, dispatch and missed-occurrence policy remain in OpenBot. Full upstream notice follows; no upstream source modification.
 
@@ -452,7 +464,10 @@ AG-UI observation adapter dependencies
 Protocol sources: https://github.com/ag-ui-protocol/ag-ui
 Original package notices and transitive dependency notices are preserved in the
 production node_modules closure. The application uses its existing native UI.
-@ag-ui/client 1.0.3 is a development interoperability client, not a new native UI.
+@ag-ui/client 1.0.3 (MIT) is also used at runtime by the external AG-UI text executor.
+RxJS 7.8.1 (Apache-2.0), https://github.com/ReactiveX/rxjs, supplies observable
+operators for validating raw events before the client's compatibility boundary.
+Original LICENSE/NOTICE files remain in the production dependency closure.
 DSH Magpie OpenBot host adapter 0.2.1 (MIT)
 https://github.com/Harzva/dsh-magpie-openbot
 Copyright (c) 2026 OpenBot contributors. Full MIT notice in vendor/dsh-magpie-openbot/LICENSE.
@@ -486,3 +501,134 @@ Game SVG artwork (game material preview)
   Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
 - Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
   License and source details: renderer/assets/game/LICENSES.md.
+
+
+Habblaud pixel office engine v1.0.3 (MIT)
+Source: https://github.com/marmottajr/habblaud
+Pinned revision: faa1a012b5fbf632c66dc6801c5383e53a542406
+Copyright (c) 2026 Márcio Junior
+Full license, source hashes, compile adapters and integration notes are retained
+in plugins/virtual-office/vendor/habblaud/LICENSE, SOURCE-MANIFEST.json and README.md.
+
+DSH SuperTerminal local adapter
+- MIT DSH SuperTerminal 0.1.0-alpha.17, source and license retained in
+  vendor/dsh-superterminal-openbot/upstream and vendor/dsh-superterminal-openbot/LICENSE.
+- Source revision, exact hashes and adapter attribution:
+  vendor/dsh-superterminal-openbot/provenance.json.
+
+xterm.js terminal renderer
+- @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, MIT.
+- Exact distribution files, original notices and package integrity:
+  plugins/superterminal/renderer/{XTERM-LICENSE.txt,ADDON-FIT-LICENSE.txt,PROVENANCE.json}.
+- https://github.com/xtermjs/xterm.js
+
+node-pty 1.2.0-beta.15 (MIT)
+The release snapshot applies a verified two-line ASAR helper-path compatibility fix.
+Original and patched SHA-256 values and exact substitutions: src/node-pty-asar-compat.js.
+Upstream package license is preserved in the bundled node_modules/node-pty directory.
+
+CodexHome Manager 0.3.0-alpha.1 (MIT)
+- https://github.com/Harzva/codexhome-manager
+- Source revision 17d3d2b960a82f523137d5f61d54a00d084176c1.
+- Bundled CLI, original license and provenance: vendor/codexhome-manager/.
+- Used through its JSON CLI; OpenBot does not rewrite its registry or copy credentials.
+
+jose 6.2.12 (MIT)
+- https://github.com/panva/jose
+- Copyright (c) 2018 Filip Skokan.
+- Used for official OpenID Connect JWT/JWKS validation. The original MIT notice
+  is retained in the bundled node_modules/jose/LICENSE.md.
+
+Mac Computer plugin uses the pinned DeepSeek CUA macOS native implementation
+(MIT); original and adapted Swift sources, provenance and license texts are
+retained under plugins/mac-computer/native/.
+
+Hardware host audio uses ws 8.22.0 (MIT), opusscript 0.1.1 (MIT),
+pinyin-pro 3.29.5 (MIT), and sherpa-onnx-node 1.13.8 (Apache-2.0).
+The darwin-arm64 sherpa distribution embeds ONNX Runtime 1.28.2 (MIT).
+License texts and ONNX Runtime third-party notices are retained in
+vendor/hardware-audio-licenses/. Runtime package license files remain in
+production node_modules; no speech model weights are bundled by this change.
+Sources: https://github.com/websockets/ws
+         https://github.com/abalabahaha/opusscript
+         https://github.com/zh-lx/pinyin-pro
+         https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
+         https://github.com/microsoft/onnxruntime/tree/v1.28.2
+
+
+Official Cua Driver 0.38.0 and @trycua/cua-driver SDK
+Source: https://github.com/trycua/cua/tree/85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19
+Copyright (c) 2025 Cua AI, Inc. (MIT)
+License and upstream notices: vendor/cua-driver/LICENSE.md and THIRD_PARTY_NOTICES.md.
+The native Node compatibility runtime is MPL-2.0. See vendor/cua-driver/node-runtime-NOTICE.md;
+corresponding source and deterministic transformations:
+https://github.com/trycua/cua/blob/85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19/libs/cua-driver/scripts/build-node-runtime.mjs
+https://www.npmjs.com/package/uniffi-bindgen-react-native/v/0.31.0-3
+These official binary files are redistributed unchanged; their original signatures are preserved.
+
+saxes 6.0.0
+-----------
+The ISC License
+
+Copyright (c) Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+====
+
+The following license is the one that governed sax, from which saxes
+was forked. Isaac Schlueter is not *directly* involved with saxes so
+don't go bugging him for saxes issues.
+
+The ISC License
+
+Copyright (c) Isaac Z. Schlueter and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+====
+
+`String.fromCodePoint` by Mathias Bynens is no longer used, but it can
+still be found in old commits. It was once used according to terms of
+MIT License, as follows:
+
+    Copyright Mathias Bynens <https://mathiasbynens.be/>
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+    LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+    WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

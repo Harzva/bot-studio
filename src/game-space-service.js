@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {writeJson,validBotId}=require('./persistence');
 const engine=require('./game-plugin/engine.cjs');
+const social=require('./game-social');
 const {registry}=require('./game-registry');
 const {benchmark:readBenchmark}=require('./game-benchmark');
 const clone=value=>structuredClone(value);
@@ -21,9 +22,11 @@ function openGameSpaceService({home,organization,decide,onChanged=()=>{},delayMs
     try{
       doc=JSON.parse(fs.readFileSync(file,'utf8'));
       if(doc.schema!==SCHEMA||!Number.isSafeInteger(doc.revision)||!Array.isArray(doc.halls)||doc.halls.length>LIMITS.halls||!Array.isArray(doc.spaceIds))throw new Error();
+      social.validate(doc.chat);
       const ids=new Set();
       for(const hall of doc.halls){
         if(!validBotId(hall.id)||ids.has(hall.id)||!validBotId(hall.spaceId)||!registry.get(hall.game)||!['rules','model'].includes(hall.controller)||!['waiting','running','paused','finished'].includes(hall.status)||!Array.isArray(hall.rounds)||hall.rounds.length<1||hall.rounds.length>LIMITS.rounds)throw new Error();
+        if(hall.communication!==undefined&&!['table-talk','silent'].includes(hall.communication))throw new Error('Invalid communication mode');
         ids.add(hall.id);
         for(const round of hall.rounds)rebuild(hall,round);
         matches.set(hall.id,rebuild(hall,hall.rounds.at(-1)));
@@ -73,12 +76,12 @@ function openGameSpaceService({home,organization,decide,onChanged=()=>{},delayMs
     const viewBotId=viewBot(hall,input),match=current(hall), table=engine.observe(match,viewBotId,{reveal:!!match.result});
     table.players.forEach(p=>{p.name=orgState.bots.find(b=>b.id===p.botId)?.name||p.botId;});
     const round=hall.rounds.at(-1);
-    return {id:hall.id,spaceId:hall.spaceId,name:hall.name,game:hall.game,rulesVersion:registry.get(hall.game).rulesVersion,botIds:[...hall.botIds],controller:hall.controller,status:hall.status,viewBotId,
+    return {id:hall.id,spaceId:hall.spaceId,name:hall.name,game:hall.game,rulesVersion:registry.get(hall.game).rulesVersion,botIds:[...hall.botIds],controller:hall.controller,communication:social.policy(hall),status:hall.status,viewBotId,
       matchId:round.id,turn:match.turn,table,messages:round.events.map(e=>({seq:e.turn,botId:e.botId,text:e.label,kind:e.type})),result:clone(match.result),error:hall.error||'',
       rounds:hall.rounds.map(r=>({id:r.id,game:hall.game,result:clone(r.result),turns:r.actions.length})),
       totals:Object.fromEntries(hall.botIds.map(id=>[id,hall.rounds.reduce((sum,r)=>sum+(r.result?.scores[id]||0),0)]))};
   }
-  function state(input){ready();const source=org();return {schema:SCHEMA,revision:doc.revision,bots:source.bots,spaces:source.spaces,games:registry.list().map(game=>({id:game.id,name:game.name,nameEn:game.nameEn,summary:game.summary,summaryEn:game.summaryEn,icon:game.icon,rulesVersion:game.rulesVersion,minSeats:game.minSeats,maxSeats:game.maxSeats,teams:game.teams,autoSeats:game.autoSeats,playerPerspective:game.observation.playerPerspective,entry:game.entry})),halls:doc.halls.map(h=>publicHall(h,source,input))};}
+  function state(input){ready();const source=org();return {schema:SCHEMA,revision:doc.revision,chat:social.project(doc,source),bots:source.bots,spaces:source.spaces,games:registry.list().map(game=>({id:game.id,name:game.name,nameEn:game.nameEn,summary:game.summary,summaryEn:game.summaryEn,icon:game.icon,rulesVersion:game.rulesVersion,minSeats:game.minSeats,maxSeats:game.maxSeats,teams:game.teams,autoSeats:game.autoSeats,playerPerspective:game.observation.playerPerspective,entry:game.entry})),halls:doc.halls.map(h=>publicHall(h,source,input))};}
   function benchmark(input){ready();return readBenchmark(doc.halls,input);}
   function name(value){if(typeof value!=='string'||!value.trim()||value.length>80)fail('GAME_BAD_INPUT','名称须为 1–80 个字符');return value.trim();}
   function members(value,min,max,message){if(!Array.isArray(value)||value.length<min||value.length>max||new Set(value).size!==value.length||value.some(id=>!validBotId(id)))fail('GAME_BAD_SEATS',message);return [...value];}
@@ -106,11 +109,11 @@ function openGameSpaceService({home,organization,decide,onChanged=()=>{},delayMs
       scope(hall);if(authority(hall)!==membership)fail('GAME_MEMBERSHIP_CHANGED','空间成员或 BOT 配置已变化');
     };
     guard();if(match.turn>=LIMITS.turns)fail('GAME_TURN_LIMIT','牌局达到回合上限，请检查后再处理');
-    const decision=await decide({hall:clone(hall),match:clone(match),signal:run.controller.signal,guard});guard();
+    const decision=await decide({hall:clone(hall),match:clone(match),chat:social.recent(doc,hall),signal:run.controller.signal,guard});guard();
     const applied=engine.apply(match,decision.actionId),next=clone(doc),updated=next.halls.find(h=>h.id===hallId),round=updated.rounds.at(-1);
     round.actions.push(decision.actionId);round.events.push({...applied.event,evidence:decision.evidence});round.result=applied.state.result;
     if(applied.state.result)updated.status='finished';else if(!run.auto)updated.status='paused';
-    updated.error='';commit(next);matches.set(hallId,applied.state);
+    updated.error='';social.bot(next,updated,applied.event,decision,org().bots.find(b=>b.id===applied.event.botId));commit(next);matches.set(hallId,applied.state);
     // Publish only after both durable log and in-memory table agree.
     onChanged({revision:doc.revision});
   }
@@ -129,7 +132,24 @@ function openGameSpaceService({home,organization,decide,onChanged=()=>{},delayMs
     })();return run;
   }
   async function command(input){
-    ready();if(!input||input.expectedRevision!==doc.revision)fail('GAME_STALE_REVISION','大厅已更新，请刷新后重试');
+    ready();
+    if(input?.type==='send-chat'){
+      for(const existing of doc.halls)viewBot(existing,input);
+      if(!['table','lobby'].includes(input.channel))fail('GAME_BAD_CHAT','未知聊天频道');
+      // This desktop profile is the local human authority, never the renderer's sender field.
+      const space=org().spaces.find(s=>s.id===input.spaceId);
+      if(!space)fail('GAME_MEMBERSHIP_CHANGED','游戏空间不存在');
+      let hall;
+      if(input.channel==='table'){
+        hall=find(input.hallId);scope(hall);
+        if(hall.spaceId!==space.id)fail('GAME_BAD_CHAT','牌桌不属于当前空间');
+        if(social.policy(hall)!=='table-talk')fail('GAME_CHAT_DISABLED','本桌为安静对局，未开放聊天');
+      }
+      const next=clone(doc);
+      const changed=social.human(next,{channel:input.channel,spaceId:space.id,hallId:hall?.id,roundId:hall?.rounds.at(-1).id,turn:hall?current(hall).turn:undefined,text:input.text,clientMessageId:input.clientMessageId});
+      if(changed)commit(next);return state(input);
+    }
+    if(!input||input.expectedRevision!==doc.revision)fail('GAME_STALE_REVISION','大厅已更新，请刷新后重试');
     for(const hall of doc.halls)viewBot(hall,input);
     const type=input.type;
     if(type==='create-space'){
@@ -140,7 +160,8 @@ function openGameSpaceService({home,organization,decide,onChanged=()=>{},delayMs
     }
     if(type==='create-hall'){
       if(doc.halls.length>=LIMITS.halls)fail('GAME_LIMIT','游戏大厅已达 40 个上限');
-      const {botIds,game}=seatGame(input),hall={id:'hall_'+crypto.randomUUID(),spaceId:input.spaceId,name:name(input.name),botIds,game:game.id,controller:input.controller||'rules',rounds:[]};
+      const {botIds,game}=seatGame(input),hall={id:'hall_'+crypto.randomUUID(),spaceId:input.spaceId,name:name(input.name),botIds,game:game.id,controller:input.controller||'rules',communication:input.communication||'table-talk',rounds:[]};
+      if(!['table-talk','silent'].includes(hall.communication))fail('GAME_BAD_INPUT','未知聊天模式');
       if(!['rules','model'].includes(hall.controller))fail('GAME_BAD_INPUT','未知 BOT 控制方式');scope(hall);
       const match=newRound(hall),next=clone(doc);next.halls.push(hall);commit(next);matches.set(hall.id,match);return state(input);
     }

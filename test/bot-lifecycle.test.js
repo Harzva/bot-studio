@@ -11,8 +11,20 @@ function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
+    require(name) {
+      assert.equal(name, './src/claude-peer');
+      return require('../src/claude-peer');
+    },
+    desktopTools:null,
+    hardwareInputModes: null, jarvisDeliveryReview: null, weixinClawbotManager: null,
+    organization: require('../src/organization'), unifiedWorkspaceServicePromise: null,
+    projectAgentSessionThreadId: require('../src/unified-provenance').projectAgentSessionThreadId,
     board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null,
-    supervisor: null, botServiceManager: null, feishuManager: null, sessionBotId, console: { warn() {} }, ...extras
+    macComputerTurnAuthorities: new Map(), // No Mac turns are admitted here.
+    // Reply speech is inactive and outside this lifecycle fixture.
+    syncReplySpeechContext() {},
+    codexHomeRuntime: null, trackExecution: pending => pending,
+    supervisor: null, botServiceManager: null, feishuManager: null, superterminalManager: null, sessionBotId, console: { warn() {} }, ...extras
   });
 }
 
@@ -66,6 +78,14 @@ async function run() {
     assert.deepEqual(canceled, ['kept_task']);
     assert.throws(() => h.assertTaskBot({ botId: 'kept' }), error => error.code === 'BOT_REMOVED');
   });
+  await test('普通派单不依赖 Claude 授权，标记为 Claude 协作的任务无宿主授权时拒绝继续', async () => {
+    const h = helpers(null, { primaryBotId:'kept', bots:[{id:'kept'}] });
+    h.assertTaskBot({botId:'kept'});
+    for(const extra of [
+      {organizationAdmission:{claudeTextOnly:true}},
+      {acceptedCommand:{scopeRef:'personal:organization:claude:closed'}}
+    ])assert.throws(()=>h.assertTaskBot({botId:'kept',...extra}),{code:'CLAUDE_PEER_CHANGED'});
+  });
   await test('删除Bot中止直接CLI/API与健康检测，角色切换保留独立对话', async () => {
     const cli = new AbortController(), api = new AbortController(), survivor = new AbortController(), health = new AbortController();
     cli.botId = 'victim'; api.botId = 'victim'; survivor.botId = 'survivor';
@@ -79,7 +99,8 @@ async function run() {
   });
   await test('退出封闭执行入口，普通状态读取不依赖执行许可', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    const start = source.indexOf('function assertExecutionOpen('), end = source.indexOf('function syncChannels(', start);
+    const start = source.indexOf('function assertExecutionOpen('), end = source.indexOf('function withBotActivity(', start);
+    assert(start > 0 && end > start);
     const context = vm.createContext({ executionClosing: false, profileWriteBlocked: false });
     const guard = vm.runInContext(source.slice(start, end) + '\nassertExecutionOpen', context);
     guard(); context.executionClosing = true;
@@ -98,6 +119,22 @@ async function run() {
     const h = helpers(null, { bots: [{ id: 'victim' }, { id: 'survivor' }, { id: 'queued' }] }, { agentRuntime: runtime });
     h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
     assert.deepEqual(reset.sort(), ['desktop:queued', 'desktop:victim', 'oneshot:victim', 'telegram:victim:123']);
+  });
+  await test('删除或切换执行位置关闭该Bot终端和Codex Home会话，主角色切换保留', async () => {
+    const disposed = [], resetHomes = [];
+    const h = helpers(null, { primaryBotId: 'a', bots: [{ id: 'a', executionLocation: 'local' }, { id: 'b', executionLocation: 'local' }] }, {
+      superterminalManager: { disposeBot: async id => { disposed.push(id); } },
+      codexHomeRuntime: { resetBot: async id => { resetHomes.push(id); } }
+    });
+    h.replaceCurrentState({ primaryBotId: 'b', bots: [{ id: 'a', executionLocation: 'local' }, { id: 'b', executionLocation: 'local' }] });
+    assert.deepEqual(disposed, []);
+    assert.deepEqual(resetHomes, []);
+    h.replaceCurrentState({ primaryBotId: 'b', bots: [{ id: 'a', executionLocation: 'node' }, { id: 'b', executionLocation: 'local' }] });
+    assert.deepEqual(disposed, ['a']);
+    assert.deepEqual(resetHomes, ['a']);
+    h.replaceCurrentState({ primaryBotId: 'a', bots: [{ id: 'a', executionLocation: 'node' }] });
+    assert.deepEqual(disposed, ['a', 'b']);
+    assert.deepEqual(resetHomes, ['a', 'b']);
   });
   return results;
 }

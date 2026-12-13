@@ -39,3 +39,45 @@ test('projection is side-effect free, deterministic and exposes no prompts, cred
  assert.deepEqual(view([{...t,updatedAt:999}]),a);
  const noTime=view([task({createdAt:NaN})]);assert.equal(noTime[0].at,0);
 });
+
+test('a task failure discloses a known action, never the provider payload',()=>{
+ const execution={schema:1,executorId:'agent:claude',transport:'cli',runId:'task_1',generation:2};
+ const failure=(code,extra={})=>view([task({execution,status:'failed',endedAt:200,errorCode:code,error:'PRIVATE_DIAGNOSTIC',...extra})])[1].items[0];
+ for (const [code,reason] of [['AGENT_AUTH_REQUIRED','auth'],['QUOTA_EXHAUSTED','quota'],['CLAUDE_GATEWAY','gateway'],['CLAUDE_RATE_LIMIT','limit']]){
+   const result=failure(code);assert.equal(result.failureKind,reason);assert.equal(result.connectionReview,true);
+   assert(!JSON.stringify(result).includes('PRIVATE_DIAGNOSTIC'));
+   assert(!failure(code,{execution:{...execution,runId:'wrong'}}).connectionReview);
+   assert(!failure(code,{execution:{...execution,executorId:'agent:codex'}}).connectionReview);
+ }
+ assert.equal(failure('TASK_TIMEOUT').failureKind,'timeout');assert(!failure('TASK_TIMEOUT').connectionReview);
+ for(const code of ['SECRET_DEBUG_MESSAGE','__proto__','toString','constructor',null,42]){
+   const result=failure(code);assert(!result.failureKind);assert(!result.connectionReview);
+   assert(!JSON.stringify(result).includes('PRIVATE_'));
+ }
+});
+
+test('Stop from a handoff rechecks the current delegation before the normal cancel path',()=>{
+ const {registerBotsTasksIpc}=require('../src/main-domains/ipc-bots-tasks');
+ const ipc=new Map(),stop=[],direct=[];
+ const initial=task({runId:'run_001'});let current=initial;
+ const guard={assertCurrent(){}};
+ registerBotsTasksIpc({handle:(name,fn)=>ipc.set(name,fn),ctx:{
+   assertExecutionOpen(){},settingsCommitContext:guard,taskOwnerStore:guard,readOnlyRemoteTask:()=>false,
+   supervisor:{stopTask(id){stop.push(id);return false;}},
+   board:{get:id=>current?.id===id?current:null,cancel:id=>{direct.push(id);return {ok:true};}}
+ }});
+ const input={runId:initial.runId,senderId:'brain',workerId:'one',viewerId:'brain'};
+ const cancel=(ref=input)=>ipc.get('task:cancel')({},{id:initial.id,handoff:ref});
+ for(const change of [{runId:'stale'},{senderId:'someone_else'},{workerId:'two'},{viewerId:'two'}])
+   assert.equal(cancel({...input,...change}).code,'TASK_HANDOFF_CHANGED');
+ for(const change of [{cancelPending:true},{instanceId:'other'},{status:'done'},{status:'canceled'},{status:'failed'},
+   {spaceId:'room'},{workspaceId:'project'},{readOnly:true},{dispatchSource:'user'},{runId:'new_run'},{botId:'two'},{delegatorBotId:'two'}]){
+   current={...initial,...change};
+   assert.equal(cancel().code,'TASK_HANDOFF_CHANGED');
+ }
+ current=null;assert.equal(cancel().code,'TASK_HANDOFF_CHANGED');
+ assert.deepEqual(stop,[]);assert.deepEqual(direct,[]);
+ current=initial;assert.equal(cancel().ok,true);
+ current={...initial,status:'queued'};assert.equal(cancel({...input,viewerId:'one'}).ok,true);
+ assert.deepEqual(direct,['task_1','task_1']);assert.deepEqual(stop,direct);
+});

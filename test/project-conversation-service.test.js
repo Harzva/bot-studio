@@ -366,9 +366,26 @@ test('Profile pins exact authorized worktrees without granting file ownership an
   assert.throws(() => select('select-root', { rootIds: [] }), { code: 'OPERATION_CONFLICT' });
   const expected = [{ projectId: f.project.id, rootId: root.id, hostId: 'local', label: 'worktree' }];
   const detail = () => f.service.detail({ ...scope, ref: botRef });
+  for (const item of [root, unselected]) {
+    f.service.put(scope.spaceId, 'register-' + item.id, { type: 'FileRef', id: 'file-' + item.id,
+      rootId: item.id, relativePath: 'private.png' });
+  }
   assert.deepEqual((await detail()).profileRootLinks, expected);
   assert.deepEqual((await detail()).roots, []);
   assert.deepEqual((await detail()).files, []);
+  assert.equal((await detail()).filesTotal, 0);
+  command('relate', 'grant-root', { subjectRef: botRef, predicate: 'bot_owns_root', objectRef: { type: 'RootBinding', id: root.id } });
+  const granted = await detail();
+  assert.deepEqual(granted.roots.map(item => item.id), [root.id]);
+  assert.deepEqual(granted.files.map(item => item.rootId), [root.id]);
+  assert.equal(granted.filesTotal, 1);
+  const grant = granted.relations.find(row => row.predicate === 'bot_owns_root' && row.objectRef.id === root.id);
+  command('endRelation', 'revoke-root', { relationId: grant.id });
+  const revoked = await detail();
+  assert.deepEqual(revoked.profileRootLinks, expected);
+  assert.deepEqual(revoked.roots, []);
+  assert.deepEqual(revoked.files, []);
+  assert.equal(revoked.filesTotal, 0);
   assert.notEqual(unselected.id, root.id);
   assert.equal(unselected.name, root.name);
   await f.restart();
@@ -580,4 +597,67 @@ test('Profile-linked Kimi history can be delegated from its original task and is
   assert.equal(stopped.error?.code, 'UW_PROFILE_SESSION_UNAVAILABLE');
   assert.equal(adapterCalls.length, 1);
   assert.throws(() => delegate('history-no-longer-linked'), { code: 'UW_PROFILE_SESSION_UNAVAILABLE' });
+});
+
+test('listProjectSessions marks Antigravity sessions as nativeResumeSupported and continueNative handles agy-source-* cleanly', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, executorId: executionChoice, transport: 'acp', adapterId: 'agy', label: 'Antigravity' }) });
+  const cwd = fs.realpathSync(path.join(f.dir));
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'agy-list-root' }, cwd).entity;
+  const agyUuid = '55555555-6666-4777-8888-999999999999';
+  const agySourceId = 'agy-source-' + 'a'.repeat(32);
+  const agyThreadId = agySourceId + ':thread:' + agyUuid;
+
+  f.service.readCodexHistory = async () => ({ ok: true, sources: [], projects: [], items: [] });
+  f.service.readAgentHistory = async query => {
+    if (query.action === 'sources') return { ok: true, sources: [{ id: agySourceId, sourceType: 'agy', capabilities: { resume: true } }] };
+    if (query.action === 'projects') return { ok: true, projects: [{ id: agySourceId + ':project:p1', roots: [cwd] }] };
+    if (query.action === 'threads') {
+      return {
+        ok: true,
+        items: query.projectId ? [{ id: agyThreadId, nativeId: agyUuid, title: 'AGY Session', cwd, updatedAt: '2026-12-01T00:00:00Z' }] : []
+      };
+    }
+    return { ok: true, items: [] };
+  };
+  let agySrc = {
+    adapterId: 'agy',
+    sourceId: agySourceId,
+    sourceThreadId: agyThreadId,
+    nativeThreadId: agyUuid,
+    homeIdentity: '10:20',
+    conversationsDirIdentity: '10:21',
+    dbIdentity: '10:22',
+    appDataLeaf: 'antigravity',
+    cwd
+  };
+  f.service.agyHistoryExecutionSource = async () => agySrc;
+
+  const listed = await f.conversations.listProjectSessions({ ...scope, projectId: f.project.id, agentFilter: 'agy' });
+  assert.equal(listed.nativeSessions.length, 1);
+  assert.equal(listed.nativeSessions[0].adapterId, 'agy');
+  assert.equal(listed.nativeSessions[0].nativeResumeSupported, true);
+
+  await assert.rejects(
+    f.conversations.continueNative({ ...f.input, sourceId: agySourceId, sourceThreadId: agyThreadId, mode: 'fork' }),
+    { code: 'PC_NATIVE_MODE_UNSUPPORTED' }
+  );
+
+  const resumed = await f.conversations.continueNative({ ...f.input, sourceId: agySourceId, sourceThreadId: agyThreadId, mode: 'resume', title: 'AGY Session' });
+  assert.equal(resumed.mode, 'native-resume-pending');
+  assert.equal(resumed.entity.rootId, root.id);
+  assert.equal(resumed.entity.executionBinding.choiceId, 'agent:agy');
+  assert.equal(resumed.entity.nativeContinuation.nativeThreadId, agyUuid);
+
+  const dup = await f.conversations.continueNative({ ...f.input, operationId: 'second-click', sourceId: agySourceId, sourceThreadId: agyThreadId, mode: 'resume' });
+  assert.equal(dup.threadId, resumed.threadId);
+  assert.equal(dup.duplicate, true);
+
+  // Different physical source with same nativeThreadId is blocked
+  const otherSourceId = 'agy-source-' + 'b'.repeat(32);
+  agySrc = { ...agySrc, sourceId: otherSourceId, sourceThreadId: otherSourceId + ':thread:' + agyUuid, homeIdentity: '10:99' };
+  await assert.rejects(
+    f.conversations.continueNative({ ...f.input, operationId: 'conflict-click', sourceId: otherSourceId, sourceThreadId: otherSourceId + ':thread:' + agyUuid, mode: 'resume' }),
+    { code: 'OPERATION_CONFLICT' }
+  );
+  assert.equal(f.executions, 0);
 });

@@ -8,6 +8,18 @@ const PUBLIC = 'public-spectator';
 const same = (a,b) => ['spaceId','hallId','matchId','viewBotId','initiatorBotId'].every(k=>a?.[k]===b?.[k]);
 const publicBot = b => ({ id:b.id, name:b.name, avatar:b.avatar, color:b.color });
 
+function publicActiveRecording(value, coordinatorActive) {
+  if(!value)return null;
+  return {recordingId:value.recordingId,botId:value.botId,ownerBotId:value.botId,source:value.source,targetName:value.targetName,startedAt:value.startedAt,state:value.state==='reserved'?'starting':value.state,scope:value.scope?{...value.scope}:undefined,
+    audio:{system:true,microphone:true},systemAudioScope:'system-wide',...(coordinatorActive?.state==='unknown'?{cleanupUnconfirmed:true,error:coordinatorActive.error?.message}:{})};
+}
+function roomRecordingStatus(plugin,capability,{bots=[],active=null,recordings=[],error=''}={}) {
+  return {ok:true,...capability,supported:plugin.enabled&&capability.supported,plugin,bots,active,recordings,recent:recordings[0]||null,error};
+}
+function globalRoomRecordingStatus(plugin,capability,active) {
+  return roomRecordingStatus(plugin,capability,{active:publicActiveRecording(active)});
+}
+
 // One host-owned viewer and the existing AppRecording store. No second recorder.
 class GameRoomRecordingHost {
   constructor({ electron, gameService, getBots, recording, pluginStatus, appearance, onChanged = () => {}, root }) {
@@ -140,10 +152,7 @@ class GameRoomRecordingHost {
     return {...session,targetName:v.snapshot.publicHall.name,finished:session.finished.then(result=>({...result,targetName:v.snapshot.publicHall.name}))};
   }
   active() {
-    const value=this.recording.active;
-    if(!value)return null;
-    return {recordingId:value.recordingId,botId:value.botId,ownerBotId:value.botId,source:value.source,targetName:value.targetName,startedAt:value.startedAt,state:value.state==='reserved'?'starting':value.state,scope:value.scope?{...value.scope}:undefined,
-      audio:{system:true,microphone:true},systemAudioScope:'system-wide',...(this.coordinator.active?.state==='unknown'?{cleanupUnconfirmed:true,error:this.coordinator.active.error?.message}:{})};
+    return publicActiveRecording(this.recording.active,this.coordinator.active);
   }
   changed() {
     this.onChanged({active:this.active(),error:this.error});
@@ -155,7 +164,7 @@ class GameRoomRecordingHost {
     const plugin=this.pluginStatus(),capability=this.recording.backend.status();
     const bots=hallId?this.room(hallId).bots.filter(b=>!['node','remote'].includes(b.executionLocation)).map(publicBot):[];
     const recordings=botId&&hallId&&bots.some(b=>b.id===botId)?this.recording.listRecordings(botId,{hallId}):[];
-    return {ok:true,...capability,supported:plugin.enabled&&capability.supported,plugin,bots,active:this.active(),recordings,recent:recordings[0]||null,error:this.error};
+    return roomRecordingStatus(plugin,capability,{bots,active:this.active(),recordings,error:this.error});
   }
   async start(input,context) {
     const result=await this.coordinator.start(input,context);
@@ -191,4 +200,4 @@ class GameRoomRecordingHost {
     this.coordinator.active=null;
   }
 }
-module.exports={GameRoomRecordingHost,PUBLIC};
+module.exports={GameRoomRecordingHost,PUBLIC,globalRoomRecordingStatus};

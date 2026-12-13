@@ -21,7 +21,8 @@ async function fixture(initiallyHidden, failCommit) {
     primaryBotId: 'brain', activeId: 'brain', hiddenBotIds: initiallyHidden ? ['worker'] : [], view: 'chat' };
   const calls = [], toasts = []; let disk = copy(initial), release;
   const blocked = new Promise(resolve => { release = resolve; });
-  const context = { tr, state: copy(initial), hiddenChange: null, saveChain: Promise.resolve(), saveTimer: 0,
+  const context = { tr, pendingChatFailureIds: new Set(), state: copy(initial), hiddenChange: null, saveChain: Promise.resolve(), saveTimer: 0,
+    creationRemotePending: null,
     clearTimeout, window: { OpenBotScope: scope }, renderSidebar() {}, renderHeader() {},
     toast(message) { toasts.push(message); },
     bridge: { async saveState(snapshot) {

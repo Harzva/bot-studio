@@ -1,0 +1,815 @@
+--- a/Sources/CuaNative/AXAccess.swift
++++ b/Sources/CuaNative/AXAccess.swift
+@@ -120,6 +120,15 @@
+     func focusedWindowID(_ pid: Int32) throws -> UInt32? {
+         guard let focused = try element(AXUIElementCreateApplication(pid), "AXFocusedWindow") else { return nil }
+         return try windowID(focused)
++    }
++    /// Apple's system-wide AXFocusedApplication identifies the application
++    /// currently accepting keyboard input; window stacking is not this signal.
++    func focusedApplicationPID() throws -> Int32? {
++        guard let app = try element(AXUIElementCreateSystemWide(), "AXFocusedApplication") else { return nil }
++        var pid: pid_t = 0
++        let error = AXUIElementGetPid(app, &pid)
++        guard error == .success else { throw failure(error, "resolve focused application PID") }
++        return pid > 0 ? pid : nil
+     }
+     /// Restore a selected or unambiguous window without raising it or requesting application activation.
+     func restoreWindow(_ requested: UInt32?, owner: ProcessIdentity) throws -> UInt32? {
+@@ -147,6 +156,19 @@
+         let error = AXUIElementSetAttributeValue(element, name as CFString, kCFBooleanFalse)
+         guard error == .success else { throw failure(error, "clear \(name)") }
+     }
++    // OpenBot explicit, approved activate(windowId) continuation. Never choose a
++    // different window when the requested native ID is absent from AXWindows.
++    func raiseWindow(_ id: UInt32, owner: ProcessIdentity) throws {
++        try NativePlatform.verify(owner)
++        _ = try restoreWindow(id, owner: owner)
++        let windows = try children(AXUIElementCreateApplication(owner.pid), "AXWindows")
++        guard let selected = try windows.first(where: { try windowID($0) == id }) else {
++            throw NativeFailure(code: "WINDOW_UNAVAILABLE", message: "Selected window is no longer available for activation")
++        }
++        try NativePlatform.verify(owner)
++        _ = try NativePlatform.ownedWindow(owner.pid, id)
++        try perform(selected, "AXRaise", classifyUnsupportedRaise: true)
++    }
+     func actions(_ element: AXUIElement) throws -> [String] {
+         try prepare(element)
+         var names: CFArray?
+@@ -168,10 +190,20 @@
+     func requireEnabled(_ element: AXUIElement) throws {
+         if try boolean(element, "AXEnabled") == false { throw NativeFailure(code: "NATIVE_ERROR", message: "Accessibility element is disabled") }
+     }
+-    func perform(_ element: AXUIElement, _ action: String) throws {
++    static func isUnsupportedRaiseError(_ error: AXError) -> Bool {
++        error == .attributeUnsupported || error == .actionUnsupported || error == .notImplemented
++    }
++    func perform(_ element: AXUIElement, _ action: String, classifyUnsupportedRaise: Bool = false) throws {
+         try requireEnabled(element)
+         try prepare(element)
+         let error = AXUIElementPerformAction(element, action as CFString)
++        // Classify only the AXRaise action's own result for scoped activate.
++        // Preparation, permissions, stale objects and ordinary AXRaise callers
++        // retain their original errors and cannot enter the postflight fallback.
++        if classifyUnsupportedRaise, action == "AXRaise", Self.isUnsupportedRaiseError(error) {
++            throw NativeFailure(code: "AX_RAISE_UNSUPPORTED", message: "Accessibility perform AXRaise is unsupported (\(error.rawValue))",
++                                accessibilityError: error.rawValue)
++        }
+         guard error == .success else { throw failure(error, "perform \(action)") }
+     }
+     func setValue(_ element: AXUIElement, _ value: String) throws {
+--- a/Sources/CuaNative/AXWorker.swift
++++ b/Sources/CuaNative/AXWorker.swift
+@@ -40,11 +40,30 @@
+     let focusedWindowID: UInt32?
+     let frontWindowID: UInt32?
+     let frontWindowPID: Int32?
++    let systemFocusedPID: Int32?
++    let targetWindowID: UInt32?
++    let targetWindowPID: Int32?
++    let targetWindowIsOnScreen: Bool?
++    let targetWindowOnCurrentSpace: Bool?
++    init(frontPID: Int32?, focusedWindowID: UInt32?, frontWindowID: UInt32?, frontWindowPID: Int32?,
++         systemFocusedPID: Int32? = nil, targetWindowID: UInt32? = nil, targetWindowPID: Int32? = nil,
++         targetWindowIsOnScreen: Bool? = nil, targetWindowOnCurrentSpace: Bool? = nil) {
++        self.frontPID = frontPID; self.focusedWindowID = focusedWindowID
++        self.frontWindowID = frontWindowID; self.frontWindowPID = frontWindowPID
++        self.systemFocusedPID = systemFocusedPID; self.targetWindowID = targetWindowID
++        self.targetWindowPID = targetWindowPID; self.targetWindowIsOnScreen = targetWindowIsOnScreen
++        self.targetWindowOnCurrentSpace = targetWindowOnCurrentSpace
++    }
+     var json: JSONValue {
+         .object(["frontPid": frontPID.map { .number(Double($0)) } ?? .null,
+                  "focusedWindowId": focusedWindowID.map { .number(Double($0)) } ?? .null,
+                  "frontWindowId": frontWindowID.map { .number(Double($0)) } ?? .null,
+-                 "frontWindowPid": frontWindowPID.map { .number(Double($0)) } ?? .null])
++                 "frontWindowPid": frontWindowPID.map { .number(Double($0)) } ?? .null,
++                 "systemFocusedPid": systemFocusedPID.map { .number(Double($0)) } ?? .null,
++                 "targetWindowId": targetWindowID.map { .number(Double($0)) } ?? .null,
++                 "targetWindowPid": targetWindowPID.map { .number(Double($0)) } ?? .null,
++                 "targetWindowIsOnScreen": targetWindowIsOnScreen.map(JSONValue.bool) ?? .null,
++                 "targetWindowOnCurrentSpace": targetWindowOnCurrentSpace.map(JSONValue.bool) ?? .null])
+     }
+ }
+ struct PastePlan: Sendable {
+@@ -280,7 +299,9 @@
+             return .result(.object(["dispatched": .bool(true), "verified": .bool(false),
+                 "windowId": restored.map { .number(Double($0)) } ?? .null, "foregroundChanged": changed]))
+         case "activate":
+-            return .foreground(ForegroundPlan(appHandle: handle, identity: identity, snapshotID: nil, index: nil, targetWindowID: nil, role: nil, main: nil, minimized: nil))
++            let window = try params.optionalWindowID()
++            if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
++            return .foreground(ForegroundPlan(appHandle: handle, identity: identity, snapshotID: nil, index: nil, targetWindowID: window, role: nil, main: nil, minimized: nil))
+         case "getState":
+             let window = try params.optionalWindowID()
+             if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
+@@ -323,10 +344,23 @@
+                                    readTimeout: .milliseconds(try params.integer("pasteReadTimeoutMs", in: 1...2147483647)),
+                                    maxElements: try params.integer("maxElements", in: 1...10000), maxDepth: try params.integer("maxDepth", in: 1...100)))
+         case "typeText", "pressKey":
+-            let recipient = try ax().keyboardRecipient(identity, catalog: catalog)
+-            try NativePlatform.verify(recipient)
+-            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: recipient.pid) }
+-            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid) }
++            // OpenBot local patch: keyboard requests are pinned to one observed
++            // foreground native window. Check on this actor before each input event, never
++            // activate a different window or silently route into a system panel.
++            let expected = UInt32(try params.integer("expectedWindowId", in: 1...Int(UInt32.max)))
++            let access = ax()
++            let checkTarget = {
++                try NativePlatform.verify(identity)
++                _ = try NativePlatform.ownedWindow(identity.pid, expected)
++                let recipient = try access.keyboardRecipient(identity, catalog: catalog)
++                guard recipient == identity else {
++                    throw NativeFailure(code: "WINDOW_CHANGED", message: "Keyboard recipient left the selected process")
++                }
++                try KeyboardWindowGuard.requireForeground(expected: expected, pid: identity.pid,
++                    observed: Self.observeKeyboardForeground(identity, targetWindowID: expected, access: access))
++            }
++            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: identity.pid, beforeEvent: checkTarget) }
++            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: identity.pid, beforeEvent: checkTarget) }
+         case "setValue": try ax().setValue(element(handle, params), params.string("value"))
+         case "selectText":
+             try ax().selectText(element(handle, params), text: params.string("text"), prefix: params.optionalString("prefix"),
+@@ -444,19 +478,40 @@
+     func foregroundObservation(_ plan: ForegroundPlan) throws -> ForegroundObservation {
+         _ = try validateIdentity(plan.appHandle)
+         try NativePlatform.requireUnlocked(observeSession())
+-        let top = NativePlatform.windows().first { $0.isOnScreen }
+-        return ForegroundObservation(frontPID: NativePlatform.frontPID(), focusedWindowID: try ax().focusedWindowID(plan.identity.pid),
+-                                     frontWindowID: top?.windowID, frontWindowPID: top?.pid)
++        return try Self.observeKeyboardForeground(plan.identity, targetWindowID: plan.targetWindowID, access: ax())
++    }
++    private static func observeKeyboardForeground(_ identity: ProcessIdentity, targetWindowID: UInt32?, access: AXAccess) throws -> ForegroundObservation {
++        let systemFocusedPID = try access.focusedApplicationPID()
++        let focusedWindowID = try access.focusedWindowID(identity.pid)
++        let windows = NativePlatform.windows()
++        let top = windows.first { $0.isOnScreen }
++        let target = targetWindowID.flatMap { id in windows.first { $0.windowID == id } }
++        return ForegroundObservation(frontPID: NativePlatform.frontPID(), focusedWindowID: focusedWindowID,
++            frontWindowID: top?.windowID, frontWindowPID: top?.pid, systemFocusedPID: systemFocusedPID,
++            targetWindowID: target?.windowID, targetWindowPID: target?.pid,
++            targetWindowIsOnScreen: target?.isOnScreen, targetWindowOnCurrentSpace: target?.onCurrentSpace)
+     }
+     static func shouldRaise(_ plan: ForegroundPlan, before: ForegroundObservation) -> Bool {
+         guard let id = plan.targetWindowID else { return true }
++        if !plan.isRaise {
++            return !KeyboardWindowGuard.matchesForeground(expected: id, pid: plan.identity.pid, observed: before)
++        }
+         return !(plan.role == "AXWindow" && plan.main == true && plan.minimized == false && before.frontPID == plan.identity.pid
+                  && before.focusedWindowID == id && before.frontWindowID == id && before.frontWindowPID == plan.identity.pid)
++    }
++    static func canConfirmUnsupportedActivationRaise(_ plan: ForegroundPlan, failure: NativeFailure) -> Bool {
++        !plan.isRaise && plan.targetWindowID != nil && failure.code == "AX_RAISE_UNSUPPORTED"
++            && [AXError.attributeUnsupported.rawValue, AXError.actionUnsupported.rawValue,
++                AXError.notImplemented.rawValue].contains(failure.accessibilityError ?? 0)
+     }
+     func raise(_ plan: ForegroundPlan) throws {
+         _ = try validateIdentity(plan.appHandle)
+         try NativePlatform.requireUnlocked(observeSession())
+         try NativePlatform.requireAccessibility()
++        if !plan.isRaise, let window = plan.targetWindowID {
++            try ax().raiseWindow(window, owner: plan.identity)
++            return
++        }
+         guard let id = plan.snapshotID, let index = plan.index, let element = try snapshot(plan.appHandle, id).elements[index] else {
+             throw NativeFailure(code: "STALE_SNAPSHOT", message: "Raise target is no longer available")
+         }
+--- a/Sources/CuaNative/KeyboardInput.swift
++++ b/Sources/CuaNative/KeyboardInput.swift
+@@ -14,19 +14,28 @@
+         let up: CGEvent
+     }
+ 
+-    private let poster: PIDEventPoster
++    private let postEvent: (CGEvent, Int32) -> Void
+     private let textEventInterval: Double
+     private let checkCancellation: @Sendable () throws -> Void
+ 
+     init(poster: PIDEventPoster, textEventInterval: Double, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+-        self.poster = poster
++        self.postEvent = { event, pid in poster.post(event, to: pid) }
+         self.textEventInterval = textEventInterval
+         self.checkCancellation = checkCancellation
+     }
+ 
++    // Test injection captures events without posting anything to the desktop.
++    init(textEventInterval: Double, checkCancellation: @escaping @Sendable () throws -> Void = {},
++         postEvent: @escaping (CGEvent, Int32) -> Void) {
++        self.postEvent = postEvent
++        self.textEventInterval = textEventInterval
++        self.checkCancellation = checkCancellation
++    }
++
+     /// Construct the entire chord before posting; cleanup releases only keys pressed by this call.
+-    func pressKey(_ key: String, modifiers: [String], to pid: Int32) throws {
+-        try checkCancellation()
++    func pressKey(_ key: String, modifiers: [String], to pid: Int32, beforeEvent: @escaping () throws -> Void = {}) throws {
++        let scope = KeyboardDispatchScope(validate: { try self.checkCancellation(); try beforeEvent() })
++        try scope.check()
+         var names = modifiers
+         let isPlus = key == "+" || key.lowercased() == "plus"
+         if isPlus { names.append("shift") }
+@@ -55,35 +64,36 @@
+         var keyHeld = false
+         do {
+             defer {
+-                if keyHeld { poster.post(up, to: pid) }
++                if keyHeld { scope.post { postEvent(up, pid) } }
+                 for index in (0..<heldModifiers).reversed() {
+-                    poster.post(modifierEvents[index].up, to: pid)
++                    scope.post { postEvent(modifierEvents[index].up, pid) }
+                     Thread.sleep(forTimeInterval: 0.008)
+                 }
+             }
+             for events in modifierEvents {
+-                try checkCancellation()
+-                poster.post(events.down, to: pid)
++                try scope.check()
++                scope.post { postEvent(events.down, pid) }
+                 heldModifiers += 1
+                 Thread.sleep(forTimeInterval: 0.008)
+             }
+-            try checkCancellation()
+-            poster.post(down, to: pid)
++            try scope.check()
++            scope.post { postEvent(down, pid) }
+             keyHeld = true
+             Thread.sleep(forTimeInterval: 0.008)
+-            try checkCancellation()
+-            poster.post(up, to: pid)
++            try scope.check()
++            scope.post { postEvent(up, pid) }
+             keyHeld = false
+         }
+-        try checkCancellation()
++        try scope.check()
+     }
+ 
+     /// Send Unicode scalars as down/up pairs; line breaks and tabs use their physical keys.
+-    func typeText(_ text: String, to pid: Int32) throws {
+-        try checkCancellation()
++    func typeText(_ text: String, to pid: Int32, beforeEvent: @escaping () throws -> Void = {}) throws {
++        let scope = KeyboardDispatchScope(validate: { try self.checkCancellation(); try beforeEvent() })
++        try scope.check()
+         let source = try Self.source()
+         for scalar in text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars {
+-            try checkCancellation()
++            try scope.check()
+             let code: CGKeyCode
+             switch scalar.value {
+             case 10, 13: code = try Self.keyCode("Return")
+@@ -104,21 +114,21 @@
+             do {
+                 defer {
+                     if keyHeld {
+-                        poster.post(up, to: pid)
++                        scope.post { postEvent(up, pid) }
+                         Thread.sleep(forTimeInterval: textEventInterval)
+                     }
+                 }
+-                try checkCancellation()
+-                poster.post(down, to: pid)
++                try scope.check()
++                scope.post { postEvent(down, pid) }
+                 keyHeld = true
+                 Thread.sleep(forTimeInterval: textEventInterval)
+-                try checkCancellation()
+-                poster.post(up, to: pid)
++                try scope.check()
++                scope.post { postEvent(up, pid) }
+                 keyHeld = false
+                 Thread.sleep(forTimeInterval: textEventInterval)
+             }
+         }
+-        try checkCancellation()
++        try scope.check()
+     }
+ 
+     private static func source() throws -> CGEventSource {
+--- a/Sources/CuaNative/NativeProtocol.generated.swift
++++ b/Sources/CuaNative/NativeProtocol.generated.swift
+@@ -1,8 +1,8 @@
+-// Generated by native/generate-protocol.ts from src/protocol.ts. Do not edit.
++// Generated upstream; OpenBot host-only expectedWindowId patch is recorded in patches/.
+ enum NativeProtocol {
+     static let modelMethods: [String] = ["activate", "click", "drag", "findApps", "getApp", "getCapabilities", "getState", "hover", "listApps", "listWindows", "paste", "performSecondaryAction", "pressKey", "screenshot", "scroll", "selectText", "setValue", "show", "typeText"]
+     static let fields: [String: Set<String>] = [
+-        "activate": ["appHandle"],
++        "activate": ["appHandle", "windowId"],
+         "click": ["appHandle", "clickCount", "elementIndex", "modifiers", "mouseButton", "snapshotId", "windowId", "x", "y"],
+         "drag": ["appHandle", "durationMs", "fromX", "fromY", "modifiers", "mouseButton", "snapshotId", "steps", "toX", "toY", "windowId"],
+         "findApps": ["maxAppMatches", "query"],
+@@ -15,13 +15,13 @@
+         "listWindows": ["appHandle"],
+         "paste": ["appHandle", "format", "maxClipboardBytes", "maxDepth", "maxElements", "pasteReadTimeoutMs", "text"],
+         "performSecondaryAction": ["action", "appHandle", "elementIndex", "snapshotId"],
+-        "pressKey": ["appHandle", "key", "modifiers"],
++        "pressKey": ["appHandle", "expectedWindowId", "key", "modifiers"],
+         "screenshot": ["appHandle", "windowId"],
+         "scroll": ["appHandle", "deltaLinesX", "deltaLinesY", "snapshotId", "windowId", "x", "y"],
+         "selectText": ["appHandle", "elementIndex", "prefix", "selectionType", "snapshotId", "suffix", "text"],
+         "setValue": ["appHandle", "elementIndex", "snapshotId", "value"],
+         "show": ["appHandle", "windowId"],
+-        "typeText": ["appHandle", "text"],
++        "typeText": ["appHandle", "expectedWindowId", "text"],
+     ]
+     static let stringEnums: [String: [String: Set<String>]] = [
+         "click": ["modifiers": ["command", "control", "fn", "option", "shift"], "mouseButton": ["left", "middle", "right"]],
+--- a/Sources/CuaNative/Protocol.swift
++++ b/Sources/CuaNative/Protocol.swift
+@@ -50,11 +50,30 @@
+     let code: String
+     let message: String
+     let accessibilityError: Int32?
++    let inputDispatched: Bool?
++    let actionDispatched: Bool?
+ 
+-    init(code: String, message: String, accessibilityError: Int32? = nil) {
++    init(code: String, message: String, accessibilityError: Int32? = nil, inputDispatched: Bool? = nil, actionDispatched: Bool? = nil) {
+         self.code = code
+         self.message = message
+         self.accessibilityError = accessibilityError
++        self.inputDispatched = inputDispatched
++        self.actionDispatched = actionDispatched
++    }
++}
++
++extension NativeFailure {
++    var responseValue: JSONValue {
++        var fields: [String: JSONValue] = ["code": .string(code), "message": .string(message)]
++        if let inputDispatched {
++            fields["inputDispatched"] = .bool(inputDispatched)
++            fields["actionApplied"] = inputDispatched ? .null : .bool(false)
++            fields["outcomeUnknown"] = .bool(inputDispatched)
++        } else if let actionDispatched {
++            fields["actionApplied"] = actionDispatched ? .null : .bool(false)
++            fields["outcomeUnknown"] = .bool(actionDispatched)
++        }
++        return .object(fields)
+     }
+ }
+ 
+--- a/Sources/CuaNative/RequestCoordinator.swift
++++ b/Sources/CuaNative/RequestCoordinator.swift
+@@ -105,9 +105,10 @@
+                 if let failure = control.failure { throw failure }
+                 response = .object(["id": requestID, "result": result])
+             } catch let error as NativeFailure {
+-                let failure = control.failure ?? error
++                let failure = control.failure.map { NativeFailure(code: $0.code, message: $0.message,
++                    inputDispatched: error.inputDispatched, actionDispatched: error.actionDispatched) } ?? error
+                 trace?.mark("helper.failed", errorCode: failure.code)
+-                response = .object(["id": requestID, "error": .object(["code": .string(failure.code), "message": .string(failure.message)])])
++                response = .object(["id": requestID, "error": failure.responseValue])
+             } catch {
+                 let failure = control.failure ?? NativeFailure(code: requestID == .null ? "INVALID_REQUEST" : "NATIVE_ERROR", message: error.localizedDescription)
+                 trace?.mark("helper.failed", errorCode: failure.code)
+@@ -203,8 +204,9 @@
+     }
+     private func performForeground(_ plan: ForegroundPlan, requestID: String) async throws -> JSONValue {
+         let before = try await worker.foregroundObservation(plan)
+-        let raiseRequested = plan.isRaise && AXWorker.shouldRaise(plan, before: before)
++        var raiseRequested = (plan.isRaise || plan.targetWindowID != nil) && AXWorker.shouldRaise(plan, before: before)
+         var activationRequested = false
++        var raiseUnsupported = false
+         if !plan.isRaise || raiseRequested {
+             if before.frontPID != plan.identity.pid {
+                 try cancellation.check()
+@@ -212,12 +214,41 @@
+                 activationRequested = true
+             }
+         }
+-        if raiseRequested { try await worker.raise(plan) }
+-        let after = try await worker.foregroundObservation(plan)
++        if !plan.isRaise, plan.targetWindowID != nil, activationRequested, raiseRequested {
++            // The activation request may already have selected the exact window.
++            // Read once before considering a separate AXRaise; never repeat it.
++            let afterActivation = try await worker.foregroundObservation(plan)
++            raiseRequested = AXWorker.shouldRaise(plan, before: afterActivation)
++        }
++        if raiseRequested {
++            do { try await worker.raise(plan) }
++            catch let failure as NativeFailure {
++                guard AXWorker.canConfirmUnsupportedActivationRaise(plan, failure: failure) else { throw failure }
++                raiseUnsupported = true
++            }
++        }
++        var after = try await worker.foregroundObservation(plan)
++        if !plan.isRaise, let window = plan.targetWindowID {
++            // Activation is asynchronous. Observe boundedly without repeating
++            // either activation or AXRaise; unknown states never become success.
++            for _ in 0..<20 {
++                if KeyboardWindowGuard.matchesForeground(expected: window, pid: plan.identity.pid, observed: after) { break }
++                try cancellation.check()
++                try await Task.sleep(for: .milliseconds(50))
++                after = try await worker.foregroundObservation(plan)
++            }
++            guard KeyboardWindowGuard.matchesForeground(expected: window, pid: plan.identity.pid, observed: after) else {
++                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Selected window could not be confirmed in the foreground after explicit activation; observe again before input. "
++                    + "before=[\(KeyboardWindowGuard.diagnostic(expected: window, pid: plan.identity.pid, observed: before))] "
++                    + "after=[\(KeyboardWindowGuard.diagnostic(expected: window, pid: plan.identity.pid, observed: after))]",
++                                    actionDispatched: activationRequested || raiseRequested)
++            }
++        }
+         return .object(["dispatched": .bool(true), "verified": .bool(false), "foreground": .object([
+             "requestId": .string(requestID), "operation": .string(plan.isRaise ? "AXRaise" : "activate"),
+             "targetPid": .number(Double(plan.identity.pid)), "targetWindowId": plan.targetWindowID.map { .number(Double($0)) } ?? .null,
+             "before": before.json, "after": after.json, "activationRequested": .bool(activationRequested), "raiseRequested": .bool(raiseRequested),
++            "raiseUnsupported": .bool(raiseUnsupported),
+         ])])
+     }
+     private func transportFailed(_ failure: NativeFailure) {
+--- a/protocol.schema.json
++++ b/protocol.schema.json
+@@ -1,6 +1,6 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$comment": "Generated by native/generate-protocol.ts from src/protocol.ts. Do not edit.",
++  "$comment": "Generated upstream. OpenBot local patch: strict foreground expectedWindowId for keyboard requests and optional exact windowId for activate; see patches/.",
+   "title": "dsh-cua native request",
+   "description": "Host resource fields and private continuations are not model tool parameters. App handles and snapshots belong to one helper; coordinates are window-local macOS points.",
+   "oneOf": [
+@@ -135,6 +135,11 @@
+             "appHandle": {
+               "type": "string",
+               "minLength": 1
++            },
++            "windowId": {
++              "type": "integer",
++              "exclusiveMinimum": 0,
++              "maximum": 4294967295
+             }
+           },
+           "required": [
+@@ -670,11 +675,18 @@
+             },
+             "text": {
+               "type": "string"
++            },
++            "expectedWindowId": {
++              "type": "integer",
++              "exclusiveMinimum": 0,
++              "maximum": 4294967295,
++              "description": "Host-required exact focused foreground window; no implicit activation."
+             }
+           },
+           "required": [
+             "appHandle",
+-            "text"
++            "text",
++            "expectedWindowId"
+           ],
+           "additionalProperties": false
+         }
+@@ -785,11 +797,18 @@
+                   "fn"
+                 ]
+               }
++            },
++            "expectedWindowId": {
++              "type": "integer",
++              "exclusiveMinimum": 0,
++              "maximum": 4294967295,
++              "description": "Host-required exact focused foreground window; no implicit activation."
+             }
+           },
+           "required": [
+             "appHandle",
+-            "key"
++            "key",
++            "expectedWindowId"
+           ],
+           "additionalProperties": false
+         }
+--- a/tests/swift/ForegroundTests.swift
++++ b/tests/swift/ForegroundTests.swift
+@@ -1,5 +1,6 @@
+ // A same-app foreground process is insufficient to skip raising a different window.
+ import Testing
++import ApplicationServices
+ @testable import CuaNative
+ 
+ private func plan(window: UInt32? = 7, role: String? = "AXWindow", main: Bool? = true,
+@@ -31,7 +32,9 @@
+ 
+ @Test func preservesUnknownForegroundValuesAndDispatchOnlyResult() {
+     let observed = ForegroundObservation(frontPID: nil, focusedWindowID: nil, frontWindowID: nil, frontWindowPID: nil)
+-    #expect(observed.json == .object(["frontPid": .null, "focusedWindowId": .null, "frontWindowId": .null, "frontWindowPid": .null]))
++    #expect(observed.json == .object(["frontPid": .null, "focusedWindowId": .null, "frontWindowId": .null, "frontWindowPid": .null,
++        "systemFocusedPid": .null, "targetWindowId": .null, "targetWindowPid": .null,
++        "targetWindowIsOnScreen": .null, "targetWindowOnCurrentSpace": .null]))
+     #expect(AXWorker.actionResult == .object(["dispatched": .bool(true), "verified": .bool(false)]))
+ }
+ 
+@@ -40,3 +43,54 @@
+     #expect(AXWorker.actionKey("AXZoomWindow") == AXWorker.actionKey("zoom window"))
+     #expect(AXWorker.actionKey("AXRaise") != AXWorker.actionKey("AXPress"))
+ }
++
++private func activatePlan(window: UInt32? = 7) -> ForegroundPlan {
++    ForegroundPlan(appHandle: "app", identity: ProcessIdentity(pid: 42, startedSeconds: 1, startedMicroseconds: 0),
++        snapshotID: nil, index: nil, targetWindowID: window, role: nil, main: nil, minimized: nil)
++}
++
++private func activationObservation(front: Int32? = 42, receiver: Int32? = 42, focused: UInt32? = 7,
++    window: UInt32? = 7, owner: Int32? = 42, visible: Bool? = true, currentSpace: Bool? = true) -> ForegroundObservation {
++    ForegroundObservation(frontPID: front, focusedWindowID: focused, frontWindowID: 99, frontWindowPID: 999,
++        systemFocusedPID: receiver, targetWindowID: window, targetWindowPID: owner,
++        targetWindowIsOnScreen: visible, targetWindowOnCurrentSpace: currentSpace)
++}
++
++@Test func exactActivationSkipsRedundantRaiseOnlyWithAllStrongEvidence() {
++    // Scoped activate has no AX snapshot role/main metadata. That absence does
++    // not require another AXRaise when keyboard ownership is already confirmed.
++    #expect(!AXWorker.shouldRaise(activatePlan(), before: activationObservation()))
++    for observed in [
++        activationObservation(front: nil), activationObservation(front: 99),
++        activationObservation(receiver: nil), activationObservation(receiver: 99),
++        activationObservation(focused: nil), activationObservation(focused: 8),
++        activationObservation(window: nil), activationObservation(window: 8),
++        activationObservation(owner: nil), activationObservation(owner: 99),
++        activationObservation(visible: nil), activationObservation(visible: false),
++        activationObservation(currentSpace: nil), activationObservation(currentSpace: false),
++    ] { #expect(AXWorker.shouldRaise(activatePlan(), before: observed)) }
++    #expect(AXWorker.shouldRaise(activatePlan(window: nil), before: activationObservation()))
++    // An explicit AXRaise retains the upstream role/main/ordering rules.
++    #expect(AXWorker.shouldRaise(plan(role: nil, main: nil, minimized: nil), before: activationObservation()))
++}
++
++@Test func unsupportedActivateRaiseAllowsOnlyReadOnlyExactPostflight() {
++    for error in [AXError.attributeUnsupported, .actionUnsupported, .notImplemented] {
++        #expect(AXAccess.isUnsupportedRaiseError(error))
++        let failure = NativeFailure(code: "AX_RAISE_UNSUPPORTED", message: "fixture", accessibilityError: error.rawValue)
++        #expect(AXWorker.canConfirmUnsupportedActivationRaise(activatePlan(), failure: failure))
++        #expect(!AXWorker.canConfirmUnsupportedActivationRaise(plan(), failure: failure))
++        #expect(!AXWorker.canConfirmUnsupportedActivationRaise(activatePlan(window: nil), failure: failure))
++        // Unsupported preparation/attribute reads are not an action result.
++        #expect(!AXWorker.canConfirmUnsupportedActivationRaise(activatePlan(),
++            failure: NativeFailure(code: "NATIVE_ERROR", message: "prepare", accessibilityError: error.rawValue)))
++    }
++    for error in [AXError.success, .failure, .cannotComplete, .invalidUIElement, .apiDisabled] {
++        #expect(!AXAccess.isUnsupportedRaiseError(error))
++        #expect(!AXWorker.canConfirmUnsupportedActivationRaise(activatePlan(),
++            failure: NativeFailure(code: "AX_RAISE_UNSUPPORTED", message: "fixture", accessibilityError: error.rawValue)))
++    }
++    #expect(KeyboardWindowGuard.matchesForeground(expected: 7, pid: 42, observed: activationObservation()))
++    #expect(!KeyboardWindowGuard.matchesForeground(expected: 7, pid: 42, observed: activationObservation(focused: 8)))
++    #expect(!KeyboardWindowGuard.matchesForeground(expected: 7, pid: 42, observed: activationObservation(receiver: nil)))
++}
+--- /dev/null
++++ b/Sources/CuaNative/KeyboardWindowGuard.swift
+@@ -0,0 +1,58 @@
++// OpenBot local adaptation: per-event window checks with conservative outcomes.
++import Foundation
++
++enum KeyboardWindowGuard {
++    // Safe diagnostics only: no titles, application names, text or AX content.
++    static func diagnostic(expected: UInt32, pid: Int32, observed: ForegroundObservation) -> String {
++        "targetPid=\(pid) targetWindowId=\(expected) actualFrontPid=\(observed.frontPID.map(String.init) ?? "unknown") "
++            + "actualFrontWindowPid=\(observed.frontWindowPID.map(String.init) ?? "unknown") "
++            + "actualFrontWindowId=\(observed.frontWindowID.map(String.init) ?? "unknown") "
++            + "axFocusedWindowId=\(observed.focusedWindowID.map(String.init) ?? "unknown") "
++            + "systemFocusedPid=\(observed.systemFocusedPID.map(String.init) ?? "unknown") "
++            + "observedTargetWindowId=\(observed.targetWindowID.map(String.init) ?? "unknown") "
++            + "targetWindowPid=\(observed.targetWindowPID.map(String.init) ?? "unknown") "
++            + "targetWindowIsOnScreen=\(observed.targetWindowIsOnScreen.map(String.init) ?? "unknown") "
++            + "targetWindowOnCurrentSpace=\(observed.targetWindowOnCurrentSpace.map(String.init) ?? "unknown")"
++    }
++
++    static func matchesForeground(expected: UInt32, pid: Int32, observed: ForegroundObservation) -> Bool {
++        expected > 0 && pid > 0 && observed.frontPID == pid && observed.systemFocusedPID == pid
++            && observed.targetWindowID == expected && observed.targetWindowPID == pid
++            && observed.targetWindowIsOnScreen == true && observed.targetWindowOnCurrentSpace == true
++            && observed.focusedWindowID == expected
++    }
++
++    static func requireForeground(expected: UInt32, pid: Int32, observed: ForegroundObservation) throws {
++        guard expected > 0, pid > 0, observed.frontPID == pid, observed.systemFocusedPID == pid,
++              observed.targetWindowID == expected, observed.targetWindowPID == pid,
++              observed.targetWindowIsOnScreen == true, observed.targetWindowOnCurrentSpace == true else {
++            throw NativeFailure(code: "FOREGROUND_REQUIRED",
++                message: "Keyboard input requires the selected application and window in the foreground; explicitly activate that window with user approval, then observe again. "
++                    + diagnostic(expected: expected, pid: pid, observed: observed))
++        }
++        try validate(expected: expected, focused: observed.focusedWindowID)
++    }
++
++    static func validate(expected: UInt32, focused: UInt32?) throws {
++        guard expected > 0, focused == expected else {
++            throw NativeFailure(code: "WINDOW_CHANGED", message: "Keyboard focus left the selected window; observe again")
++        }
++    }
++}
++
++final class KeyboardDispatchScope {
++    private let validate: () throws -> Void
++    private var dispatched = false
++    init(validate: @escaping () throws -> Void) { self.validate = validate }
++    func check() throws {
++        do { try validate() }
++        catch let failure as NativeFailure {
++            throw NativeFailure(code: failure.code, message: failure.message,
++                                accessibilityError: failure.accessibilityError, inputDispatched: dispatched)
++        }
++    }
++    func post(_ action: () -> Void) {
++        dispatched = true
++        action()
++    }
++}
+--- /dev/null
++++ b/tests/swift/KeyboardWindowGuardTests.swift
+@@ -0,0 +1,192 @@
++// These tests construct CGEvents but never send events to a process or desktop.
++import CoreGraphics
++import Foundation
++import Testing
++@testable import CuaNative
++
++private func keyboardForeground(frontPID: Int32? = 123, systemFocusedPID: Int32? = 123,
++    focused: UInt32? = 42, target: UInt32? = 42, targetPID: Int32? = 123,
++    visible: Bool? = true, currentSpace: Bool? = true) -> ForegroundObservation {
++    // A foreign overlay is above the target in global Z-order. It has no
++    // keyboard focus and therefore cannot redefine the selected input window.
++    ForegroundObservation(frontPID: frontPID, focusedWindowID: focused, frontWindowID: 999, frontWindowPID: 888,
++        systemFocusedPID: systemFocusedPID, targetWindowID: target, targetWindowPID: targetPID,
++        targetWindowIsOnScreen: visible, targetWindowOnCurrentSpace: currentSpace)
++}
++
++@Test func keyboardRejectsUnknownOrDifferentWindow() throws {
++    try KeyboardWindowGuard.validate(expected: 42, focused: 42)
++    #expect(throws: NativeFailure.self) { try KeyboardWindowGuard.validate(expected: 42, focused: nil) }
++    #expect(throws: NativeFailure.self) { try KeyboardWindowGuard.validate(expected: 42, focused: 43) }
++}
++
++@Test func keyboardDoesNotPostWhenInitialWindowIsWrong() throws {
++    var events = 0
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { _, _ in events += 1 })
++    do {
++        try keyboard.typeText("private", to: 123, beforeEvent: {
++            try KeyboardWindowGuard.validate(expected: 42, focused: 43)
++        })
++        Issue.record("Expected window rejection")
++    } catch let error as NativeFailure {
++        #expect(error.code == "WINDOW_CHANGED")
++        #expect(error.inputDispatched == false)
++    }
++    #expect(events == 0)
++}
++
++@Test func unicodeDriftReleasesHeldKeyAndStopsFollowingScalars() throws {
++    var focused: UInt32 = 42
++    var events: [CGEventType] = []
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { event, _ in
++        events.append(event.type)
++        focused = 43
++    })
++    do {
++        try keyboard.typeText("中文", to: 123, beforeEvent: {
++            try KeyboardWindowGuard.validate(expected: 42, focused: focused)
++        })
++        Issue.record("Expected mid-input window rejection")
++    } catch let error as NativeFailure {
++        #expect(error.code == "WINDOW_CHANGED")
++        #expect(error.inputDispatched == true)
++        #expect(error.responseValue["actionApplied"] == .null)
++        #expect(error.responseValue["outcomeUnknown"] == .bool(true))
++    }
++    #expect(events == [.keyDown, .keyUp])
++}
++
++@Test func modifierDriftReleasesOnlyModifiersAlreadyPressed() throws {
++    var focused: UInt32 = 42
++    var events: [Int64] = []
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { event, _ in
++        events.append(event.getIntegerValueField(.keyboardEventKeycode))
++        focused = 43
++    })
++    do {
++        try keyboard.pressKey("a", modifiers: ["command", "shift"], to: 123, beforeEvent: {
++            try KeyboardWindowGuard.validate(expected: 42, focused: focused)
++        })
++        Issue.record("Expected modifier window rejection")
++    } catch let error as NativeFailure { #expect(error.inputDispatched == true) }
++    #expect(events == [55, 55])
++}
++
++@Test func foregroundRequiresBothProcessAndExactWindowAndRejectsUnknowns() throws {
++    let current = keyboardForeground()
++    #expect(KeyboardWindowGuard.matchesForeground(expected: 42, pid: 123, observed: current))
++    try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123, observed: current)
++    for observed in [
++        keyboardForeground(frontPID: nil), keyboardForeground(frontPID: 999),
++        keyboardForeground(systemFocusedPID: nil), keyboardForeground(systemFocusedPID: 999),
++        keyboardForeground(target: nil), keyboardForeground(target: 43),
++        keyboardForeground(targetPID: nil), keyboardForeground(targetPID: 999),
++        keyboardForeground(visible: nil), keyboardForeground(visible: false),
++        keyboardForeground(currentSpace: nil), keyboardForeground(currentSpace: false),
++    ] {
++        #expect(!KeyboardWindowGuard.matchesForeground(expected: 42, pid: 123, observed: observed))
++        var events = 0
++        let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { _, _ in events += 1 })
++        do {
++            try keyboard.pressKey("a", modifiers: ["command"], to: 123, beforeEvent: {
++                try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123, observed: observed)
++            })
++            Issue.record("Background or unknown target admitted")
++        } catch let failure as NativeFailure {
++            #expect(failure.code == "FOREGROUND_REQUIRED")
++            #expect(failure.inputDispatched == false)
++            #expect(failure.responseValue["actionApplied"] == .bool(false))
++            #expect(failure.responseValue["outcomeUnknown"] == .bool(false))
++        }
++        #expect(events == 0)
++    }
++    for focused in [nil, 43] as [UInt32?] {
++        let observed = keyboardForeground(focused: focused)
++        #expect(!KeyboardWindowGuard.matchesForeground(expected: 42, pid: 123, observed: observed))
++        #expect(throws: NativeFailure.self) { try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123, observed: observed) }
++    }
++}
++
++@Test func losingForegroundReleasesModifierWithoutSendingMainKey() throws {
++    var front: Int32? = 123
++    var events: [Int64] = []
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { event, _ in
++        events.append(event.getIntegerValueField(.keyboardEventKeycode))
++        front = 999
++    })
++    do {
++        try keyboard.pressKey("a", modifiers: ["command"], to: 123, beforeEvent: {
++            try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123,
++                observed: keyboardForeground(frontPID: front))
++        })
++        Issue.record("Foreground change admitted")
++    } catch let failure as NativeFailure {
++        #expect(failure.code == "FOREGROUND_REQUIRED")
++        #expect(failure.inputDispatched == true)
++        #expect(failure.responseValue["actionApplied"] == .null)
++        #expect(failure.responseValue["outcomeUnknown"] == .bool(true))
++    }
++    #expect(events == [55, 55])
++}
++
++@Test func explicitWindowActivationAdmitsOnlyValidWindowIDs() throws {
++    let request = try NativeRequest(data: Data(#"{"id":"activate","method":"activate","params":{"appHandle":"app","windowId":42}}"#.utf8))
++    #expect(try RequestParameters(request).windowID() == 42)
++    for value in ["null", "true", "0", "-1", "1.5", "4294967296", "\"42\""] {
++        let request = try NativeRequest(data: Data("{\"id\":\"activate\",\"method\":\"activate\",\"params\":{\"appHandle\":\"app\",\"windowId\":\(value)}}".utf8))
++        #expect(throws: NativeFailure.self) { try RequestParameters(request).windowID() }
++    }
++    let failure = NativeFailure(code: "FOREGROUND_REQUIRED", message: "fixture", actionDispatched: true)
++    #expect(failure.responseValue["inputDispatched"] == .null)
++    #expect(failure.responseValue["actionApplied"] == .null)
++    #expect(failure.responseValue["outcomeUnknown"] == .bool(true))
++}
++
++@Test func foregroundDiagnosticsPreserveUnknownAndOnlyReportNumericScope() {
++    let observed = ForegroundObservation(frontPID: nil, focusedWindowID: 42, frontWindowID: 44, frontWindowPID: 999)
++    #expect(KeyboardWindowGuard.diagnostic(expected: 42, pid: 123, observed: observed)
++        == "targetPid=123 targetWindowId=42 actualFrontPid=unknown actualFrontWindowPid=999 actualFrontWindowId=44 axFocusedWindowId=42 systemFocusedPid=unknown observedTargetWindowId=unknown targetWindowPid=unknown targetWindowIsOnScreen=unknown targetWindowOnCurrentSpace=unknown")
++    let unknown = ForegroundObservation(frontPID: nil, focusedWindowID: nil, frontWindowID: nil, frontWindowPID: nil)
++    #expect(KeyboardWindowGuard.diagnostic(expected: 42, pid: 123, observed: unknown)
++        == "targetPid=123 targetWindowId=42 actualFrontPid=unknown actualFrontWindowPid=unknown actualFrontWindowId=unknown axFocusedWindowId=unknown systemFocusedPid=unknown observedTargetWindowId=unknown targetWindowPid=unknown targetWindowIsOnScreen=unknown targetWindowOnCurrentSpace=unknown")
++}
++
++@Test func foreignOverlayDoesNotRedirectTheVerifiedKeyboardReceiver() throws {
++    let observed = keyboardForeground()
++    var codes: [Int64] = []
++    var flags: [CGEventFlags] = []
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { event, _ in
++        codes.append(event.getIntegerValueField(.keyboardEventKeycode)); flags.append(event.flags)
++    })
++    try keyboard.pressKey("a", modifiers: ["command"], to: 123, beforeEvent: {
++        try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123, observed: observed)
++    })
++    #expect(codes == [55, 0, 0, 55])
++    #expect(flags[1].contains(.maskCommand))
++    #expect(flags[2].contains(.maskCommand))
++    #expect(!flags[3].contains(.maskCommand))
++    #expect(observed.json["systemFocusedPid"] == .number(123))
++    #expect(observed.json["targetWindowId"] == .number(42))
++    #expect(observed.json["targetWindowIsOnScreen"] == .bool(true))
++    #expect(observed.json["targetWindowOnCurrentSpace"] == .bool(true))
++}
++
++@Test func systemKeyboardReceiverDriftReleasesHeldModifier() throws {
++    var receiver: Int32? = 123
++    var codes: [Int64] = []
++    let keyboard = KeyboardInput(textEventInterval: 0, postEvent: { event, _ in
++        codes.append(event.getIntegerValueField(.keyboardEventKeycode)); receiver = 999
++    })
++    do {
++        try keyboard.pressKey("a", modifiers: ["command"], to: 123, beforeEvent: {
++            try KeyboardWindowGuard.requireForeground(expected: 42, pid: 123,
++                observed: keyboardForeground(systemFocusedPID: receiver))
++        })
++        Issue.record("Changed system keyboard recipient admitted")
++    } catch let failure as NativeFailure {
++        #expect(failure.code == "FOREGROUND_REQUIRED")
++        #expect(failure.inputDispatched == true)
++        #expect(failure.responseValue["outcomeUnknown"] == .bool(true))
++    }
++    #expect(codes == [55, 55])
++}

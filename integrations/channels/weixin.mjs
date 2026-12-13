@@ -241,25 +241,27 @@ export function createWeixinChannel({ dir, credentials, allowedUsers = [], clien
 export function weixinUsage() {
   return `Usage: node integrations/channels/weixin.mjs <login|run|--help>
 login: display the official ClawBot QR link, wait for your scan, save private credentials (0600), then stop.
-run: receive text DMs and reply through Tencent iLink; requires OPENBOT_NODE_URL and OPENBOT_INTEGRATION_TOKEN.
-State: OPENBOT_WEIXIN_DIR (default ~/.openbot/integrations/weixin); use a separate directory per account.
-Access: scanning owner is allowed; OPENBOT_WEIXIN_ALLOWED_USERS adds explicit sender IDs (comma/space separated).
+run: receive text DMs and reply through Tencent iLink; requires BOTSTUDIO_NODE_URL/OPENBOT_NODE_URL and BOTSTUDIO_INTEGRATION_TOKEN/OPENBOT_INTEGRATION_TOKEN.
+State: BOTSTUDIO_WEIXIN_DIR or OPENBOT_WEIXIN_DIR (default ~/.openbot/integrations/weixin); use a separate directory per account.
+Access: scanning owner is allowed; BOTSTUDIO_WEIXIN_ALLOWED_USERS or OPENBOT_WEIXIN_ALLOWED_USERS adds explicit sender IDs (comma/space separated).
 Verification-code and QR redirect flows stop explicitly; group chat and media are not implemented.
 Expired sessions require login again. Sending/uncertain deliveries are never automatically resent.
-Replies are single-message previews up to 1800 Unicode characters; complete results remain in OpenBot.
+Replies are single-message previews up to 1800 Unicode characters; complete results remain in Bot Studio.
 No OpenClaw runtime, public callback endpoint, official-account or WeCom configuration is used.`;
 }
 
-export async function runWeixin({ env = process.env, signal, fetchImpl, onError = code => console.error('OpenBot Weixin:', code) } = {}) {
-  if (!env.OPENBOT_NODE_URL || !env.OPENBOT_INTEGRATION_TOKEN) throw coded('WEIXIN_CONFIG_REQUIRED');
-  const dir = env.OPENBOT_WEIXIN_DIR || path.join(os.homedir(), '.openbot/integrations/weixin');
+export async function runWeixin({ env = process.env, signal, fetchImpl, onError = code => console.error('Bot Studio Weixin:', code) } = {}) {
+  const nodeUrl = env.BOTSTUDIO_NODE_URL || env.OPENBOT_NODE_URL;
+  const integrationToken = env.BOTSTUDIO_INTEGRATION_TOKEN || env.OPENBOT_INTEGRATION_TOKEN;
+  if (!nodeUrl || !integrationToken) throw coded('WEIXIN_CONFIG_REQUIRED');
+  const dir = env.BOTSTUDIO_WEIXIN_DIR || env.OPENBOT_WEIXIN_DIR || path.join(os.homedir(), '.openbot/integrations/weixin');
   const credentials = loadWeixinCredentials(dir);
   // Validate transport and credential shape before connecting to the messaging platform.
-  createGatewayClient({ url: env.OPENBOT_NODE_URL, token: env.OPENBOT_INTEGRATION_TOKEN, userId: credentials.ownerId });
+  createGatewayClient({ url: nodeUrl, token: integrationToken, userId: credentials.ownerId });
   const api = createWeixinApi({ token: credentials.token, baseUrl: credentials.baseUrl, fetchImpl });
   const channel = createWeixinChannel({ dir, credentials, api,
-    allowedUsers: parseAllowlist(env.OPENBOT_WEIXIN_ALLOWED_USERS), onError,
-    clientForSender: userId => createGatewayClient({ url: env.OPENBOT_NODE_URL, token: env.OPENBOT_INTEGRATION_TOKEN, userId }) });
+    allowedUsers: parseAllowlist(env.BOTSTUDIO_WEIXIN_ALLOWED_USERS || env.OPENBOT_WEIXIN_ALLOWED_USERS), onError,
+    clientForSender: userId => createGatewayClient({ url: nodeUrl, token: integrationToken, userId }) });
   try {
     channel.start();
     while (!signal?.aborted) {
@@ -283,13 +285,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   else {
     const controller = new AbortController();
     for (const event of ['SIGINT', 'SIGTERM']) process.once(event, () => controller.abort());
-    const dir = process.env.OPENBOT_WEIXIN_DIR || path.join(os.homedir(), '.openbot/integrations/weixin');
+    const dir = process.env.BOTSTUDIO_WEIXIN_DIR || process.env.OPENBOT_WEIXIN_DIR || path.join(os.homedir(), '.openbot/integrations/weixin');
     const work = action === 'login' ? loginWeixin({ dir, signal: controller.signal,
-      onQr: display => console.log('OpenBot Weixin QR:', display) }).then(result => {
-        console.log('OpenBot Weixin: login saved; run the channel to receive messages.');
-        console.log('OpenBot Weixin ownerId:', result.ownerId);
+      onQr: display => console.log('Bot Studio Weixin QR:', display) }).then(result => {
+        console.log('Bot Studio Weixin: login saved; run the channel to receive messages.');
+        console.log('Bot Studio Weixin ownerId:', result.ownerId);
       }) :
       runWeixin({ signal: controller.signal });
-    work.catch(error => { console.error('OpenBot Weixin:', error.code || 'CHANNEL_FAILED'); process.exitCode = 1; });
+    work.catch(error => { console.error('Bot Studio Weixin:', error.code || 'CHANNEL_FAILED'); process.exitCode = 1; });
   }
 }

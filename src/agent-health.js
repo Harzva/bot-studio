@@ -10,7 +10,7 @@ const IDENTITY_FIELDS = ['harness', 'engineVersion', 'adapterVersion', 'provider
 const EMPTY = { checkedAt: null, expiresAt: null, reason: '' };
 const PROBE_STOPS = ['done', 'max-steps', 'too-many-calls', 'loop', 'tool-timeout', 'too-many-errors', 'task-complete', 'unknown'];
 const PROBE_CATEGORIES = ['incomplete', 'unexpected-tool-call', 'empty-response', 'response-mismatch', 'invalid-result', 'execution-error', 'readiness-incomplete'];
-const ERROR_CODES = ['API_ERROR', 'NETWORK', 'TIMEOUT', 'INVALID_RESPONSE', 'STREAM_INCOMPLETE', 'RESPONSE_TOO_LARGE',
+const ERROR_CODES = ['API_ERROR', 'NETWORK', 'TIMEOUT', 'INVALID_RESPONSE', 'STREAM_INCOMPLETE', 'MODEL_OUTPUT_LIMIT', 'RESPONSE_TOO_LARGE',
   'INVALID_URL', 'NO_KEY', 'LOGIN_REQUIRED', 'PI_DRIVER_ERROR', 'HEALTH_PROBE_FAILED', 'HEALTH_CHECK_FAILED', 'OTHER'];
 
 // Diagnostic facts are finite labels/counts, never excerpts of the response,

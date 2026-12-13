@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SCHEMA = 'openbot.game/1';
-const GAME_IDS = Object.freeze(['doudizhu', 'mahjong', 'sealed-bid']);
+const GAME_IDS = Object.freeze(['doudizhu', 'mahjong', 'sealed-bid', 'rails', 'tycoon', 'caravan', 'lantern-watch']);
 const ICON = /^assets\/game\/icons\/[a-z0-9-]+\.svg$/;
 const RULES_VERSION = /^[a-z0-9-]+\/[0-9]+$/;
 const TEAMS = Object.freeze(['free-for-all', 'two-sides']);

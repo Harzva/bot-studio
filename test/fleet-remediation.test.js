@@ -300,12 +300,13 @@ test('createPresenterBotRecord and ensurePresenterBotInState provide valid Execu
   assert.equal(repaired.bot.providerId, 'aliyun-token-plan');
 });
 
-test('main.js launchDesktopChat allows plain text chat on Node toolsEnabled bots without calling runDesktopToolChat', async () => {
+test('desktop-chat-runner launchDesktopChat allows plain text chat on Node toolsEnabled bots without calling runDesktopToolChat', async () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = mainSource.indexOf('function launchDesktopChat(');
-  const end = mainSource.indexOf('\nasync function acceptDesktopChat(', start);
+  const runner = fs.readFileSync(path.join(__dirname, '../src/main-domains/desktop-chat-runner.js'), 'utf8');
+  const start = runner.indexOf('function launchDesktopChat(');
+  const end = runner.indexOf('async function acceptDesktopChat(', start);
   assert(start > 0 && end > start);
-  const slice = mainSource.slice(start, end);
+  const slice = runner.slice(start, end);
   assert.match(slice, /executionLocation\s*!==\s*'node'/);
   assert.match(slice, /isNodeBot\(bot\.id\)/);
 
@@ -783,7 +784,13 @@ function makeWorkspaceTestEl(tagName) {
       const e = Object.assign({ type: '', target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }, evt);
       for (const fn of (listeners[e.type] || [])) fn.call(el, e);
     },
-    click() { if (!el.disabled) el.dispatchEvent({ type: 'click' }); },
+    click() {
+      if (el.disabled) return;
+      el.dispatchEvent({ type: 'click' });
+      // In the real dialog the footer submit button targets a separate form.
+      const formId = el.type === 'submit' && el.getAttribute('form');
+      if (formId) el._doc.getElementById(formId)?.dispatchEvent({ type: 'submit', submitter: el });
+    },
     focus() { if (el._doc) el._doc.activeElement = el; },
     setSelectionRange() {},
     closest(sel) {
@@ -1103,6 +1110,8 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
     openLocalDiscovery: () => {},
     openProfileAssociations: () => {},
     appendFocusedProjectActions: () => {},
+    botProjectWork: () => new Map(),
+    projectProgressText: () => '暂无运行',
     appendBotProjectRuns: () => {},
     openEntity: () => {},
     openProjectIsolatedThread: () => {},
@@ -1454,10 +1463,13 @@ test('openbot-local-discovery autoPreselectDiscoveredProjects selects un-importe
   assert.equal(new1Cb.checked, true, 'first un-imported root must be auto-preselected');
   assert.equal(new2Cb.checked, true, 'second un-imported root must be auto-preselected');
 
-  const ctaBtn = dlg.dialog.querySelector('[data-owld-import-cta="true"]');
+  const ctaBtn = dlg.dialog.querySelector('[data-owld-action="import-projects"]');
   assert.ok(ctaBtn);
+  assert.equal(ctaBtn.type, 'submit');
+  assert.equal(ctaBtn.getAttribute('form'), 'owld-project-import');
+  assert.equal(doc.getElementById('owld-project-import').tagName, 'FORM');
   assert.equal(ctaBtn.disabled, false);
-  assert.equal(ctaBtn.textContent, '一键导入所选工程 (2)');
+  assert.equal(ctaBtn.textContent, '导入所选工程 (2)');
 
   ctaBtn.click();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -1471,13 +1483,14 @@ test('personal 1-on-1 chat excludes org space-instance memory/files tools and re
   const { createAgentSettingsService } = require('../src/agent-settings-service');
   const { snapshotBotSettings } = require('../src/workspace-bot-instance');
   const { defaultProfile } = require('../src/workspace-meta-profile');
-  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const runner = fs.readFileSync(path.join(__dirname, '..', 'src/main-domains/desktop-chat-runner.js'), 'utf8');
 
   assert.equal(SETTINGS_TOOL_NAMES.length, 10);
   assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.length, 8);
   assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.includes('settings_memory'), false);
   assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.includes('settings_files'), false);
-  assert.match(mainSource, /allowedTools:\s*\[\.\.\.PERSONAL_SETTINGS_TOOL_NAMES,/);
+  assert.match(runner, /allowedTools:\s*planBot\s*\?\s*\[\]\s*:\s*\[\.\.\.mainCtx\.PERSONAL_SETTINGS_TOOL_NAMES,\s*'claude_bot',/);
+  assert.doesNotMatch(runner, /allowedTools:[^\n]*\.\.\.mainCtx\.SETTINGS_TOOL_NAMES\b/);
 
   const bot = { id: 'lead', name: 'Lead', persona: 'p', memory: {}, messages: [], files: [] };
   const svc = createAgentSettingsService({

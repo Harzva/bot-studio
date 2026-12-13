@@ -1,12 +1,12 @@
 {
   "name": "openbot",
-  "version": "1.0.35",
+  "version": "1.0.39",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "openbot",
-      "version": "1.0.35",
+      "version": "1.0.39",
       "license": "MIT",
       "dependencies": {
         "@ag-ui/client": "1.0.3",
@@ -23,10 +23,11 @@
         "@earendil-works/pi-agent-core": "1.3.0",
         "@earendil-works/pi-ai": "1.3.0",
         "@larksuiteoapi/node-sdk": "1.76.0",
-        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-91823207da76.tgz",
-        "@openbot/bot-service": "file:vendor/openbot-bot-service-0.3.1-91392ac2d02e.tgz",
+        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-3cb2b492afb1.tgz",
+        "@openbot/bot-service": "file:vendor/openbot-bot-service-0.3.1-918c54f32d80.tgz",
         "@openbot/project-collaboration": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
         "@rsi-bot/core": "file:vendor/rsi-bot-core-0.2.0-62538f4e0172.tgz",
+        "ajv": "8.20.0",
         "@trycua/cua-driver": "0.38.0",
         "@typesafe-ai/sdk": "0.7.0",
         "a2page": "https://codeload.github.com/Harzva/A2Page/tar.gz/19d70422f88e689a8c53a55324d6f050e9fcb4a7",
@@ -43,11 +44,14 @@
         "zod": "4.4.3"
       },
       "bin": {
+        "botstudio": "bin/openbot",
+        "botstudio-mcp": "bin/openbot-mcp",
         "openbot": "bin/openbot",
         "openbot-mcp": "bin/openbot-mcp"
       },
       "devDependencies": {
         "@electron/packager": "^20.3.0",
+        "axe-core": "4.14.1",
         "electron": "^44.0.0",
         "esbuild": "0.28.2"
       },
@@ -8592,8 +8596,8 @@
     },
     "node_modules/@openbot/bot-agent-runtime": {
       "version": "0.6.0",
-      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-91823207da76.tgz",
-      "integrity": "sha512-8VODlZzE3mn7ABwGH6DZairHtQmWBFu/DKO6DB2BMGnmZrsbF4J5dcdlxK9W7n/XZeNS/PlGezNX5EMOWwozUQ==",
+      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-3cb2b492afb1.tgz",
+      "integrity": "sha512-TXklpwJQUnKZLIn8feD/92+vrUyCBKNUg45oEVD/EqGmAstzkFEcgWvraPslbHaFSGzU9KJc+/4usyuFHzwpsA==",
       "dependencies": {
         "@deepseek-ai/dsh": "0.2.2-rc.5",
         "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
@@ -8608,8 +8612,8 @@
     },
     "node_modules/@openbot/bot-service": {
       "version": "0.3.1",
-      "resolved": "file:vendor/openbot-bot-service-0.3.1-91392ac2d02e.tgz",
-      "integrity": "sha512-OYQOfGXST0CLbq2AGup4ctrIhBvChHPaZZW75uOqq4Ttm2CJV2RdrS7av3P0DtG6hc6n1f2nd44l9oM4w5HQgg==",
+      "resolved": "file:vendor/openbot-bot-service-0.3.1-918c54f32d80.tgz",
+      "integrity": "sha512-yzj3tVml5bi+K6eff7Y2qX9iotyf2DSNYFDLuWl9Ua2f+K8Qo+GJJTOzd9HH/w0D7hLcKSOz9f0O5WRRy495nQ==",
       "license": "UNLICENSED",
       "dependencies": {
         "@ag-ui/core": "1.0.3",
@@ -9579,6 +9583,16 @@
       "resolved": "https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz",
       "integrity": "sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==",
       "license": "MIT"
+    },
+    "node_modules/axe-core": {
+      "version": "4.14.1",
+      "resolved": "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz",
+      "integrity": "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==",
+      "dev": true,
+      "license": "MPL-2.0",
+      "engines": {
+        "node": ">=4"
+      }
     },
     "node_modules/axios": {
       "version": "1.20.0",

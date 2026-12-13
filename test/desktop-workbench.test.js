@@ -19,6 +19,7 @@ function fixture(t) {
   const remote = { status: () => ({ ...connection }), async screen(id, operation, request) {
     calls.push({ id, operation, request });
     if (operation === 'status') return { ok: true, ...frame, running: true, owner: 'human' };
+    if (operation === 'preview') return { ok: true, ...frame, dataUrl: 'data:image/png;base64,AAAA' };
     if (operation === 'file-read') return { ok: true, name: 'result.txt', size: bytes.length,
       dataBase64: bytes.toString('base64'), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
     return { ok: true };
@@ -93,4 +94,24 @@ test('download validates content SHA before native save and never writes rendere
   f.dialog.showSaveDialog = async () => { throw Error('must not open'); };
   assert.equal((await f.request('desktop:save-file', { name: 'result.txt' })).code, 'DESKTOP_FILE_CHANGED');
   assert.equal(fs.existsSync(f.dest), false);
+});
+
+test('desktop:request preview is whitelisted, pinned to linux-desktop and rejects unopened fields', async t => {
+  const f = fixture(t);
+  assert.equal((await f.request('desktop:request', { operation: 'preview' })).ok, true);
+  const preview = f.calls.find(call => call.operation === 'preview');
+  assert.equal(preview.id, 'owned');
+  assert.equal(preview.request.screenDriverId, 'linux-desktop');
+  assert.deepEqual(Object.keys(preview.request).sort(), ['botId', 'generation', 'hostId', 'inputRevision', 'screenDriverId', 'screenId']);
+  assert.equal(preview.request.hostId, f.frame.hostId);
+  assert.equal(preview.request.generation, f.frame.generation);
+  assert.equal(preview.request.inputRevision, f.frame.inputRevision);
+  // Preview opens no socket, actor, endpoint or control surface to the renderer.
+  for (const field of ['socket', 'socketPath', 'actor', 'endpoint', 'command', 'app', 'action', 'url']) {
+    assert.equal((await f.request('desktop:request', { operation: 'preview', [field]: 'x' })).code, 'BAD_ARGS');
+  }
+  assert.equal((await f.request('desktop:request', { operation: 'preview', botId: 'local' })).code, 'DESKTOP_REMOTE_REQUIRED');
+  assert.equal((await f.request('desktop:request', { operation: 'preview', screenDriverId: 'chromium-browser' })).code, 'SCREEN_TARGET_MISMATCH');
+  assert.equal((await f.request('desktop:request', { operation: 'previewx' })).code, 'BAD_ARGS');
+  assert.equal(f.calls.length, 1, 'rejected requests never reach the remote node');
 });

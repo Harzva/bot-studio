@@ -15,7 +15,7 @@ function fixture() {
   const pending = {}, rendered = [];
   const context = {
     tr, state: { bots, activeId: 'brain', primaryBotId: 'brain', orgMinimal: true, showProgress: true, showToolDetails: false },
-    taskCache: [], taskMutationSeq: 0, taskMutationAt: {}, toolEventsByBot: {}, toolApprovalsByBot: {}, brainPausedRuns: {},
+    taskCache: [], taskMutationSeq: 0, taskMutationAt: {}, toolEventsByBot: {}, toolApprovalsByBot: {}, aguiActivitiesByBot: {}, brainPausedRuns: {},
     pendingFor: id => pending[id], botById: id => bots.find(bot => bot.id === id), activeBot: () => bots[0],
     window: { OpenBotBrain: brain }, now: () => 1000,
     brainRunIsActive: (botId, event) => brain.runActive(botId, event, pending[botId], context.taskCache),
@@ -36,6 +36,27 @@ function fixture() {
 }
 const task = (id, botId, status = 'running') => ({ id, runId: id, botId, status, delegatorBotId: 'brain', dispatchSource: 'bot', parentRunId: 'round' });
 const event = (id, botId, type = 'call') => ({ type, botId, runId: id, taskId: id, sourceTaskId: id });
+
+test('finishing one worker retires just its own activity and leaves pending input visible', () => {
+  const f = fixture();
+  const done = event('completed_run', 'alpha');
+  const other = event('another_run', 'alpha');
+  const form = { ...done, activityType: 'user_input' };
+  f.context.aguiActivitiesByBot.alpha = [done, other, form];
+  f.context.clearToolProgress('alpha', done);
+  assert.deepEqual(Array.from(f.context.aguiActivitiesByBot.alpha), [other, form]);
+});
+
+test('an old approval resolution cannot change the choice of a later run', () => {
+  const f = fixture();
+  const approval = { id:'review', botId:'alpha', state:'pending', runId:'now' };
+  f.context.toolApprovalsByBot.alpha = [approval];
+  f.event({ type:'approval-resolved', botId:'alpha', id:'review', runId:'previous', ok:true });
+  assert.equal(approval.state, 'pending');
+  f.event({ type:'approval-resolved', botId:'alpha', id:'review', runId:'now', ok:false });
+  assert.equal(approval.state, 'denied');
+  assert.equal(approval.resolvedByHost, true);
+});
 
 test('terminal task:update clears actual worker progress; final is not displayed as running', () => {
   const f = fixture(); f.update(task('a', 'alpha')); f.update(task('b', 'beta'));
@@ -91,4 +112,41 @@ test('details retain terminal history while progress preference can hide it comp
   f.context.state.showToolDetails = false; assert.deepEqual(f.rows(), []);
   f.update(task('b', 'beta')); f.event(event('b', 'beta')); assert.equal(f.rows().length, 1);
   f.context.state.showProgress = false; assert.deepEqual(f.rows(), []);
+});
+
+test('usage never replaces a running step or evicts a pending interactive card', () => {
+  const f = fixture();
+  f.update(task('busy', 'alpha'));
+  f.event(event('busy', 'alpha'));
+  const initial = f.rows();
+  assert.equal(initial.length, 1);
+  const card = { activityType:'user_input', messageId:'pending', _activityKey:'pending' };
+  f.context.aguiActivitiesByBot.alpha = [card];
+  for (const details of [false,true]) {
+    f.context.state.showToolDetails = details;
+    const rows = f.rows();
+    const before = f.context.toolEventsByBot.alpha.length;
+    for(let i=0;i<10;i++){
+      f.event({...event('busy','alpha','usage'),usage:{totalTokens:i}});
+      f.context.showAguiActivity({type:i%2?'ACTIVITY_SNAPSHOT':'ACTIVITY_DELTA',
+        activityType:'usage',botId:'alpha',messageId:'count-'+i,content:{totalTokens:i}});
+    }
+    assert.deepEqual(f.rows(), rows);
+    assert.equal(f.context.toolEventsByBot.alpha.length, before);
+    assert.deepEqual(f.context.aguiActivitiesByBot.alpha,[card]);
+  }
+});
+
+test('remote screen approval lifecycle resolves expired cards despite its category kind', () => {
+  const f = fixture();
+  f.context.toolApprovalsByBot.alpha = [
+    { id:'expired-input', state:'pending' }, { id:'other-approval', state:'pending' }
+  ];
+  f.event({ ...event('worker', 'alpha', 'approval-resolved'), kind:'screen', id:'expired-input', ok:false, reason:'授权等待超时' });
+  assert.equal(f.context.toolApprovalsByBot.alpha[0].state, 'denied');
+  assert.equal(f.context.toolApprovalsByBot.alpha[0].result, '授权等待超时');
+  assert.equal(f.context.toolApprovalsByBot.alpha[1].state, 'pending');
+  assert.equal((f.context.toolEventsByBot.alpha || []).length, 0, 'approval outcome belongs on its existing card');
+  f.event({ botId:'alpha', kind:'approval-resolved', id:'other-approval', ok:true });
+  assert.equal(f.context.toolApprovalsByBot.alpha[1].state, 'allowed', 'legacy kind-only events remain supported');
 });

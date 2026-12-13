@@ -43,7 +43,7 @@ class MacAppCapture {
   _permission() { return this.platform === 'darwin' ? this.electron.systemPreferences.getMediaAccessStatus('screen') : 'unsupported'; }
   status() { return { screenPermission: this._permission(), supported: this.platform === 'darwin' && !this.closed }; }
   _requirePermission() {
-    if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+    if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
   }
   _pruneTargets() {
     for (const [id, target] of this.targets) if (target.expiresAt <= this.now()) this.targets.delete(id);
@@ -141,6 +141,40 @@ class MacAppCapture {
     await validate();
     return Object.freeze({ app, windowId, validate });
   }
+  // Trusted desktop-host seam. Window objects never cross renderer/tool IPC.
+  // Keep this outside the external target list, which deliberately excludes us.
+  async resolveOwnedWindow(window, { signal, guard = () => {} } = {}) {
+    signal = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]);
+    const checkWindow = () => {
+      this._check(signal); this._requirePermission();
+      if (this.platform !== 'darwin' || !window ||
+          !['isDestroyed', 'isVisible', 'isMinimized', 'getMediaSourceId'].every(key => typeof window[key] === 'function') ||
+          window.isDestroyed() || !window.isVisible() || window.isMinimized()) throw unavailable();
+    };
+    checkWindow();
+    const mediaId = window.getMediaSourceId(), match = /^window:([1-9]\d*):\d+$/.exec(mediaId);
+    if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) > 0xffffffff) throw unavailable();
+    const windowId = Number(match[1]);
+    const live = async () => {
+      checkWindow();
+      if (window.getMediaSourceId() !== mediaId) throw unavailable();
+      await this._guard(guard, signal);
+      checkWindow();
+      if (window.getMediaSourceId() !== mediaId) throw unavailable();
+    };
+    await live();
+    const result = await this._request('owned-query', { ownPid: this.ownPid, windowId }, signal);
+    await live();
+    if (result.error || !identity(result.app) || result.app.pid !== this.ownPid || result.app.bundle.length > 256 || result.windowId !== windowId) throw unavailable();
+    const app = Object.freeze({ ...result.app });
+    const validate = async () => {
+      await live();
+      await this._query(app, windowId, signal);
+      await live();
+    };
+    await validate();
+    return Object.freeze({ app, windowId, validate });
+  }
   listApplications(options) { return this._operation(context => this._list(context), options, this.queryTimeout); }
   async _list({ signal, guard = () => {} }) {
     this._check(signal);
@@ -193,7 +227,7 @@ class MacAppCapture {
     let directory;
     try {
       await this._guard(guard, signal); this._check(signal);
-      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
       let target, windowId, args, metadata;
       if (source === 'application') {
         this._pruneTargets();
@@ -215,7 +249,7 @@ class MacAppCapture {
       await this.fs.chmod(directory, 0o700); this._check(signal);
       const filename = path.join(directory, 'capture.png');
       await this.fs.writeFile(filename, '', { flag: 'wx', mode: 0o600 });
-      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
       await this._launch('/usr/sbin/screencapture', [...args, filename], { signal, timeout: this.captureTimeout }).done;
       this._check(signal);
       if (target) await this._query(target, windowId, signal);

@@ -1,0 +1,22 @@
+{
+  "name": "@openbot/form-draft",
+  "version": "0.1.0",
+  "description": "Optional form draft preparation and text import preview",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13 <26"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

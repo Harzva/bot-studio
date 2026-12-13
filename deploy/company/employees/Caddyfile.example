@@ -1,0 +1,10 @@
+# LAN DNS must resolve both names to this server. Deploy/trust the internal CA on
+# every client; no ACME/public Internet certificate request is needed.
+identity.company.internal {
+    tls internal
+    reverse_proxy 127.0.0.1:4319
+}
+team.company.internal {
+    tls internal
+    reverse_proxy 127.0.0.1:4320
+}

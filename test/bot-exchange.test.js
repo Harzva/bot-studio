@@ -1,5 +1,5 @@
 'use strict';
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const exchange = require('../src/bot-exchange');
 const bots = [{id:'main',name:'主脑',avatar:'orbit',color:'#123456'},{id:'worker',name:'执行者',avatar:'pal-ink'}];
 const task = {id:'owned_task',botId:'worker',botName:'旧执行者',delegatorBotId:'main',dispatchSource:'bot',
@@ -49,10 +49,10 @@ test('equal timestamps preserve a deterministic direction and task identity orde
   assert.deepEqual(result.items.map(item=>item.id),['dispatch:task_a','dispatch:task_b','result:task_a','result:task_b']);
 });
 test('real IPC handler pins host Bots/tasks, rejects host space view and is exposed through the existing trusted preload',()=>{
-  const main=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
-  const start=main.indexOf("  handle('bot:exchange',"),end=main.indexOf("  handle('task:cancel',",start),handlers=new Map();
-  const state={bots,botMode:'all'};
-  vm.runInNewContext(main.slice(start,end),{handle:(name,fn)=>handlers.set(name,fn),botExchange:exchange,currentState:state,board:{list:()=>[task]}});
+  const handlers=new Map(),state={bots,botMode:'all'};
+  require('../src/main-domains/ipc-bots-tasks').registerBotsTasksIpc({
+    handle:(name,fn)=>handlers.set(name,fn),botExchange:exchange,currentState:state,board:{list:()=>[task]}
+  });
   const handler=handlers.get('bot:exchange'),result=handler({}, {context:'personal',botId:'main',peerId:'worker',bots:[],tasks:[]});
   assert.equal(result.ok,true);assert.equal(result.items.length,2);
   state.botMode='space';assert.equal(handler({}, {context:'personal',botId:'main',peerId:'worker'}).ok,false);

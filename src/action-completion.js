@@ -10,6 +10,7 @@ async function checkActionCompletion({ task, screens, observations, assertScope,
   const checks = [];
   for (const condition of conditions) {
     const id = condition.screenBotId;
+    const source = condition.kind === 'workspace-file-sha256' ? 'workspace-file' : 'browser-dom';
     try {
       assertScope(id);
       const previous = observations.get(id);
@@ -19,10 +20,10 @@ async function checkActionCompletion({ task, screens, observations, assertScope,
       }), signal, 3000, '核查任务完成条件', trackDependency);
       assertScope(id); checkAbort(signal);
       checks.push(result && result.ok && ['confirmed', 'unmet', 'unknown'].includes(result.status)
-        ? result : { screenBotId: id, status: 'unknown', source: 'browser-dom', code: result && result.code || 'CONDITION_UNAVAILABLE' });
+        ? result : { screenBotId: id, kind: condition.kind, status: 'unknown', source, code: result && result.code || 'CONDITION_UNAVAILABLE' });
     } catch (error) {
       checkAbort(signal);
-      checks.push({ screenBotId: id, status: 'unknown', source: 'browser-dom', code: error.code || 'CONDITION_UNAVAILABLE' });
+      checks.push({ screenBotId: id, kind: condition.kind, status: 'unknown', source, code: error.code || 'CONDITION_UNAVAILABLE' });
     }
   }
   const uncertain = (task.reservations || []).some(r => ['reserved', 'unknown'].includes(r.state));
@@ -33,7 +34,9 @@ async function checkActionCompletion({ task, screens, observations, assertScope,
   else if (checks.some(c => c.status === 'unknown')) status = 'unknown';
   else if (checks.length) status = 'confirmed';
   else status = hasEffects || (task.contract.rules || []).length ? 'unknown' : 'not-required';
-  return { status, source: checks.length ? 'host-declared-browser-checks' : 'no-business-condition', checkedAt: Date.now(), checks };
+  const source = !checks.length ? 'no-business-condition' : checks.every(check => check.source === 'workspace-file') ? 'host-declared-workspace-file-checks'
+    : checks.every(check => check.source === 'browser-dom') ? 'host-declared-browser-checks' : 'host-declared-checks';
+  return { status, source, checkedAt: Date.now(), checks };
 }
 
 module.exports = { checkActionCompletion };

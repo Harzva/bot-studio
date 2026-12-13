@@ -7,8 +7,9 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {createPeerRelay}=require('./peer-relay.cjs');
 const {createWebConsole,decorate}=require('./web-console.cjs');
+const principalRules=require('../../../src/human-team-principal');
 function samePrincipal(a,b){return a&&b&&a.issuer===b.issuer&&a.id===b.id&&a.sessionId===b.sessionId;}
-function checkedPrincipal(p){if(!p||p.emailVerified!==true||!['issuer','id','email','sessionId'].every(key=>typeof p[key]==='string'&&p[key].length>0&&p[key].length<2048))fail('ZW_AUTH_REQUIRED',401);return p;}
+function checkedPrincipal(p){try{return principalRules.checkedPrincipal(p);}catch{fail('ZW_AUTH_REQUIRED',401);}}
 function remoteVerifier(origin){
   const u=new URL(origin);
   if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)fail('ZW_IDENTITY_ORIGIN');
@@ -20,8 +21,7 @@ function remoteVerifier(origin){
     const chunks=[];let size=0;
     for await(const chunk of response.body){size+=chunk.length;if(size>65536)fail('ZW_IDENTITY_UNAVAILABLE',503);chunks.push(chunk);}
     const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(!v?.user?.emailVerified||!v.session?.id||!Number.isFinite(Date.parse(v.session.expiresAt))||Date.parse(v.session.expiresAt)<=Date.now())return null;
-    return checkedPrincipal({issuer:u.origin,id:v.user.id,email:v.user.email,name:v.user.name||v.user.email,sessionId:v.session.id,emailVerified:true});
+    return principalRules.principalFromSession(u.origin,v);
   };
 }
 function readBody(req){

@@ -14,16 +14,21 @@ test('real main list and live events keep two drivers of one Bot out of the brow
   const local = { botId: 'local', screenId: 'local-browser' };
   const events = [];
   const globals = { currentState: { bots: [bot] }, isNodeBot: id => id === bot.id,
-    screens: { list: () => [local] }, remoteExecution: { status: () => ({ connected: true }), screens: async () => [browser, desktop, other] },
+    screens: { list: () => [local] }, remoteExecution: { status: () => ({ connected: true, anyConnected: true }), resolvedBotHost: () => 'owned_host', screens: async () => [browser, desktop, other] },
     sendWorkbench: (channel, payload) => events.push({ channel, payload }) };
   const start = source.indexOf('function workbenchBrowserScreens(');
   const end = source.indexOf('\nfunction ', source.indexOf('async function workbenchScreenList(', start));
   assert(start > 0 && end > start);
-  const branchStart = source.indexOf("      } else if (channel === 'screen:update') {");
-  const branchEnd = source.indexOf('      } else if (isNodeBot(payload.botId))', branchStart);
-  assert(branchStart > 0 && branchEnd > branchStart);
-  const body = source.slice(branchStart, branchEnd).replace(/^.*\{\n/, '');
-  const api = vm.runInNewContext(source.slice(start, end) + '\n({ list: workbenchScreenList, event: (channel,payload) => {' + body + '} })', globals);
+  const api = vm.runInNewContext(source.slice(start, end) +
+    '\n({ list: workbenchScreenList, filter: workbenchBrowserScreens })', globals);
+  const lifecycle = fs.readFileSync(path.join(__dirname, '../src/main-domains/window-lifecycle.js'), 'utf8');
+  const poolStart = lifecycle.indexOf('mainCtx.remoteExecution = new mainCtx.RemoteExecutionPool(');
+  const poolEnd = lifecycle.indexOf('mainCtx.cloudOnboarding =', poolStart);
+  assert(poolStart > 0 && poolEnd > poolStart);
+  const mainCtx = { ...globals, workbenchBrowserScreens: api.filter,
+    RemoteExecutionPool: class { constructor(options) { api.event = options.onEvent; } } };
+  vm.runInNewContext(lifecycle.slice(poolStart, poolEnd), { mainCtx });
+  assert.equal(typeof api.event, 'function');
   const list = await api.list();
   assert.deepEqual(Array.from(list, item => item.screenId), ['local-browser', 'browser']);
   api.event('screen:update', { screens: [browser, desktop, other] });

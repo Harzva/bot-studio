@@ -1,0 +1,549 @@
+/* Claude repair is a native modal, styled only through its own root class. */
+dialog.ob-claude-repair {
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+  max-height: min(82vh, 720px, calc(100% - 32px));
+  margin: auto;
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--border-soft, var(--border, #dedee3));
+  border-radius: 12px;
+  background: var(--bg-panel, var(--bg, #fff));
+  color: var(--text, #222226);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  font: inherit;
+  color-scheme: light dark;
+}
+
+dialog.ob-claude-repair::backdrop {
+  background: var(--mac-scrim, rgb(25 25 30 / 28%));
+}
+
+dialog.ob-claude-repair .ocr-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 14px;
+}
+
+dialog.ob-claude-repair .ocr-head > .ob-agent-logo {
+  width: 22px;
+  height: 22px;
+  flex-basis: 22px;
+}
+
+dialog.ob-claude-repair .ocr-head > h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--text, #222226);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair .ocr-head > button.ocr-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  margin-inline-start: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2, #51515a);
+  font: inherit;
+  cursor: pointer;
+}
+
+dialog.ob-claude-repair .ocr-head > button.ocr-close:hover {
+  border: 0;
+  background: var(--bg-hover, #f0f0f3);
+  color: var(--text, #222226);
+}
+
+dialog.ob-claude-repair :is(button, input):focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+dialog.ob-claude-repair .ocr-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+dialog.ob-claude-repair .ocr-target > .ob-agent-bot-identity {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+dialog.ob-claude-repair .ocr-target .ob-agent-bot-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+dialog.ob-claude-repair .ocr-current {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-3, #686871);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair fieldset.ocr-options {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+dialog.ob-claude-repair fieldset.ocr-options > legend {
+  margin: 0 0 5px;
+  padding: 0;
+  max-width: 100%;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair label.ocr-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text, #222226);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+dialog.ob-claude-repair label.ocr-option + label.ocr-option {
+  margin-top: 1px;
+}
+
+dialog.ob-claude-repair label.ocr-option:hover:not(:has(input:disabled)) {
+  border: 0;
+  background: var(--bg-hover, #f0f0f3);
+}
+
+dialog.ob-claude-repair label.ocr-option:has(input:checked) {
+  background: var(--bg-active, var(--accent-soft, #e7effb));
+}
+
+dialog.ob-claude-repair label.ocr-option:has(input:checked):hover {
+  background: var(--bg-active, var(--accent-soft, #e7effb));
+}
+
+dialog.ob-claude-repair label.ocr-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 1px;
+}
+
+dialog.ob-claude-repair label.ocr-option > input[type="radio"]:focus-visible {
+  outline: 0;
+}
+
+dialog.ob-claude-repair label.ocr-option > input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--mac-action, var(--accent, #0866d5));
+}
+
+dialog.ob-claude-repair .ocr-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair .ocr-copy > strong {
+  color: var(--text, #222226);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+dialog.ob-claude-repair .ocr-copy > small {
+  color: var(--text-3, #686871);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+dialog.ob-claude-repair label.ocr-option:has(input:disabled) {
+  color: var(--text-3, #686871);
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+dialog.ob-claude-repair .ocr-note {
+  margin: 12px 0 0;
+  color: var(--text-3, #686871);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair .ocr-feedback {
+  margin: 9px 0 0;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+dialog.ob-claude-repair .ocr-feedback:empty,
+dialog.ob-claude-repair .ocr-feedback[hidden] {
+  display: none !important;
+}
+
+dialog.ob-claude-repair .ocr-feedback[data-tone="error"] {
+  color: var(--danger, #bd332c);
+}
+
+dialog.ob-claude-repair .ocr-feedback[data-tone="success"] {
+  color: var(--ok, #237344);
+}
+
+dialog.ob-claude-repair .ocr-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  margin: 17px 0 0;
+  padding: 0;
+}
+
+dialog.ob-claude-repair .ocr-footer > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2, #51515a);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+dialog.ob-claude-repair .ocr-footer > button:is(.ocr-refresh, .ocr-details):hover:not(:disabled) {
+  border: 0;
+  background: var(--bg-hover, #f0f0f3);
+  color: var(--text, #222226);
+}
+
+dialog.ob-claude-repair .ocr-footer > button.ocr-apply {
+  min-width: 96px;
+  margin-inline-start: auto;
+  padding-inline: 14px;
+  background: var(--mac-action, var(--accent, #0866d5));
+  color: #fff;
+  font-weight: 550;
+}
+
+dialog.ob-claude-repair .ocr-footer > button.ocr-apply:hover:not(:disabled) {
+  border: 0;
+  background: var(--mac-action, var(--accent, #0866d5));
+  filter: brightness(.96);
+}
+
+dialog.ob-claude-repair .ocr-footer > button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+@media (max-width: 640px) {
+  dialog.ob-claude-repair {
+    width: min(520px, calc(100% - 24px));
+    max-width: calc(100% - 24px);
+    max-height: min(82vh, calc(100% - 24px));
+    padding: 16px;
+    border-radius: 11px;
+  }
+
+  dialog.ob-claude-repair .ocr-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  dialog.ob-claude-repair .ocr-head > button.ocr-close {
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  dialog.ob-claude-repair .ocr-target {
+    gap: 4px 8px;
+  }
+
+  dialog.ob-claude-repair label.ocr-option {
+    min-height: 48px;
+    padding: 8px 6px;
+  }
+
+  dialog.ob-claude-repair .ocr-footer {
+    gap: 4px;
+    margin-top: 14px;
+  }
+
+  dialog.ob-claude-repair .ocr-footer > button {
+    min-height: 40px;
+    padding-inline: 7px;
+  }
+
+  dialog.ob-claude-repair .ocr-footer > button.ocr-apply {
+    min-width: 88px;
+    padding-inline: 12px;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  dialog.ob-claude-repair .ocr-head > button.ocr-close,
+  dialog.ob-claude-repair label.ocr-option,
+  dialog.ob-claude-repair .ocr-footer > button {
+    min-height: 44px;
+  }
+
+  dialog.ob-claude-repair .ocr-head > button.ocr-close,
+  dialog.ob-claude-repair .ocr-footer > button {
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.ob-claude-repair label.ocr-option {
+    transition: none;
+  }
+}
+
+/* Readable Claude route, access, and peer context inside the existing approval card. */
+.tool-approval-card .oca-review {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 5px;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tool-approval-card .oca-parties {
+  min-width: 0;
+}
+
+.tool-approval-card .oca-review[data-kind="route"] .oca-parties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tool-approval-card .oca-review[data-kind="peer"] .oca-parties {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.tool-approval-card .oca-party {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tool-approval-card .oca-party-label {
+  flex: 0 0 auto;
+  color: var(--text-3, #686871);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tool-approval-card .oca-party-arrow {
+  flex: 0 0 auto;
+  color: var(--text-3, #686871);
+  text-align: center;
+}
+
+.tool-approval-card .oca-bot-identity,
+.tool-approval-card .oca-party-identity {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text, #222226);
+  vertical-align: middle;
+}
+
+.tool-approval-card .oca-bot-identity .ob-agent-bot-avatar,
+.tool-approval-card .oca-party-identity .ob-agent-bot-avatar {
+  display: grid;
+  flex: 0 0 22px;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.tool-approval-card .oca-bot-identity .ob-agent-bot-avatar .ob-avatar,
+.tool-approval-card .oca-party-identity .ob-agent-bot-avatar .ob-avatar {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+}
+
+.tool-approval-card .oca-bot-identity .ob-agent-bot-name,
+.tool-approval-card .oca-party-identity .ob-agent-bot-name,
+.tool-approval-card .oca-bot-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  color: var(--text, #222226);
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.tool-approval-card .oca-model-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  min-width: 0;
+  color: var(--text-2, #51515a);
+}
+
+.tool-approval-card .oca-model-line .oca-codex-logo,
+.tool-approval-card .oca-model-line .oca-claude-logo {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.tool-approval-card .oca-claude-wordmark {
+  flex: 0 0 auto;
+  color: var(--text-2, #51515a);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tool-approval-card .oca-model-name {
+  min-width: 0;
+  color: var(--text, #222226);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.tool-approval-card .oca-model-route {
+  min-width: 0;
+  color: var(--text-3, #686871);
+  overflow-wrap: anywhere;
+}
+
+.tool-approval-card .oca-instruction-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--text-2, #51515a);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tool-approval-card .oca-instruction-heading > strong {
+  font-weight: 600;
+}
+
+.tool-approval-card .oca-instruction-hint {
+  color: var(--text-3, #686871);
+}
+
+.tool-approval-card .oca-instruction {
+  box-sizing: border-box;
+  max-height: min(30vh, 220px, max(48px, calc(var(--messages-content-height, 60vh) - 242px)));
+  min-width: 0;
+  margin: 0;
+  padding: 7px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-block: 1px solid var(--border-soft, #e0e0e5);
+  color: var(--text, #222226);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  user-select: text;
+}
+
+.tool-approval-card .oca-instruction:focus-visible {
+  outline: 2px solid var(--accent, #0866d5);
+  outline-offset: 2px;
+}
+
+.tool-approval-card .oca-note {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2, #51515a);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .tool-approval-card .oca-instruction {
+    max-height: min(30vh, 190px, max(48px, calc(var(--messages-content-height, 60vh) - 242px)));
+  }
+}

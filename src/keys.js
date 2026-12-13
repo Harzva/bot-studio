@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { readJson, writeJson } = require('./persistence');
+const { writeJson } = require('./persistence');
 
 const VERSION = 1;
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -76,28 +76,102 @@ class KeyStore {
     this.file = path.join(this.dir, 'keys.json');
     this.passphrase = String(o.passphrase || '');
     this._key = null;
-    this.data = readJson(this.file, { version: VERSION, salt: '', entries: {}, agents: {} }, (d) =>
-      d && typeof d === 'object' && d.entries && typeof d.entries === 'object').value;
+    this.pendingFile = this.file + '.pending';
+    this.data = { version: VERSION, salt: '', entries: {}, agents: {} };
+    this._primaryDigest = null;
+    this._storageFault = '';
+    this._fresh = true;
     this.lastError = '';
     this.ready = false;
     this.error = '';
+    try {
+      this._assertNoPending();
+      const raw = this._readPrimary();
+      if (raw !== null) {
+        const data = JSON.parse(raw);
+        const record = (v) => v && typeof v === 'object' && !Array.isArray(v);
+        if (!record(data) || data.version !== VERSION || typeof data.salt !== 'string' ||
+            !data.salt || !record(data.check) || !record(data.entries) ||
+            (data.agents !== undefined && !record(data.agents))) throw new Error('凭据文件格式无效');
+        for (const [hash, agent] of Object.entries(data.agents || {})) {
+          if (!/^[a-f0-9]{64}$/.test(hash) || !record(agent) || !Array.isArray(agent.allow) ||
+              !agent.allow.every((name) => name === '*' || validName(name))) throw new Error('令牌记录格式无效');
+        }
+        this.data = data;
+        this._primaryDigest = tokenHash(raw);
+        this._fresh = false;
+      }
+      this._assertNoPending();
+    } catch (e) { this._fault(e); }
+  }
+
+  _fault(e) {
+    this._storageFault = '凭据存储状态未确认，已停止访问，请人工核验：' + e.message;
+    this.lastError = this.error = this._storageFault;
+    this.ready = false;
+    this._key = null;
+  }
+
+  _assertNoPending() {
+    try { fs.lstatSync(this.pendingFile); } catch (e) {
+      if (e.code === 'ENOENT') return;
+      throw e;
+    }
+    throw new Error('存在未完成的凭据写入');
+  }
+
+  _readPrimary() {
+    try { return fs.readFileSync(this.file, 'utf8'); } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      // Missing primary with a backup is data loss, never a fresh store.
+      try { fs.lstatSync(this.file + '.bak'); } catch (backupError) {
+        if (backupError.code === 'ENOENT') return null;
+        throw backupError;
+      }
+      throw new Error('凭据主文件缺失，备份不会自动恢复');
+    }
+  }
+
+  _checkStorage() {
+    if (this._storageFault) return false;
+    try {
+      this._assertNoPending();
+      const raw = this._readPrimary();
+      if ((raw === null ? null : tokenHash(raw)) !== this._primaryDigest) {
+        throw new Error('凭据主文件已在当前实例之外改变');
+      }
+      this._assertNoPending();
+      return true;
+    } catch (e) { this._fault(e); return false; }
+  }
+
+  _syncDirectory() {
+    const fd = fs.openSync(this.dir, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   }
 
   /** 初始化或校验主口令；不写盘就不算 ready */
   unlock() {
+    if (!this._checkStorage()) return { ok: false, message: this.error };
     if (this.ready) return { ok: true };
     if (!this.passphrase) {
       this.error = '没有设置主口令（OPENBOT_KEYS_PASSPHRASE），凭据网关不可用';
       return { ok: false, message: this.error };
     }
     try {
-      if (!this.data.salt) {
+      if (this._fresh) {
+        const before = this.data;
+        this.data = { version: VERSION, salt: '', entries: {}, agents: {} };
         this.data.salt = b64(crypto.randomBytes(16));
         this._key = deriveKey(this.passphrase, unb64(this.data.salt));
         this.data.check = encrypt(this._key, CHECK_TEXT);
         this.data.entries = this.data.entries || {};
         this.data.agents = this.data.agents || {};
-        if (!this._persist()) return { ok: false, message: this.lastError || '凭据文件写入失败' };
+        if (!this._persist()) {
+          this.data = before;
+          return { ok: false, message: this.lastError || '凭据文件写入失败' };
+        }
+        this._fresh = false;
         this.ready = true;
         return { ok: true, created: true };
       }
@@ -117,17 +191,54 @@ class KeyStore {
   }
 
   _persist() {
+    if (!this._checkStorage()) return false;
+    let pendingFd;
+    let ownsPending = false;
     try {
-      writeJson(this.file, {
+      fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      // The durable marker precedes all primary writes. Never auto-clear it on
+      // failure/restart: a failed acknowledgement can follow a successful rename.
+      pendingFd = fs.openSync(this.pendingFile, 'wx', 0o600);
+      ownsPending = true;
+      fs.writeFileSync(pendingFd, 'openbot-keys-write-pending\n');
+      fs.fsyncSync(pendingFd);
+      fs.closeSync(pendingFd);
+      pendingFd = undefined;
+      this._syncDirectory();
+      const prior = this._readPrimary();
+      if ((prior === null ? null : tokenHash(prior)) !== this._primaryDigest) {
+        throw new Error('凭据主文件已在写入前改变');
+      }
+      const document = {
         version: VERSION,
         salt: this.data.salt,
         check: this.data.check,
         entries: this.data.entries,
         agents: this.data.agents
-      });
+      };
+      writeJson(this.file, document);
+      const raw = fs.readFileSync(this.file, 'utf8');
+      if (raw !== JSON.stringify(document, null, 2) + '\n') throw new Error('凭据写入读回不一致');
+      // Sync primary's rename before clearing the persistent deny fence.
+      this._syncDirectory();
+      fs.unlinkSync(this.pendingFile);
+      this._syncDirectory();
+      this._primaryDigest = tokenHash(raw);
+      this.lastError = '';
       return true;
     } catch (e) {
-      this.lastError = e.message;
+      if (pendingFd !== undefined) { try { fs.closeSync(pendingFd); } catch (_) {} }
+      // Re-establish the fence if marker removal succeeded but its acknowledgement
+      // or final directory sync failed. If storage itself is unavailable, the
+      // current process stays faulted and no further primary write is attempted.
+      if (ownsPending) {
+        try {
+          const fd = fs.openSync(this.pendingFile, 'a', 0o600);
+          try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+          this._syncDirectory();
+        } catch (_) {}
+      }
+      this._fault(e);
       return false;
     }
   }
@@ -171,16 +282,23 @@ class KeyStore {
   }
 
   remove(name) {
+    const u = this.unlock();
+    if (!u.ok) return u;
     const entry = (this.data.entries || {})[name];
     if (!entry) return { ok: false, message: '没有这个名字的凭据' };
     delete this.data.entries[name];
-    this._persist();
+    if (!this._persist()) {
+      this.data.entries[name] = entry;
+      return { ok: false, message: this.lastError || '写入失败' };
+    }
     return { ok: true, name };
   }
 
   /* ---------------- 智能体令牌 ---------------- */
 
   createAgent(label, allow) {
+    const u = this.unlock();
+    if (!u.ok) return u;
     const names = (Array.isArray(allow) ? allow : [])
       .map((n) => String(n).trim())
       .filter((n) => n === '*' || validName(n));
@@ -193,7 +311,10 @@ class KeyStore {
       allow: Array.from(new Set(names)),
       createdAt: Date.now()
     };
-    if (!this._persist()) return { ok: false, message: this.lastError || '写入失败' };
+    if (!this._persist()) {
+      delete this.data.agents[hash];
+      return { ok: false, message: this.lastError || '写入失败' };
+    }
     // 原文只在这一刻返回一次
     return { ok: true, token, label: this.data.agents[hash].label, allow: this.data.agents[hash].allow };
   }
@@ -208,16 +329,25 @@ class KeyStore {
   }
 
   removeAgent(idPrefix) {
-    const hash = Object.keys(this.data.agents || {}).find((h) => h.indexOf(String(idPrefix || '')) === 0);
+    const u = this.unlock();
+    if (!u.ok) return u;
+    const prefix = String(idPrefix || '');
+    const matches = prefix && Object.keys(this.data.agents || {}).filter((h) => h.startsWith(prefix));
+    const hash = matches && matches.length === 1 ? matches[0] : '';
     if (!hash) return { ok: false, message: '没有这个令牌' };
-    const label = this.data.agents[hash].label;
+    const before = this.data.agents[hash];
+    const label = before.label;
     delete this.data.agents[hash];
-    this._persist();
+    if (!this._persist()) {
+      this.data.agents[hash] = before;
+      return { ok: false, message: this.lastError || '写入失败' };
+    }
     return { ok: true, label };
   }
 
   /** 令牌能否读这个名字 */
   authorize(token, name) {
+    if (!this.unlock().ok) return false;
     const t = String(token || '');
     if (!t.startsWith('obk_')) return false;
     const hash = tokenHash(t);
@@ -232,6 +362,7 @@ class KeyStore {
 
   /** 令牌的标签，写进访问日志用 */
   agentLabel(token) {
+    if (!this.unlock().ok) return '';
     const rec = (this.data.agents || {})[tokenHash(String(token || ''))];
     return rec ? rec.label : '';
   }

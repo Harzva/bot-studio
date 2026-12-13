@@ -73,38 +73,42 @@ export function createFeishuChannel({ dir, appId, botOpenId = '', allowedUsers =
 
 export function feishuUsage() {
   return `Usage: node integrations/channels/feishu.mjs [run|--help]
-Required: OPENBOT_NODE_URL, OPENBOT_INTEGRATION_TOKEN, OPENBOT_FEISHU_APP_ID, OPENBOT_FEISHU_APP_SECRET.
-Access: OPENBOT_FEISHU_ALLOWED_USERS is required (sender open_ids, comma/space separated).
-Groups additionally require OPENBOT_FEISHU_ALLOWED_GROUPS (chat_ids), OPENBOT_FEISHU_BOT_OPEN_ID and an @mention of that Bot.
+Required: BOTSTUDIO_NODE_URL/OPENBOT_NODE_URL, BOTSTUDIO_INTEGRATION_TOKEN/OPENBOT_INTEGRATION_TOKEN, BOTSTUDIO_FEISHU_APP_ID/OPENBOT_FEISHU_APP_ID, BOTSTUDIO_FEISHU_APP_SECRET/OPENBOT_FEISHU_APP_SECRET.
+Access: BOTSTUDIO_FEISHU_ALLOWED_USERS or OPENBOT_FEISHU_ALLOWED_USERS is required (sender open_ids, comma/space separated).
+Groups additionally require BOTSTUDIO_FEISHU_ALLOWED_GROUPS/OPENBOT_FEISHU_ALLOWED_GROUPS (chat_ids), BOTSTUDIO_FEISHU_BOT_OPEN_ID/OPENBOT_FEISHU_BOT_OPEN_ID and an @mention of that Bot.
 Group allowlists never grant access to senders outside the explicit user allowlist. Empty user allowlists deny access.
-Private state: OPENBOT_FEISHU_DIR (default ~/.openbot/integrations/feishu).
+Private state: BOTSTUDIO_FEISHU_DIR or OPENBOT_FEISHU_DIR (default ~/.openbot/integrations/feishu).
 Enable the app Bot and im.message.receive_v1 event subscription using long connection mode.
 No public callback URL is needed. Only text messages from allowed humans are accepted.
-Replies are single-message previews up to 1800 Unicode characters; complete results remain in OpenBot.
+Replies are single-message previews up to 1800 Unicode characters; complete results remain in Bot Studio.
 Uncertain deliveries are recorded as unknown and never automatically resent.`;
 }
 
 export async function runFeishu({ env = process.env, sdk, signal } = {}) {
-  const appId = env.OPENBOT_FEISHU_APP_ID, appSecret = env.OPENBOT_FEISHU_APP_SECRET;
-  if (!appId || !appSecret || !env.OPENBOT_INTEGRATION_TOKEN || !env.OPENBOT_NODE_URL) throw coded('FEISHU_CONFIG_REQUIRED');
+  const appId = env.BOTSTUDIO_FEISHU_APP_ID || env.OPENBOT_FEISHU_APP_ID;
+  const appSecret = env.BOTSTUDIO_FEISHU_APP_SECRET || env.OPENBOT_FEISHU_APP_SECRET;
+  const integrationToken = env.BOTSTUDIO_INTEGRATION_TOKEN || env.OPENBOT_INTEGRATION_TOKEN;
+  const nodeUrl = env.BOTSTUDIO_NODE_URL || env.OPENBOT_NODE_URL;
+  if (!appId || !appSecret || !integrationToken || !nodeUrl) throw coded('FEISHU_CONFIG_REQUIRED');
   const lark = sdk || await import('@larksuiteoapi/node-sdk');
   const logger = { debug() {}, info() {}, warn() {}, error() {}, trace() {} };
   const httpInstance = boundedLarkHttp(lark.defaultHttpInstance);
   const client = new lark.Client({ appId, appSecret, domain: lark.Domain.Feishu, logger, httpInstance });
   const ws = new lark.WSClient({ appId, appSecret, domain: lark.Domain.Feishu,
     logger, httpInstance, handshakeTimeoutMs: 15000 });
-  const channel = createFeishuChannel({ appId, botOpenId: env.OPENBOT_FEISHU_BOT_OPEN_ID || '',
-    allowedUsers: parseAllowlist(env.OPENBOT_FEISHU_ALLOWED_USERS), allowedGroups: parseAllowlist(env.OPENBOT_FEISHU_ALLOWED_GROUPS),
-    dir: env.OPENBOT_FEISHU_DIR || path.join(os.homedir(), '.openbot/integrations/feishu'),
-    clientForSender: userId => createGatewayClient({ url: env.OPENBOT_NODE_URL, token: env.OPENBOT_INTEGRATION_TOKEN, userId }),
+  const channel = createFeishuChannel({ appId, botOpenId: env.BOTSTUDIO_FEISHU_BOT_OPEN_ID || env.OPENBOT_FEISHU_BOT_OPEN_ID || '',
+    allowedUsers: parseAllowlist(env.BOTSTUDIO_FEISHU_ALLOWED_USERS || env.OPENBOT_FEISHU_ALLOWED_USERS),
+    allowedGroups: parseAllowlist(env.BOTSTUDIO_FEISHU_ALLOWED_GROUPS || env.OPENBOT_FEISHU_ALLOWED_GROUPS),
+    dir: env.BOTSTUDIO_FEISHU_DIR || env.OPENBOT_FEISHU_DIR || path.join(os.homedir(), '.openbot/integrations/feishu'),
+    clientForSender: userId => createGatewayClient({ url: nodeUrl, token: integrationToken, userId }),
     sendReply: async (messageId, text) => {
       const result = await client.im.message.reply({ path: { message_id: messageId }, data: { msg_type: 'text', content: JSON.stringify({ text }) } });
       if (result?.code !== 0) throw coded('FEISHU_REPLY_REJECTED');
-    }, onError: code => console.error('OpenBot Feishu:', code) });
+    }, onError: code => console.error('Bot Studio Feishu:', code) });
   let closing;
   const close = () => closing ||= (async () => { ws.close({ force: true }); await channel.stop(); })();
   const dispatcher = new lark.EventDispatcher({}).register({ 'im.message.receive_v1': async event => {
-    try { channel.receive(event); } catch { console.error('OpenBot Feishu: CHANNEL_RECEIPT_WRITE_FAILED'); throw coded('CHANNEL_RECEIPT_WRITE_FAILED'); }
+    try { channel.receive(event); } catch { console.error('Bot Studio Feishu: CHANNEL_RECEIPT_WRITE_FAILED'); throw coded('CHANNEL_RECEIPT_WRITE_FAILED'); }
   } });
   try {
     if (signal?.aborted) { await close(); return; }
@@ -122,6 +126,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   else {
     const controller = new AbortController();
     for (const event of ['SIGINT', 'SIGTERM']) process.once(event, () => controller.abort());
-    runFeishu({ signal: controller.signal }).catch(error => { console.error('OpenBot Feishu:', error.code || 'CHANNEL_FAILED'); process.exitCode = 1; });
+    runFeishu({ signal: controller.signal }).catch(error => { console.error('Bot Studio Feishu:', error.code || 'CHANNEL_FAILED'); process.exitCode = 1; });
   }
 }

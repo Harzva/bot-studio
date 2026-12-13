@@ -60,7 +60,7 @@ const credentialFiles = ['config.json', 'secrets.json', 'channels.json'];
 const credentialBytes = credentialFiles.map(file => fs.readFileSync(path.join(profile, file)));
 const originalHistory = bots.map(bot => ({ id: bot.id, messages: bot.messages, memory: bot.memory }));
 
-const env = { ...isolated, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: process.env.TZ || 'UTC' };
+const env = { ...isolated, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: process.env.TZ || 'UTC', OPENBOT_NO_FOREGROUND: process.env.OPENBOT_NO_FOREGROUND || '1' };
 env.OPENBOT_USERDATA = profile;
 const saved = () => JSON.parse(fs.readFileSync(path.join(profile, 'bots.json'), 'utf8'));
 const apps = () => page.locator('#set-panel-apps');
@@ -98,7 +98,7 @@ async function launch(targetProfile = profile) {
   }
   app = await _electron.launch({
     executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
-    args: appPath ? [] : [repo], cwd: repo, env: { ...env, OPENBOT_USERDATA: targetProfile }, timeout: 45000
+    args: appPath ? ['--use-mock-keychain'] : [repo, '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'], cwd: repo, env: { ...env, OPENBOT_USERDATA: targetProfile }, timeout: 45000
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(6000);
@@ -186,6 +186,12 @@ async function openApps() {
   await page.locator('#set-tab-apps').click();
   await apps().waitFor({ state: 'visible' });
 }
+async function openChannels() {
+  await appAction(page, '#btn-settings');
+  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-tab-channels').click();
+  await apps().waitFor({ state: 'visible' });
+}
 async function selectBot(id) {
   const button = page.locator('.bot-item[data-id="' + id + '"] .bot-select');
   await button.focus();
@@ -207,25 +213,27 @@ async function run() {
     await page.locator('#set-tab-apps').getAttribute('aria-controls') === 'set-panel-apps' &&
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
-  const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  const expectedCardTypes = ['telegram','weixin','feishu','dingtalk','qq','slack','discord','teams','notion','obsidian','github','gitlab','google-drive','aliyundrive','baidu-netdisk','quark-drive','gmail','google-calendar','outlook','onedrive','microsoft-365','todoist','dropbox','zoom','linear','jira','figma','magpie'].sort();
-  check('Exact twenty-eight unique service cards preserve Telegram routing, channels and Magpie identity',
-    JSON.stringify(cardTypes) === JSON.stringify(expectedCardTypes) && new Set(cardTypes).size === 28 &&
+  const grid = apps().locator('.apps-grid');
+  const cardTypes = await grid.locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
+  const expectedCardTypes = ['telegram','weixin','feishu','aliyundrive','baidu-netdisk','quark-drive'].sort();
+  check('Slimmed service grid cards preserve live channels and web-backed netdisks without placeholder clutter',
+    JSON.stringify(cardTypes) === JSON.stringify(expectedCardTypes) && new Set(cardTypes).size === 6 &&
+    await grid.getAttribute('data-catalog-hidden-count') === '21' &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
   await until(() => apps().locator('.apps-card img.app-connection-logo').evaluateAll(images =>
-    images.length === 27 && images.every(image => image.complete && image.naturalWidth > 0)), 'all local application logos decode');
+    images.length === 6 && images.every(image => image.complete && image.naturalWidth > 0)), 'all local application logos decode');
   const logos = await apps().locator('.apps-card img.app-connection-logo').evaluateAll(images => images.map(image => ({
     source: image.getAttribute('src'), alt: image.getAttribute('alt'), width: image.naturalWidth, height: image.naturalHeight
   })));
   check('Each application has its own locally loaded recognizable logo with a nonempty image alternative',
-    new Set(logos.map(logo => logo.source)).size === 27 && logos.every(logo =>
+    new Set(logos.map(logo => logo.source)).size === 6 && logos.every(logo =>
       /^assets\/app-logos\/[a-z0-9-]+\.(?:svg|png)$/.test(logo.source) && logo.alt && logo.width > 0 && logo.height > 0));
   const planned = apps().locator('.apps-catalog-card');
-  check('The twenty-four planned integrations state pending availability and offer guidance without fake authorization',
-    await planned.count() === 24 && await planned.locator('button, input').count() === 0 &&
+  check('The three web-backed planned netdisk integrations state pending availability and offer guidance without fake authorization',
+    await planned.count() === 3 && await planned.locator('button, input').count() === 0 &&
     await planned.locator('.apps-status').evaluateAll(statuses => statuses.every(status => status.textContent === '待接入')) &&
-    await planned.locator('.apps-guide').count() === 24 && await planned.locator('a.apps-developer-link').count() === 24 &&
+    await planned.locator('.apps-guide').count() === 3 && await planned.locator('a.apps-developer-link').count() === 3 &&
     (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0);
   const netdiskLinks = await planned.locator('.apps-web-link').evaluateAll(links => links.map(link => ({
     id: link.closest('[data-app]').dataset.app, href: link.getAttribute('href'), target: link.target,
@@ -235,11 +243,12 @@ async function run() {
     JSON.stringify(netdiskLinks.map(link => [link.id, link.href])) === JSON.stringify([
       ['aliyundrive', 'https://www.alipan.com/'], ['baidu-netdisk', 'https://pan.baidu.com/'], ['quark-drive', 'https://pan.quark.cn/']
     ]) && netdiskLinks.every(link => link.target === '_blank' && /noopener/.test(link.rel) && /外部浏览器/.test(link.label)) &&
-    await apps().locator('[data-category="网盘"]').count() === 6 &&
+    await apps().locator('[data-category="网盘"]').count() === 3 &&
     await apps().locator('[data-app="quark-drive"] .apps-developer-link').getAttribute('href') === 'https://www.quark.cn/documents/help/quark-drive-skill');
   check('The primary name is rendered literally as plain text with no injected markup',
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     await page.locator('#apps-primary-name b, #apps-primary-name img, #apps-primary-name script').count() === 0);
+  await page.locator('#set-tab-channels').click();
   check('Unbound Telegram reports its real state and global settings contains no duplicate channel controls',
     /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
     /连接/.test(await telegram().innerText()) && await telegram().isEnabled() &&
@@ -289,8 +298,8 @@ async function run() {
     await apps().isVisible() && await page.locator('#set-tab-apps').getAttribute('aria-selected') === 'true' &&
     await page.locator('#set-search').inputValue() === '');
   await page.locator('#set-search').fill('网盘');
-  check('Searching netdisks finds all six cloud drives through the existing settings search',
-    await page.locator('#set-search-list button').count() === 6);
+  check('Searching netdisks finds all three mounted web-backed cloud drives through the existing settings search',
+    await page.locator('#set-search-list button').count() === 3);
   await page.locator('#set-search').fill('百度云');
   await page.locator('#set-search-list button').filter({ hasText: '百度网盘' }).click();
   await page.keyboard.press('Enter');
@@ -329,7 +338,7 @@ async function run() {
     await page.locator('#btn-more').evaluate(element => document.activeElement === element));
   await more(page, '#btn-jarvis-toggle');
   await selectBot(workerId);
-  await openApps();
+  await openChannels();
   await telegram().click();
   await page.locator('#ch-telegram').waitFor({ state: 'visible' });
   await until(() => saved().activeId === primaryId, 'Telegram route selects the primary Bot');
@@ -342,18 +351,19 @@ async function run() {
     (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 && credentialsUnchanged());
 
   await more(page, '#btn-jarvis-toggle');
-  await page.locator('.chat-input-bar').hover();
-  await page.locator('#composer-focus').click();
+  await more(page, '#menu-chat-focus');
   assert.equal(await page.locator('body').getAttribute('data-chat-focus'), 'true');
-  assert.equal(await page.locator('#composer-focus').getAttribute('aria-pressed'), 'true');
+  await page.locator('#btn-more').click();
+  assert.equal(await page.locator('#menu-chat-focus').innerText(), '退出专注');
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#config-panel').isHidden(), true);
-  await more(page, '#menu-app-settings');
-  await page.locator('#set-tab-apps').click();
+  await appAction(page, '#btn-settings');
+  await page.locator('#set-tab-channels').click();
   await telegram().click();
   await page.locator('#ch-telegram').waitFor({ state: 'visible' });
-  check('Focused conversation More-to-Apps Telegram exits focus and reveals the original primary advanced channel editor',
+  check('Focused conversation Settings-to-Apps Telegram exits focus and reveals the original primary advanced channel editor',
     await page.locator('body').getAttribute('data-chat-focus') === 'false' &&
-    await page.locator('#composer-focus').getAttribute('aria-pressed') === 'false' &&
+    await page.locator('#btn-more').getAttribute('aria-expanded') === 'false' &&
     await page.locator('#set-mask').isHidden() && await page.locator('#config-panel').isVisible() &&
     await page.locator('#cfg-name').inputValue() === primaryName && saved().activeId === primaryId &&
     await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded') === 'true' &&
@@ -367,7 +377,7 @@ async function run() {
 
   await closeApp();
   await launch();
-  await openApps();
+  await openChannels();
   await page.emulateMedia({ colorScheme: 'dark' });
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1024, 780));
   await shot('apps-compact-dark');
@@ -389,7 +399,7 @@ async function run() {
   emptyProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-empty-profile-'));
   assert.equal(new Store(emptyProfile).save({ bots: [], activeId: null, primaryBotId: null, orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
   await launch(emptyProfile);
-  await openApps();
+  await openChannels();
   const seededState = JSON.parse(fs.readFileSync(path.join(emptyProfile, 'bots.json'), 'utf8'));
   const seededBot = seededState.bots[0];
   const validDefault = seededState.bots.length === 1 && seededBot.name === '我的 OpenBot' && seededBot.avatar === 'pal-peek' && seededBot.toolsEnabled === false && seededBot.messages.length === 0 && seededState.primaryBotId === seededBot.id;
@@ -424,7 +434,7 @@ async function run() {
   const unsavedIds = '123456789, -100987654321';
   await page.locator('#ch-tg-ids').fill(unsavedIds);
   const accessStatus = await page.locator('#ch-tg-access-status').textContent();
-  await openApps();
+  await openChannels();
   const actualAccess = await page.evaluate(id => window.grokbot.getChannelAccess(id), primaryId);
   await page.locator('#set-close').click();
   check('Refreshing Application Connections preserves the original unsaved Telegram access-list draft and status',

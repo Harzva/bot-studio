@@ -1,0 +1,23 @@
+{
+  "schema": "openbot.extension-descriptor/1",
+  "id": "openbot-game-space",
+  "packageName": "@openbot/dsh-game-space",
+  "version": "0.1.0",
+  "hostApiVersion": "1.2.0",
+  "runtimeKind": "dsh-tool",
+  "entry": "./plugin.mjs",
+  "engine": "./engine.cjs",
+  "extensionPoints": [
+    {
+      "kind": "game-action",
+      "id": "openbot.game-space.play",
+      "toolName": "game_play",
+      "requiredServices": [
+        "tools"
+      ],
+      "capabilities": [
+        "game.turn"
+      ]
+    }
+  ]
+}

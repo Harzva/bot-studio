@@ -194,6 +194,8 @@ test('non-private or symlink storage homes are rejected without changing their p
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const shared = path.join(parent, 'shared');
   fs.mkdirSync(shared, { mode: 0o755 });
+  // The runner may start with umask 077. Explicitly create the unsafe fixture.
+  fs.chmodSync(shared, 0o755);
   await assert.rejects(openOrgMemoryStore({ home: shared, organization: directory() }), { code: 'UNSAFE_HOME' });
   assert.equal(fs.statSync(shared).mode & 0o777, 0o755);
   const linked = path.join(parent, 'linked');

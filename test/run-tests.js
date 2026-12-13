@@ -19,6 +19,7 @@ const toolsTest = require('./tools.test');
 const piAgentTest = require('./pi-agent.test');
 const agentHealthTest = require('./agent-health.test');
 const botHealthTest = require('./bot-health.test');
+const botHealthCenterTest = require('./bot-health-center.test');
 const runtimeTest = require('./agent-runtime.test');
 const releaseTest = require('./release.test');
 const environmentTest = require('./environment.test');
@@ -57,6 +58,7 @@ const apiDelegationTest = require('./api-delegation.test');
 const organizationTest = require('./organization.test');
 const workerBrowserTest = require('./worker-browser.test');
 const actionAllocationTest = require('./action-allocation.test');
+const toolPermissionCatalogTest = require('./tool-permission-catalog.test');
 const remoteExecutionTest = require('./remote-execution.test');
 const nodeBrowserWindowTest = require('./node-browser-window.test');
 const nodeExecutionTest = require('./node-execution.test');
@@ -85,6 +87,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await piAgentTest.run());
   all = all.concat(await agentHealthTest.run());
   all = all.concat(await botHealthTest.run());
+  all = all.concat(await botHealthCenterTest.run());
   all = all.concat(await runtimeTest.run());
   all = all.concat(await releaseTest.run());
   all = all.concat(await environmentTest.run());
@@ -123,6 +126,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await organizationTest.run());
   all = all.concat(await workerBrowserTest.run());
   all = all.concat(await actionAllocationTest.run());
+  all = all.concat(await toolPermissionCatalogTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

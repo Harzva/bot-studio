@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src {{CSP_SCRIPT_HASH}}; base-uri 'none'; form-action 'none'">
-  <title>OpenBot · 手机连接</title>
+  <title>Bot Studio · 手机连接</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -180,16 +180,18 @@
 </head>
 <body>
   <main class="page">
-    <header class="brand" aria-label="OpenBot">
-      <svg viewBox="100 300 1050 660" width="1050" height="660" role="img" aria-label="OpenBot" xmlns="http://www.w3.org/2000/svg">
-        <path fill="#075BFF" fill-rule="evenodd" d="M434 336C496 336 549 356 595 383C616 397 635 399 653 380C678 352 695 339 741 339H902C993 339 1058 387 1058 482C1058 523 1036 547 1007 587C1071 630 1111 720 1111 759C1111 852 1044 914 946 914H809C730 914 683 909 649 879C632 862 614 844 590 861C543 894 490 918 434 918C273 918 146 787 146 627C146 466 274 336 434 336Z M558 629A126 121 0 1 1 306 629A126 121 0 1 1 558 629Z M808 451H847C881 451 906 475 906 509C906 544 883 568 847 568H808C775 568 750 544 750 509C750 476 775 451 808 451Z M802 655H901C941 655 972 687 972 726C972 766 940 797 901 797H802C762 797 732 766 732 726C732 687 763 655 802 655Z"/>
+    <header class="brand" aria-label="Bot Studio">
+      <svg viewBox="100 300 1050 660" width="1050" height="660" role="img" aria-label="Bot Studio" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#193F2A" fill-rule="evenodd" d="M198 432C198 391 219 370 260 370H431C513 370 574 423 574 508C574 559 549 598 515 617C558 639 597 683 597 743C597 780 584 812 568 834C579 838 603 839 642 839H852C911 839 944 807 944 748C944 698 910 677 842 677H764C638 677 580 621 580 530C580 432 645 379 760 379H911C975 379 1017 366 1052 340C1031 409 982 452 900 452H764C695 452 662 479 662 529C662 579 695 602 766 602H852C969 602 1030 655 1030 748C1030 857 960 921 847 921H670C594 921 543 907 507 884C486 893 461 898 433 898H260C219 898 198 877 198 836Z M344 448H415A64 64 0 0 1 415 576H344A64 64 0 0 1 344 448Z M349 674H419A69 69 0 0 1 419 812H349A69 69 0 0 1 349 674Z"/>
+        <circle cx="359" cy="512" r="32" fill="#193F2A"/>
+        <circle cx="359" cy="743" r="35" fill="#193F2A"/>
       </svg>
-      <span>OpenBot</span>
+      <span>Bot Studio</span>
     </header>
 
     <section class="card" aria-labelledby="page-title">
       <h1 id="page-title">手机扫码连接</h1>
-      <p class="lead">用手机相机扫描二维码，在同一 Wi‑Fi 下打开 OpenBot。</p>
+      <p class="lead">用手机相机扫描二维码，在同一 Wi‑Fi 下打开 Bot Studio。</p>
 
       <div class="qr-wrap">
         <img src="{{QR_DATA_URL}}" alt="手机扫码连接二维码">
@@ -199,7 +201,7 @@
       <div class="address">
         <label for="hub-url">连接地址</label>
         <div class="url-row">
-          <input id="hub-url" type="text" value="{{HUB_URL}}" readonly aria-label="OpenBot 连接地址">
+          <input id="hub-url" type="text" value="{{HUB_URL}}" readonly aria-label="Bot Studio 连接地址">
           <button class="copy-button" type="button" data-copy>复制链接</button>
         </div>
         <p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
@@ -212,7 +214,7 @@
       </div>
     </section>
 
-    <footer class="footer">请确认地址来自你正在运行的 OpenBot。</footer>
+    <footer class="footer">请确认地址来自你正在运行的 Bot Studio。</footer>
   </main>
 
   <script>
@@ -222,11 +224,11 @@
       const tr = (zh, en) => english ? en : zh;
       if (english) {
         document.documentElement.lang = 'en';
-        document.title = 'OpenBot · Connect Your Phone';
-        const labels = [['#page-title', 'Connect your phone'], ['.lead', 'Scan with your phone camera to open OpenBot on the same Wi-Fi network.'], ['.qr-caption', 'Keep the full QR code visible'], ['label[for="hub-url"]', 'Connection address'], ['[data-copy]', 'Copy link'], ['.local-link', 'Open on this device'], ['.footer', 'Only use an address from your running OpenBot.']];
+        document.title = 'Bot Studio · Connect Your Phone';
+        const labels = [['#page-title', 'Connect your phone'], ['.lead', 'Scan with your phone camera to open Bot Studio on the same Wi-Fi network.'], ['.qr-caption', 'Keep the full QR code visible'], ['label[for="hub-url"]', 'Connection address'], ['[data-copy]', 'Copy link'], ['.local-link', 'Open on this device'], ['.footer', 'Only use an address from your running Bot Studio.']];
         for (const [selector, text] of labels) document.querySelector(selector).textContent = text;
-        document.querySelector('.qr-wrap img').alt = 'OpenBot phone connection QR code';
-        document.querySelector('#hub-url').setAttribute('aria-label', 'OpenBot connection address');
+        document.querySelector('.qr-wrap img').alt = 'Bot Studio phone connection QR code';
+        document.querySelector('#hub-url').setAttribute('aria-label', 'Bot Studio connection address');
         document.querySelector('.notes').setAttribute('aria-label', 'Connection notes');
         const notes = document.querySelectorAll('.note span');
         notes[0].textContent = 'Connect your phone and Mac to the same Wi-Fi. Scan to open the mobile web app, then complete pairing.';

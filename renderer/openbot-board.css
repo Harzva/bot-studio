@@ -1,4 +1,4 @@
-/* Equal-size work windows on a shared, movable DOM canvas. */
+/* One Bot instance per card, shown either in a readable work grid or the movable canvas. */
 body[data-view="board"] #config-panel,
 body[data-view="board"] #companion-bar,
 body[data-view="board"] #toggle-config,
@@ -6,25 +6,31 @@ body[data-view="board"] #header-more,
 body[data-view="board"] #bot-header #llm-badge,
 body[data-view="board"] #tg-badge{display:none}
 body[data-view="board"] #bot-header #btn-avatar{display:none}
-#board-view{--ob-window-surface:#fff;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.ob-board-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px;padding:4px 24px;flex:0 0 auto;background:var(--bg)}
+#board-view{--ob-window-surface:var(--bg-panel);flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.ob-board-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:6px 20px;flex:0 0 auto;background:var(--bg-panel);border-bottom:1px solid var(--border-soft)}
 .ob-board-count{font-size:12px;color:var(--text-3)}
-.ob-canvas-caption{display:flex;gap:16px;align-items:center;min-width:0}
+.ob-canvas-caption{display:flex;gap:12px;align-items:center;min-width:0;flex:1}
 .ob-canvas-hint{font-size:11px;color:var(--text-3)}
+.ob-board-toolbar-actions{display:flex;align-items:center;gap:12px;min-width:0;flex:0 0 auto}
+.ob-board-mode-controls{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.ob-board-mode-controls button,.ob-canvas-controls button,.ob-board-panel button{font:inherit;cursor:pointer;border:0;color:var(--text-2);background:transparent;border-radius:6px}
+.ob-board-mode-controls button{min-height:32px;padding:5px 9px;font-size:12px}
+.ob-board-mode-controls button[aria-pressed="true"]{color:var(--text);background:var(--bg-hover)}
 .ob-canvas-controls{display:flex;gap:2px;flex-shrink:0;align-items:center}
-.ob-canvas-controls button,.ob-board-panel button{font:inherit;cursor:pointer;border:0;color:var(--text-2);background:transparent;border-radius:6px}
-.ob-canvas-controls button{min-height:32px;padding:5px 10px;font-size:12px;display:flex;align-items:center;justify-content:center}
+.ob-canvas-controls button{min-height:32px;padding:5px 9px;font-size:12px;display:flex;align-items:center;justify-content:center}
+.ob-canvas-controls .ob-icon{width:16px;height:16px}
 .ob-canvas-controls [data-canvas="out"],.ob-canvas-controls [data-canvas="in"]{width:32px;padding:6px}
 .ob-canvas-controls [data-canvas="reset"]{min-width:52px;font-variant-numeric:tabular-nums}
 .ob-canvas-controls [data-canvas="fit"]{margin-left:8px}
-.ob-canvas-viewport{position:relative;flex:1;min-height:0;overflow:clip;background:var(--bg-side);cursor:grab}
+.ob-canvas-controls button:hover:not(:disabled),.ob-board-mode-controls button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+.ob-canvas-viewport{position:relative;flex:1;min-width:0;min-height:0;overflow:clip;background:var(--bg-side);cursor:grab}
 .ob-canvas-backdrop{position:absolute;inset:0;touch-action:none}
 .ob-canvas-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .ob-canvas-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .ob-canvas-viewport.is-panning,.ob-canvas-viewport.is-panning *,.ob-canvas-viewport.space-pan{cursor:grabbing!important;user-select:none}
 .ob-canvas-viewport.is-dragging{user-select:none}
 .ob-canvas-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-.ob-board-panel{position:absolute;width:var(--ob-window-width,312px);height:var(--ob-window-height,360px);display:flex;flex-direction:column;overflow:hidden;background:var(--ob-window-surface);border:1px solid transparent;border-radius:10px;box-shadow:0 1px 4px rgb(0 0 0 / 5%);cursor:default}
+.ob-board-panel{position:absolute;width:var(--ob-window-width,312px);height:var(--ob-window-height,360px);display:flex;flex-direction:column;overflow:hidden;background:var(--ob-window-surface);border:1px solid var(--border-soft);border-radius:8px;cursor:default}
 .ob-board-panel.is-moving{border-color:var(--accent)}
 .ob-board-panel-head{height:52px;flex:0 0 52px;display:flex;align-items:center;gap:8px;padding:8px 14px;cursor:grab;touch-action:none}
 .ob-board-panel-head:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
@@ -33,14 +39,18 @@ body[data-view="board"] #bot-header #btn-avatar{display:none}
 .ob-board-panel.is-resting .ob-board-avatar{display:none}
 .ob-board-identity{flex:1;min-width:0}
 .ob-board-identity h2{font-size:13px;font-weight:600;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;color:var(--text)}
-.ob-board-presence{font-size:12px;color:var(--text-3)}
+.ob-board-meta{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
+.ob-board-presence,.ob-board-model{font-size:11px;line-height:1.35;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ob-board-model{padding-left:6px;border-left:1px solid var(--border-soft)}
 .ob-board-panel[data-status="failed"] .ob-board-presence{color:var(--danger)}
-.ob-board-open{width:32px;height:32px;display:grid;place-items:center;flex-shrink:0}
-.ob-board-panel button:hover:not(:disabled),.ob-canvas-controls button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+.ob-board-focus,.ob-board-open,.ob-board-launch{width:30px;height:30px;display:grid;place-items:center;flex:0 0 30px;padding:5px}
+.ob-board-focus{color:var(--text-2)}
+.ob-board-focus .ob-icon,.ob-board-open .ob-icon,.ob-board-launch .ob-icon{width:16px;height:16px}
+.ob-board-panel button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
 .ob-board-stage{position:relative;height:112px;flex:0 1 112px;min-height:56px;margin:0 14px 6px;overflow:hidden}
 .ob-board-stage.has-screen{background:var(--mac-inset);border-radius:8px}
 .ob-board-stage:not(.has-screen){display:none}
-.ob-board-panel.is-resting .ob-board-stage{display:block;flex:1;height:auto;min-height:112px;margin:0}
+.ob-board-panel.is-resting .ob-board-stage{display:flex;flex:1;height:auto;min-height:112px;margin:0}
 .ob-board-panel.is-resting .ob-board-chat{flex:0 0 auto}
 .ob-board-panel.is-resting .ob-board-transcript{display:none}
 .ob-board-screen{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;padding-bottom:44px}
@@ -78,20 +88,26 @@ body[data-view="board"] #bot-header #btn-avatar{display:none}
 .ob-board-tools .tool-approval-actions .btn.primary{background:var(--mac-action);color:#fff}
 .ob-board-tools .tool-event{font-size:11px;overflow-wrap:anywhere}
 /* Keep layout stable; reveal local controls without adding a menu or extra click. */
-@media(hover:hover) and (pointer:fine){
-  .ob-board-panel :is(.ob-board-open,.ob-board-launch,.ob-board-takeover),
-  .ob-canvas-controls button:not([data-canvas="reset"]){opacity:0;pointer-events:none;transition:opacity 120ms ease-out}
-  .ob-board-panel:is(:hover,:focus-within) :is(.ob-board-open,.ob-board-launch,.ob-board-takeover),
-  .ob-board-panel .ob-board-takeover:disabled,
-  .ob-board-toolbar:is(:hover,:focus-within) .ob-canvas-controls button{opacity:1;pointer-events:auto}
-}
-/* A connected mouse must not make actions unavailable to a touchscreen. */
-@media(any-pointer:coarse){
-  .ob-board-panel :is(.ob-board-open,.ob-board-launch,.ob-board-takeover),
-  .ob-canvas-controls button:not([data-canvas="reset"]){opacity:1;pointer-events:auto}
-}
+/* Work view keeps the same Bot elements and editors in a scrollable grid. */
+#board-view[data-board-mode="work"] .ob-canvas-controls{display:none}
+#board-view[data-board-mode="work"] .ob-canvas-viewport{overflow:auto;cursor:auto;scrollbar-gutter:stable}
+#board-view[data-board-mode="work"] .ob-canvas-backdrop{display:none}
+#board-view[data-board-mode="work"] .ob-canvas-world{position:relative;inset:auto;width:100%;height:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-content:start;gap:14px;padding:16px 20px 24px;transform:none!important}
+#board-view[data-board-mode="work"] .ob-board-panel{position:relative;left:auto!important;top:auto!important;width:100%;height:clamp(400px,calc(100vh - 540px),440px);min-height:360px;border-color:var(--border-soft);border-radius:8px;box-shadow:none}
+#board-view[data-board-mode="work"] .ob-board-panel-head{height:60px;flex-basis:60px;cursor:default;touch-action:auto}
+#board-view[data-board-mode="work"] .ob-board-panel.is-resting .ob-board-stage{flex:0 0 112px;min-height:112px;margin:0 14px 6px}
+#board-view[data-board-mode="work"] .ob-board-panel.is-resting .ob-board-character .ob-avatar{width:48px;height:48px}
+#board-view[data-board-mode="work"] .ob-board-panel.is-resting .ob-board-wait{gap:4px;padding:8px}
+#board-view[data-board-mode="work"] .ob-board-panel.is-resting .ob-board-wait p{display:block;margin:0}
+#board-view[data-board-mode="work"] .ob-board-panel.is-resting .ob-board-chat{flex:1;min-height:0}
+/* A wide workspace drawer overlays this view; it must not shrink the canvas to a sliver. */
+@media(min-width:1280px){body[data-view="board"]:has(#org-drawer:not(.hidden)) #app{width:100%!important}}
+body[data-view="board"]:has(#org-drawer:not(.hidden)) .ob-board-toolbar{justify-content:flex-start;flex-wrap:wrap;padding-right:calc(var(--ob-work-width,400px) + 16px)}
+body[data-view="board"]:has(#org-drawer:not(.hidden)) .ob-board-toolbar-actions{flex-wrap:wrap}
 @media(max-width:1280px){.ob-canvas-hint{display:none}}
-@media(max-width:1050px){.ob-board-toolbar{padding:8px 16px;gap:8px}.ob-canvas-controls button{padding:5px 8px}}
+@media(max-width:1050px){.ob-board-toolbar{padding:7px 14px;gap:8px}.ob-board-toolbar-actions{gap:7px}.ob-board-mode-controls button,.ob-canvas-controls button{padding:5px 7px}}
+@media(max-height:680px){#board-view[data-board-mode="work"] .ob-board-panel{height:380px}}
+@media(max-width:520px){.ob-board-toolbar{align-items:flex-start;flex-direction:column}.ob-board-toolbar-actions{width:100%;justify-content:space-between}.ob-board-mode-controls button{padding:5px 8px}#board-view[data-board-mode="work"] .ob-canvas-world{grid-template-columns:minmax(0,1fr);padding:10px;gap:10px}}
 @media(prefers-color-scheme:dark){#board-view{--ob-window-surface:#2c2c2e}}
 @media(prefers-reduced-motion:reduce){
   .ob-board-panel button,.ob-canvas-controls button,

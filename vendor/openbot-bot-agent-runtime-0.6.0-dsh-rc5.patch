@@ -1,0 +1,237 @@
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ OpenBot 的 BOT Agent 底座。每个 BOT 有独立的 DSH profile、插件装配、能力目录和工作目录；OpenBot 提供原生产品界面、BOT 身份、组织和已有权限策略。
+ 
+-本仓库为私人开发仓库，使用固定版本的官方 DeepSeek Harness `0.2.1-rc.2`，不修改上游源码。源码与发布包摘要见 [上游记录](docs/upstream.json)，许可见 [第三方说明](THIRD_PARTY_NOTICES.md)。
++本仓库为私人开发仓库，使用固定版本的官方 DeepSeek Harness `0.2.2-rc.5`，不修改上游源码。源码与发布包摘要见 [上游记录](docs/upstream.json)，许可见 [第三方说明](THIRD_PARTY_NOTICES.md)。
+ 
+ ## 开发与验证
+ 
+@@ -95,4 +95,4 @@
+ 
+ 运行时以固定本地 tarball 随 App 安装，不依赖开发机上的外部仓库或手动环境变量。Electron 宿主须提供可信绝对 `nodeExecutable`；当前 macOS arm64 原生包固定单独的 Node 22.23.3，避免 Electron 内置 V8 与官方 DSH 加载器不兼容。桥梁复用固定 SDK 的 client factory 与 `HarnessClient` process descriptor 扩展点，保持官方 stdio 协议和清理逻辑，不修改上游包。此 process descriptor 属于固定版本的内部接口，升级 SDK 时必须重新验收。细节见 [DSH 主内核接入](docs/dsh-core.md)。
+ 
+-真实供应商模型、任意第三方 bundle 兼容性、生产任务恢复、Computer Use、打包与已安装 App 的切换需要各自验收。验收的命令、结果与限制记录在 `docs/verification.json`。
++真实供应商模型、任意第三方 bundle 兼容性、生产任务恢复、Computer Use、打包与已安装 App 的切换需要各自验收。历史 RC.2 底座验收的命令、结果与限制记录在 `docs/verification.json`。
+--- a/THIRD_PARTY_NOTICES.md
++++ b/THIRD_PARTY_NOTICES.md
+@@ -1,6 +1,6 @@
+ # Third-party components
+ 
+-DeepSeek Harness is used as the pinned npm dependencies `@deepseek-ai/dsh`, `@deepseek-ai/dsh-sdk-client`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-tools` and `@deepseek-ai/dsh-plugin-market-index`, version `0.2.1-rc.2`. Upstream source: https://github.com/deepseek-ai/deepseek-harness, commit `687f282e8625c6b8d11ff58211a90524be2e4317`. Its MIT license is retained in `docs/DSH-LICENSE`.
++DeepSeek Harness is used as the pinned npm dependencies `@deepseek-ai/dsh`, `@deepseek-ai/dsh-sdk-client`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-tools` and `@deepseek-ai/dsh-plugin-market-index`, version `0.2.2-rc.5`. Upstream source: https://github.com/deepseek-ai/deepseek-harness. The fixed npm archive and digest are recorded in `docs/upstream.json`. Its MIT license is retained in `docs/DSH-LICENSE`.
+ 
+ The DSH runtime and its dependency packages retain their own licenses and notices. They are installed through the lockfile, not copied into this repository. This repository does not modify the upstream DSH source.
+ 
+--- a/docs/dsh-core.md
++++ b/docs/dsh-core.md
+@@ -14,9 +14,9 @@
+ 
+ 私有原生包把固定版本的 runtime tarball 作为 `file:vendor/...tgz` 生产依赖，lockfile 保存其完整性摘要。干净安装、构建快照、Node 源码安装包和 Docker 都携带所需 vendor 文件。不会把本机 npm 凭据、用户资料、开发工作区或 symlink 依赖装进 App。生产依赖物理解包到 `app.asar.unpacked/node_modules`，加载 runtime 时选择物理路径，供真实 DSH 子进程解析依赖。
+ 
+-实际测试发现，DSH 0.2.1-rc.2 的加载器不接受 Electron44.9.0 内置 Node24.22/V8 指纹。macOS arm64 原生包因此固定单独的 Node22.23.3；npm 二进制与 [Node.js 官方归档](https://nodejs.org/dist/v22.23.3/) 中相应文件逐字节比较，其完整许可随可选平台依赖安装。其他平台的普通 Node 宿主继续使用自身兼容 Node，当前没有宣称其他 Electron 平台已适配。
++DSH `0.2.2-rc.5` 要求 Node `24.9.0` 或更新版本。macOS arm64 桌面包使用独立的 Node `24.22.3`。npm 二进制与 [Node.js 官方归档](https://nodejs.org/dist/v24.22.3/) 对应文件逐字节核验。其他平台的普通 Node 宿主使用自己的兼容 Node。
+ 
+-`runDshProfile({nodeExecutable,...})` 接受宿主提供的可信绝对 Node 路径。Node 路径不经过模型提示词、插件配置或用户聊天参数。固定 SDK 的 `DeepSeekHarness` client factory 配合其 `HarnessClient` 内部 process descriptor 指定该进程；仍用官方 stdio JSON-RPC、超时、取消和关闭逻辑。该内部接口已按固定0.2.1-rc.2实际发布代码验证，后续上游升级需要复核；没有修改上游依赖代码或另写调度循环。
++`runDshProfile({nodeExecutable,...})` 接受宿主提供的可信绝对 Node 路径。官方 SDK 通过 `DeepSeekHarness` 的 client factory 与 `HarnessClient` 指定该进程，使用 stdio JSON-RPC、超时和关闭逻辑。已有 `0.2.1-rc.2` profile 按原版本重新推导并核对完整描述符和修订，通过后可由 RC.5 执行，无需改写原描述符。
+ 
+ 运行环境继续使用显式白名单，不继承个人凭据、NODE_OPTIONS 或 Electron 标志。缺少独立 Node 时在启动前报告 `DSH_NODE_REQUIRED`。此处不尝试未验证的 Electron指纹，也不自动回退 Pi。
+ 
+--- /dev/null
++++ b/docs/upstream-0.2.1-rc.2.json
+@@ -0,0 +1,37 @@
++{
++  "schema": 1,
++  "checkedAt": "2026-10-19T15:31:37.360Z",
++  "name": "@deepseek-ai/dsh",
++  "version": "0.2.1-rc.2",
++  "source": {
++    "repository": "https://github.com/deepseek-ai/deepseek-harness",
++    "ref": "master",
++    "commit": "687f282e8625c6b8d11ff58211a90524be2e4317",
++    "tree": "f127f0f96a815eac4dea336a2ae0d9cd0f2aa82d",
++    "committedAt": "2026-10-17T07:22:43Z",
++    "archiveUrl": "https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/687f282e8625c6b8d11ff58211a90524be2e4317",
++    "archiveFile": "source-687f282e.tar.gz",
++    "archiveSha256": "157903b22c2881d3678d846755afe957a48df834e747deda805a1195ce25a146",
++    "bytes": 34728365,
++    "cliVersion": "0.2.1-rc.2",
++    "treeVerified": true
++  },
++  "publishedPackage": {
++    "tarball": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.1-rc.2.tgz",
++    "archiveFile": "deepseek-ai-dsh-0.2.1-rc.2.tgz",
++    "integrity": "sha512-tvY+yhfKRifthbqPe/OK0AYxM5ZkvqfYq/jMYgJcEUxiRRL1Vwra3Ti5TB6AXgSWQdiPHYh/Vp6SJa9yHwMNuw==",
++    "integrityVerified": true,
++    "sha256": "40e3d025c0240c4316ff42dee9bedc7709c0fb38aea10543b47076ed2af52e1d",
++    "bytes": 25130
++  },
++  "latestPublishedCheck": {
++    "checkedAt": "2026-10-19T16:24:15.410Z",
++    "command": "npm view @deepseek-ai/dsh dist-tags --json",
++    "distTags": {
++      "latest": "0.2.1-rc.2",
++      "alpha": "0.2.1-alpha.5",
++      "next": "0.2.1-rc.2"
++    },
++    "versionUnchanged": true
++  }
++}
+--- a/docs/upstream.json
++++ b/docs/upstream.json
+@@ -1,37 +1,14 @@
+ {
+   "schema": 1,
+-  "checkedAt": "2026-10-19T15:31:37.360Z",
+   "name": "@deepseek-ai/dsh",
+-  "version": "0.2.1-rc.2",
+-  "source": {
+-    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+-    "ref": "master",
+-    "commit": "687f282e8625c6b8d11ff58211a90524be2e4317",
+-    "tree": "f127f0f96a815eac4dea336a2ae0d9cd0f2aa82d",
+-    "committedAt": "2026-10-17T07:22:43Z",
+-    "archiveUrl": "https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/687f282e8625c6b8d11ff58211a90524be2e4317",
+-    "archiveFile": "source-687f282e.tar.gz",
+-    "archiveSha256": "157903b22c2881d3678d846755afe957a48df834e747deda805a1195ce25a146",
+-    "bytes": 34728365,
+-    "cliVersion": "0.2.1-rc.2",
+-    "treeVerified": true
++  "version": "0.2.2-rc.5",
++  "repository": "https://github.com/deepseek-ai/deepseek-harness",
++  "publishedPackage": {
++    "tarball": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.2-rc.5.tgz",
++    "integrity": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw==",
++    "integrityVerified": true,
++    "sha256": "67da5a3c458f46cd278e0eec6ad0e3a44e99fd13087c6f11a1b362268900a52c",
++    "bytes": 2201324
+   },
+-  "publishedPackage": {
+-    "tarball": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.2.1-rc.2.tgz",
+-    "archiveFile": "deepseek-ai-dsh-0.2.1-rc.2.tgz",
+-    "integrity": "sha512-tvY+yhfKRifthbqPe/OK0AYxM5ZkvqfYq/jMYgJcEUxiRRL1Vwra3Ti5TB6AXgSWQdiPHYh/Vp6SJa9yHwMNuw==",
+-    "integrityVerified": true,
+-    "sha256": "40e3d025c0240c4316ff42dee9bedc7709c0fb38aea10543b47076ed2af52e1d",
+-    "bytes": 25130
+-  },
+-  "latestPublishedCheck": {
+-    "checkedAt": "2026-10-19T16:24:15.410Z",
+-    "command": "npm view @deepseek-ai/dsh dist-tags --json",
+-    "distTags": {
+-      "latest": "0.2.1-rc.2",
+-      "alpha": "0.2.1-alpha.5",
+-      "next": "0.2.1-rc.2"
+-    },
+-    "versionUnchanged": true
+-  }
++  "previousUpstreamRecord": "upstream-0.2.1-rc.2.json"
+ }
+--- a/package.json
++++ b/package.json
+@@ -36,11 +36,11 @@
+     "node": "^22.19.0 || >=24.0.0"
+   },
+   "dependencies": {
+-    "@deepseek-ai/dsh": "0.2.1-rc.2",
+-    "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
+-    "@deepseek-ai/dsh-plugin-market-index": "0.2.1-rc.2",
+-    "@deepseek-ai/dsh-sdk-client": "0.2.1-rc.2",
+-    "@deepseek-ai/dsh-tools": "0.2.1-rc.2",
++    "@deepseek-ai/dsh": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-plugin-market-index": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+     "ajv": "8.20.0"
+   }
+ }
+--- a/plugins/host-bridge.js
++++ b/plugins/host-bridge.js
+@@ -80,10 +80,14 @@
+           }
+           let pluginResult;
+           try {
+-            const executed = await ctx.tools.execute({
+-              callId: exec.callId + '_plugin', name: delegate.name, arguments: delegate.arguments,
+-              signal: exec.signal, ...(exec.agent ? { agent: exec.agent } : {}),
++            const callId = exec.callId + '_plugin';
++            const batch = await ctx.tools.execute({
++              calls: [{ type: 'tool-call', id: callId, name: delegate.name, arguments: JSON.stringify(delegate.arguments) }],
++              signal: exec.signal, agent: exec.agent, toolSet: exec.toolSet,
+             });
++            const execution = batch.results[0];
++            if (batch.results.length !== 1 || execution.callId !== callId) throw new Error('Invalid plugin tool batch result');
++            const executed = execution.result;
+             pluginResult = {
+               content: textContent(executed.content), isError: executed.isError,
+               ...Object.hasOwn(executed, 'value') ? { value: executed.value } : {},
+--- a/src/profiles.js
++++ b/src/profiles.js
+@@ -2,7 +2,7 @@
+ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+ import { lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+-import { DSH_VERSION } from './version.js';
++import { acceptsProfileDshVersion, DSH_VERSION } from './version.js';
+ import { fingerprintBundle } from './bundles.js';
+ import { compileWorkbench, normalizeWorkbenchContribution, normalizeWorkbenchSelection } from './workbench.js';
+ import { normalizeSpecialization } from './vertical-tasks.js';
+@@ -136,7 +136,8 @@
+     return paths;
+   }
+ 
+-  compile(botId, configuration) {
++  compile(botId, configuration, dshVersion = DSH_VERSION) {
++    if (!acceptsProfileDshVersion(dshVersion)) throw fail('Unsupported profile DSH version.', 'PROFILE_TAMPERED');
+     const plugins = [], disabledPlugins = [], capabilities = [];
+     const seen = new Set(), loadedTools = new Set(), bundlePackages = new Set();
+     if (!Array.isArray(configuration.plugins)) throw fail('plugins must be an array.');
+@@ -186,7 +187,7 @@
+       selected = capabilities.filter(capability => capabilityIds.includes(capability.id));
+     }
+     const manifest = {
+-      schema: 1, dshVersion: DSH_VERSION, botId, profileName: botId, ...this.paths(botId),
++      schema: 1, dshVersion, botId, profileName: botId, ...this.paths(botId),
+       configuration: { plugins: selections, capabilityIds },
+       plugins, disabledPlugins, capabilities: selected,
+       allowedTools: [...new Set(selected.flatMap(capability => capability.tools))].sort(),
+@@ -251,7 +252,7 @@
+     try { saved = JSON.parse(await readFile(file, 'utf8')); }
+     catch (error) { throw fail('Invalid profile descriptor.', 'PROFILE_TAMPERED'); }
+     if (saved?.schema !== 1 || saved.botId !== botId || !saved.configuration) throw fail('Invalid profile identity.', 'PROFILE_TAMPERED');
+-    const expected = this.compile(botId, saved.configuration);
++    const expected = this.compile(botId, saved.configuration, saved.dshVersion);
+     if (canonical(saved) !== canonical(expected)) throw fail('Profile descriptor was changed outside the store.', 'PROFILE_TAMPERED');
+     return expected;
+   }
+--- a/src/runner.js
++++ b/src/runner.js
+@@ -5,7 +5,7 @@
+ import { dirname, isAbsolute, join, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { DeepSeekHarness, HarnessClient } from '@deepseek-ai/dsh-sdk-client';
+-import { DSH_VERSION } from './version.js';
++import { acceptsProfileDshVersion, DSH_VERSION } from './version.js';
+ import { fingerprintBundle } from './bundles.js';
+ import { createHarnessPlan, verifyHarnessPlan } from './harness-plan.js';
+ 
+@@ -364,7 +364,7 @@
+     if (await exists(join(envDir, 'configure.lock'))) throw error('BOT configuration is being updated', 'BOT_BUSY');
+     const persisted = JSON.parse(await readFile(join(envDir, 'profile.json'), 'utf8'));
+     if (persisted.revision !== profile.revision || JSON.stringify(persisted) !== JSON.stringify(profile)) throw error('BOT profile changed before execution', 'PROFILE_CHANGED');
+-    if (profile.dshVersion !== DSH_VERSION) throw error('BOT profile uses a different DSH version', 'DSH_VERSION_MISMATCH');
++    if (!acceptsProfileDshVersion(profile.dshVersion)) throw error('BOT profile uses a different DSH version', 'DSH_VERSION_MISMATCH');
+     const plan = harnessPlan === undefined ? createHarnessPlan({ profile }) : verifyHarnessPlan(profile, harnessPlan);
+     const envReal = await privateDirectory(envDir);
+     for (const key of ['homeDir', 'dshHome', 'workDir', 'profileDir']) {
+--- a/src/version.js
++++ b/src/version.js
+@@ -1,2 +1,5 @@
+-export const DSH_VERSION = '0.2.1-rc.2';
++export const DSH_VERSION = '0.2.2-rc.5';
+ export const RUNTIME_VERSION = '0.6.0';
++
++// RC.2 descriptors have the same schema and remain readable without migration.
++export const acceptsProfileDshVersion = version => version === DSH_VERSION || version === '0.2.1-rc.2';

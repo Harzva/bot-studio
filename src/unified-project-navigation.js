@@ -5,9 +5,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { filesystemIdentity, sameFilesystemIdentity } = require('./fs-identity');
 const ref = entity => ({ type: entity.type, id: entity.id });
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
-const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const identity = stat => filesystemIdentity(stat);
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
 class UnifiedProjectNavigation {
   constructor({ workspace, getBotDirectory = () => null }) {
@@ -31,22 +32,42 @@ class UnifiedProjectNavigation {
     return [...new Set(this.relations(spaceId, target, predicate).map(item => item.objectRef).filter(item => item.type === 'RootBinding').map(item => item.id))];
   }
   decorate(snapshot) {
-    const projectRoots = {}, botRoots = {}, pinnedRoots = new Set();
+    const projectRoots = {}, botRoots = {}, botProjects = {}, pinnedRoots = new Set();
     const pinned = new Set(snapshot.preferences?.pinnedProjectIds || []);
-    for (const project of snapshot.projects || []) {
-      projectRoots[project.id] = this.rootIds(snapshot.spaceId, ref(project), 'project_binds_root');
+    const projects = (snapshot.projects || []).filter(project => !project.archivedAt && !project.deletedAt);
+    const projectIds = new Set(projects.map(project => project.id));
+    const rootIds = new Set((snapshot.roots || []).filter(root =>
+      !root.revokedAt && !root.deletedAt && root.status !== 'revoked').map(root => root.id));
+    for (const project of projects) {
+      projectRoots[project.id] = this.rootIds(snapshot.spaceId, ref(project), 'project_binds_root').filter(id => rootIds.has(id));
       if (pinned.has(project.id)) for (const id of projectRoots[project.id]) pinnedRoots.add(id);
     }
-    for (const bot of snapshot.bots || []) botRoots[bot.id] = this.rootIds(snapshot.spaceId, ref(bot), 'bot_owns_root');
+    for (const bot of snapshot.bots || []) {
+      const relations = this.relations(snapshot.spaceId, ref(bot)).filter(relation =>
+        relation.subjectRef.type === 'BotInstanceRef' && relation.subjectRef.id === bot.id);
+      botRoots[bot.id] = [...new Set(relations.filter(relation =>
+        relation.predicate === 'bot_owns_root' && relation.objectRef.type === 'RootBinding' && rootIds.has(relation.objectRef.id))
+        .map(relation => relation.objectRef.id))];
+      botProjects[bot.id] = [...new Set(relations.filter(relation =>
+        ['bot_owns_project', 'bot_participates_project'].includes(relation.predicate) && relation.objectRef.type === 'Project' &&
+        projectIds.has(relation.objectRef.id)).map(relation => relation.objectRef.id))];
+    }
     return { ...snapshot, roots: (snapshot.roots || []).map(root => ({ ...root, pinned: pinnedRoots.has(root.id) })),
-      navigation: { projectRoots, botRoots } };
+      navigation: { projectRoots, botRoots, botProjects } };
   }
   ensureRoot(input, directory, project, botRef, existingBotDirectory = false) {
-    const canonical = fs.realpathSync(directory), stat = fs.statSync(canonical, { bigint: true });
+    let canonical, stat;
+    try {
+      canonical = fs.realpathSync(directory);
+      stat = fs.statSync(canonical, { bigint: true });
+    } catch (error) {
+      fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；请确认目录存在并具有访问权限');
+    }
     if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
     const objectIdentity = identity(stat);
-    let root = this.workspace.repository.listEntities({ spaceId: input.spaceId, type: 'RootBinding' }).find(item =>
-      !item.revokedAt && item.hostId === 'local' && item.filesystemIdentity === objectIdentity);
+    const matchingRoots = this.workspace.repository.listEntities({ spaceId: input.spaceId, type: 'RootBinding' }).filter(item =>
+      !item.revokedAt && item.hostId === 'local' && sameFilesystemIdentity(item.filesystemIdentity, objectIdentity));
+    let root = matchingRoots.find(item => item.canonicalPath === canonical) || matchingRoots[0] || null;
     if (root) {
       // The same object may have moved. Reuse only a still-valid locator.
       this.workspace.root(input.spaceId, root.id);
@@ -84,7 +105,12 @@ class UnifiedProjectNavigation {
         const directory = await this.getBotDirectory({ spaceId, botId });
         this.guard(input); if (project) this.project(input);
         for (const candidate of (Array.isArray(directory) ? directory : directory ? [directory] : [])) {
-          ids.push(this.ensureRoot(input, candidate, project, botRef, true));
+          try {
+            ids.push(this.ensureRoot(input, candidate, project, botRef, true));
+          } catch (error) {
+            if (['ROOT_OFFLINE', 'ROOT_ACCESS_DENIED', 'UW_INVALID_ROOT'].includes(error?.code)) continue;
+            throw error;
+          }
         }
       }
       if (!ids.length && chosenPath) ids.push(this.ensureRoot(input, chosenPath, project, botRefs.length === 1 ? botRefs[0] : null));

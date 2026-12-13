@@ -1,5 +1,7 @@
 'use strict';
 const { randomUUID, createHash } = require('node:crypto');
+const { normalizeWatchAttention, watchNoticeUrgent } = require('./project-watch-attention');
+const { analyzeTaskDependencyGraph, countRecentWindowBisect, isAlgorithmSwitchEnabled } = require('./algorithm-lab');
 const DAY = 86400000;
 const FINAL = new Set(['stopped', 'completed']);
 const DEFAULT_LIMITS = Object.freeze({ assessments24h: 8, assessmentsTotal: 32, dispatches24h: 2, dispatchesTotal: 4 });
@@ -18,14 +20,18 @@ function quiet(watch, at) {
 // This service owns only contracts, reservations and cursors. Tasks and runs
 // always come from the host's authoritative project projection.
 class ProjectWatchService {
-  constructor({ repository, host, now = Date.now, onChanged = () => {}, spaceIds = () => ['personal'] }) {
+  constructor({ repository, host, now = Date.now, onChanged = () => {}, spaceIds = () => ['personal'], algorithmLab = null }) {
     if (!repository || !host) fail('WATCH_INVALID', 'Repository and project host are required.');
-    Object.assign(this, { repository, host, now, onChanged, spaceIds });
+    Object.assign(this, { repository, host, now, onChanged, spaceIds, algorithmLab });
     this.spaces = new Set(); this.running = new Map(); this.assessments = new Map(); this.started = new Set(); this.closed = false; this.failedClosed = false;
   }
+  analyzeSteps(steps, tasks = []) {
+    return analyzeTaskDependencyGraph(steps, tasks);
+  }
   _list(spaceId, type = 'ProjectWatch') {
+    const rows = (this.repository.listEntities || this.repository.list).call(this.repository, { spaceId, type });
     this.spaces.add(spaceId);
-    return (this.repository.listEntities || this.repository.list).call(this.repository, { spaceId, type });
+    return rows;
   }
   _get(spaceId, id) { return (this.repository.getEntity || this.repository.get).call(this.repository, { spaceId, ref: { type: 'ProjectWatch', id } }); }
   _save(watch) {
@@ -49,12 +55,32 @@ class ProjectWatchService {
     const at = this.now();
     for (const key of ['spaceId', 'projectId', 'supervisorBotId', 'objective', 'ownerHostId']) text(input[key], key);
     if (!['observe', 'advance'].includes(input.mode)) fail('WATCH_INVALID', 'Choose observe or advance.');
+    if (input.autonomyLevel !== undefined && input.autonomyLevel !== null && input.autonomyLevel !== 'L1' || input.allowAutoAdvanceL2 === true || input.autoAdvanceL2 === true) {
+      fail('WATCH_L2_FORBIDDEN', '当前版本所有监督动作保持 L1 人工确认，严禁开启 L2 自动推进。');
+    }
+    if (input.executionSlot !== undefined && input.executionSlot !== null && !['team_async', 'personal_l1'].includes(input.executionSlot)) {
+      fail('WATCH_INVALID', 'Invalid executionSlot.');
+    }
+    if (input.controlEpoch !== undefined && input.controlEpoch !== null) count(input.controlEpoch, 'controlEpoch');
     const existing = this.state(input).watch;
     if (existing && !FINAL.has(existing.status)) fail('WATCH_EXISTS', 'This project already has a watch.');
     // Unresolved old actions survive tombstones and cannot be laundered by a new watch.
     if (this.state(input).watches.some(w => Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)))) fail('WATCH_UNRESOLVED', 'Reconcile previous watch work first.');
-    const steps = clone(input.steps || []), ids = steps.map(s => text(s.taskId, 'taskId'));
+    let steps = clone(input.steps || []), ids = steps.map(s => text(s.taskId, 'taskId'));
     if (steps.length > 100 || new Set(ids).size !== ids.length) fail('WATCH_INVALID', 'Approved steps must be unique.');
+    const allowReorder = input.allowTopologicalReorder === true ||
+      (input.allowTopologicalReorder !== false && Boolean(this.algorithmLab && typeof this.algorithmLab.isEnabled === 'function' && this.algorithmLab.isEnabled('taskDependencyGraph')));
+    if (allowReorder && steps.length > 0) {
+      const analysis = analyzeTaskDependencyGraph(steps);
+      if (!analysis.valid) {
+        if (analysis.hasCycle) fail('WATCH_INVALID', `Cyclic step dependency detected: ${analysis.cyclePath.join(' -> ')}`);
+        fail('WATCH_INVALID', 'Dependencies must reference valid approved steps.');
+      }
+      if (!analysis.preSorted || input.allowTopologicalReorder === true) {
+        steps = clone(analysis.normalizedSteps);
+        ids = steps.map(s => s.taskId);
+      }
+    }
     steps.forEach((s, i) => { if (!(s.dependsOn || []).every(id => ids.indexOf(id) >= 0 && ids.indexOf(id) < i)) fail('WATCH_INVALID', 'Dependencies must precede their step.'); });
     const expiresAt = count(input.expiresAt ?? at + 7 * DAY, 'expiresAt');
     if (expiresAt <= at) fail('WATCH_INVALID', 'Watch expiry must be in the future.');
@@ -75,6 +101,10 @@ class ProjectWatchService {
       restartAllowed: input.restartAllowed === true, expiresAt, intervalMs: count(input.intervalMs ?? 1800000, 'intervalMs', 1),
       stalledAfterMs: count(input.stalledAfterMs ?? 7200000, 'stalledAfterMs', 1), drainGraceMs: Math.min(count(input.drainGraceMs ?? 900000, 'drainGraceMs'), 900000),
       limits, quietHours: input.quietHours || null, notificationsEnabled: input.notificationsEnabled !== false,
+      ...(input.executionSlot ? { executionSlot: input.executionSlot } : {}),
+      ...(input.autonomyLevel !== undefined || input.executionSlot === 'personal_l1' ? { autonomyLevel: 'L1' } : {}),
+      ...(Number.isSafeInteger(input.controlEpoch) ? { controlEpoch: input.controlEpoch } : {}),
+      ...(input.attention !== undefined ? { attention: normalizeWatchAttention(input.attention) } : {}),
       status: 'active', phase: 'observing', generation: 1, nextCheckAt: at, lastObservedAt: null, eligibleIdleMs: 0,
       lastObservationRevision: null, lastProgressKey: null, lastAssessmentKey: null, pendingReason: 'created',
       budget: { assessments: [], dispatches: [], modelRequests: 0, toolCalls: 0, rootLimits: { modelRequests: rootLimits.modelRequests ?? (input.mode === 'observe' ? limits.assessmentsTotal : 0), toolCalls: rootLimits.toolCalls ?? 0 }, reservations: {} },
@@ -136,27 +166,39 @@ class ProjectWatchService {
   }
   async tick() {
     if (this.closed || this.failedClosed) return;
-    const spaces = new Set([...this.spaces, ...this.spaceIds()]);
+    const liveSpaces = new Set(this.spaceIds());
+    const spaces = new Set([...this.spaces, ...liveSpaces]);
     const jobs = [];
-    for (const spaceId of spaces) for (const w of this._list(spaceId)) {
-      if (w.expiresAt <= this.now()) this._abortAssessment(w.id);
-      if (FINAL.has(w.status) || w.status === 'paused') {
-        if (w.status === 'completed' && w.pendingNotice && !this.running.has(w.id)) {
-          const notice = this._notice(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, notice); jobs.push(notice);
+    for (const spaceId of spaces) {
+      let watches;
+      try { watches = this._list(spaceId); }
+      catch (error) {
+        if (['SCOPE_DENIED', 'UW_SCOPE_REVOKED'].includes(error?.code)) {
+          if (!liveSpaces.has(spaceId)) this.spaces.delete(spaceId);
+          continue;
         }
-        if (Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)) && !this.running.has(w.id)) {
-          const reconcile = this._cancelOwned(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, reconcile); jobs.push(reconcile);
-        }
-        continue;
+        throw error;
       }
-      if (this.running.has(w.id)) { jobs.push(this.running.get(w.id)); continue; }
-      const first = !this.started.has(w.id);
-      const dueAt = w.status === 'expired' ? w.nextCheckAt : Math.min(w.nextCheckAt, w.expiresAt);
-      const noticeDue = w.pendingNotice && !quiet(w, this.now()) && (w.lastNoticeAt == null || this.now() - w.lastNoticeAt >= 3600000);
-      if (!first && this.now() < dueAt && !noticeDue) continue;
-      this.started.add(w.id);
-      const p = this._check(w, first).catch(error => this._recordError(w, error)).finally(() => this.running.delete(w.id));
-      this.running.set(w.id, p); jobs.push(p);
+      for (const w of watches) {
+        if (w.expiresAt <= this.now()) this._abortAssessment(w.id);
+        if (FINAL.has(w.status) || w.status === 'paused') {
+          if (w.status === 'completed' && (w.pendingNotice || this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs)) && !this.running.has(w.id)) {
+            const notice = this._notice(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, notice); jobs.push(notice);
+          }
+          if (Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)) && !this.running.has(w.id)) {
+            const reconcile = this._cancelOwned(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, reconcile); jobs.push(reconcile);
+          }
+          continue;
+        }
+        if (this.running.has(w.id)) { jobs.push(this.running.get(w.id)); continue; }
+        const first = !this.started.has(w.id);
+        const dueAt = w.status === 'expired' ? w.nextCheckAt : Math.min(w.nextCheckAt, w.expiresAt);
+        const noticeDue = this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs) || w.pendingNotice && (watchNoticeUrgent(w, w.pendingNotice) || !quiet(w, this.now()) && (w.lastNoticeAt == null || this.now() - w.lastNoticeAt >= 3600000));
+        if (!first && this.now() < dueAt && !noticeDue) continue;
+        this.started.add(w.id);
+        const p = this._check(w, first).catch(error => this._recordError(w, error)).finally(() => this.running.delete(w.id));
+        this.running.set(w.id, p); jobs.push(p);
+      }
     }
     await Promise.all(jobs);
   }
@@ -173,7 +215,10 @@ class ProjectWatchService {
   _current(w) { const fresh = this._get(w.spaceId, w.id); return fresh.generation === w.generation && fresh.status === 'active' && !this.closed && !this.failedClosed ? fresh : null; }
   _limit(w, kind, at) {
     const values = w.budget[kind], prefix = kind === 'assessments' ? 'assessments' : 'dispatches';
-    return values.length < w.limits[prefix + 'Total'] && values.filter(t => t > at - DAY).length < w.limits[prefix + '24h'];
+    const recentCount = isAlgorithmSwitchEnabled('slidingWindowRate', this.algorithmLab)
+      ? countRecentWindowBisect(values, at - DAY)
+      : values.filter(t => t > at - DAY).length;
+    return values.length < w.limits[prefix + 'Total'] && recentCount < w.limits[prefix + '24h'];
   }
   _need(w, conditionId, message, category = 'approval', source = 'decision') {
     w.status = 'needs_user'; w.phase = 'needs_user'; w.decision = { action: 'needs_user', message, conditionId };
@@ -182,15 +227,39 @@ class ProjectWatchService {
     w.lastConditionId = conditionId;
     return w;
   }
+  _recoverableNotice(w) {
+    return w.noticeReceipt?.status === 'claimed' && w.noticeEvent?.generation === w.generation &&
+      w.noticeReceipt.eventKey === w.noticeEvent.key && typeof this.host.recoverNotice === 'function';
+  }
+  async _recoverNotice(w) {
+    const event = clone(w.noticeEvent);
+    w.noticeRecoveryAt = this.now(); w = this._save(w);
+    try {
+      const receipt = await this.host.recoverNotice(w, event);
+      const fresh = this._get(w.spaceId, w.id);
+      if (fresh.generation === w.generation && this._recoverableNotice(fresh)) {
+        fresh.noticeReceipt = receipt || { status: 'unknown' }; w = this._save(fresh);
+      }
+    } catch (_) { /* Only this explicitly idempotent native port may retry the same event. */ }
+    return w;
+  }
   async _notice(w, validCondition) {
+    if (FINAL.has(w.status) && w.status !== 'completed' || w.status === 'paused') return w;
+    if (this._recoverableNotice(w)) {
+      if (w.noticeRecoveryAt != null && this.now() < w.noticeRecoveryAt + w.intervalMs) return w;
+      w = await this._recoverNotice(w);
+      if (this._recoverableNotice(w)) return w;
+    }
     if (!w.pendingNotice || FINAL.has(w.status) && w.status !== 'completed') return w;
     if (validCondition === false) { w.pendingNotice = null; return this._save(w); }
-    if (quiet(w, this.now()) || (w.lastNoticeAt != null && this.now() - w.lastNoticeAt < 3600000)) return w;
+    if (!watchNoticeUrgent(w, w.pendingNotice) && (quiet(w, this.now()) || (w.lastNoticeAt != null && this.now() - w.lastNoticeAt < 3600000))) return w;
     const event = clone(w.pendingNotice);
     // Claimed before invoking sender: crash/unknown never replays this event.
     w.pendingNotice = null; w.lastNotifiedCondition = event.key; w.lastNoticeAt = this.now(); w.noticeReceipt = { status: 'claimed', eventKey: event.key };
+    w.noticeEvent = { ...event, enabled: w.notificationsEnabled, eventId: 'watch_notice_' + event.key, generation: w.generation };
+    w.noticeRecoveryAt = null;
     w = this._save(w);
-    try { const receipt = await this.host.notify(w, { ...event, enabled: w.notificationsEnabled, eventId: 'watch_notice_' + event.key });
+    try { const receipt = await this.host.notify(w, clone(w.noticeEvent));
       const fresh = this._get(w.spaceId, w.id); if (fresh.generation === w.generation) { fresh.noticeReceipt = receipt || { status: 'unknown' }; w = this._save(fresh); }
     } catch (_) { /* persisted claimed is deliberately not retried */ }
     return w;
@@ -206,11 +275,21 @@ class ProjectWatchService {
       a.drainDeadline = Math.min(a.drainDeadline, recovered.rootDeadline ?? a.drainDeadline);
       if (recovered.receipt) a.receipt = clone(recovered.receipt);
     }
+    const useIndexedMerge = isAlgorithmSwitchEnabled('slidingWindowRate', this.algorithmLab);
+    const taskById = useIndexedMerge ? new Map() : null;
+    if (taskById) {
+      for (const t of snapshot.tasks) {
+        if (t && t.id !== undefined && !taskById.has(t.id)) taskById.set(t.id, t);
+      }
+    }
     for (const a of Object.values(w.actions)) {
-      const task = snapshot.tasks.find(t => t.id === a.taskId);
+      const task = taskById ? taskById.get(a.taskId) : snapshot.tasks.find(t => t.id === a.taskId);
       // Completed/canceled/failed receipts never revive from mere admission data.
       if (['admitted', 'settled'].includes(a.status) && task) {
-        if (['completed', 'failed', 'canceled'].includes(task.status)) a.status = task.status;
+        if (task.outcomeUnknown === true || task.worktreeStatus === 'quarantined') {
+          a.status = 'unknown';
+          a.outcomeUnknownReason = task.outcomeUnknownReason || 'worktree_quarantined';
+        } else if (['completed', 'failed', 'canceled'].includes(task.status)) a.status = task.status;
         else if (a.status === 'admitted' && task.executionSettled === true) {
           // Execution is complete; human acceptance remains the original task
           // owner's decision. Expiry/stop must preserve that reviewable result.
@@ -319,6 +398,9 @@ class ProjectWatchService {
     return this._notice(this._get(w.spaceId, w.id));
   }
   async _dispatch(w, step, snapshot) {
+    if (w.autonomyLevel !== undefined && w.autonomyLevel !== null && w.autonomyLevel !== 'L1') {
+      fail('WATCH_L2_FORBIDDEN', '当前仅支持 L1 人工确认，禁止 L2 自动推进。');
+    }
     if (!this._limit(w, 'dispatches', this.now())) return this._notice(this._save(this._need(w, 'budget_dispatch', '自动推进预算已达上限。')));
     if (!allowed(await this.host.authorize(w, { action: 'dispatch' }))) return;
     let fresh = this._current(w); if (!fresh || fresh.expiresAt <= this.now()) return;

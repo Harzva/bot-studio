@@ -29,7 +29,7 @@ test('verified issuer/subject identity, independent teams, mandatory total group
   const state=f.state(a);assert.equal(state.departments.length,2);assert.equal(state.rooms.length,2);assert.notEqual(first.roomId,f.team.roomId);
   assert.equal(state.departments[0].projectRefs[0].id,'project1');
   const joined=f.join(b,[first.departmentId]);assert.equal(f.state(b).departments.length,1);
-  assert.equal(f.state(b).members.find(m=>m.id===joined.memberId).botId,f.state(b).account.botId);
+  assert.match(f.state(b).members.find(m=>m.id===joined.memberId).botId,/^teambot_/);assert.equal(f.state(b).account.botId,undefined);
   const other=f.call(b,'createTeam',{name:'另一团队'}).result;
   assert.throws(()=>f.call(b,'createDepartment',{teamId:other.teamId,name:'越界',memberIds:[own.id]}),{code:'HT_FORBIDDEN'});
   assert.throws(()=>f.call(b,'createInvite',{teamId:f.team.teamId}),{code:'HT_FORBIDDEN'});
@@ -111,6 +111,35 @@ test('AI authority is scoped, voluntary, and takeback is atomic with human publi
   const view=f.call(b,'messages',{roomId:f.team.roomId});assert.equal(view.mode.enabled,false);assert.equal(view.messages.length,2);assert.equal(view.messages[1].actorType,'human');
   assert.equal(view.runs.some(r=>'sessionId' in r),false);
 });
+test('room audience changes revoke sharing while unrelated room consent remains enabled',async t=>{
+  const events=[],f=await fixture(t,{executorAvailable:()=>true,onAuthorityChanged:e=>events.push(e)}),[a,b,c,d]=f.users,bm=f.join(b);
+  const members=f.state(a).members;
+  const department=f.call(a,'createDepartment',{teamId:f.team.teamId,name:'Existing room',memberIds:members.map(m=>m.id),createGroup:true}).result;
+  f.call(b,'setTakeover',{roomId:f.team.roomId,enabled:true});f.call(b,'setTakeover',{roomId:department.roomId,enabled:true});
+  const totalEpoch=f.call(b,'messages',{roomId:f.team.roomId}).mode.epoch,departmentEpoch=f.call(b,'messages',{roomId:department.roomId}).mode.epoch;
+  const trigger=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'Before audience change'}).result;
+  const old=f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:trigger.messageId,operationId:'old-audience'});
+  f.join(c);
+  const total=f.call(b,'messages',{roomId:f.team.roomId}),unchanged=f.call(b,'messages',{roomId:department.roomId});
+  assert.equal(total.mode.enabled,false);assert.ok(total.mode.epoch>totalEpoch);
+  assert.equal(unchanged.mode.enabled,true);assert.equal(unchanged.mode.epoch,departmentEpoch);
+  assert.ok(events.some(e=>e.roomId===f.team.roomId&&e.accountId===f.state(b).account.id));
+  assert.equal(f.core.finishAI(old.run.id,'Forbidden widened answer').ok,false);
+  const newTrigger=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'After audience change'}).result;
+  for(const p of [a,c])assert.throws(()=>f.core.beginAI(p,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:newTrigger.messageId,operationId:'no-old-consent'}),{code:'HT_AI_DISABLED'});
+  f.call(b,'setTakeover',{roomId:f.team.roomId,enabled:true});
+  const fresh=f.core.beginAI(c,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:newTrigger.messageId,operationId:'fresh-audience'});
+  assert.notEqual(fresh.run.id,old.run.id);assert.ok(fresh.run.epoch>old.run.epoch);
+  // Adding an existing team member to a department revokes only that room's
+  // sharing. The total group already includes that participant and stays valid.
+  f.call(a,'setDepartmentMembers',{teamId:f.team.teamId,departmentId:department.departmentId,memberIds:f.state(a).members.map(m=>m.id)});
+  assert.equal(f.call(b,'messages',{roomId:department.roomId}).mode.enabled,false);
+  assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).mode.enabled,true);
+  f.call(b,'setTakeover',{roomId:department.roomId,enabled:true});
+  f.join(d,[department.departmentId]);
+  assert.equal(f.call(b,'messages',{roomId:department.roomId}).mode.enabled,false);
+  assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).mode.enabled,false);
+});
 test('AI context must be readable by all current recipients and cannot recurse',async t=>{
   const f=await fixture(t,{executorAvailable:()=>true}),[a,b,c]=f.users;
   const old=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'OLD-SECRET'}).result,bm=f.join(b);
@@ -127,7 +156,7 @@ test('AI context must be readable by all current recipients and cannot recurse',
   f.join(c);assert.equal(f.core.finishAI(late.run.id,'不能转述旧上下文').ok,false);
 });
 test('AI restart records unknown and does not replay; budget permits only two members per root',async t=>{
-  const f=await fixture(t,{executorAvailable:()=>true}),[a,b,c,d]=f.users;for(const p of [b,c,d]){f.join(p);f.call(p,'setTakeover',{roomId:f.team.roomId,enabled:true});}
+  const f=await fixture(t,{executorAvailable:()=>true}),[a,b,c,d]=f.users;for(const p of [b,c,d])f.join(p);for(const p of [b,c,d])f.call(p,'setTakeover',{roomId:f.team.roomId,enabled:true});
   const trigger=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'讨论'}).result,members=f.state(a).members;
   const start=p=>f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:members.find(m=>m.accountId===f.state(p).account.id).id,triggerMessageId:trigger.messageId,operationId:'request-'+p.id});
   const first=start(b);start(c);assert.throws(()=>start(d),{code:'HT_AI_BUDGET'});
@@ -158,4 +187,34 @@ test('uncertain metadata write cannot grant a second authority or retry side eff
   failNext=true;assert.throws(()=>f.core.dispatch(a,'createTeam',request),{code:'HT_COMMIT_UNCERTAIN'});
   assert.throws(()=>f.core.dispatch(a,'createTeam',request),{code:'HT_RECOVERY_REQUIRED'});
   await f.restart();assert.equal(f.core.dispatch(a,'createTeam',request).result.duplicate,true);assert.equal(f.state(a).teams.filter(t=>t.name===request.name).length,1);
+});
+
+test('human identity spans teams, Bot identities remain stable per membership and renew on rejoin',async t=>{
+  const f=await fixture(t),[a,b]=f.users;f.join(b);
+  const one=f.core.teamAuthority(b,{teamId:f.team.teamId});
+  const twoTeam=f.call(b,'createTeam',{name:'Team B'}).result;
+  const two=f.core.teamAuthority(b,{teamId:twoTeam.teamId,write:true});
+  assert.equal(one.accountId,two.accountId);assert.notEqual(one.botId,two.botId);assert.notEqual(one.memberId,two.memberId);
+  assert.equal(one.members.find(m=>m.memberId===one.memberId).botId,one.botId);
+  assert.throws(()=>f.core.teamAuthority({...b,emailVerified:false},{teamId:f.team.teamId}),{code:'HT_AUTH_REQUIRED'});
+  assert.throws(()=>f.core.teamAuthority(b,{teamId:f.team.teamId,accountId:one.accountId}),{code:'HT_INVALID_INPUT'});
+  await f.restart();assert.equal(f.core.teamAuthority(b,{teamId:f.team.teamId}).botId,one.botId);
+  f.call(a,'removeMember',{teamId:f.team.teamId,memberId:one.memberId});
+  assert.throws(()=>f.core.teamAuthority(b,{teamId:f.team.teamId}),{code:'HT_FORBIDDEN'});
+  f.join(b);const rejoined=f.core.teamAuthority(b,{teamId:f.team.teamId});
+  assert.notEqual(rejoined.botId,one.botId);assert.notEqual(rejoined.memberId,one.memberId);
+  assert.equal(f.core.teamAuthority(b,{teamId:twoTeam.teamId}).botId,two.botId);
+});
+test('legacy shared Bots migrate once; history is retained and all delegation grants disabled',async t=>{
+  const f=await fixture(t),[a]=f.users;
+  f.call(a,'sendMessage',{roomId:f.team.roomId,text:'historic message'});
+  await f.core.close();const file=path.join(f.dir,'teams.json'),old=JSON.parse(fs.readFileSync(file));
+  delete old.botIdentityVersion;for(const account of old.accounts)account.botId='personbot_legacy';for(const m of old.members)m.botId='personbot_legacy';
+  old.modes=[{roomId:f.team.roomId,accountId:old.accounts[0].id,enabled:true,sessionId:'old-session',epoch:3}];
+  old.runs=[{id:'run_history',roomId:f.team.roomId,teamId:f.team.teamId,accountId:old.accounts[0].id,botId:'personbot_legacy',status:'done',audience:[old.members[0].id]}];
+  atomicWrite(file,old);await f.restart();
+  const authority=f.core.teamAuthority(a,{teamId:f.team.teamId}),saved=JSON.parse(fs.readFileSync(file));
+  assert.notEqual(authority.botId,'personbot_legacy');assert.equal(saved.accounts[0].botId,undefined);assert.equal(saved.modes[0].enabled,false);assert.equal(saved.modes[0].sessionId,null);assert.equal(saved.modes[0].epoch,4);
+  assert.deepEqual(saved.runs,old.runs);assert.equal(f.call(a,'messages',{roomId:f.team.roomId}).messages[0].text,'historic message');
+  await f.restart();assert.equal(f.core.teamAuthority(a,{teamId:f.team.teamId}).botId,authority.botId);
 });

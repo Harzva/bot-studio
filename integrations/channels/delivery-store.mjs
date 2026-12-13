@@ -94,7 +94,7 @@ const recordFrom = response => response?.request || response?.task || response;
 export function channelReplyPreview(text) {
   const characters = Array.from(text);
   if (characters.length <= 1800) return text;
-  const suffix = '\n\n（内容较长，完整结果请在 OpenBot 查看。）';
+  const suffix = '\n\n（内容较长，完整结果请在 Bot Studio 查看。）';
   return characters.slice(0, 1800 - Array.from(suffix).length).join('') + suffix;
 }
 
@@ -129,7 +129,7 @@ export class DeliveryQueue {
         if (!terminal.has(result?.status)) throw coded('GATEWAY_TASK_PENDING');
         if (this.controller.signal.aborted) return;
         const text = result.status === 'done' ? (String(result.text || '').trim() || '任务已完成。') :
-          ({ failed: '任务执行失败，请在 OpenBot 查看。', canceled: '任务已取消。', interrupted: '任务已中断；未自动重复执行，请在 OpenBot 查看。' }[result.status]);
+          ({ failed: '任务执行失败，请在 Bot Studio 查看。', canceled: '任务已取消。', interrupted: '任务已中断；未自动重复执行，请在 Bot Studio 查看。' }[result.status]);
         const preview = channelReplyPreview(text);
         this.store.update(rec, { status: 'sending', resultStatus: result.status, truncated: preview !== text });
         let sendTimer;

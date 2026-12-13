@@ -79,7 +79,7 @@ test('HTTP errors expose fixed public messages and never reflect provider failur
   let code = 'APP_ACTION_DENIED';
   const f = await httpFixture(t, { async call() { throw Object.assign(new Error(secret + ' https://private.invalid/?token=' + secret), { code }); } });
   for (const [failure, expected] of [['APP_ACTION_DENIED', 403], ['CONNECTION_NOT_FOUND', 404],
-    ['AUTH_SERVICE_CLOSED', 503], ['PROVIDER_TIMEOUT', 502], ['ECONNREFUSED', 503]]) {
+    ['AUTH_SERVICE_CLOSED', 503], ['BROKER_OWNER_REQUIRED', 403], ['BROKER_UNAVAILABLE', 503], ['BROKER_DENIED', 403], ['PROVIDER_TIMEOUT', 502], ['ECONNREFUSED', 503]]) {
     code = failure;
     const response = await f.call('POST', '/call', { botId: 'brain', connectionId: 'owned', action: 'github.user.get' });
     assert.equal(response.status, expected);
@@ -141,7 +141,10 @@ for (const engine of ['legacy', 'pi', 'dsh']) test(engine + ' uses the original 
   assert.equal(result.stop, 'done'); assert.equal(result.text, 'Owned profile read.');
   assert.deepEqual(result.calls.map(call => [call.name, call.ok]), [['app_connections_list', true], ['app_connection_call', false], ['app_connection_call', true]]);
   assert.equal(result.calls[1].code, 'BAD_ARGS');
-  assert.deepEqual(calls, [['list', { botId: 'brain' }], ['call', { botId: 'brain', runId: 'owned-run', action: 'github.user.get', params: {} }]]);
+  assert(calls[0][1].signal instanceof AbortSignal);
+  const { signal: listSignal, ...listInput } = calls[0][1];
+  assert.equal(listSignal.aborted, false);
+  assert.deepEqual([['list', listInput], ...calls.slice(1)], [['list', { botId: 'brain' }], ['call', { botId: 'brain', runId: 'owned-run', action: 'github.user.get', params: {} }]]);
   const visible = JSON.stringify({ requests, events, result });
   assert(!visible.includes(secret)); assert(!visible.includes('appConnections'));
   assert.equal(events.some(event => event.type === 'approval'), false, 'read-only grants do not request screen or container authority');
@@ -162,7 +165,8 @@ test('external Node chat injects its real Bot context while Hub remains without 
   } } });
   t.after(async () => { await executor.close(); fs.rmSync(home, { recursive: true, force: true }); });
   const result = await executor.execute({ id: 'owned-external', botId: bot.id, messages: [{ role: 'user', text: 'List granted applications' }] });
-  assert.equal(result.text, 'Owned external result'); assert.deepEqual(calls, [{ botId: 'brain' }]);
+  assert.equal(result.text, 'Owned external result'); assert.equal(calls.length, 1);
+  assert.equal(calls[0].botId, 'brain'); assert(calls[0].signal instanceof AbortSignal);
   assert(requests[0].tools.some(item => item.function.name === 'app_connections_list'));
   assert.equal(bot.containerEnabled, false); assert.equal(bot.permissionRevision, 0);
   calls.length = 0; requests.length = 0;

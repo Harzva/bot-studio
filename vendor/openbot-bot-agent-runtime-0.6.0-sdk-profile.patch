@@ -1,0 +1,41 @@
+--- a/src/runner.js
++++ b/src/runner.js
+@@ -481,7 +481,9 @@
+     await bundleLinks(profile, bundles);
+     await atomicProfileWrite(join(profile.profileDir, 'package.json'), { name: `openbot-${profile.botId}`, private: true, dependencies: Object.fromEntries(bundles.map(bundle => [bundle.packageName, bundle.version])), dsh: { profile: { bundles: ['@deepseek-ai/dsh-sdk-minimal', ...bundles.map(bundle => bundle.packageName)] } } });
+     await atomicProfileWrite(join(profile.profileDir, 'cordis.patch.yml'), patch);
+-    const dshBin = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib/bin.js');
++    const dshBin = profile.plugins.length === 0
++      ? fileURLToPath(new URL('./sdk-profile.js', import.meta.url))
++      : join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib/bin.js');
+     const childEnvironment = { PATH: `${dirname(nodeExecutable || process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: profile.homeDir, TMPDIR: temporary, LANG: 'en_US.UTF-8', DSH_HOME: profile.dshHome, DSH_TELEMETRY_DISABLED: '1', OPENBOT_DSH_BRIDGE_URL: url, OPENBOT_DSH_BRIDGE_TOKEN: token };
+     // Bound cold startup by the existing run deadline on busy hosts.
+     const initializeTimeoutMs = Math.min(timeoutMs, 110000);
+--- /dev/null
++++ b/src/sdk-profile.js
+@@ -0,0 +1,25 @@
++// Boot the pinned harness through its application-owned runtime entry.
++// This entry only applies to the built-in bundle. Third-party profiles
++// continue to resolve against the complete official CLI installation.
++import {createRequire} from 'node:module';
++import {dirname, join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++
++const require = createRequire(import.meta.url);
++const cli = require.resolve('@deepseek-ai/dsh/package.json');
++const fromCli = createRequire(cli);
++const installAnchor = fromCli.resolve('@deepseek-ai/dsh-sdk-minimal/package.json');
++// The CLI normally resolves every package in its installation. Only the
++// built-in SDK profile may use the narrower official dependency graph.
++const {DSH_VERSION} = await import('./version.js');
++if ([cli, installAnchor].some(file => require(file).version !== DSH_VERSION))
++  throw new Error('Unreviewed DSH profile version');
++const {prepareProfile, runProfile} = await import(pathToFileURL(join(dirname(cli),'lib/profile-boot.js')).href);
++const {loadLayeredEnv} = await import(pathToFileURL(fromCli.resolve('@deepseek-ai/dsh-app-boot')).href);
++const [option, name, ...rest] = process.argv.slice(2);
++if (option !== '--profile' || !name || rest.length) throw new Error('Expected exactly one DSH profile');
++const environment = loadLayeredEnv('dsh');
++const profile = prepareProfile(name, true);
++if (profile.layers.length !== 1 || profile.layers[0].packageName !== '@deepseek-ai/dsh-sdk-minimal' || profile.skippedBundles.length)
++  throw new Error('Unexpected profile bundles');
++await runProfile({ environment, profile:name, patchFiles:[], args:[], resolvedProfile: {profile, installAnchor} });

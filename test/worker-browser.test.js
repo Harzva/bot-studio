@@ -57,7 +57,9 @@ async function fixture(fn) {
     const api = resolveApiDispatch(task, bot, f.apiFor(bot), driver);
     return runApiDispatch(task, ctx, { api, driver, executionHost: f.host, llm, beforeModel: () => guard(task), runBrowserTask: f.runBrowserTask }); };
   f.board = new TaskBoard({ runner: f.run });
-  f.tools = new DesktopTools({ getState: () => state, store: new Store(dir), screens: f.screens, board: f.board, executionHost: f.host,
+  // The host output guard reads the committed owner, including selfOnly turns.
+  const store = new Store(dir); assert.equal(store.save(state).ok, true);
+  f.tools = new DesktopTools({ getState: () => state, store, screens: f.screens, board: f.board, executionHost: f.host,
     prepareApiDispatch: (bot, req) => planApiDispatch(bot, f.apiFor(bot), describeAgentDriver(bot.harness), { mode: req.mode, screenDriverId: SCREEN }), changed() {} });
   f.admin = f.tools.depsFor('brain', new Map(), new Set());
   try { await fn(f); } finally { f.board.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -74,7 +76,7 @@ async function run() {
   await test('显式browser拒绝未开启工具与native绑定，不静默降级或改变设置', async f => {
     const bot = f.state.bots[1]; bot.toolsEnabled = false;
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'browser', instruction: '请浏览目标页面' }, {}), e => e.code === 'BROWSER_TOOLS_DISABLED');
-    assert.equal(bot.toolsEnabled, false); bot.agent = { id: 'codex' }; bot.toolsEnabled = true;
+    assert.equal(bot.toolsEnabled, false); bot.agent = { id: 'claude', transport: 'cli' }; bot.toolsEnabled = true;
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'browser', instruction: '请浏览目标页面' }, {}), e => e.code === 'BROWSER_TASK_NOT_SUPPORTED');
     await assert.rejects(f.admin.dispatch({ botId: bot.id, mode: 'auto', instruction: '不允许模糊模式' }, {}), e => e.code === 'BAD_ARGS');
     assert.equal(f.board.tasks.length, 0); assert.equal(f.requests.length, 0);
@@ -118,8 +120,8 @@ async function run() {
   });
   await test('selfOnly接收Bot即使成为primary也不能跨屏或取得组织文件依赖', async f => {
     f.state.primaryBotId = 'worker'; const deps = f.tools.depsFor('worker', new Map(), new Set(), { selfOnly: true });
-    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'screenAct', 'screenCapture', 'screenOpen']);
-    for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenAct', ['brain', { type: 'click' }]]]) {
+    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'memoryOutputGuard', 'screenAct', 'screenCapture', 'screenOcr', 'screenOpen']);
+    for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenOcr', ['brain', '保存']], ['screenAct', ['brain', { type: 'click' }]]]) {
       await assert.rejects(deps[method](...args, {}), e => e.code === 'SCOPE_DENIED');
     }
     assert.equal(f.navigations.length, 0); assert.equal(f.inputs.length, 0);
@@ -166,8 +168,9 @@ async function run() {
   });
   await test('真实main在成功记账前验证完整交付，非法工具与空白结论不会留下done审计', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-    const start = source.indexOf('\nasync function runBrowserQueuedTask('), end = source.indexOf('\n/* ============================================================', start);
-    assert(start >= 0 && end > start);
+    const { createTaskExecutionDomain } = require('../src/main-domains/task-execution');
+    const { desktopTurnCanPublish } = require('../src/main-domains/desktop-chat-runner').createDesktopChatRunnerDomain({});
+    assert.equal(typeof desktopTurnCanPublish, 'function');
     const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
     assert(directoryStart >= 0 && directoryEnd > directoryStart);
     for (const [output, expected] of [
@@ -178,9 +181,11 @@ async function run() {
       const ledger = [], history = [], streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
       const screens = { status: () => ({ running: false }) };
       const screenRunHolds = new ScreenRunHolds(() => screens);
-      const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
-      const currentGuard = source.slice(source.indexOf('function desktopTurnCanPublish('), source.indexOf('function assertDesktopTurn('));
-      const runMain = vm.runInNewContext(source.slice(directoryStart, directoryEnd) + currentGuard + finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
+      const finishStart = source.indexOf('function finishCompanionRun(');
+      const finishEnd = source.indexOf('function openCompanionBot(', finishStart);
+      assert(finishStart >= 0 && finishEnd > finishStart);
+      const context = {
+        desktopTurnCanPublish,
         desktopCompanion:null, companionOutcomes:new Map(), delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
         botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
         desktopRuntimeInfo: { runtimeId: 'runtime_owned_worker_browser', platform: process.platform },
@@ -194,7 +199,10 @@ async function run() {
         executionHost: { describe: () => ({ id: HOST, name: 'Owned worker host', platform: process.platform }),
           runAgentTask: async () => output }, executionTarget: () => ({}), screens, screenRunHolds,
         checkActionCompletion: async () => ({ status: 'confirmed', checks: [] })
-      });
+      };
+      vm.runInNewContext(source.slice(directoryStart, directoryEnd) + source.slice(finishStart, finishEnd), context);
+      const { runBrowserQueuedTask: runMain } = createTaskExecutionDomain(context);
+      assert.equal(typeof runMain, 'function');
       const task = newTask({ botId: 'worker', dispatchSource: 'user', instruction: '检查当前网页' });
       const pending = runMain(task, { signal: new AbortController().signal }, { driver: { id: 'legacy' },
         callModel() {}, api: { model: 'worker-model' }, run: { id: task.id, botId: task.botId }, guard() {} });

@@ -14,10 +14,17 @@ const { createSettingsCommitContext } = require('../src/agent-settings-commit-co
 const { TaskBoard } = require('../src/tasks');
 const delegation = require('../src/delegation');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-function sourceBlock(start, end) {
-  const a = source.indexOf(start), b = source.indexOf(end, a);
+const lifecycle = require.resolve('../src/main-domains/window-lifecycle');
+const lifecycleSource = fs.readFileSync(lifecycle, 'utf8');
+function lifecycleBlock(context, start, end) {
+  const code = sourceBlock(start, end, lifecycleSource);
+  vm.runInNewContext(code, { mainCtx: context, taskOrigin: context.taskOrigin,
+    require: require('node:module').createRequire(lifecycle), setImmediate });
+}
+function sourceBlock(start, end, sourceText = source) {
+  const a = sourceText.indexOf(start), b = sourceText.indexOf(end, a);
   assert(a >= 0 && b > a, 'real main source block exists');
-  return source.slice(a, b);
+  return sourceText.slice(a, b);
 }
 function fixture(execute) {
   let state = { bots: [{ id: 'writer', harness: 'dsh', model: 'owned-model', messages: [] }] };
@@ -26,8 +33,12 @@ function fixture(execute) {
     commitState: next => { state = next; return { ok: true }; }, authorize: () => true,
     checkpoint: () => ({ owned: true }) });
   const context = {
+    // Exercise the real activity wrappers with no statistics host in this
+    // executor-lease fixture; recording persistence is independently covered.
+    botActivityHost: null, taskActivityEntries: new Map(), benchmarkBot: null, superbotEnabled: () => false,
     taskOrigin: require('../src/executor-task-origin').createTaskOrigin({ getTask: () => null, readProof: () => null }),
     stampTaskExecution: require('../src/executor-task-trace').stampTaskExecution,
+    attachTaskNativeTerminal: require('../src/task-native-terminal').attachTaskNativeTerminal,
     board: null, stageExecutorTaskResult: (task,result,options) => stageExecutorTaskResult(task,result,{...options}), tasksLib: { publicTask: require('../src/tasks').publicTask, TaskBoard: class {
       constructor(options) { this.options = options; this.notify = options.notify; this.limits = require('../src/tasks').LIMITS; } save() {}
     } },
@@ -39,10 +50,8 @@ function fixture(execute) {
     writeTasks() {}, notifyAttention() {}, supervisor: null, win: null
   };
   vm.createContext(context);
-  const start = source.indexOf('  board = new tasksLib.TaskBoard(');
-  const end = source.indexOf('\n  board.load(', start);
-  assert(start > 0 && end > start);
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(sourceBlock('async function beginTaskActivity(', 'async function closeBotActivityForArchive('), context);
+  lifecycleBlock(context, 'mainCtx.board = new mainCtx.tasksLib.TaskBoard(', 'mainCtx.board.load(');
   return { run: context.board.options.runner, boardOptions: context.board.options, service };
 }
 const task = { status:'running', id: 'owned-task', botId: 'writer', hostId: 'local', executorKind: 'api', transport: 'api' };
@@ -75,38 +84,49 @@ test('real TaskBoard host boundary records unknown when browser delivery validat
   await assert.rejects(f.run({ ...task }, { signal: new AbortController().signal }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
 });
 
-test('real TaskBoard host rejects a stale native binding before claiming a run', () => {
+test('real TaskBoard host rejects a stale native binding before claiming a run', async () => {
   const f = fixture(() => { throw new Error('must not dispatch'); });
-  assert.throws(() => f.run({ ...task, executorKind: 'native', agentId: 'codex', transport: 'cli' }, { signal: new AbortController().signal }),
+  await assert.rejects(f.run({ ...task, executorKind: 'native', agentId: 'codex', transport: 'cli' }, { signal: new AbortController().signal }),
     { code: 'EXECUTOR_BINDING_CHANGED' });
   assert.equal(f.service.inspect('writer').state.status, 'idle');
   assert.equal(f.service.inspect('writer').state.runId, undefined);
 });
 
-test('recovered Store backup stays read-only for ordinary and previously waiting settings writers', async t => {
+test('invalid primary never loads older backup memory and fences ordinary, waiting and startup result writers', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-recovered-store-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const seed = new Store(dir);
-  const old = { bots: [{ id: 'writer', model: 'owned-model', executorState: { status: 'idle' } }], primaryBotId: 'writer' };
+  const old = { bots: [{ id: 'writer', model: 'owned-model', memory: { profile: 'retired-value-7391', journal: [] }, executorState: { status: 'idle' } }], primaryBotId: 'writer' };
   assert.equal(seed.save(old).ok, true);
-  assert.equal(seed.save({ ...old, bots: [{ ...old.bots[0], executorState: { status: 'running', runId: 'uncertain-run' } }] }).ok, true);
+  const current = seed.load(), owner = current.bots[0], memory = require('../src/personal-memory');
+  const view = memory.readPersonalMemory(owner.memory, owner.id), record = view.records[0];
+  owner.memory = memory.applyPersonalMemory(owner.memory, owner.id, { operation: 'remove', recordId: record.id,
+    expectedVersion: record.version, expectedRevision: view.revision });
+  owner.executorState = { status: 'running', runId: 'uncertain-run' };
+  assert.equal(seed.save(current).ok, true);
   fs.writeFileSync(seed.file, '{owned corrupt primary');
   const corrupt = fs.readFileSync(seed.file), backup = fs.readFileSync(seed.file + '.bak');
+  assert(backup.includes(Buffer.from('retired-value-7391')), 'the real backup predates the committed deletion');
   const settingsCommitContext = createSettingsCommitContext();
-  const context = { Store, app: { getPath: () => dir }, currentState: old, profileWriteBlocked: false,
+  const bootState = { bots: [] };
+  const context = { Store, app: { getPath: () => dir }, currentState: bootState, profileWriteBlocked: false,
+    deletedPageReviewerGuard: { preserve() { assert.fail('recovery must not remove Bots'); } },
+    pruneMarketInstalled: require('../src/market-installed').pruneMarketInstalled,
     settingsCommitContext, assertOrgWorkspaceCompatibility() {}, normalizePrimary: value => value };
   vm.createContext(context);
-  vm.runInContext(sourceBlock('  store = new Store(', '\n  agentPluginManager ='), context);
+  lifecycleBlock(context, 'mainCtx.store = new mainCtx.Store(', 'mainCtx.agentPluginManager =');
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const lateSettingsWriter = settingsCommitContext.run({ assertAuthorized() {} }, async () => {
     await gate;
     return context.store.save({ ...old, showProgress: false });
   });
-  vm.runInContext(sourceBlock('  const prev = store.load();', '\n  const executorMemory ='), context);
+  lifecycleBlock(context, 'let prev;\n      try { prev = mainCtx.store.load(); }', 'const executorMemory =');
   assert.equal(context.profileWriteBlocked, true);
-  assert.equal(context.currentState.bots[0].executorState.status, 'idle', 'the loaded backup really predates dispatch');
-  assert.match(context.store.lastError, /备份/);
+  assert.equal(context.currentState, bootState, 'startup does not replace live state with older backup data');
+  assert.equal(context.currentState.bots.length, 0);
+  assert.equal(context.store.lastErrorCode, 'MEMORY_RECOVERY_REQUIRED');
+  assert.throws(() => context.store.load(), { code: 'MEMORY_RECOVERY_REQUIRED' });
   const attempted = context.store.save({ ...context.currentState, activeId: 'writer' });
   assert.equal(attempted.ok, false); assert.equal(attempted.code, 'META_PROFILE_RECOVERY_REQUIRED');
   release();
@@ -114,12 +134,11 @@ test('recovered Store backup stays read-only for ordinary and previously waiting
   assert.deepEqual(fs.readFileSync(seed.file), corrupt);
   assert.deepEqual(fs.readFileSync(seed.file + '.bak'), backup);
   const restarted = new Store(dir);
-  restarted.load();
-  assert.match(restarted.lastError, /备份/, 'a background writer cannot turn the next startup into a clean idle load');
+  assert.throws(() => restarted.load(), { code: 'MEMORY_RECOVERY_REQUIRED' }, 'background writers cannot make the next startup trust the older backup');
   let delivered = 0;
   context.board = { tasks: [{ status: 'done' }, { status: 'interrupted' }] };
   context.deliverTaskResult = () => { delivered++; };
-  vm.runInContext(sourceBlock('  if (!profileWriteBlocked) board.tasks.filter(', '\n  supervisor?.recover();'), context);
+  lifecycleBlock(context, 'if (!mainCtx.profileWriteBlocked) mainCtx.board.tasks.filter(', 'mainCtx.supervisor?.recover();');
   assert.equal(delivered, 0, 'startup delivery must not mutate recovered Bot memory/files either');
 });
 

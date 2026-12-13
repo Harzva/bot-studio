@@ -259,3 +259,23 @@ test('a hung close has a bounded process exit and leaves metadata for verified r
   next.child.kill('SIGTERM');
   assert.equal((await next.exit).code, 0, next.stdout + next.stderr);
 });
+
+test('desktop-enabled serve allows profile flushing beyond the ordinary five-second shutdown budget', async t => {
+  const f = fixture(t), preload = path.join(f.dir, 'desktop-close.cjs');
+  fs.writeFileSync(preload, `const Module=require('module'),old=Module._load;
+    Module._load=function(request,parent){const value=old.apply(this,arguments);
+      if(parent&&parent.filename===${JSON.stringify(entry)}){
+        if(request==='./runtime')return {...value,NodeRuntime:class extends value.NodeRuntime{
+          constructor(options){super({...options,execution:false});}}};
+        if(request==='./server')return {...value,createNodeServer(options){const node=value.createNodeServer(options),close=node.close;
+          node.close=async()=>{await new Promise(resolve=>setTimeout(resolve,5500));return close();};return node;}};
+      }return value;};`);
+  const first = f.start(['serve', '--port', '0', '--no-channels', '--with-desktop'], preload);
+  await ready(first);
+  first.child.kill('SIGTERM');
+  const timeout = setTimeout(() => first.child.kill('SIGKILL'), 9000);
+  try { assert.equal((await first.exit).code, 0, first.stdout + first.stderr); }
+  finally { clearTimeout(timeout); }
+  assert.doesNotMatch(first.stdout, /停止超时/);
+  assert(!fs.existsSync(path.join(f.home, LOCK_NAME)), 'writer lock releases only after normal close');
+});

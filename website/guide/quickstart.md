@@ -12,7 +12,7 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-苹果芯片 Mac 可下载 2026 年 12 月 1 日发布的 **BotStudio 1.0.36 DMG**，GitHub 发布页提供 `SHA256SUMS`。Windows 11 x64 用户可下载 1.0.34 未签名预览版，使用工作流网页派单。 [BotStudio 1.0.36 发布页](https://github.com/Harzva/bot-studio/releases/tag/v1.0.36) · [查看 Windows 预览下载](/guide/platforms#windows) · [验证状态](/guide/status)
+苹果芯片 Mac 可下载 2026 年 12 月 13 日发布的 **BotStudio 1.0.39 DMG**，GitHub 发布页提供 `SHA256SUMS`。Windows 11 x64 用户可下载 1.0.34 未签名预览版，使用工作流网页派单。 [BotStudio 1.0.39 发布页](https://github.com/Harzva/bot-studio/releases/tag/v1.0.39) · [查看 Windows 预览下载](/guide/platforms#windows) · [验证状态](/guide/status)
 
 ## 2. 启动应用
 
@@ -23,7 +23,7 @@
 ```shell
 node --version
 git clone https://github.com/Harzva/bot-studio.git
-cd openbot
+cd bot-studio
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```

@@ -46,22 +46,26 @@
   }
   function classifierIdForTarget() {
     if (!snapshot) return 'jev';
-    var globalId = snapshot.settings.classifierId || 'jev';
+    var settingsObj = snapshot.settings || {}, botsMap = settingsObj.bots || {}, botsList = Array.isArray(snapshot.bots) ? snapshot.bots : [];
+    var globalId = settingsObj.classifierId || 'jev';
     if (target === 'global') return el('classifier') && el('classifier').value || globalId;
-    var override = snapshot.settings.bots[target];
+    var override = botsMap[target];
     if (el('mode') && el('mode').value === 'custom') {
-      var bot = snapshot.bots.find(function (item) { return item.id === target; });
+      var bot = botsList.find(function (item) { return item.id === target; });
       return el('classifier') && el('classifier').value || (override && override.classifierId) || (bot && bot.effective && bot.effective.classifierId) || globalId;
     }
     return globalId;
   }
   function savedClassifierIdForTarget() {
-    if (!snapshot || target === 'global') return snapshot && snapshot.settings.classifierId || 'jev';
-    var override = snapshot.settings.bots[target];
-    var bot = snapshot.bots.find(function (item) { return item.id === target; });
+    if (!snapshot) return 'jev';
+    var settingsObj = snapshot.settings || {}, botsMap = settingsObj.bots || {}, botsList = Array.isArray(snapshot.bots) ? snapshot.bots : [];
+    var globalId = settingsObj.classifierId || 'jev';
+    if (target === 'global') return globalId;
+    var override = botsMap[target];
+    var bot = botsList.find(function (item) { return item.id === target; });
     return override && override.mode === 'custom'
-      ? override.classifierId || (bot && bot.effective && bot.effective.classifierId) || snapshot.settings.classifierId || 'jev'
-      : snapshot.settings.classifierId || 'jev';
+      ? override.classifierId || (bot && bot.effective && bot.effective.classifierId) || globalId
+      : globalId;
   }
   function effectiveProfile() { return findProfile(classifierIdForTarget()) || findProfile('jev'); }
   function isTierFlow(profile) { return !!profile && profile.provider === 'tierflow'; }
@@ -418,12 +422,17 @@
   }
   function init() {
     var section = el('settings'); if (!section) return;
-    if (!api || !api.jevStatus) { section.hidden = true; return; }
+    if (!api || !api.jevStatus) { section.dataset.appsUnavailable = 'true'; section.hidden = true; return; }
+    delete section.dataset.appsUnavailable;
     var navigation = root.document.querySelector('#set-panel-apps .apps-pathways');
     if (navigation) {
       var link = root.document.createElement('a'); link.id = 'apps-path-jev'; link.href = '#jev-settings';
       link.textContent = tr('分类器辅助判断', 'Classifier assistance');
-      link.addEventListener('click', function (event) { event.preventDefault(); section.scrollIntoView({ block: 'start' }); section.tabIndex = -1; section.focus({ preventScroll: true }); });
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (root.OpenBotDialogs && typeof root.OpenBotDialogs.settings === 'function') root.OpenBotDialogs.settings('plugins');
+        section.scrollIntoView({ block: 'start' }); section.tabIndex = -1; section.focus({ preventScroll: true });
+      });
       navigation.appendChild(link);
     }
     function field(id, zh, en, body) { return '<label for="jev-' + id + '"><span>' + tr(zh, en) + '</span>' + body + '</label>'; }
@@ -494,7 +503,9 @@
     el('profile-form').addEventListener('submit', saveProfile);
     el('profile-discard').addEventListener('click', clearEditor);
     var panel = root.document.getElementById('set-panel-apps');
-    new MutationObserver(function () { if (!panel.hidden && !dirty && !profileDirty) refresh(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    var observer = new MutationObserver(function () { if (!panel.hidden && !section.hidden && !dirty && !profileDirty) refresh(); });
+    observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(section, { attributes: true, attributeFilter: ['hidden'] });
     refresh();
   }
   Promise.resolve(root.OpenBotI18n && root.OpenBotI18n.ready).then(function () {

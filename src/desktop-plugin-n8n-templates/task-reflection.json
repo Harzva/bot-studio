@@ -1,0 +1,111 @@
+{
+  "name": "任务复盘 · Markdown 归档",
+  "nodes": [
+    {
+      "id": "ce43fe28-d84b-477d-8932-45b4b4e43f40",
+      "name": "手动测试",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d53c2aaf-9d24-43a2-bdae-9a07bf54d873",
+      "name": "示例任务回执",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// 复制此工作流后，可将此对象替换为一份任务回执。\nreturn [{ json: {\n  sample: true,\n  taskId: 'sample-task-001',\n  title: '检查导出报告的空数据状态',\n  status: 'completed',\n  takeaways: [\n    '空数据报告仍应显示生成时间和筛选范围。',\n    ' 空数据报告仍应显示生成时间和筛选范围。 ',\n    '在验收前分别跑一遍空数据和单条数据。'\n  ],\n  evidence: [\n    { label: '空数据导出样例', reference: 'examples/empty-report.md' },\n    { label: '空数据导出样例的副本', reference: ' examples/empty-report.md ' },\n    { label: '验收记录', reference: 'examples/verification.md' }\n  ]\n} }];"
+      }
+    },
+    {
+      "id": "c0af5e12-091a-4e87-a167-e196e1546a24",
+      "name": "校验并去重",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const statuses = new Set(['completed', 'failed', 'cancelled', 'unknown']);\n\nfunction requiredText(value, field) {\n  if (typeof value !== 'string' || !value.trim()) {\n    throw new Error(field + ' 必须为非空文本。');\n  }\n  return value.trim();\n}\n\nfunction singleLine(value, field) {\n  return requiredText(typeof value === 'string' ? value.replace(/[\\p{Cc}\\s]+/gu, ' ') : value, field);\n}\n\nreturn $input.all().map(({ json: receipt }, index) => {\n  const taskId = singleLine(receipt.taskId, 'taskId');\n  const title = singleLine(receipt.title, 'title');\n  const status = requiredText(receipt.status, 'status').toLowerCase();\n  if (!statuses.has(status)) {\n    throw new Error('status 必须为 completed、failed、cancelled 或 unknown。');\n  }\n  if (typeof receipt.sample !== 'boolean') {\n    throw new Error('sample 必须为布尔值。');\n  }\n  if (!Array.isArray(receipt.takeaways) || !Array.isArray(receipt.evidence)) {\n    throw new Error('takeaways 和 evidence 必须为数组，可传空数组。');\n  }\n\n  const takeaways = [...new Set(receipt.takeaways.map((value, item) =>\n    singleLine(value, 'takeaways[' + item + ']')\n  ))];\n\n  const evidenceByReference = new Map();\n  receipt.evidence.forEach((value, item) => {\n    const field = 'evidence[' + item + ']';\n    const label = singleLine(value?.label, field + '.label');\n    const reference = requiredText(value?.reference, field + '.reference');\n    if (/[\\p{Cc}\\u2028\\u2029]/u.test(reference)) {\n      throw new Error(field + '.reference 必须为单行引用。');\n    }\n    if (!evidenceByReference.has(reference)) {\n      evidenceByReference.set(reference, { label, reference });\n    }\n  });\n\n  return {\n    json: { sample: receipt.sample, taskId, title, status, takeaways, evidence: [...evidenceByReference.values()] },\n    pairedItem: { item: index }\n  };\n});"
+      }
+    },
+    {
+      "id": "5a307c69-fae1-4d02-92bb-3bf368770eeb",
+      "name": "生成复盘 Markdown",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const statusLabels = { completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '待核查' };\n\nfunction markdownText(value) {\n  return value.replace(/[&<>\\\\`*_{}\\[\\]()#+.!|~]/g, character => '&#' + character.charCodeAt(0) + ';');\n}\n\nreturn $input.all().map(({ json: receipt }, index) => {\n  const takeaways = receipt.takeaways.map(value => '- ' + markdownText(value));\n  const evidence = receipt.evidence.map(({ label, reference }) =>\n    '- ' + markdownText(label) + ' · ' + markdownText(reference)\n  );\n  const markdown = [\n    '# 任务复盘 · ' + markdownText(receipt.title),\n    '',\n    ...(receipt.sample ? ['> 示例数据', ''] : []),\n    '- 任务编号：' + markdownText(receipt.taskId),\n    '- 回执状态：' + statusLabels[receipt.status],\n    '',\n    '## 经验要点',\n    '',\n    ...(takeaways.length ? takeaways : ['- 未提供']),\n    '',\n    '## 证据引用',\n    '',\n    ...(evidence.length ? evidence : ['- 未提供']),\n    ''\n  ].join('\\n');\n\n  return {\n    json: {\n      taskId: receipt.taskId,\n      sample: receipt.sample,\n      status: receipt.status,\n      takeawayCount: takeaways.length,\n      evidenceCount: evidence.length,\n      markdown\n    },\n    pairedItem: { item: index }\n  };\n});"
+      }
+    },
+    {
+      "id": "0cdf1663-5d56-4837-a917-a6ec35360f23",
+      "name": "使用说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -290
+      ],
+      "parameters": {
+        "content": "## 任务复盘 · 本机模板\n手动执行后，在「生成复盘 Markdown」的输出里查看并复制 `markdown`。\n\n可在「示例任务回执」中替换任务编号、标题、状态、经验要点和证据，并仅在提供真实回执时将 `sample` 设为 `false`。证据包含 `label` 和 `reference`，引用仅作为文本。\n\n此模板使用手动触发，在工作流内返回 Markdown，不写文件、不调用外部 API。Bot Studio 的实时任务接入由宿主另行管理。",
+        "width": 520,
+        "height": 240
+      }
+    }
+  ],
+  "connections": {
+    "手动测试": {
+      "main": [
+        [
+          {
+            "node": "示例任务回执",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "示例任务回执": {
+      "main": [
+        [
+          {
+            "node": "校验并去重",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "校验并去重": {
+      "main": [
+        [
+          {
+            "node": "生成复盘 Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

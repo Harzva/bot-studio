@@ -1,0 +1,1922 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>工程推荐导入顺序 · Bot Studio</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f7f2;
+      --surface: #fffefa;
+      --ink: #202720;
+      --muted: #596359;
+      --accent: #225844;
+      --line: #dce0d6;
+      --soft: #edf2e9;
+      --amber: #754916;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--paper);
+      overflow-wrap: anywhere;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    [hidden] { display: none !important; }
+    .wrap { width: min(100% - 64px, 1144px); margin-inline: auto; }
+    .skip { position: absolute; inset: 8px auto auto 16px; padding: 8px 12px; background: var(--surface); transform: translateY(-150%); }
+    .skip:focus { transform: translateY(0); z-index: 3; }
+    .masthead { border-block-end: 1px solid var(--line); background: var(--surface); }
+    .masthead .wrap { min-height: 57px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { font-size: 15px; font-weight: 700; white-space: nowrap; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+    nav a { font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+    nav a:hover { color: var(--accent); text-decoration: underline; }
+    main { padding-block: 36px 64px; }
+    section[id], details[id] { scroll-margin-top: 20px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(30px, 4vw, 43px); line-height: 1.18; letter-spacing: -.025em; }
+    h2 { font-size: 25px; line-height: 1.3; letter-spacing: -.015em; }
+    h3 { font-size: 15px; }
+    .device-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 10px 0; font-size: 13px; }
+    .device-id { color: var(--muted); font-size: 13px; margin-block-start: 5px; }
+    .report-inventory { margin-block: 12px 0; font-size: 13px; }
+    .report-inventory .facts { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+    .report-inventory .facts dd { text-align: start; }
+    .scope-list { margin-block: 5px 12px; padding-inline-start: 20px; color: var(--muted); }
+    .health-list { margin: 7px 0 0; padding: 0; list-style: none; }
+    .health-list > li { border-block-start: 1px solid var(--line); padding-block: 7px; }
+    .health-card > summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+    .health-checks { margin: 7px 0 0; padding-inline-start: 20px; color: var(--muted); }
+    .overview .number.pending, .metric .number.pending { font-size: 14px; letter-spacing: 0; color: var(--muted); }
+    .timestamp { margin-block-start: 7px; font-size: 13px; color: var(--muted); }
+    .overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 24px 0 0; border-block: 1px solid var(--line); }
+    .overview:has(> div:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .overview > div { padding: 16px 20px 15px; }
+    .overview > div:first-child { padding-inline-start: 0; }
+    .overview > div + div { border-inline-start: 1px solid var(--line); }
+    .overview dt { font-weight: 650; font-size: 13px; }
+    .overview dd { margin: 0; }
+    .overview .number { color: var(--accent); font-size: 34px; letter-spacing: -.06em; font-weight: 670; line-height: 1.22; }
+    .overview .context { margin-block-start: 6px; font-size: 12px; color: var(--muted); }
+    .number, .rank, .result-count { font-variant-numeric: tabular-nums; }
+    .explain { display: flex; align-items: start; gap: 16px; margin-block-start: 14px; font-size: 13px; }
+    .explain strong { flex: 0 0 auto; color: var(--accent); }
+    .explain p { color: var(--muted); }
+    .report-section { margin-block-start: 42px; }
+    .section-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; margin-block-end: 12px; }
+    .section-head p, .section-note { font-size: 13px; color: var(--muted); }
+    .graph-view-switch { display: flex; flex-wrap: wrap; gap: 4px 15px; margin-block: 0 13px; border-block-end: 1px solid var(--line); }
+    .graph-view-switch button { border: 0; border-block-end: 2px solid transparent; background: transparent; color: var(--muted); padding: 7px 2px 9px; font-size: 13px; cursor: pointer; min-height: 36px; }
+    .graph-view-switch button[aria-pressed="true"] { border-block-end-color: var(--accent); color: var(--accent); font-weight: 700; }
+    .tools { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(100px, 1fr)) auto; align-items: end; gap: 12px; }
+    .field { min-width: 0; }
+    label { display: block; margin-block-end: 4px; font-size: 12px; color: var(--muted); font-weight: 650; }
+    input, select, button { color: inherit; font: inherit; }
+    input, select { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; font-size: 13px; }
+    .button { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .button:hover:not(:disabled) { background: var(--soft); border-color: var(--accent); }
+    .button:disabled { opacity: .52; cursor: default; }
+    .result-count { margin-block: 10px; font-size: 12px; color: var(--muted); }
+    .result-bar { display: flex; align-items: center; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap; margin-block: 6px; }
+    .rank-sort { display: flex; align-items: center; gap: 6px; }
+    .rank-sort label { margin: 0; white-space: nowrap; }
+    .rank-sort select { width: auto; min-height: 32px; padding-block: 4px; }
+    .entries { list-style: none; padding: 0; margin: 0; border-block-start: 1px solid var(--line); }
+    .entries > li { border-block-end: 1px solid var(--line); }
+    details { background: var(--surface); }
+    summary { cursor: pointer; }
+    .entry > summary { display: grid; grid-template-columns: 68px minmax(0, 1fr) 84px 86px 14px; gap: 14px; align-items: center; min-height: 86px; padding: 11px 15px; }
+    .entry > summary::-webkit-details-marker { display: none; }
+    .entry > summary::marker { content: ""; }
+    .entry > summary:hover, .entry[open] > summary { background: var(--soft); }
+    .entry > summary:focus-visible { outline-offset: -3px; position: relative; }
+    .entry .toggle { justify-self: center; width: 8px; height: 8px; border-block-end: 1.5px solid var(--accent); border-inline-end: 1.5px solid var(--accent); transform: rotate(45deg); margin-block-start: -4px; }
+    .entry[open] .toggle { transform: rotate(225deg); margin-block-start: 4px; }
+    .rank { align-self: center; font-weight: 670; font-size: 13px; white-space: nowrap; color: var(--muted); }
+    .entry.priority .rank { color: var(--accent); }
+    .entry-info { display: block; min-width: 0; }
+    .entry-title { font-weight: 700; font-size: 16px; line-height: 1.28; display: block; }
+    .entry-meta { display: block; color: var(--muted); font-size: 12px; margin-block-start: 4px; }
+    .entry-bot { display: block; color: var(--muted); font-size: 12px; margin-block-start: 3px; }
+    .entry-bot strong { color: var(--ink); font-weight: 620; }
+    .entry-meta, .agent-line, .bot-alternates { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 9px; }
+    .agent-line { margin-block-start: 5px; color: var(--muted); font-size: 12px; }
+    .agent-line .mark, .bot-alternates .mark { white-space: nowrap; }
+    .mark { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+    .logo { display: block; inline-size: 16px; block-size: 16px; object-fit: contain; flex: 0 0 auto; }
+    .bot-logo { inline-size: 21px; block-size: 21px; }
+    .kimi-mark .agent-logo { padding: 2px; background: #20232b; border-radius: 4px; }
+    .project-tag { padding: 1px 5px; background: #e6eee2; color: #294c37; border-radius: 4px; line-height: 1.4; }
+    .project-tag.uncertain { background: #f2eadd; color: var(--amber); }
+    .bot-alternates { display: inline-flex; gap: 2px 7px; }
+    .entry-usage, .usage-caption { display: block; color: var(--muted); font-size: 12px; margin-block-start: 4px; }
+    .entry-import-mode { display: inline-block; margin-block-start: 4px; font-size: 12px; font-weight: 650; }
+    .entry-import-mode.resume { color: var(--accent); }
+    .entry-import-mode.readonly { color: var(--muted); }
+    .entry-import-mode.pending { color: var(--amber); }
+    .usage-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; margin: 12px 0 0; font-size: 13px; }
+    .usage-overview > div { min-width: 0; }
+    .usage-overview dt { font-weight: 650; }
+    .usage-overview dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+    .tier-priority { color: var(--accent); font-weight: 700; }
+    .tier-review { color: var(--amber); font-weight: 650; }
+    .metric { display: grid; justify-items: end; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .metric .number { font-size: 23px; font-weight: 650; line-height: 1.12; color: var(--ink); }
+    .metric.primary .number { color: var(--accent); }
+    .detail-body { padding: 18px 26px 20px 97px; border-block-start: 1px solid var(--line); }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 32px; }
+    .detail-body p { font-size: 13px; color: var(--muted); margin-block-start: 5px; }
+    .detail-body code { font-size: 12px; display: block; white-space: pre-wrap; word-break: break-word; margin-block-start: 12px; color: var(--muted); }
+    .full { grid-column: 1 / -1; }
+    .facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 16px; margin-block: 9px 0; font-size: 13px; }
+    .facts dt { color: var(--muted); }
+    .facts dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+    .bots { margin-block: 8px 0; padding-inline-start: 20px; font-size: 13px; }
+    .bots li + li { margin-block-start: 8px; }
+    .bots li p { margin-block-start: 2px; }
+    .usage-section { padding-block-start: 14px; border-block-start: 1px solid var(--line); }
+    .convention-section { padding-block-start: 14px; border-block-start: 1px solid var(--line); }
+    .convention-section > details { margin-block-start: 8px; background: transparent; }
+    .convention-section > details > summary { color: var(--accent); font-size: 13px; font-weight: 650; }
+    .rubric { padding-inline-start: 18px; font-size: 13px; }
+    .rubric li + li { margin-block-start: 7px; }
+    .rubric li p { margin-block-start: 1px; }
+    .session-disclosure { margin-block-start: 12px; background: transparent; }
+    .session-disclosure > summary { color: var(--accent); font-weight: 650; font-size: 13px; }
+    .session-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-block-start: 9px; }
+    .session-controls > div { flex: 0 1 180px; min-width: 120px; }
+    .session-list { margin: 7px 0; padding: 0; list-style: none; border-block-start: 1px solid var(--line); }
+    .session-list li { padding: 8px 0; border-block-end: 1px solid var(--line); }
+    .session-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .session-head span { color: var(--muted); }
+    .session-head .session-account { color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
+    .session-counts { display: flex; flex-wrap: wrap; gap: 5px 18px; margin: 4px 0 1px; font-size: 13px; }
+    .session-counts > div { display: flex; gap: 5px; align-items: baseline; }
+    .session-counts dt { color: var(--muted); }
+    .session-counts dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .session-list li p { margin-block-start: 2px; font-variant-numeric: tabular-nums; }
+    .session-import-advice { margin-block-start: 3px; font-weight: 650; }
+    .session-import-advice.resume { color: var(--accent); }
+    .session-import-advice.readonly { color: var(--muted); }
+    .session-import-advice.review { color: var(--amber); }
+    .account-facts { margin-block-start: 10px; }
+    .init-panel { margin-block-start: 16px; padding: 11px 14px; background: var(--surface); border-block: 1px solid var(--line); }
+    .init-panel > summary { color: var(--accent); font-size: 14px; font-weight: 650; }
+    .init-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; margin-block: 10px; }
+    .init-actions p { font-size: 13px; color: var(--muted); }
+    .profile-list { margin: 0; padding: 0; list-style: none; }
+    .profile-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 10px 0; border-block-start: 1px solid var(--line); }
+    .profile-list > li.bot-relationship { display: block; }
+    .bot-project-link { overflow-wrap: anywhere; }
+    .profile-list input { min-height: auto; width: 16px; height: 16px; margin: 6px 0 0; accent-color: var(--accent); cursor: pointer; }
+    .profile-card { font-size: 13px; color: var(--muted); background: transparent; }
+    .profile-card summary { color: var(--ink); font-weight: 650; }
+    .profile-card summary .logo { inline-size: 24px; block-size: 24px; }
+    .profile-description { margin-block: 4px 8px; }
+    .profile-summary-description { display: block; margin: 2px 0 0 17px; color: var(--muted); font-weight: 450; }
+    .profile-fields h4 { margin: 8px 0 2px; color: var(--ink); font-size: 13px; }
+    .profile-fields p { white-space: pre-wrap; }
+    .profile-fields ul { padding-inline-start: 19px; margin-block: 3px 10px; }
+    .logo-notices { font-size: 13px; margin-block: 12px; color: var(--muted); }
+    .logo-notices pre { font: inherit; white-space: pre-wrap; }
+    .empty { padding: 30px 12px; text-align: center; color: var(--muted); background: var(--surface); border-block-end: 1px solid var(--line); }
+    .empty p { margin-block-end: 12px; }
+    .t3-entry > summary { grid-template-columns: minmax(0, 1fr) 90px 90px 14px; min-height: 67px; }
+    .project-link { display: inline-block; margin-block-start: 10px; font-size: 13px; }
+    .stage-list { color: var(--muted); font-size: 13px; margin-block: 8px 13px; }
+    .method { border-block-start: 1px solid var(--line); margin-block-start: 14px; }
+    .method > div { padding-block: 11px; border-block-end: 1px solid var(--line); }
+    .method dt { font-size: 13px; font-weight: 700; }
+    .method dd { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+    .cap-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 8px 4px; }
+    .cap-tag { font-size: 12px; padding: 2px 7px; border-radius: 4px; background: var(--soft); color: var(--ink); border: 1px solid var(--line); }
+    .cap-tag.shared { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .cap-search-row { margin-block: 10px 12px; max-width: 360px; }
+    .tpl-agent-workbench { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; align-items: start; margin-block-start: 14px; }
+    .tpl-agent-rail { position: sticky; top: 56px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 6px; min-width: 0; }
+    .tpl-agent-rail-title { margin: 0 4px 2px; font-size: 12px; font-weight: 650; color: var(--muted); }
+    .tpl-agent-rail-list { display: grid; gap: 4px; min-width: 0; }
+    .tpl-agent-rail-divider { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+    .tpl-agent-rail-item { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: center; text-align: start; padding: 7px 9px; border-radius: 7px; border: 1px solid transparent; border-inline-start: 3px solid transparent; background: transparent; color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+    .tpl-agent-rail-item:hover { background: var(--soft); }
+    .tpl-agent-rail-item[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); border-inline-start-color: var(--accent); }
+    .tpl-agent-rail-logo { width: 20px; height: 20px; object-fit: contain; display: block; border-radius: 4px; }
+    .tpl-agent-rail-mono { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; background: var(--soft); border: 1px solid var(--line); color: var(--accent); font-size: 11px; font-weight: 700; }
+    .tpl-agent-rail-text { display: grid; gap: 1px; min-width: 0; }
+    .tpl-agent-rail-name { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tpl-agent-rail-meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .tpl-agent-stage { display: grid; gap: 12px; min-width: 0; }
+    .tpl-agent-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+    .tpl-agent-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+    .tpl-agent-title { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
+    .tpl-agent-title h3 { margin: 0; font-size: 17px; }
+    .tpl-stage-logo { width: 28px; height: 28px; object-fit: contain; border-radius: 6px; }
+    .tpl-stage-mono { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; background: var(--soft); border: 1px solid var(--line); color: var(--accent); font-size: 13px; font-weight: 700; }
+    .tpl-agent-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+    .tpl-kpi { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+    .tpl-kpi-label { font-size: 11px; color: var(--muted); }
+    .tpl-kpi-val { font-size: 13px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .tpl-matrix-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr)); gap: 8px; min-width: 0; }
+    .tpl-proj-cell { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+    .tpl-proj-link { font-size: 13.5px; font-weight: 650; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+    .tpl-proj-link:hover { color: var(--accent); text-decoration: underline; }
+    .tpl-proj-stats { display: flex; flex-wrap: wrap; gap: 4px 9px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .tpl-bar { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--line) 80%, transparent); overflow: hidden; }
+    .tpl-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+    .tpl-cap-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+    .tpl-cap-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tpl-cap-tabs button { border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; min-height: 28px; }
+    .tpl-cap-tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--surface)); font-weight: 650; }
+    .tpl-cap-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 8px; min-width: 0; }
+    .tpl-cap-cell { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+    .tpl-cap-cell.is-shared { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--soft)); }
+    .tpl-cap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+    .tpl-cap-name { font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
+    .tpl-cap-desc { margin: 0; font-size: 11.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .tpl-comp-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--soft); border: 1px solid var(--line); gap: 1px; }
+    .tpl-comp-seg { height: 100%; min-width: 2px; }
+    .tpl-comp-main { background: var(--accent); }
+    .tpl-comp-delegated { background: #3b7a9e; }
+    .tpl-comp-auto { background: var(--amber); }
+    .tpl-comp-unknown { background: #8c938a; }
+    .tpl-comp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .tpl-comp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 5px; vertical-align: middle; }
+    .tpl-unmatched-dirs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .tpl-proj-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px; min-width: 0; }
+    .tpl-cross-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); color: var(--accent); font-size: 11px; font-weight: 650; white-space: nowrap; }
+    @media (max-width: 820px) {
+      .tpl-agent-workbench { grid-template-columns: 1fr; }
+      .tpl-agent-rail { position: static; padding: 8px; }
+      .tpl-agent-rail-list { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+      .tpl-agent-rail-divider { display: none; }
+      .tpl-agent-rail-item { flex: 0 0 auto; width: auto; min-width: 142px; max-width: 205px; border: 1px solid var(--line); border-inline-start-width: 3px; }
+      .wrap { width: calc(100% - 40px); }
+      .tools { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+      .field-search { grid-column: 1 / -1; }
+      .entry > summary { grid-template-columns: 54px minmax(0, 1fr) 67px 67px 12px; gap: 10px; }
+      .t3-entry > summary { grid-template-columns: minmax(0, 1fr) 67px 67px 12px; }
+      .detail-body { padding-inline-start: 79px; }
+    }
+    @media (max-width: 510px) {
+      .wrap { width: calc(100% - 28px); }
+      .masthead .wrap { min-height: 49px; gap: 10px; }
+      nav { gap: 4px 12px; }
+      nav a { font-size: 12px; }
+      main { padding-block: 23px 40px; }
+      .overview { margin-block-start: 18px; }
+      .overview > div { padding: 11px 8px 10px; }
+      .overview dt { font-size: 12px; }
+      .overview .number { font-size: 28px; }
+      .overview .context { font-size: 11px; }
+      .usage-overview { grid-template-columns: 1fr; gap: 4px; }
+      .usage-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+      .usage-overview dd { text-align: end; }
+      .explain { display: block; }
+      .explain p { margin-block-start: 3px; }
+      .report-section { margin-block-start: 32px; }
+      .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .entry > summary { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr) 12px; gap: 6px 8px; padding: 10px 8px; }
+      .entry .rank { grid-column: 1; grid-row: 1; align-self: start; }
+      .entry .entry-info { grid-column: 2 / 4; grid-row: 1; }
+      .entry .metric { grid-row: 2; grid-column: 2; justify-items: start; grid-template-columns: auto 1fr; align-items: baseline; gap: 4px; }
+      .entry .metric + .metric { grid-column: 3; justify-self: start; }
+      .entry .metric .number { font-size: 17px; }
+      .entry .toggle { grid-row: 1; grid-column: 4; }
+      .detail-body { padding: 12px; }
+      .detail-grid { grid-template-columns: 1fr; gap: 15px; }
+      .t3-entry .entry-info { grid-column: 1 / 4; }
+    }
+    @media print {
+      .masthead nav, .tools, .skip, .toggle { display: none; }
+      .wrap { width: 100%; }
+      .entry > summary { break-inside: avoid; }
+    }
+    @media (pointer: coarse) {
+      .rank-sort select { min-height: 44px; }
+      .graph-view-switch button { min-height: 44px; }
+    }
+    /*__IMPORT_GRAPH_CSS__*/
+    /*__KNOWLEDGE_GRAPH_CSS__*/
+  </style>
+</head>
+<body>
+  <a class="skip" href="#ranking">跳到导入顺序</a>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="brand">Bot Studio</div>
+      <nav aria-label="报告导航">
+        <a href="index.html" id="index-nav" hidden>设备索引</a>
+        <a href="#relationship-graph">知识图谱</a>
+        <a href="#ranking">工程与智能体</a>
+        <a href="#bot-init" id="init-nav" hidden>BOT 视角</a>
+        <a href="#agent-capabilities" id="capabilities-nav" hidden>Agent 视角</a>
+        <a href="#t3">T3 对账</a>
+        <a href="#method">统计口径</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <header>
+      <h1 id="report-title">工程推荐导入顺序</h1>
+      <p id="timestamp" class="timestamp"></p>
+      <p id="device-identity" class="device-id" hidden></p>
+      <div id="device-header-actions" class="device-header-actions" hidden>
+        <button id="export-report" class="button" type="button">导出报告 JSON</button>
+        <a id="original-report-link" hidden>查看原始报告</a>
+      </div>
+      <dl id="overview" class="overview" aria-label="盘点摘要"></dl>
+      <dl id="usage-overview" class="usage-overview" aria-label="投入统计" hidden></dl>
+      <div class="explain">
+        <strong>统计范围</strong>
+        <p id="explain-counts"></p>
+      </div>
+    </header>
+    <noscript><p>请启用 JavaScript 来查看工程清单和会话明细。</p></noscript>
+
+    <section id="relationship-graph" class="report-section" aria-labelledby="relationship-graph-title">
+      <div class="section-head">
+        <h2 id="relationship-graph-title">工程关系图</h2>
+        <p id="graph-view-description">工程、工作标签、智能体、Codex 账号与 BOT</p>
+      </div>
+      <div id="graph-view-switch" class="graph-view-switch" role="group" aria-label="工程关系图视图">
+        <button id="graph-view-knowledge" type="button" aria-controls="knowledge-graph" aria-pressed="true">知识图谱</button>
+        <button id="graph-view-lanes" type="button" aria-controls="import-graph" aria-pressed="false">五栏关系</button>
+      </div>
+      <p id="graph-empty" class="section-note" hidden></p>
+      <div id="knowledge-graph"></div>
+      <div id="import-graph" hidden></div>
+    </section>
+
+    <section id="bot-init" class="report-section" aria-labelledby="bot-init-title" hidden>
+      <div class="section-head"><h2 id="bot-init-title">BOT 视角</h2><p id="bot-init-context"></p></div>
+      <p id="bot-empty" class="section-note" hidden></p>
+      <div id="bot-inventory" class="report-inventory" hidden></div>
+      <div id="bot-init-panel" class="init-panel">
+        <div class="init-actions">
+          <label for="bot-view-filter">查看</label>
+          <select id="bot-view-filter">
+            <option value="">本报告涉及的 BOT</option>
+            <option value="bound">已有绑定</option>
+            <option value="shared">建议初始化</option>
+            <option value="reuse">协作建议</option>
+          </select>
+          <button id="init-recommended" class="button" type="button">选择共享角色</button>
+          <button id="init-export" class="button" type="button">下载所选配置草案</button>
+          <p id="init-selected" role="status"></p>
+        </div>
+        <ul id="init-list" class="profile-list" aria-label="BOT 及对应工程"></ul>
+      </div>
+    </section>
+
+    <section id="ranking" class="report-section" aria-labelledby="ranking-title">
+      <div class="section-head">
+        <h2 id="ranking-title" tabindex="-1">导入顺序</h2>
+        <p id="ranking-context"></p>
+      </div>
+      <search class="tools" aria-label="筛选工程">
+        <div class="field field-search"><label for="query">搜索工程</label><input id="query" type="search" placeholder="工程名、Top 排名、路径或 BOT" autocomplete="off"></div>
+        <div class="field"><label for="tier">导入建议</label><select id="tier"><option value="">全部建议</option></select></div>
+        <div class="field"><label for="agent">来源智能体</label><select id="agent"><option value="">全部智能体</option></select></div>
+        <div class="field"><label for="work-tag">工程类型</label><select id="work-tag"><option value="">全部类型</option></select></div>
+        <div class="field"><label for="git">Git</label><select id="git"><option value="">全部目录</option><option value="git">有 Git</option><option value="none">未发现 Git</option></select></div>
+        <button id="reset" class="button" type="button" disabled>清除筛选</button>
+      </search>
+      <div class="result-bar">
+        <p id="result-count" class="result-count" role="status"></p>
+        <div class="rank-sort" id="rank-sort" hidden>
+          <label for="sort-by">排序</label>
+          <select id="sort-by">
+            <option value="">推荐导入顺序</option>
+            <option value="score">规范性得分</option>
+            <option value="files">已统计文件数</option>
+          </select>
+        </div>
+      </div>
+      <ol id="entries" class="entries" aria-label="按推荐顺序排列的工程"></ol>
+      <div id="empty" class="empty" hidden><p>没有符合条件的工程。</p><button class="button" id="empty-reset" type="button">清除筛选</button></div>
+    </section>
+
+    <section id="agent-capabilities" class="report-section" aria-labelledby="agent-capabilities-title" hidden>
+      <div class="section-head">
+        <h2 id="agent-capabilities-title">Agent 视角</h2>
+        <p id="agent-capabilities-context"></p>
+      </div>
+      <div id="agent-capabilities-summary" class="report-inventory"></div>
+      <div id="tpl-agent-workbench" class="tpl-agent-workbench"></div>
+    </section>
+
+    <section id="t3" class="report-section" aria-labelledby="t3-title">
+      <div class="section-head"><h2 id="t3-title" tabindex="-1">T3 对账</h2><p id="t3-context"></p></div>
+      <p id="t3-stages" class="stage-list"></p>
+      <ol id="t3-list" class="entries" aria-label="T3 工程列表"></ol>
+    </section>
+
+    <section id="method" class="report-section" aria-labelledby="method-title">
+      <h2 id="method-title" tabindex="-1">统计口径</h2>
+      <dl id="method-list" class="method"></dl>
+    </section>
+  </main>
+  <script type="application/json" id="report-data">__REPORT_DATA__</script>
+  <script>/*__IMPORT_GRAPH_JS__*/</script>
+  <script>/*__KNOWLEDGE_GRAPH_DATA__*/</script>
+  <script>/*__KNOWLEDGE_GRAPH_JS__*/</script>
+  <script>
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const report = JSON.parse(byId("report-data").textContent);
+    const {
+      audit = {}, rows = [], t3 = [], taxonomy = [], agentLogos = {}, agentLogoNotices,
+      botLogos = {}, marketReference, conventionMethod, device, inventory, agentCapabilities = null, agentAnalytics = null, machineSummary = null
+    } = report;
+    const formatted = new Intl.NumberFormat("zh-CN");
+    const n = value => Number.isFinite(value) ? formatted.format(value) : "—";
+    const countLabel = (value, unit) => Number.isFinite(value) ? n(value) + unit : "待采集";
+    const bytesLabel = value => {
+      if (!Number.isFinite(value)) return "待采集";
+      const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+      let amount = value;
+      let index = 0;
+      while (amount >= 1024 && index < units.length - 1) {
+        amount /= 1024;
+        index += 1;
+      }
+      return (index ? amount.toFixed(amount >= 10 ? 1 : 2) : n(amount)) + " " + units[index];
+    };
+    const healthStatusLabel = { healthy: "健康", degraded: "资源紧张", unhealthy: "暂停派发", unverified: "未核验", unchecked: "待检查" };
+    const observedValue = (value, unit, known, count, partial = 0) => [
+      countLabel(value, unit),
+      Number.isFinite(known) && Number.isFinite(count) ? n(known) + " / " + n(count) + " 会话有数据" : "",
+      partial ? "其中 " + n(partial) + " 条仅为下限" : ""
+    ].filter(Boolean).join(" · ");
+    const deviceStatus = { live: "本轮采集", partial: "部分采集", historical: "历史证据", unavailable: "本轮待采集" };
+    const rootStatus = {
+      scanned: "已扫描", partial: "部分采集", covered_by_scope: "已由其他根目录覆盖",
+      missing_or_inaccessible: "目录不存在或无法读取", unavailable: "不可用",
+      denied: "权限不足", skipped: "已跳过", error: "读取失败"
+    };
+    const reportTime = value => {
+      if (!value) return "采集时间待核对";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+      if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value)) return value + " 北京时间";
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return "采集时间待核对";
+      return new Intl.DateTimeFormat("zh-CN", {
+        dateStyle: "short", timeStyle: "short", timeZone: "Asia/Shanghai", hourCycle: "h23"
+      }).format(date) + " 北京时间";
+    };
+    const node = (tag, value, className) => {
+      const element = document.createElement(tag);
+      if (value !== undefined && value !== null) element.textContent = value;
+      if (className) element.className = className;
+      return element;
+    };
+    const addOption = (select, value, label) => {
+      const option = node("option", label);
+      option.value = value;
+      select.append(option);
+    };
+    const term = (label, value) => [node("dt", label), node("dd", value)];
+    function factList(facts) {
+      const list = node("dl", null, "facts");
+      for (const [label, value] of facts) {
+        const key = typeof label === "string" ? node("dt", label) : node("dt");
+        if (typeof label !== "string") key.append(label);
+        list.append(key, node("dd", value));
+      }
+      return list;
+    }
+    function downloadJSON(data, filename) {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = node("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function marked(label, image, type) {
+      const item = node("span", null, "mark");
+      if (typeof image === "string" && image.startsWith("data:image/")) {
+        const logo = node("img", null, "logo " + type + "-logo");
+        logo.alt = "";
+        logo.width = 16;
+        logo.height = 16;
+        logo.src = image;
+        item.append(logo);
+      }
+      item.append(document.createTextNode(label));
+      return item;
+    }
+    function agentMark(name, suffix = "") {
+      const item = marked(name + suffix, agentLogos?.[name], "agent");
+      if (name === "Kimi Code") item.classList.add("kimi-mark");
+      return item;
+    }
+    function botMark(name, proposal = false) {
+      const base = (name || "未命名 BOT").split("（")[0];
+      const suggestedAvatar = typeof proposal === "string" ? botLogos?.["proposal:" + proposal] : null;
+      return marked(name, (proposal ? suggestedAvatar || botLogos?.[""] : botLogos?.[name] || botLogos?.[base]), "bot");
+    }
+    function profileCard(project, inBatch = false) {
+      const profile = project.initialProfile;
+      const details = node("details", null, "profile-card");
+      const summary = node("summary");
+      if (!inBatch) summary.append(document.createTextNode("功能角色 · "));
+      summary.append(botMark(profile.title, profile.avatarKey || true));
+      if (inBatch) summary.append(node("span", profile.description, "profile-summary-description"));
+      details.append(summary);
+      if (!inBatch) details.append(node("p", profile.description, "profile-description"));
+      const fields = node("div", null, "profile-fields");
+      const textField = (name, value) => fields.append(node("h4", name), node("p", value));
+      if (inBatch) fields.append(node("h4", "适用工程"), botProjectList(project.projects));
+      textField("执行器", profile.executor);
+      textField("系统提示词", profile.systemPrompt);
+      fields.append(node("h4", "工程上下文"));
+      const context = node("ul");
+      for (const item of profile.context || []) context.append(node("li", item));
+      fields.append(context, node("h4", "推荐 Skill"));
+      const skills = node("ul");
+      for (const skill of profile.skills || []) {
+        const edge = node("li");
+        edge.append(node("strong", skill.name), document.createTextNode(" · " + skill.reason));
+        skills.append(edge);
+      }
+      fields.append(skills);
+      if (profile.starterPrompt) textField("首次任务示例", profile.starterPrompt);
+      textField("推荐依据", profile.evidence);
+      details.append(fields);
+      return details;
+    }
+    function metric(label, value, primary = false) {
+      const item = node("span", null, primary ? "metric primary" : "metric");
+      const measured = Number.isFinite(value);
+      item.append(node("strong", measured ? n(value) : "待采集", measured ? "number" : "number pending"), node("span", label));
+      return item;
+    }
+    function detailSection(title) {
+      const section = node("div");
+      section.append(node("h3", title));
+      return section;
+    }
+    function arrow() {
+      const icon = node("span", null, "toggle");
+      icon.setAttribute("aria-hidden", "true");
+      return icon;
+    }
+    function normalize(text) {
+      return String(text ?? "").normalize("NFKC").toLowerCase().trim();
+    }
+    function agentsFor(project) {
+      if (Array.isArray(project.sourceCounts)) return project.sourceCounts;
+      return [
+        { name: "Codex", main: (project.user || 0) + (project.legacy || 0), total: (project.sessionTotal || 0) - (project.claude || 0) - (project.pi || 0) },
+        { name: "Claude Code", main: project.claude || 0, total: project.claude || 0 },
+        { name: "Pi", main: project.pi || 0, total: project.pi || 0 }
+      ];
+    }
+    const observed = source => source.total > 0 || source.imported > 0 || source.exact > 0;
+    function sourceFact(source) {
+      const values = [];
+      if (source.total > 0 || !source.imported) values.push(n(source.main) + " 主会话 / " + n(source.total) + " 记录");
+      if (Number.isInteger(source.exact) && source.total > source.exact) values.push(n(source.exact) + " 条直接同目录");
+      if (source.imported > 0) values.push(n(source.imported) + " 导入副本");
+      return values.join(" · ");
+    }
+    function gitFor(project) {
+      return project.gitStatus || (project.git === true ? "有 Git" : project.git === false ? "未发现 Git" : "Git 待核对");
+    }
+    function fileCountLabel(conventions) {
+      if (!Number.isFinite(conventions.fileCount)) return "未统计";
+      return (conventions.fileStatus === "partial" ? "至少 " : "") + n(conventions.fileCount) + " 个";
+    }
+    function conventionSection(project) {
+      const summary = project.conventions;
+      const section = detailSection("规范性与文件");
+      section.className = "convention-section full";
+      section.append(factList([
+        ["规范性得分", Number.isFinite(summary.score) ? n(summary.score) + " / 100" : "未评分"],
+        ["工程文件", fileCountLabel(summary)],
+        ...(Object.entries(summary.fileTypes || {}).filter(([, count]) => count > 0).map(([label, count]) => [label, n(count)]))
+      ]));
+      if (summary.note) section.append(node("p", summary.note));
+      if (summary.rubric?.length) {
+        const detail = node("details");
+        detail.append(node("summary", "评分依据"));
+        const list = node("ul", null, "rubric");
+        for (const score of summary.rubric) {
+          const item = node("li");
+          item.append(node("strong", score.label + " " + n(score.points) + " / " + n(score.max)),
+            node("p", score.evidence));
+          list.append(item);
+        }
+        detail.append(list);
+        section.append(detail);
+      }
+      return section;
+    }
+    function metricsSection(project, projectDetails) {
+      const usage = project.usage;
+      const sessions = (usage.sessions || []).slice().sort((left, right) => {
+        const mainDelta = Number(right.status === "主会话") - Number(left.status === "主会话");
+        if (mainDelta) return mainDelta;
+        const leftTime = Date.parse(left.when || "") || 0;
+        const rightTime = Date.parse(right.when || "") || 0;
+        return rightTime - leftTime;
+      });
+      const agents = usage.agents || [];
+      const section = detailSection("投入统计");
+      section.className = "usage-section full";
+      section.append(factList([
+        ["智能体", countLabel(usage.agentCount, " 个") + (agents.length ? " · " + agents.join("、") : "")],
+        ["全部会话 · Token", observedValue(usage.tokens, "", usage.tokenKnown, usage.count, usage.tokenPartial)],
+        ["主会话 · Token", observedValue(usage.mainTokens, "", usage.mainTokenKnown, usage.mainCount, usage.mainTokenPartial)],
+        ["主会话 · 用户输入", observedValue(usage.mainUserInputs, " 条", usage.mainUserKnown, usage.mainCount, usage.mainUserPartial)],
+        ["全部会话 · 用户角色事件", observedValue(usage.userInputs, " 条", usage.userKnown, usage.count, usage.userPartial)]
+      ]));
+      if (usage.codexAccounts?.length) {
+        const accounts = node("div", null, "account-facts");
+        accounts.append(node("h4", "Codex 账号"), factList(usage.codexAccounts.map(account => [
+          account.label, n(account.main) + " 主会话 / " + n(account.count) + " 记录"
+        ])));
+        section.append(accounts);
+      }
+      if (!sessions.length) return section;
+
+      const disclosure = node("details", null, "session-disclosure");
+      disclosure.append(node("summary", "逐会话明细 · " + n(usage.count) + " 条记录 · 默认 Top 5"));
+      projectDetails.addEventListener("toggle", function showSessions() {
+        if (!projectDetails.open) return;
+        projectDetails.removeEventListener("toggle", showSessions);
+        disclosure.open = true;
+      });
+      disclosure.addEventListener("toggle", function onOpen() {
+        if (!disclosure.open) return;
+        disclosure.removeEventListener("toggle", onOpen);
+        const controls = node("div", null, "session-controls");
+        const filter = (key, title, first) => {
+          const label = node("label", title);
+          const select = node("select");
+          select.id = "sessions-" + project.rank + "-" + key;
+          label.htmlFor = select.id;
+          addOption(select, "", first);
+          const field = node("div");
+          field.append(label, select);
+          controls.append(field);
+          return select;
+        };
+        const source = filter("source", "会话来源", "全部来源");
+        const category = filter("kind", "会话类型", "全部类型");
+        const account = usage.codexAccounts?.length ? filter("account", "Codex 账号", "全部账号") : null;
+        const searchField = node("div");
+        const searchLabel = node("label", "搜索 Session");
+        const keyword = node("input");
+        keyword.type = "search";
+        keyword.id = "sessions-" + project.rank + "-query";
+        keyword.placeholder = "日期、来源、账号或导入建议";
+        keyword.autocomplete = "off";
+        searchLabel.htmlFor = keyword.id;
+        searchField.append(searchLabel, keyword);
+        controls.prepend(searchField);
+        for (const name of new Set(sessions.map(item => item.source))) addOption(source, name, name);
+        for (const name of new Set(sessions.map(item => item.status))) addOption(category, name, name);
+        for (const {label} of usage.codexAccounts || []) addOption(account, label, label);
+        if (usage.mainCount) category.value = "主会话";
+
+        const status = node("p", null, "usage-caption");
+        status.setAttribute("role", "status");
+        const list = node("ol", null, "session-list");
+        const more = node("button", "展开归档 Session", "button");
+        more.type = "button";
+        let matches = [];
+        let displayed = 0;
+        function appendPage(moveFocus) {
+          const pageSize = normalize(keyword.value) ? 25 : 5;
+          const batch = matches.slice(displayed, displayed + pageSize).map(session => {
+            const item = node("li");
+            const heading = node("div", null, "session-head");
+            heading.append(agentMark(session.source, " · " + session.status));
+            if (session.codexAccount) heading.append(node("span", session.codexAccount, "session-account"));
+            heading.append(node("span", session.when || "时间未查到"));
+            const counts = node("dl", null, "session-counts");
+            for (const [label, value, partial, unit] of [
+              ["Token", session.totalTokens, session.tokenPartial, ""],
+              ["用户输入次数", session.userInputs, session.userPartial, " 次"]
+            ]) {
+              const metric = node("div");
+              const display = n(value) + (Number.isFinite(value) ? unit + (partial ? "（下限）" : "") : "");
+              metric.append(...term(label, display));
+              counts.append(metric);
+            }
+            const values = [];
+            for (const [label, key] of [["输入", "inputTokens"], ["输出", "outputTokens"], ["缓存输入/读取", "cachedInputTokens"]]) {
+              if (Number.isFinite(session[key])) values.push(label + " " + n(session[key]));
+            }
+            item.append(heading, counts);
+            const advice = sessionImportAdvice(session, project);
+            item.append(node("p", advice.label, "session-import-advice " + advice.className));
+            if (values.length) item.append(node("p", values.join(" · ")));
+            const basis = [...new Set([session.codexAccountBasis, session.tokenBasis, session.userBasis].filter(Boolean))];
+            if (basis.length) item.append(node("p", basis.join(" · "), "usage-caption"));
+            return item;
+          });
+          list.append(...batch);
+          displayed += batch.length;
+          status.textContent = matches.length
+            ? (normalize(keyword.value) ? "搜索结果 · " : "默认 Top 5 · 其余已归档 · ") + "显示 " + n(displayed) + " / " + n(matches.length) + " 条 · — 表示未查到"
+            : "当前筛选没有会话";
+          if (moveFocus && batch.length) {
+            batch[0].tabIndex = -1;
+            batch[0].focus();
+          }
+          more.hidden = displayed === matches.length;
+          more.textContent = normalize(keyword.value) ? "显示更多命中 Session" : "展开归档 Session";
+        }
+        function resetSessions() {
+          const query = normalize(keyword.value);
+          matches = sessions.filter(session => (!source.value || session.source === source.value) &&
+            (!category.value || session.status === category.value) && (!account?.value || session.codexAccount === account.value) &&
+            (!query || normalize([
+              session.source, session.status, session.codexAccount, session.when,
+              sessionImportAdvice(session, project).label
+            ].filter(Boolean).join(" ")).includes(query)));
+          displayed = 0;
+          list.replaceChildren();
+          appendPage(false);
+        }
+        source.addEventListener("change", resetSessions);
+        category.addEventListener("change", resetSessions);
+        account?.addEventListener("change", resetSessions);
+        keyword.addEventListener("input", resetSessions);
+        more.addEventListener("click", () => appendPage(true));
+        disclosure.append(controls, status, list, more);
+        resetSessions();
+      });
+      section.append(disclosure);
+      return section;
+    }
+    function sessionImportAdvice(session, project) {
+      if (project?.sessionImportMode === "readonly") {
+        return { label: "导入建议 · 只读导入", className: "readonly" };
+      }
+      if (project?.sessionImportMode === "pending") {
+        return { label: "导入建议 · 待核对会话边界", className: "review" };
+      }
+      const main = session.status === "主会话";
+      const hasUserInput = Number.isFinite(session.userInputs) && session.userInputs > 0;
+      if (main && hasUserInput && session.source === "Codex") {
+        return { label: "导入建议 · Resume 候选（需保留原生会话身份）", className: "resume" };
+      }
+      if (main && hasUserInput) {
+        return { label: "导入建议 · Resume 能力待核对运行时", className: "review" };
+      }
+      return { label: "导入建议 · 只读导入", className: "readonly" };
+    }
+    function sessionImportPlan(project) {
+      if (Number.isFinite(project.resumeSessions) || Number.isFinite(project.readonlySessions)) {
+        return {
+          resume: Number.isFinite(project.resumeSessions) ? project.resumeSessions : 0,
+          readonly: Number.isFinite(project.readonlySessions) ? project.readonlySessions : 0,
+          review: project.sessionImportMode === "pending" ? (project.sessionTotal || 0) : 0
+        };
+      }
+      const sessions = project.usage?.sessions;
+      if (!Array.isArray(sessions)) return null;
+      const plan = { resume: 0, readonly: 0, review: 0 };
+      for (const session of sessions) {
+        const advice = sessionImportAdvice(session, project);
+        if (advice.className === "resume") plan.resume += 1;
+        else if (advice.className === "review") plan.review += 1;
+        else plan.readonly += 1;
+      }
+      return plan;
+    }
+    function projectEntry(project) {
+      const item = node("li");
+      item.value = project.rank;
+      const details = node("details", null, project.tier === "优先导入" ? "entry priority" : "entry");
+      details.id = "project-" + project.rank;
+      const summary = node("summary");
+      const info = node("span", null, "entry-info");
+      const tierClass = project.tier === "优先导入" ? "tier-priority" : project.tier === "先核对" ? "tier-review" : "";
+      const agentCounts = agentsFor(project);
+      const visibleSources = agentCounts.filter(observed);
+      const meta = node("span", null, "entry-meta");
+      meta.append(node("span", project.tier, tierClass), node("span", gitFor(project)));
+      for (const tag of project.workTags || []) {
+        meta.append(node("span", tag, tag === "待确认" ? "project-tag uncertain" : "project-tag"));
+      }
+      const agents = node("span", null, "agent-line");
+      for (const source of visibleSources) {
+        const suffix = source.total > 0 ? Number.isFinite(source.main) ? " " + n(source.main) + " 主" : " " + n(source.total) + " 条记录" : source.imported > 0
+          ? " " + n(source.imported) + " 副本" : " " + n(source.exact) + " 同目录";
+        agents.append(agentMark(source.name, suffix));
+      }
+      const bots = (project.bots || []).filter(bot => bot.kind === "协作建议");
+      const recommendation = node("span", null, "entry-bot");
+      const bound = project.boundBots || [];
+      if (bound.length) {
+        recommendation.append(document.createTextNode("原资料库已绑定 "), ...bound.map(name => botMark(name)));
+      }
+      if (project.initialProfile) {
+        const shared = node("strong");
+        shared.append(botMark(project.initialProfile.title, project.initialProfile.avatarKey));
+        recommendation.append(document.createTextNode((bound.length ? " · " : "") + "共享角色 "), shared);
+      } else if (!bound.length) {
+        recommendation.textContent = "BOT 待分配";
+      }
+      info.append(node("span", project.name, "entry-title"), meta);
+      if (visibleSources.length) info.append(agents);
+      info.append(recommendation);
+      if (project.usage) {
+        const usage = project.usage;
+        const parts = [n(usage.agentCount) + " 个智能体",
+          "主会话用户输入 " + n(usage.mainUserInputs), "已查 Token " + n(usage.tokens)];
+        info.append(node("span", parts.join(" · "), "entry-usage"));
+      }
+      const importModeClass = project.sessionImportMode || "pending";
+      const sessionParts = [project.sessionImportLabel || "待核对"];
+      if (Number.isFinite(project.sessionTotal)) sessionParts.push(n(project.sessionTotal) + " sessions");
+      if (importModeClass === "resume" && Number.isFinite(project.resumeSessions)) {
+        sessionParts.push("Resume " + n(project.resumeSessions));
+        if (Number.isFinite(project.readonlySessions) && project.readonlySessions > 0) sessionParts.push("只读 " + n(project.readonlySessions));
+      }
+      info.append(node("span", sessionParts.join(" · "), "entry-import-mode " + importModeClass));
+      if (project.conventions) {
+        const score = project.conventions.score;
+        const title = Number.isFinite(score) ? "规范性 " + n(score) + "/100" : "规范性未评分";
+        info.append(node("span", title + " · 文件 " + fileCountLabel(project.conventions), "entry-usage"));
+      }
+      summary.append(node("span", "Top " + n(project.rank), "rank"), info, metric("主会话", project.main, true), metric("全部 Session", project.sessionTotal), arrow());
+
+      const body = node("div", null, "detail-body");
+      const grid = node("div", null, "detail-grid");
+      const quality = detailSection("排序依据");
+      quality.append(node("p", project.reason), node("p", project.evidence));
+      if (project.workTagBasis) quality.append(node("p", "标签依据 · " + project.workTagBasis));
+      quality.append(factList([
+        ["近 30 天主会话", n(project.recent)],
+        ["明确用户来源主会话", n(project.confirmed)],
+        ["归档主会话", n(project.archived)],
+        ["Session 总数", countLabel(project.sessionTotal, " 条")],
+        ["Resume 会话", countLabel(project.resumeSessions, " 条")],
+        ["只读会话", countLabel(project.readonlySessions, " 条")],
+        ["会话导入依据", project.sessionImportReason || "待核对"],
+        ["最近主会话", project.latest || "—"],
+        ["非空产物计数", n(project.files)]
+      ]));
+      const history = detailSection("工程来源与会话");
+      const discovered = (project.sources || []).join("、");
+      history.append(node("p", discovered ? "发现来源 · " + discovered : "发现来源待核对"));
+      const importPlan = sessionImportPlan(project);
+      history.append(factList([
+        ...agentCounts.map(source => [agentMark(source.name), sourceFact(source)]),
+        ["Session 总数", countLabel(project.sessionTotal, " 条")],
+        ["Resume 候选", importPlan ? n(importPlan.resume) + " 条" : "待核对"],
+        ["只读导入", importPlan ? n(importPlan.readonly) + " 条" : "待核对"],
+        ["Resume 待核对", importPlan ? n(importPlan.review) + " 条" : "待核对"],
+        ["Codex 用户标记 / 旧版主会话", n(project.user) + " / " + n(project.legacy)],
+        ["子代理及审查", n(project.delegated)],
+        ["自动执行及测试", n(project.automated)],
+        ...(project.workBuddyPlayground ? [["WorkBuddy 试验场标记", n(project.workBuddyPlayground) + " 条（已含于会话总数）"]] : []),
+        ["未分类", n(project.unknown)],
+        ["T3 对应目录已导入", n(project.t3)]
+      ]));
+      const botSection = detailSection("BOT 归属与建议");
+      if (project.initialProfile) botSection.append(profileCard(project));
+      const boundLabel = node("p", bound.length ? "已有关联 · " : "BOT 绑定待核对");
+      if (bound.length) {
+        const names = node("span", null, "bot-alternates");
+        names.append(...bound.map(name => botMark(name)));
+        boundLabel.append(names);
+      }
+      botSection.append(boundLabel);
+      if (bots.length) {
+        const list = node("ol", null, "bots");
+        for (const bot of bots) {
+          const row = node("li");
+          const botName = node("strong");
+          botName.append(botMark(bot.name));
+          row.append(botName);
+          if (bot.kind || bot.reason) row.append(node("p", [bot.kind, bot.reason].filter(Boolean).join(" · ")));
+          list.append(row);
+        }
+        botSection.append(list);
+      }
+      if (project.initialProfile) {
+        const link = node("a", "在 BOT 视角查看共用这个角色的工程");
+        link.href = "#bot-" + project.initialProfile.id;
+        botSection.append(link);
+      }
+      const directory = detailSection("Git 与目录");
+      directory.append(node("p", gitFor(project)), node("code", project.folder));
+      grid.append(quality, history, botSection, directory);
+      if (project.conventions) grid.append(conventionSection(project));
+      if (project.usage) grid.append(metricsSection(project, details));
+      body.append(grid);
+      details.append(summary, body);
+      item.append(details);
+      return item;
+    }
+
+    const overview = byId("overview");
+    function overviewItem(label, value, evidence) {
+      const item = node("div");
+      const measured = Number.isFinite(value);
+      const number = node("dd", measured ? n(value) : "待采集", measured ? "number" : "number pending");
+      const context = evidence.filter(([value]) => Number.isFinite(value)).map(([value, unit]) => n(value) + unit).join(" · ");
+      item.append(node("dt", label), number);
+      if (context) item.append(node("dd", context, "context"));
+      overview.append(item);
+    }
+    const priority = Number.isFinite(audit.count) && audit.tiers ? audit.tiers["优先导入"] ?? 0 : null;
+    overviewItem("Bot Studio 候选", audit.count, [[priority, " 个优先导入"], [audit.zeroPrimary, " 个无主会话"]]);
+    overviewItem("主会话", audit.projectMain, [[audit.projectConfirmed, " 条有明确用户来源"], [audit.projectSessionTotal, " 条已归属记录"]]);
+    if (Number.isFinite(audit.historyProjectTotal) || Number.isFinite(audit.historySessionTotal)) {
+      overviewItem("历史索引", audit.historyProjectTotal, [[audit.historySessionTotal, " 条记录"], [audit.historySourceCount, " 个来源"]]);
+    }
+    overviewItem("T3 当次登记", audit.t3Count, [[audit.t3Imported, " 条导入"], [audit.t3Native, " 条 T3 原生"]]);
+
+    const usage = audit.usage || {};
+    const usageOverview = byId("usage-overview");
+    const usageStatusLabel = {
+      not_available: "未发现可读索引",
+      partial: "部分采集",
+      historical: "历史回执未包含",
+      unavailable: "设备不可用",
+      unknown: "待核对"
+    };
+    const usageValue = (value, unit, known, count, partial) => {
+      if (Number.isFinite(value)) {
+        const text = observedValue(value, unit, known, count, partial);
+        return audit.usageStatus === "partial" ? text + " (部分采集)" : text;
+      }
+      if (audit.usageStatus === "measured") return observedValue(value, unit, known, count, partial);
+      return usageStatusLabel[audit.usageStatus] || "待核对";
+    };
+    const agentCountValue = Number.isFinite(usage.agentCount)
+      ? countLabel(usage.agentCount, " 个") + (audit.usageStatus === "partial" ? " (部分采集)" : "")
+      : usageValue(usage.agentCount, " 个", usage.agentCount, usage.count, 0);
+    for (const [label, value] of [
+      ["覆盖智能体", agentCountValue],
+      ["已查 Token", usageValue(usage.tokens, "", usage.tokenKnown, usage.count, usage.tokenPartial)],
+      ["主会话用户输入", usageValue(usage.mainUserInputs, " 条", usage.mainUserKnown, usage.mainCount, usage.mainUserPartial)]
+    ]) {
+      const item = node("div");
+      item.append(...term(label, value));
+      usageOverview.append(item);
+    }
+    if (audit.usageReason) usageOverview.append(node("p", audit.usageReason, "usage-caption"));
+    const importPlans = rows.map(sessionImportPlan).filter(Boolean);
+    const importSummary = Number.isFinite(audit.resumeSessionTotal) || Number.isFinite(audit.readonlySessionTotal)
+      ? {
+        resume: Number.isFinite(audit.resumeSessionTotal) ? audit.resumeSessionTotal : 0,
+        readonly: Number.isFinite(audit.readonlySessionTotal) ? audit.readonlySessionTotal : 0,
+        review: Number.isFinite(audit.pendingSessionTotal) ? audit.pendingSessionTotal : 0
+      }
+      : importPlans.length ? importPlans.reduce((summary, plan) => ({
+      resume: summary.resume + plan.resume,
+      readonly: summary.readonly + plan.readonly,
+      review: summary.review + plan.review
+    }), { resume: 0, readonly: 0, review: 0 }) : null;
+    const importItem = node("div");
+    importItem.append(...term("Session 导入建议", importSummary
+      ? "Resume " + n(importSummary.resume) + " · 只读 " + n(importSummary.readonly) + " · 待核对 " + n(importSummary.review)
+      : "待核对"));
+    usageOverview.append(importItem);
+    usageOverview.hidden = false;
+
+    const scanId = report.scanId || device?.scanId || "";
+    const deviceStatusText = deviceStatus[device?.status] || device?.status || "";
+    if (device) {
+      const fixtureTag = device.reportKind === "smoke-fixture" || device.isSmokeFixture ? "（验收夹具）" : "";
+      byId("report-title").textContent = (device.name || device.id || "本机") + " · 工程推荐导入顺序" + fixtureTag;
+      byId("device-identity").textContent = [
+        device.name ? "设备 " + device.name : "",
+        device.id,
+        scanId ? "scanId " + scanId : "",
+        deviceStatusText ? "扫描状态 " + deviceStatusText : "",
+        device.source ? "数据来源 " + device.source : "",
+        device.reportKind === "smoke-fixture" || device.isSmokeFixture ? "验收夹具" : "",
+        inventory?.host?.name && inventory.host.name !== device.name ? inventory.host.name : "",
+        inventory?.host?.os,
+        device.ip,
+        device.route && device.route !== device.source ? device.route : ""
+      ].filter(Boolean).join(" · ");
+      byId("device-identity").hidden = false;
+      byId("index-nav").hidden = report.hasDeviceIndex !== true;
+      byId("device-header-actions").hidden = false;
+      byId("export-report").addEventListener("click", () => downloadJSON(report, (scanId || device.id || "local") + "-report.json"));
+    } else {
+      byId("index-nav").hidden = report.hasDeviceIndex !== true;
+    }
+    byId("timestamp").textContent = [
+      deviceStatusText,
+      device?.source,
+      scanId,
+      reportTime(inventory?.observedAt || audit.generatedAt)
+    ].filter(Boolean).join(" · ");
+    byId("explain-counts").textContent = device?.reason || (
+      [audit.codexDiscoveryCount, audit.scanRootCount, audit.count].every(Number.isFinite)
+        ? "覆盖 " + n(audit.codexDiscoveryCount) + " 个发现来源、" + n(audit.scanRootCount) + " 个扫描根目录，共 " + n(audit.count) + " 个候选。"
+        : "各项数字来自本报告可核对的来源。"
+    );
+
+    /*__BOT_VIEW_JS__*/
+    const botInventory = byId("bot-inventory");
+    function appendInventory(label, records, describe, observedCount) {
+      const group = node("div");
+      group.append(node("h3", label));
+      if (records?.length) group.append(factList(records.map(describe)));
+      else group.append(node("p", observedCount === 0 ? "扫描范围内未发现记录。" : "待采集", "section-note"));
+      botInventory.append(group);
+    }
+    function appendAgentHealth(agents) {
+      const group = node("div");
+      group.append(node("h3", "Agent 健康与调度"));
+      const rows = (agents || []).filter(agent => agent && agent.health);
+      if (!rows.length) {
+        group.append(node("p", "Agent 健康尚未测量，当前只保留 Agent 来源证据。", "section-note"));
+        botInventory.append(group);
+        return;
+      }
+      const list = node("ul", null, "health-list");
+      for (const agent of rows) {
+        const health = agent.health;
+        const item = node("li");
+        const details = node("details", null, "health-card");
+        const summary = node("summary");
+        const score = Number.isFinite(health.score) ? " · 评分 " + n(health.score) : " · 评分待核验";
+        summary.append(node("strong", agent.name), document.createTextNode(" · " + (healthStatusLabel[health.status] || health.status || "未核验") + score));
+        const facts = factList([
+          ["Agent Home", bytesLabel(health.homeBytes) + (Number.isFinite(health.homeFiles) ? " · " + n(health.homeFiles) + " 个文件" : "")],
+          ["Session 存储", bytesLabel(health.sessionStoreBytes)],
+          ["归属 Session", countLabel(health.sessionCount, " 条")],
+          ["启动耗时", Number.isFinite(health.runtimeStartupMs) ? n(health.runtimeStartupMs) + " ms" : "未核验"],
+          ["响应耗时", Number.isFinite(health.responseMs) ? n(health.responseMs) + " ms" : "未核验"],
+          ["旧会话打开", Number.isFinite(health.oldSessionOpenMs) ? n(health.oldSessionOpenMs) + " ms" : "未核验"],
+          ["MCP 端口", Array.isArray(health.mcpChecks) && health.mcpChecks.length
+            ? health.mcpChecks.map(port => port.port + (port.listening ? " 在线" : " 拒绝")).join("、") : "未核验"],
+          ["影响工程", countLabel(agent.projectCount, " 个")],
+          ["影响 BOT", agent.botNames?.length ? agent.botNames.join("、") : "待核对"],
+          ["瓶颈", health.bottleneck || "待核验"],
+          ["调度建议", health.dispatch || "待核验"]
+        ]);
+        const checks = node("ul", null, "health-checks");
+        for (const factor of health.factors || []) {
+          const status = factor.status === "pass" ? "已测量" : factor.status === "warn" ? "需关注" : "未核验";
+          checks.append(node("li", [factor.id, status, factor.detail].filter(Boolean).join(" · ")));
+        }
+        details.append(summary, facts, checks);
+        item.append(details);
+        list.append(item);
+      }
+      group.append(list);
+      botInventory.append(group);
+    }
+    if (inventory) {
+      const profileSummary = node("div", null, "bot-inventory-summary");
+      profileSummary.append(node("h3", "本设备统计"), factList([
+        ["工程候选", countLabel(audit.count, " 个")],
+        ["Agent 来源", countLabel(audit.agentSourceCount, " 个")],
+        ["基础 BOT Profile 建议", countLabel(audit.projectProfileCount, " 个")],
+        ["共享 Profile", countLabel(audit.sharedProfileCount, " 个")],
+        ["工程 Profile 推荐", countLabel(audit.projectProfileRecommendationCount, " 个工程")],
+        ["配置包", countLabel(audit.packageCount, " 个")],
+        ["包内 Profile", countLabel(audit.packageProfileCount, " 个")],
+        ["BOT 资料库", [countLabel(audit.vaultCount, " 个"), Number.isFinite(audit.vaultBotCount) ? n(audit.vaultBotCount) + " 个 BOT" : ""].filter(Boolean).join(" · ") || "待采集"]
+      ]));
+      botInventory.append(profileSummary);
+      appendAgentHealth(inventory.agents);
+      appendInventory("BOT 资料库", inventory.botVaults, vault => [
+        vault.name || "未命名资料库", countLabel(vault.count, " 个 BOT")
+      ], audit.vaultCount);
+      appendInventory("已发现的配置包", inventory.packages, pack => [
+        pack.name || "未命名配置包",
+        [pack.schema, countLabel(pack.profileCount, " 个 Profile"),
+          Number.isFinite(pack.botCount) ? countLabel(pack.botCount, " 个 BOT") : "",
+          pack.profileNames?.length ? "Profile · " + pack.profileNames.join("、") : ""].filter(Boolean).join(" · ")
+      ], audit.packageCount);
+      botInventory.hidden = false;
+    }
+    const rankingContext = [];
+    if (Number.isFinite(audit.gitCount)) rankingContext.push(n(audit.gitCount) + " 个有 Git");
+    if (Number.isFinite(audit.multiAgentCount)) rankingContext.push(n(audit.multiAgentCount) + " 个有跨智能体记录");
+    if (Number.isFinite(audit.inheritedGitCount) && audit.inheritedGitCount > 0) rankingContext.push(n(audit.inheritedGitCount) + " 个沿用父级 Git");
+    if (Number.isFinite(audit.boundProjectCount)) rankingContext.push(n(audit.boundProjectCount) + " 个已有 BOT 关联");
+    if (Number.isFinite(audit.resumeSessionTotal)) rankingContext.push("Resume " + n(audit.resumeSessionTotal) + " 条");
+    if (Number.isFinite(audit.readonlySessionTotal)) rankingContext.push("只读 " + n(audit.readonlySessionTotal) + " 条");
+    byId("ranking-context").textContent = rankingContext.join(" · ");
+    const query = byId("query");
+    const tier = byId("tier");
+    const agent = byId("agent");
+    const git = byId("git");
+    const tag = byId("work-tag");
+    const reset = byId("reset");
+    const entries = byId("entries");
+    const sort = byId("sort-by");
+    const agentNames = new Set();
+    const projects = rows.map(project => {
+      const element = projectEntry(project);
+      const agents = new Set(agentsFor(project).filter(observed).map(source => source.name));
+      for (const name of agents) agentNames.add(name);
+      const searchable = normalize([project.name, project.folder, project.tier, gitFor(project), project.initialProfile?.title,
+        ...(project.workTags || []), ...(project.usage?.codexAccounts || []).map(account => account.label),
+        ...(project.sources || []), ...(project.boundBots || []), ...(project.bots || []).map(bot => bot.name)].join(" "));
+      return { project, element, agents, searchable };
+    });
+    for (const [label, count] of Object.entries(audit.tiers || {})) addOption(tier, label, label + " · " + n(count));
+    for (const name of agentNames) addOption(agent, name, name);
+    for (const name of taxonomy || []) {
+      const count = rows.filter(project => project.workTags?.includes(name)).length;
+      if (count) addOption(tag, name, name + " · " + n(count));
+    }
+    entries.append(...projects.map(row => row.element));
+    byId("rank-sort").hidden = !rows.some(project => project.conventions);
+    sort.addEventListener("change", () => {
+      const field = { score: "score", files: "fileCount" }[sort.value];
+      const sorted = [...projects].sort((a, b) => {
+        const metric = field ? (b.project.conventions?.[field] ?? -1) - (a.project.conventions?.[field] ?? -1) : 0;
+        return metric || a.project.rank - b.project.rank;
+      });
+      entries.append(...sorted.map(row => row.element));
+    });
+
+    function applyFilters() {
+      const text = normalize(query.value);
+      const rank = /^(?:top\s*|#\s*|第\s*)(\d{1,3})(?:\s*名)?$/.exec(text);
+      const tokens = text.split(/\s+/).filter(Boolean);
+      let visible = 0;
+      for (const { project, element, agents, searchable } of projects) {
+        const matchText = rank ? project.rank === Number(rank[1])
+          : (text === String(project.rank) || tokens.every(token => searchable.includes(token)));
+        const matches = matchText && (!tier.value || project.tier === tier.value) &&
+          (!agent.value || agents.has(agent.value)) && (!git.value || project.git === (git.value === "git")) &&
+          (!tag.value || project.workTags?.includes(tag.value));
+        element.hidden = !matches;
+        if (matches) visible += 1;
+      }
+      byId("result-count").textContent = !rows.length && !Number.isFinite(audit.count)
+        ? "工程候选待采集"
+        : "显示 " + n(visible) + " / " + n(rows.length) + " 个工程";
+      byId("empty").hidden = !rows.length || visible !== 0;
+      entries.hidden = visible === 0;
+      reset.disabled = !text && !tier.value && !agent.value && !git.value && !tag.value;
+    }
+    function clearFilters(focus = false) {
+      query.value = "";
+      tier.value = "";
+      agent.value = "";
+      git.value = "";
+      tag.value = "";
+      applyFilters();
+      if (focus) query.focus();
+    }
+    if (!rows.length) {
+      query.closest("search").hidden = true;
+    }
+    query.addEventListener("input", applyFilters);
+    for (const control of [tier, agent, git, tag]) control.addEventListener("change", applyFilters);
+    for (const button of [reset, byId("empty-reset")]) button.addEventListener("click", () => clearFilters(true));
+    applyFilters();
+
+    const t3Parts = [
+      [audit.t3Count, " 个工程"], [audit.t3Zero, " 个无会话"], [audit.t3MatchedId, " 条导入与 Codex 原生 ID 一致"]
+    ].filter(([value]) => Number.isFinite(value)).map(([value, unit]) => n(value) + unit);
+    byId("t3-context").textContent = t3Parts.length ? t3Parts.join(" · ") : "T3 对账待采集";
+    const stages = Object.entries(audit.t3Stages || {}).map(([label, value]) => n(value) + " 个" + (label === "独立工程" ? "精确命中候选目录" : label));
+    if (Number.isFinite(audit.t3InCandidates)) stages.push(n(audit.t3InCandidates) + " 条导入副本关联到候选");
+    byId("t3-stages").textContent = stages.join(" · ");
+
+    for (const project of t3) {
+      const item = node("li");
+      const details = node("details", null, "entry t3-entry");
+      const summary = node("summary");
+      const info = node("span", null, "entry-info");
+      const stage = project.stage === "独立工程" ? "精确命中候选目录" : project.stage;
+      const context = project.linkedRank ? "对应 Top " + n(project.linkedRank) + " " + project.linkedName : "";
+      const tail = String(project.folder || "").split("/").filter(Boolean).slice(-3).join("/");
+      info.append(node("span", project.name, "entry-title"), node("span", [stage, context || tail].filter(Boolean).join(" · "), "entry-meta"));
+      summary.append(info, metric("Codex 导入", project.imported, true), metric("T3 原生", project.native), arrow());
+      const body = node("div", null, "detail-body");
+      const grid = node("div", null, "detail-grid");
+      const imported = detailSection("T3 会话明细");
+      imported.append(factList([
+        ["当前未归档会话", n(project.active)],
+        ["导入中匹配 Codex ID", n(project.codexSameId)],
+        ["导入中 Codex 主会话", n(project.main)],
+        ["导入中 exec", n(project.exec)],
+        ["导入中子代理", n(project.delegated)]
+      ]));
+      const directory = detailSection("本机同目录记录");
+      const exactSources = project.exactSourceCounts || [];
+      directory.append(factList([
+        ["Git", gitFor(project)],
+        ...(exactSources.length ? exactSources.map(source => [source.name, n(source.total)]) : [["会话记录", "未核到"]])
+      ]));
+      directory.append(node("code", project.folder));
+      if (Number.isInteger(project.linkedRank) && rows.some(row => row.rank === project.linkedRank)) {
+        const link = node("a", "跳到 Top " + n(project.linkedRank) + " 工程", "project-link");
+        link.href = "#project-" + project.linkedRank;
+        directory.append(link);
+      }
+      grid.append(imported, directory);
+      body.append(grid);
+      details.append(summary, body);
+      item.append(details);
+      byId("t3-list").append(item);
+    }
+
+    for (const id of ["t3-list", "import-graph", "knowledge-graph", "init-list"]) {
+      byId(id).addEventListener("click", event => {
+        const link = event.target.closest('a[href^="#project-"]');
+        if (!link) return;
+        clearFilters();
+        if (window.location.hash === link.hash) {
+          event.preventDefault();
+          openLinkedProject();
+        }
+      });
+    }
+    function openLinkedProject() {
+      const hash = window.location.hash;
+      if (hash.startsWith("#bot-") && hash !== "#bot-init") {
+        const card = byId(hash.slice(1));
+        if (card) {
+          if (card.hidden) {
+            byId("bot-view-filter").value = "";
+            byId("bot-view-filter").dispatchEvent(new Event("change"));
+          }
+          card.querySelector("details").open = true;
+          card.querySelector("summary").focus({ preventScroll: true });
+          card.scrollIntoView({ block: "start" });
+        }
+        return;
+      }
+      if (!/^#project-\d{1,3}$/.test(hash)) return;
+      const details = byId(hash.slice(1));
+      if (!details) return;
+      clearFilters();
+      details.open = true;
+      details.querySelector("summary").focus({ preventScroll: true });
+      details.scrollIntoView({ block: "start" });
+    }
+    window.addEventListener("hashchange", openLinkedProject);
+    openLinkedProject();
+
+    const method = byId("method-list");
+    const t3Composition = Number.isFinite(audit.t3Main)
+      ? "其中 " + n(audit.t3Main) + " 条为 Codex 主会话，" + n(audit.t3Exec) + " 条 exec，" + n(audit.t3Delegated) + " 条子代理记录。"
+      : "";
+    for (const [label, description] of [
+      ["主会话", "包括 Codex 有用户标记或可辨认的旧版顶层会话，以及其他智能体有用户事件或用户输入索引的顶层会话。旧版 Codex 的类型按索引推断。WorkBuddy 明确标记的后台自动化单列，试验场标记在工程明细中展示。"],
+      ["全部记录", "主会话加上子代理及审查、自动执行及测试、未分类记录。近 30 天按最后更新时间统计，归档主会话已计入主会话。"],
+      ["会话导入建议", "支持 Resume 只分配给有明确用户来源主会话、工程材料和可归属目录的优先或按需工程。其余已发现会话保留为只读历史记录。子代理、自动执行、T3 导入副本和来源不完整的会话不会被标为 Resume。"],
+      ["归属与去重", "优先使用精确目录、Git 工作树或已核对历史目录，再将有依据的子目录归入父工程。本机原生会话 ID 在统计中只记一次。"],
+      ["T3 交叉计数", (Number.isFinite(audit.t3MatchedId)
+          ? n(audit.t3MatchedId) + " 条导入匹配本机 Codex ID。" + t3Composition
+          : "本设备的对账证据待采集。") + "原生会话按用户事件单独记入所属工程，导入副本仅作对账。"],
+      ...(Number.isFinite(audit.t3ScopeExcluded) ? [["范围外 T3 工程", countLabel(audit.t3ScopeExcluded, " 个")]] : []),
+      ["排名依据", "先看用途和目录证据，再按主会话、明确用户来源主会话、近期主会话和最后活动排序。隔离验收、探针和临时工作树下调。"
+         + (Number.isFinite(audit.excludedMain) ? "不建议单独导入的目录合计仍有 " + n(audit.excludedMain) + " 条主会话。" : "")],
+      ["工程质量与 Git", "质量依据包含仓库、源码目录、工程配置和可续用产物。字段反映目录级证据，功能是否正确需要各工程另行验收。"],
+      ...(conventionMethod?.file ? [["文件数量", conventionMethod.file]] : []),
+      ...(conventionMethod?.score ? [["规范性评分", conventionMethod.score]] : []),
+      ["工程类型", "根据项目结构、名称、说明文档和产物打多个标签。材料不足的工程标为「待确认」。"],
+      ["Codex 账号", "优先根据原生会话的创建者记录核对。只有 Home 归属或创建者名称无法核实时，按对应状态标注。"],
+      ...(audit.usage ? [
+        ["Token", "汇总各来源实际保存的会话用量。详情给出会话覆盖率，缺失留空。各来源的缓存口径可能不同，分叉会话的原生统计可能包含继承上下文。"],
+        ["用户输入", "主统计取顶层会话里能核实的用户消息。每条用户消息计一次，整条会话缺少可核日志时留空。自动化和子代理的用户角色事件可在全部会话单独查看。"],
+        ["智能体数", "按有原生会话的智能体来源去重。T3 导入副本不累计，T3 原生会话按其执行智能体去重。用量补查于 " + audit.usage.measuredAt + " 北京时间。"],
+        ...(audit.usage.bySource || []).map(source => ["用量 · " + source.source,
+          "Token " + observedValue(source.tokens, "", source.tokenKnown, source.count, source.tokenPartial) +
+          " · 主会话用户输入 " + observedValue(source.mainUserInputs, " 条", source.mainUserKnown, source.mainCount, source.mainUserPartial)])
+      ] : []),
+      ["BOT 建议", "已有绑定与首选、备选分别展示。工作目录、名称和项目职责可作推荐依据。建议新建的 BOT Profile 属于导入提案。"],
+      ...(marketReference ? [["初始 BOT Profile", marketReference + " 配置草案可选中并下载，技能名称与用途供初始化时核对。"]] : []),
+      ["覆盖范围", Number.isFinite(audit.codexIndexCount) && Number.isFinite(audit.indexedNonempty)
+        ? "查阅 " + n(audit.codexIndexCount) + " 份 Codex 索引，其中 " + n(audit.indexedNonempty) + " 份包含记录。"
+        : "Codex 索引覆盖待核对。"],
+      ...(Number.isFinite(audit.codexHistoryCandidates) ? [["会话索引补入的工程候选", countLabel(audit.codexHistoryCandidates, " 个")]] : []),
+      ["各来源归属到候选的会话", (audit.inCandidateSourceTotals || []).map(source =>
+        source.name + " · " + countLabel(source.main, " 主会话") + " / " + countLabel(source.total, " 条记录")
+      ).join(" · ") || "待采集"],
+      ...(audit.sourceCoverage || []).map(source => [source.name || source.runtime,
+        [source.status === "verified" ? "已核本机索引" : source.status,
+          Number.isFinite(source.total) ? n(source.total) + " 条来源记录" : "", source.reason].filter(Boolean).join(" · ")])
+    ]) {
+      const item = node("div");
+      item.append(...term(label, description));
+      method.append(item);
+    }
+    if (device || inventory) {
+      const scope = node("div", null, "report-inventory");
+      scope.append(node("h3", "设备与扫描范围"));
+      scope.append(factList([
+        ...(device?.name ? [["设备名称", device.name]] : []),
+        ...(scanId ? [["扫描 ID", scanId]] : []),
+        ...(device?.reportKind ? [["报告类型", device.reportKind === "smoke-fixture" ? "验收夹具 (smoke-fixture)" : "设备扫描 (device-scan)"]] : []),
+        ["数据来源", device?.source || "待核对"],
+        ["扫描状态", deviceStatus[device?.status] || device?.status || "待核对"],
+        ...(audit.statisticsBasis === "reference" ? [["原报告统计时间", reportTime(audit.generatedAt)]] : []),
+        ...(Number.isFinite(audit.scanRootCount) ? [["扫描范围内的根目录", countLabel(audit.scanRootCount, " 个")]] : []),
+        ...(inventory?.packageCoverage === "partial" ? [["配置包覆盖", "已列出当前发现的配置包，仍有目录未完成核验。"]] : []),
+        ...(inventory?.stageSeconds ? [["本轮采集耗时", Object.entries(inventory.stageSeconds).map(([stage, seconds]) =>
+          ({inventory: "盘点", sessions: "会话归属", conventions: "文件统计"}[stage] || stage) + " " + seconds + " 秒").join(" · ")]] : [])
+      ]));
+      function scopeList(title, items) {
+        scope.append(node("h3", title));
+        if (!items.length) {
+          scope.append(node("p", "待采集", "section-note"));
+          return;
+        }
+        const list = node("ul", null, "scope-list");
+        list.append(...items.map(item => node("li", item)));
+        scope.append(list);
+      }
+      scopeList("扫描目录", (inventory?.roots || []).map(root => [
+        root.path, rootStatus[root.status] || root.status
+      ].filter(Boolean).join(" · ")));
+      scopeList("发现的 Agent 来源", (inventory?.agents || []).map(agent => [
+        agent.name, agent.evidence,
+        Number.isFinite(agent.sessions) ? n(agent.sessions) + " 条来源记录" : "",
+        Number.isFinite(agent.profileCount) ? n(agent.profileCount) + " 个 Profile" : "",
+        Number.isFinite(agent.packageProfileCount) ? n(agent.packageProfileCount) + " 个包内 Profile" : "",
+        Number.isFinite(agent.botCount) ? n(agent.botCount) + " 个 BOT" : ""
+      ].filter(Boolean).join(" · ")));
+      if (inventory?.notes?.length) scopeList("采集说明", inventory.notes);
+      byId("method").append(scope);
+    }
+    if (agentLogoNotices) {
+      const notices = node("details", null, "logo-notices");
+      notices.append(node("summary", "图标来源与许可"), node("p", "智能体标识来自 Bot Studio 随附图标及本机 T3 客户端。现有 BOT 使用现有头像，新建草案使用 Bot Studio 的建议头像。"),
+        node("pre", agentLogoNotices));
+      byId("method").append(notices);
+    }
+    const graphViews = [
+      { button: byId("graph-view-knowledge"), host: byId("knowledge-graph"), mount: mountProjectKnowledgeGraph,
+        description: "工程、工作标签、智能体、Codex 账号与 BOT" },
+      { button: byId("graph-view-lanes"), host: byId("import-graph"), mount: mountImportGraph,
+        description: "智能体、工程、工作目录、会话与 BOT" }
+    ];
+    function showGraphView(view) {
+      for (const candidate of graphViews) {
+        candidate.host.hidden = candidate !== view;
+        candidate.button.setAttribute("aria-pressed", String(candidate === view));
+      }
+      byId("graph-view-description").textContent = view.description;
+      if (!view.mounted) {
+        view.mount(view.host, { rows, agentLogos, botLogos, sharedRoles });
+        view.mounted = true;
+      }
+    }
+      if (rows.length) {
+      for (const view of graphViews) view.button.addEventListener("click", () => showGraphView(view));
+      showGraphView(graphViews[0]);
+    } else {
+      byId("graph-view-switch").hidden = true;
+      byId("graph-view-description").hidden = true;
+      const empty = byId("graph-empty");
+      empty.textContent = Number.isFinite(audit.count) ? "当前范围内没有工程节点。" : "工程关系待采集";
+      empty.hidden = false;
+    }
+
+    if ((agentCapabilities && (agentCapabilities.agents?.length || agentCapabilities.catalog?.length)) || (agentAnalytics && Object.keys(agentAnalytics).length)) {
+      const capSection = byId("agent-capabilities");
+      const capNav = byId("capabilities-nav");
+      const capSummary = agentCapabilities?.summary || {};
+      const wbHost = byId("tpl-agent-workbench");
+      if (capNav) capNav.hidden = false;
+      if (capSection) capSection.hidden = false;
+      byId("agent-capabilities-context").textContent = "左侧按本机 Agent 单槽位展示，右侧以矩阵呈现工程 Session 分布与 Skill / Workflow 能力";
+      byId("agent-capabilities-summary").append(factList([
+        ["已发现 Agent", countLabel(capSummary.agentCount, " 个")],
+        ["去重 Skill", countLabel(capSummary.uniqueSkillCount, " 个")],
+        ["跨 Agent 共享 Skill", countLabel(capSummary.sharedSkillCount, " 个")],
+        ["Workflow / 自动化 / 命令", countLabel(capSummary.workflowCount, " 个")],
+        ["MCP 服务与插件", countLabel(capSummary.mcpAndPluginCount, " 个")],
+        ["规则与子代理", countLabel(capSummary.ruleAndSubagentCount, " 项")]
+      ]));
+
+      const normalizeAgentName = raw => {
+        const key = normalize(raw);
+        if (!key) return "";
+        if (key === "codex" || key === "codex cli") return "Codex";
+        if (key === "claude" || key === "claude code") return "Claude Code";
+        if (key === "kimi" || key === "kimi code") return "Kimi Code";
+        if (key === "agy" || key === "antigravity" || key === "antigravity cli" || key === "antigravity ide") return "Antigravity";
+        if (key === "gemini" || key === "gemini cli") return "Gemini CLI";
+        if (key === "workbuddy") return "WorkBuddy";
+        if (key === "codebuddy") return "CodeBuddy";
+        if (key === "zcode") return "ZCode";
+        if (key === "opencode") return "OpenCode";
+        if (key === "grok") return "Grok";
+        if (key === "pi") return "Pi";
+        if (key === "hermes") return "Hermes";
+        if (key === "t3" || key === "t3 code") return "T3 Code";
+        if (key === "cursor" || key === "cursor-agent") return "Cursor";
+        if (key === "harvis") return "Harvis";
+        if (key === "openclaw") return "OpenClaw";
+        return String(raw || "").trim();
+      };
+
+      const agentMap = new Map();
+      const ensureTplAgent = (rawName, isSharedPool = false) => {
+        const name = isSharedPool ? String(rawName || "本机共享池 (~/.agents)") : normalizeAgentName(rawName);
+        if (!name) return null;
+        let rec = agentMap.get(name);
+        if (!rec) {
+          rec = {
+            name,
+            isSharedPool: Boolean(isSharedPool),
+            sessions: null,
+            mainSessions: null,
+            projects: [],
+            accounts: new Map(),
+            evidence: "",
+            skills: [],
+            workflows: [],
+            mcpServers: [],
+            plugins: [],
+            rules: [],
+            subagents: [],
+            counts: { skills: 0, workflows: 0, rules: 0, subagents: 0, mcpServers: 0, plugins: 0 }
+          };
+          agentMap.set(name, rec);
+        }
+        if (isSharedPool) rec.isSharedPool = true;
+        return rec;
+      };
+
+      for (const invAg of (inventory?.agents || [])) {
+        const rec = ensureTplAgent(invAg.name, false);
+        if (!rec) continue;
+        if (Number.isFinite(invAg.sessions)) rec.sessions = (rec.sessions ?? 0) + invAg.sessions;
+        if (invAg.evidence) rec.evidence = invAg.evidence;
+      }
+
+      for (const row of rows) {
+        const rowMain = Number.isFinite(row.main) ? row.main : 0;
+        const rowTotal = Number.isFinite(row.sessionTotal) ? row.sessionTotal : 0;
+        for (const sc of (row.sourceCounts || [])) {
+          const rec = ensureTplAgent(sc.name, false);
+          if (!rec) continue;
+          const scTotal = Number.isFinite(sc.total) ? sc.total : 0;
+          const scMain = Number.isFinite(sc.main) ? sc.main : 0;
+          if (scTotal > 0 || scMain > 0) {
+            let projTokens = null;
+            if (row.usage?.tokens && rowTotal > 0 && row.sourceCounts.length === 1) {
+              projTokens = row.usage.tokens;
+            }
+            const otherAgents = (row.sourceCounts || [])
+              .filter(other => (other.total || 0) > 0 && normalizeAgentName(other.name) !== rec.name)
+              .map(other => normalizeAgentName(other.name));
+            rec.projects.push({
+              rank: row.rank,
+              name: row.name,
+              tier: row.tier,
+              main: scMain,
+              total: scTotal,
+              imported: Number.isFinite(sc.imported) ? sc.imported : 0,
+              tokens: projTokens,
+              otherAgents
+            });
+            rec.mainSessions = (rec.mainSessions ?? 0) + scMain;
+            if (!Number.isFinite(inventory?.agents?.find(a => normalizeAgentName(a.name) === rec.name)?.sessions)) {
+              rec.sessions = (rec.sessions ?? 0) + scTotal;
+            }
+          }
+          if (rec.name === "Codex") {
+            for (const acct of (row.usage?.codexAccounts || [])) {
+              rec.accounts.set(acct.label, (rec.accounts.get(acct.label) || 0) + (acct.count || 0));
+            }
+          }
+        }
+      }
+
+      for (const ag of (agentCapabilities?.agents || [])) {
+        const rec = ensureTplAgent(ag.name || ag.runtime, Boolean(ag.isSharedPool));
+        if (!rec) continue;
+        rec.skills = ag.skills || [];
+        rec.workflows = ag.workflows || [];
+        rec.mcpServers = ag.mcpServers || [];
+        rec.plugins = ag.plugins || [];
+        rec.rules = ag.rules || [];
+        rec.subagents = ag.subagents || [];
+        rec.counts = ag.counts || rec.counts;
+        for (const acc of (ag.accounts || [])) {
+          if (!rec.accounts.has(acc)) rec.accounts.set(acc, 0);
+        }
+      }
+
+      const tplAgents = [...agentMap.values()].filter(a =>
+        a.isSharedPool || (a.sessions || 0) > 0 || a.projects.length > 0 ||
+        (a.skills.length + a.workflows.length + a.mcpServers.length + a.plugins.length + a.rules.length + a.subagents.length) > 0
+      ).sort((a, b) => {
+        if (a.isSharedPool !== b.isSharedPool) return a.isSharedPool ? 1 : -1;
+        return ((b.sessions || 0) - (a.sessions || 0))
+          || (b.skills.length - a.skills.length)
+          || (b.projects.length - a.projects.length)
+          || a.name.localeCompare(b.name, "zh-CN");
+      });
+
+      const makeAgentGraphic = (name, size) => {
+        const src = agentLogos?.[name];
+        if (typeof src === "string" && src.startsWith("data:image/")) {
+          const img = node("img", null, size === "stage" ? "tpl-stage-logo" : "tpl-agent-rail-logo");
+          img.alt = "";
+          img.src = src;
+          return img;
+        }
+        const mono = node("span", (Array.from(name || "A")[0] || "A").toUpperCase(), size === "stage" ? "tpl-stage-mono" : "tpl-agent-rail-mono");
+        mono.setAttribute("aria-hidden", "true");
+        return mono;
+      };
+
+      if (wbHost && tplAgents.length) {
+        let selectedTplAgent = tplAgents[0].name;
+        let activeCapTab = "all";
+        let capQuery = "";
+        const expandedTpl = new Set();
+
+        const rail = node("aside", null, "tpl-agent-rail");
+        rail.setAttribute("aria-label", "本机 Agent 列表");
+        rail.append(node("div", "本机 Agent（" + n(tplAgents.filter(a => !a.isSharedPool).length) + "）", "tpl-agent-rail-title"));
+        const railList = node("div", null, "tpl-agent-rail-list");
+        const stage = node("div", null, "tpl-agent-stage");
+        stage.id = "tpl-agent-stage";
+
+        const renderTplStage = ag => {
+          stage.replaceChildren();
+          if (!ag) return;
+
+          // Header + 4 KPIs
+          const hCard = node("div", null, "tpl-agent-card");
+          const hTop = node("div", null, "tpl-agent-header");
+          const hTitle = node("div", null, "tpl-agent-title");
+          hTitle.append(makeAgentGraphic(ag.name, "stage"), node("h3", ag.name));
+          hTop.append(hTitle);
+
+          const hasAgentOption = [...(byId("agent")?.options || [])].some(o => o.value === ag.name);
+          if (!ag.isSharedPool && hasAgentOption) {
+            const jumpBtn = node("button", "按此 Agent 筛选导入顺序", "button");
+            jumpBtn.type = "button";
+            jumpBtn.addEventListener("click", () => {
+              const sel = byId("agent");
+              if (sel) {
+                sel.value = ag.name;
+                sel.dispatchEvent(new Event("change"));
+              }
+              byId("ranking")?.scrollIntoView({ block: "start" });
+            });
+            hTop.append(jumpBtn);
+          }
+          hCard.append(hTop);
+
+          const kpis = node("div", null, "tpl-agent-kpis");
+          for (const [kLabel, kVal] of [
+            ["关联工程", ag.isSharedPool ? "跨 Agent 共享池" : n(ag.projects.length) + " 个"],
+            ["Session 汇总", Number.isFinite(ag.sessions) ? (n(ag.sessions) + " 条" + (Number.isFinite(ag.mainSessions) ? "（主 " + n(ag.mainSessions) + "）" : "")) : "待采集"],
+            ["Skill 数量", n(ag.counts?.skills ?? ag.skills.length) + " 个"],
+            ["Workflow / MCP·插件", n(ag.counts?.workflows ?? ag.workflows.length) + " · " + n((ag.counts?.mcpServers ?? ag.mcpServers.length) + (ag.counts?.plugins ?? ag.plugins.length))]
+          ]) {
+            const box = node("div", null, "tpl-kpi");
+            box.append(node("div", kLabel, "tpl-kpi-label"), node("div", kVal, "tpl-kpi-val"));
+            kpis.append(box);
+          }
+          hCard.append(kpis);
+          if (ag.evidence) hCard.append(node("p", "来源 · " + ag.evidence, "section-note"));
+          stage.append(hCard);
+
+          // Session composition & whole-machine analytics
+          const analytics = !ag.isSharedPool && agentAnalytics
+            ? Object.values(agentAnalytics).find(item => item && (normalizeAgentName(item.name || item.runtime) === ag.name))
+              || agentAnalytics[ag.name]
+              || null
+            : null;
+          if (analytics) {
+            const anaCard = node("div", null, "tpl-agent-card");
+            anaCard.id = "tpl-agent-analytics";
+            const anaHead = node("div", null, "tpl-agent-header");
+            anaHead.append(node("h4", "会话构成与整机健康分析"));
+            if (Number.isFinite(analytics.totalSessions)) {
+              anaHead.append(node("span", n(analytics.totalSessions) + " 条本机可读会话", "cap-tag shared"));
+            }
+            anaCard.append(anaHead);
+
+            const comp = analytics.composition || {};
+            const compMain = Number.isFinite(comp.main) ? comp.main : 0;
+            const compConfirmed = Number.isFinite(comp.confirmedMain) ? comp.confirmedMain : compMain;
+            const compDelegated = Number.isFinite(comp.delegated) ? comp.delegated : 0;
+            const compAuto = Number.isFinite(comp.automated) ? comp.automated : 0;
+            const compUnknown = Number.isFinite(comp.unknown) ? comp.unknown : 0;
+            const compImportedT3 = Number.isFinite(comp.importedT3) ? comp.importedT3 : 0;
+            const compTotal = compMain + compDelegated + compAuto + compUnknown;
+
+            if (compTotal > 0) {
+              const bar = node("div", null, "tpl-comp-bar");
+              for (const [cls, val, label] of [
+                ["tpl-comp-main", compMain, "主会话"],
+                ["tpl-comp-delegated", compDelegated, "子代理/委派"],
+                ["tpl-comp-auto", compAuto, "自动化/Exec"],
+                ["tpl-comp-unknown", compUnknown, "未分类"]
+              ]) {
+                if (val <= 0) continue;
+                const seg = node("span", null, "tpl-comp-seg " + cls);
+                seg.style.width = ((val / compTotal) * 100).toFixed(2) + "%";
+                seg.title = label + "：" + n(val) + " 条";
+                bar.append(seg);
+              }
+              anaCard.append(bar);
+
+              const legend = node("div", null, "tpl-comp-legend");
+              for (const [color, text] of [
+                ["var(--accent)", "主会话 " + n(compMain)],
+                ["#3b7a9e", "子代理 " + n(compDelegated)],
+                ["var(--amber)", "自动化 " + n(compAuto)],
+                ["#8c938a", "未分类 " + n(compUnknown)]
+              ]) {
+                const item = node("span");
+                const dot = node("span", null, "tpl-comp-dot");
+                dot.style.background = color;
+                item.append(dot, document.createTextNode(text));
+                legend.append(item);
+              }
+              anaCard.append(legend);
+            }
+
+            const anaKpis = node("div", null, "tpl-agent-kpis");
+            const resumeReady = Number.isFinite(analytics.resumeReady) ? analytics.resumeReady : 0;
+            const readOnlyCount = Number.isFinite(analytics.readOnlyCount) ? analytics.readOnlyCount : 0;
+            const resumeDenom = resumeReady + readOnlyCount;
+            const resumePct = resumeDenom > 0 ? Math.round((resumeReady / resumeDenom) * 100) : null;
+            for (const [aLabel, aVal] of [
+              ["主会话（人工确认）", n(compMain) + " 条（确认 " + n(compConfirmed) + "）"],
+              ["子代理 / 委派", n(compDelegated) + " 条"],
+              ["自动化 / Exec", n(compAuto) + " 条" + (compImportedT3 > 0 ? " · T3 副本 " + n(compImportedT3) : "")],
+              ["Resume 可接管率", n(resumeReady) + " 条可续接 / " + n(readOnlyCount) + " 条只读" + (resumePct !== null ? "（" + resumePct + "%）" : "")]
+            ]) {
+              const box = node("div", null, "tpl-kpi");
+              box.append(node("div", aLabel, "tpl-kpi-label"), node("div", aVal, "tpl-kpi-val"));
+              anaKpis.append(box);
+            }
+            anaCard.append(anaKpis);
+
+            if (Number.isFinite(analytics.unmatchedSessions) && analytics.unmatchedSessions > 0) {
+              anaCard.append(node(
+                "p",
+                "整机未归属会话 · 另有 " + n(analytics.unmatchedSessions) + " 条历史会话位于未选中的 " + n(analytics.unmatchedDirCount || 0) + " 个工作目录",
+                "section-note"
+              ));
+              const topDirs = Array.isArray(analytics.unmatchedTopDirs) ? analytics.unmatchedTopDirs : [];
+              if (topDirs.length) {
+                const dirsEl = node("div", null, "tpl-unmatched-dirs");
+                for (const d of topDirs.slice(0, 5)) {
+                  if (!d || !d.label) continue;
+                  dirsEl.append(node("span", d.label + " · " + n(d.count || 0) + " 会话", "cap-tag"));
+                }
+                anaCard.append(dirsEl);
+              }
+            }
+            stage.append(anaCard);
+          }
+
+          // Projects × Sessions Matrix
+          if (!ag.isSharedPool) {
+            const pCard = node("div", null, "tpl-agent-card");
+            pCard.append(node("h4", "工程 × Session 矩阵（" + n(ag.projects.length) + " 个关联工程）"));
+            const crossProjects = [];
+            if (ag.projects.length) {
+              const sortedProjs = [...ag.projects].sort((a, b) => (b.total - a.total) || (b.main - a.main) || (a.rank - b.rank));
+              const maxT = sortedProjs.reduce((m, p) => Math.max(m, p.total || 0), 0) || 1;
+              const pGrid = node("div", null, "tpl-matrix-grid");
+              for (const pr of sortedProjs) {
+                const cell = node("div", null, "tpl-proj-cell");
+                const pHead = node("div", null, "tpl-proj-head");
+                const link = node("a", "Top " + pr.rank + " · " + pr.name, "tpl-proj-link");
+                link.href = "#project-" + pr.rank;
+                pHead.append(link);
+                if (Array.isArray(pr.otherAgents) && pr.otherAgents.length > 0) {
+                  crossProjects.push(pr.name);
+                  const badge = node("span", "多 Agent 交叉 +" + n(pr.otherAgents.length), "tpl-cross-badge");
+                  badge.title = "合作 Agent：" + pr.otherAgents.join("、");
+                  pHead.append(badge);
+                }
+                cell.append(pHead);
+                const stats = node("div", null, "tpl-proj-stats");
+                stats.append(node("span", pr.tier));
+                stats.append(node("span", "主会话 " + n(pr.main) + " / " + n(pr.total)));
+                if (pr.imported > 0) stats.append(node("span", "T3 " + n(pr.imported)));
+                if (Number.isFinite(pr.tokens)) stats.append(node("span", n(pr.tokens) + " Tokens"));
+                cell.append(stats);
+                const bar = node("div", null, "tpl-bar");
+                const fill = node("div", null, "tpl-bar-fill");
+                fill.style.width = Math.max(6, Math.round((pr.total / maxT) * 100)) + "%";
+                bar.append(fill);
+                cell.append(bar);
+                pGrid.append(cell);
+              }
+              pCard.append(pGrid);
+              if (crossProjects.length > 0) {
+                pCard.append(node(
+                  "p",
+                  "检测到 " + n(crossProjects.length) + " 个多 Agent 交叉开发工程（如 " + crossProjects.slice(0, 3).join("、") + (crossProjects.length > 3 ? " 等" : "") + "），建议在 BOT 视角统一交接给共享 BOT 管理上下文。",
+                  "section-note"
+                ));
+              }
+            } else {
+              pCard.append(node("p", "该 Agent 暂未关联到本轮筛选出的工程 Session 记录。", "section-note"));
+            }
+
+            if (ag.accounts.size > 0) {
+              pCard.append(node("h4", "账号 × Session 分布（" + n(ag.accounts.size) + "）"));
+              const acctEntries = [...ag.accounts.entries()].sort((a, b) => b[1] - a[1]);
+              const maxA = acctEntries.reduce((m, e) => Math.max(m, e[1] || 0), 0) || 1;
+              const aGrid = node("div", null, "tpl-matrix-grid");
+              for (const [accName, accCount] of acctEntries) {
+                const ac = node("div", null, "tpl-proj-cell");
+                ac.append(node("strong", accName), node("span", accCount > 0 ? n(accCount) + " 条记录" : "已配置账号", "section-note"));
+                if (accCount > 0) {
+                  const ab = node("div", null, "tpl-bar");
+                  const af = node("div", null, "tpl-bar-fill");
+                  af.style.width = Math.max(6, Math.round((accCount / maxA) * 100)) + "%";
+                  ab.append(af);
+                  ac.append(ab);
+                }
+                aGrid.append(ac);
+              }
+              pCard.append(aGrid);
+            }
+            stage.append(pCard);
+          }
+
+          // Skill & Workflow Capability Matrix
+          const capItems = [
+            ...ag.skills.map(s => ({ ...s, group: "skill", badge: s.sharedLink ? "共享" : "Skill" })),
+            ...ag.workflows.map(w => ({ ...w, group: "workflow", badge: w.kind === "automation" ? "自动化" : w.kind === "command" ? "命令" : w.kind === "prompt" ? "提示词" : "Workflow" })),
+            ...ag.mcpServers.map(m => ({ ...m, group: "tool", badge: "MCP" })),
+            ...ag.plugins.map(p => ({ ...p, group: "tool", badge: "插件" })),
+            ...ag.rules.map(r => ({ ...r, group: "tool", badge: "规则" })),
+            ...ag.subagents.map(s => ({ ...s, group: "tool", badge: "子代理" }))
+          ];
+          const cCard = node("div", null, "tpl-agent-card");
+          cCard.append(node("h4", "Skill & Workflow 能力矩阵（共 " + n(capItems.length) + " 项）"));
+          if (!capItems.length) {
+            cCard.append(node("p", "该 Agent 未发现 Skill、Workflow 或 MCP/插件配置。", "section-note"));
+          } else {
+            const sharedCnt = ag.skills.filter(s => s.sharedLink).length;
+            const uniqueCnt = Math.max(0, capItems.length - sharedCnt);
+            const tplRoleNames = {
+              engineering: "工程开发 BOT",
+              research: "科研与文献 BOT",
+              content: "内容与运营 BOT",
+              quality: "测试与验收 BOT",
+              release: "发布与运维 BOT"
+            };
+            const roleFreq = new Map();
+            for (const cat of (agentCapabilities?.catalog || [])) {
+              if (!cat || !Array.isArray(cat.suggestedRoles)) continue;
+              const belongs = ag.isSharedPool || (Array.isArray(cat.agents) && cat.agents.some(a => normalizeAgentName(a.name || a.runtime) === ag.name));
+              if (!belongs) continue;
+              for (const rId of cat.suggestedRoles) {
+                roleFreq.set(rId, (roleFreq.get(rId) || 0) + 1);
+              }
+            }
+            const topRoles = [...roleFreq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => tplRoleNames[id] || id);
+            cCard.append(node(
+              "p",
+              "共 " + n(capItems.length) + " 项能力 · " + n(sharedCnt) + " 项跨 Agent 共享 · " + n(uniqueCnt) + " 项为该 Agent 独有"
+                + (topRoles.length ? " · 主要适配 BOT：" + topRoles.join("、") : ""),
+              "section-note"
+            ));
+            const toolbar = node("div", null, "tpl-cap-toolbar");
+            const tabs = node("div", null, "tpl-cap-tabs");
+            const searchInput = node("input");
+            searchInput.id = "cap-search";
+            searchInput.type = "search";
+            searchInput.placeholder = "在 " + ag.name + " 中筛选 Skill / Workflow…";
+            searchInput.value = capQuery;
+            searchInput.setAttribute("aria-label", "筛选当前 Agent 能力");
+            const gridHost = node("div", null, "tpl-cap-matrix");
+            const expandHost = node("div");
+
+            const drawCaps = () => {
+              const q = normalize(capQuery);
+              for (const b of tabs.querySelectorAll("button")) {
+                b.setAttribute("aria-pressed", String(b.dataset.tab === activeCapTab));
+              }
+              const list = capItems.filter(it => {
+                if (activeCapTab === "skill" && it.group !== "skill") return false;
+                if (activeCapTab === "shared" && !(it.group === "skill" && it.sharedLink)) return false;
+                if (activeCapTab === "workflow" && it.group !== "workflow") return false;
+                if (activeCapTab === "tool" && it.group !== "tool") return false;
+                if (!q) return true;
+                return normalize(it.name + " " + it.badge + " " + (it.description || "") + " " + (it.schedule || "")).includes(q);
+              });
+              gridHost.replaceChildren();
+              expandHost.replaceChildren();
+              if (!list.length) {
+                gridHost.append(node("p", "当前筛选下没有匹配的能力项。", "section-note"));
+                return;
+              }
+              const isExp = Boolean(q) || expandedTpl.has(ag.name + ":" + activeCapTab);
+              const limit = isExp ? list.length : 36;
+              for (const it of list.slice(0, limit)) {
+                const cell = node("div", null, "tpl-cap-cell" + (it.sharedLink ? " is-shared" : ""));
+                const head = node("div", null, "tpl-cap-head");
+                head.append(node("span", it.name, "tpl-cap-name"), node("span", it.badge, it.sharedLink ? "cap-tag shared" : "cap-tag"));
+                cell.append(head);
+                const desc = it.schedule ? ("定时：" + it.schedule) : (it.description || "");
+                if (desc) cell.append(node("p", desc, "tpl-cap-desc"));
+                if (it.description) cell.title = it.description;
+                gridHost.append(cell);
+              }
+              if (list.length > 36 && !q) {
+                const expBtn = node("button", isExp ? "收起列表" : ("展开全部 " + n(list.length) + " 项（当前显示 36 项）"), "button");
+                expBtn.type = "button";
+                expBtn.addEventListener("click", () => {
+                  const key = ag.name + ":" + activeCapTab;
+                  if (expandedTpl.has(key)) expandedTpl.delete(key);
+                  else expandedTpl.add(key);
+                  drawCaps();
+                });
+                expandHost.append(expBtn);
+              }
+            };
+
+            const toolCnt = ag.mcpServers.length + ag.plugins.length + ag.rules.length + ag.subagents.length;
+            for (const pair of [
+              ["all", "全部（" + n(capItems.length) + "）"],
+              ["skill", "Skills（" + n(ag.skills.length) + "）"],
+              sharedCnt > 0 ? ["shared", "共享（" + n(sharedCnt) + "）"] : null,
+              ag.workflows.length > 0 ? ["workflow", "Workflow·命令（" + n(ag.workflows.length) + "）"] : null,
+              toolCnt > 0 ? ["tool", "MCP·插件·规则（" + n(toolCnt) + "）"] : null
+            ].filter(Boolean)) {
+              const btn = node("button", pair[1]);
+              btn.type = "button";
+              btn.dataset.tab = pair[0];
+              btn.setAttribute("aria-pressed", String(activeCapTab === pair[0]));
+              btn.addEventListener("click", () => {
+                activeCapTab = pair[0];
+                drawCaps();
+              });
+              tabs.append(btn);
+            }
+            searchInput.addEventListener("input", () => {
+              capQuery = searchInput.value;
+              drawCaps();
+            });
+            toolbar.append(tabs, searchInput);
+            cCard.append(toolbar, gridHost, expandHost);
+            drawCaps();
+          }
+          stage.append(cCard);
+        };
+
+        let tplDividerDone = false;
+        for (const ag of tplAgents) {
+          if (ag.isSharedPool && !tplDividerDone) {
+            const hr = node("hr", null, "tpl-agent-rail-divider");
+            hr.setAttribute("aria-hidden", "true");
+            railList.append(hr);
+            tplDividerDone = true;
+          }
+          const btn = node("button", null, "tpl-agent-rail-item");
+          btn.type = "button";
+          btn.dataset.agentName = ag.name;
+          btn.setAttribute("aria-pressed", String(ag.name === selectedTplAgent));
+          btn.append(makeAgentGraphic(ag.name, "rail"));
+          const text = node("span", null, "tpl-agent-rail-text");
+          text.append(node("span", ag.name, "tpl-agent-rail-name"));
+          const meta = ag.isSharedPool
+            ? (n(ag.skills.length) + " 共享 Skill")
+            : ([
+                ag.projects.length ? (n(ag.projects.length) + " 工程") : null,
+                ag.skills.length ? (n(ag.skills.length) + " Skill") : null,
+                !ag.skills.length && Number.isFinite(ag.sessions) ? (n(ag.sessions) + " 会话") : null
+              ].filter(Boolean).slice(0, 2).join(" · ") || "已发现");
+          text.append(node("span", meta, "tpl-agent-rail-meta"));
+          btn.append(text);
+          btn.addEventListener("click", () => {
+            selectedTplAgent = ag.name;
+            activeCapTab = "all";
+            capQuery = "";
+            for (const el of railList.querySelectorAll(".tpl-agent-rail-item")) {
+              el.setAttribute("aria-pressed", String(el === btn));
+            }
+            renderTplStage(ag);
+          });
+          railList.append(btn);
+        }
+        rail.append(railList);
+        wbHost.replaceChildren(rail, stage);
+        renderTplStage(tplAgents[0]);
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+[
+  {
+    "id": "clay",
+    "file": "bot-studio-skin-clay-1.0.0.json.gz",
+    "bytes": 679755,
+    "sha256": "8a2ac2e877f04e2f1b4f9491ebb8157df20724bc8844f4a279e022ccce767c6d"
+  },
+  {
+    "id": "felt",
+    "file": "bot-studio-skin-felt-1.0.0.json.gz",
+    "bytes": 1011210,
+    "sha256": "5057819c7336794f903e71ebed2d0f2fbbf5f449acb3d9aa8d487465cb119118"
+  }
+]

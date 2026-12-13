@@ -39,7 +39,13 @@ function fixture(t, overrides = {}) {
   const provider = { apiKey: 'OWNED_MODEL_KEY_A', baseUrl: 'http://owned.invalid/v1', model: bot.model, providerId: bot.providerId };
   let saved = [], board;
   const bindings = {
-    supervisor:overrides.supervisor||null, delegation, toolLib: require('../src/tools'), currentState: { bots: [bot] },
+    fs, path, marketKnowledgeContext: { lookup: () => null },
+    require(id) {
+      assert.equal(id, './src/claude-peer');
+      return require('../src/claude-peer');
+    },
+    compactModelMessages: require('../src/context-compact').compactModelMessages,
+    supervisor: overrides.supervisor ? { get: () => ({ team: false }), ...overrides.supervisor } : null, delegation, toolLib: require('../src/tools'), currentState: { bots: [bot] },
     assertExecutionOpen() {}, executionTarget: value => ({ hostId: value.hostId }),
     currentApiDispatch: () => ({ api: { ...provider }, driver }),
     desktopContextOptions: () => ({}), taskInstanceDirectory, store: { dir: root }, toolHistory,
@@ -64,7 +70,7 @@ function fixture(t, overrides = {}) {
     }
   };
   bindings.assertTaskBot = mainFunction('assertTaskBot', 'function resetDeletedAgentSessions(', bindings);
-  const run = mainFunction('runApiQueuedTask', 'async function runBrowserQueuedTask(', bindings);
+  const run = require('../src/main-domains/task-execution').createTaskExecutionDomain(bindings).runApiQueuedTask;
   board = new TaskBoard({ concurrencyKey: delegation.apiTextConcurrencyKey,
     persist: tasks => { saved = structuredClone(tasks); }, runner: run,
     notify(task, extra) { if (extra?.final) finals.push(task); }

@@ -25,7 +25,7 @@ function createOwnWindowBinding({ app, getWindow, getRecordingWindow }) {
       try {
         signal?.throwIfAborted(); await guard(); signal?.throwIfAborted();
         const window = getWindow();
-        if (!app.isReady() || !window || window.isDestroyed() || !window.isVisible() || window.isMinimized() || getRecordingWindow() !== window) fail('OpenBot主窗口当前不可录制');
+        if (!app.isReady() || !window || window.isDestroyed() || !window.isVisible() || window.isMinimized() || getRecordingWindow() !== window) fail('Bot Studio主窗口当前不可录制');
         const mediaId = window.getMediaSourceId(), match = /^window:([1-9]\d*):\d+$/.exec(mediaId);
         if (!match || !Number.isSafeInteger(Number(match[1]))) fail('无法确认自身窗口身份');
         before = app.isAccessibilitySupportEnabled();

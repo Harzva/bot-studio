@@ -21,8 +21,9 @@ function fixture() {
   };
   const requests = [], state = { bots: [{ id: 'worker', executionLocation: 'node', nodeHostId: 'owned_host' }] };
   const api = vm.runInNewContext(source.slice(start, end) + extract('onTaskSnapshot') + extract('loadOrgTasks') +
-    '\n({loadTasks, loadOrgTasks, onTaskSnapshot, recordTask, cache:()=>taskCache});', {
+    '\n({loadTasks, loadOrgTasks, onTaskSnapshot, recordTask, cache:()=>taskCache, orgTaskStatus:()=>orgTaskLoadState});', {
     tr, bridge: { listTasks(botId) { return new Promise(resolve => requests.push({ botId, resolve })); } },
+    orgTaskLoadState: 'idle',
     botById: id => state.bots.find(bot => bot.id === id),
     refreshTaskStrip() {}, renderOrgDrawer() {}, refreshPresence() {}, console
   });
@@ -47,6 +48,23 @@ test('actual organization loader rejects pre-reset responses and removes omitted
   f.respond(1, [{ id: 'local', botId: 'local', status: 'done' }]); await turn();
   f.respond(0, [nodeTask()]); await turn();
   assert.deepEqual(Array.from(f.api.cache(), task => task.id), ['local']);
+});
+
+test('organization loading, verified empty and unavailable states stay distinct across replies', async () => {
+  const f = fixture();
+  f.api.loadOrgTasks();
+  assert.equal(f.api.orgTaskStatus(), 'loading');
+  f.api.loadOrgTasks();
+  f.requests[1].resolve({ ok: true });
+  await turn();
+  assert.equal(f.api.orgTaskStatus(), 'unavailable');
+  f.respond(0, []);
+  await turn();
+  assert.equal(f.api.orgTaskStatus(), 'unavailable', 'a superseded read does not replace the current state');
+  f.api.loadOrgTasks();
+  f.respond(2, []);
+  await turn();
+  assert.equal(f.api.orgTaskStatus(), 'ready');
 });
 
 test('actual snapshot loader preserves a local real-time terminal update received after its read began', async () => {

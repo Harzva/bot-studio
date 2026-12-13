@@ -1,0 +1,16 @@
+{
+  "schema": "openbot.extension-descriptor/1",
+  "id": "openbot.skin.fruits",
+  "packageName": "@openbot/dsh-skin-fruits",
+  "version": "1.0.0",
+  "hostApiVersion": "1.2.0",
+  "runtimeKind": "static-skin",
+  "skinManifest": "./skin.manifest.json",
+  "extensionPoints": [
+    {
+      "kind": "skin-pack",
+      "id": "openbot.skin.fruits",
+      "manifest": "./skin.manifest.json"
+    }
+  ]
+}

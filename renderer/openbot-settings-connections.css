@@ -1,0 +1,1376 @@
+/* Connections settings: flat groups, text-first actions, and one restrained
+   control surface for editable fields. */
+#set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) .btn:not(.primary):not(.danger){
+  border:0;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+}
+#set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) .btn:not(.primary):not(.danger):hover:not(:disabled){
+  border:0;
+  box-shadow:none;
+  background:var(--bg-hover);
+  color:var(--text);
+}
+#set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) :is(button,a,summary,input,select):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-apps .apps-pathways :is(a,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) :is(button,a):disabled{
+  cursor:not-allowed;
+  opacity:.55;
+}
+
+/* Bot as Anything: the 26px mode mark, title, client logos, state, and chevron
+   each have a stable column. */
+#set-mask #bot-as-settings{
+  min-width:0;
+  margin:0 0 18px;
+  color:var(--text);
+}
+#set-mask #bot-as-settings .bot-as-heading{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  margin:0 0 4px;
+}
+#set-mask #bot-as-settings .bot-as-heading h3{
+  min-width:0;
+  margin:0;
+  color:var(--text);
+  font-size:15px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-mask #bot-as-settings .bot-as-heading .btn{
+  min-height:36px;
+  padding:6px 9px;
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+  font-size:12px;
+}
+#set-mask #bot-as-settings .bot-as-heading .btn:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+#set-mask #bot-as-settings .bot-as-item{
+  min-width:0;
+  margin:0;
+  padding:0;
+  border:0;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #bot-as-settings .bot-as-item>summary{
+  display:grid;
+  grid-template-columns:26px minmax(0,1fr) minmax(0,auto) 8px;
+  align-items:center;
+  gap:8px 10px;
+  min-width:0;
+  min-height:60px;
+  padding:7px 2px;
+  border-radius:4px;
+  cursor:pointer;
+}
+#set-mask #bot-as-settings .bot-as-item>summary::before,
+#set-mask #bot-as-settings .bot-as-item>summary::after{content:none;display:none}
+#set-mask #bot-as-settings .bot-as-item>summary::-webkit-details-marker{display:none}
+#set-mask #bot-as-settings .bot-as-item>summary:hover,
+#set-mask #bot-as-settings .bot-as-item[open]>summary{background:var(--bg-hover)}
+#set-mask #bot-as-settings .bot-as-item>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#set-mask #bot-as-settings .ob-mode-mark{
+  display:grid;
+  place-items:center;
+  flex:0 0 26px;
+  width:26px;
+  height:26px;
+  color:var(--text-2);
+}
+#set-mask #bot-as-settings .ob-mode-mark :is(svg,img){display:block;width:26px;height:26px;max-width:100%;max-height:100%;object-fit:contain}
+#set-mask #bot-as-settings .bot-as-label{display:grid;gap:1px;min-width:0}
+#set-mask #bot-as-settings .bot-as-label strong{color:var(--text);font-size:13.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+#set-mask #bot-as-settings .bot-as-label small,
+#set-mask #bot-as-settings .ob-scenario-clients{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:2px 8px;
+  min-width:0;
+  margin:0;
+  color:var(--settings-muted,var(--text-2));
+  font-size:12px;
+  line-height:1.4;
+}
+#set-mask #bot-as-settings .ob-scenario-client{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;color:inherit}
+#set-mask #bot-as-settings .ob-scenario-client img{flex:0 0 16px;width:16px;height:16px;object-fit:contain}
+#set-mask #bot-as-settings .bot-as-state{
+  max-width:180px;
+  color:var(--settings-muted,var(--text-2));
+  font-size:11.5px;
+  line-height:1.4;
+  text-align:right;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+#set-mask #bot-as-settings .bot-as-chevron{width:6px;height:6px;border-color:var(--text-3);border-width:1.5px 1.5px 0 0}
+#set-mask #bot-as-settings .bot-as-item[open]>.bot-as-detail{padding:4px 2px 12px 36px}
+#set-mask #bot-as-settings .bot-as-detail p{margin:4px 0 6px;color:var(--text-2);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #bot-as-settings .bot-as-detail .btn:not(.primary):not(.danger){
+  min-height:36px;
+  padding:6px 8px;
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.4;
+}
+#set-mask #bot-as-settings .bot-as-detail .btn:not(.primary):not(.danger):hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+#set-mask #bot-as-settings .bot-as-for{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 8px;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  margin:0 0 8px;
+}
+#set-mask #bot-as-settings,
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane{container-type:inline-size}
+#set-mask #bot-as-settings .bot-as-for>label{color:var(--text-2);font-size:12px}
+#set-mask #bot-as-settings .bot-as-for-logo{width:16px;height:16px;object-fit:contain}
+#set-mask #bot-as-settings .bot-as-for-logo[hidden]{display:none}
+#set-mask #bot-as-settings .bot-as-for>select,
+#set-mask #bot-as-settings #bot-as-filter{
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:36px;
+  padding:6px 9px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:6px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+  font:inherit;
+  font-size:12px;
+}
+#set-mask #bot-as-settings .bot-as-for>select{flex:0 1 260px;max-width:100%}
+#set-mask #bot-as-settings .bot-as-scenario-detail{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+#set-mask #bot-as-settings .bot-as-availability{display:block;margin:2px 0 3px;color:var(--text);font-weight:600}
+#set-mask #bot-as-settings .bot-as-config{margin-top:6px}
+#set-mask #bot-as-settings .bot-as-config>summary,
+#set-mask #bot-as-settings .bot-as-interaction>summary{min-height:36px;color:var(--text-2);font-size:12px;line-height:1.45;cursor:pointer}
+#set-mask #bot-as-settings .bot-as-config>summary:hover,
+#set-mask #bot-as-settings .bot-as-interaction>summary:hover{color:var(--text)}
+#set-mask #bot-as-settings .bot-as-config pre{margin:6px 0;padding:8px 10px;border-radius:5px;background:var(--bg-hover);color:var(--text-2);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #bot-as-settings .bot-as-line{align-items:center;gap:4px 10px;padding:4px 0}
+#set-mask #bot-as-settings .bot-as-line strong{color:var(--text);font-weight:600}
+#set-mask #bot-as-settings .bot-as-line code{overflow-wrap:anywhere}
+#set-mask #bot-as-settings .bot-as-feedback:empty{display:none}
+
+/* Scenario controls wrap at the width of their own pane, including the split
+   detail pane on compact windows; keep labels readable and selects in bounds. */
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for{width:100%;max-width:100%}
+
+/* Related connection paths remain quick links instead of a boxed menu. */
+#set-mask #set-panel-apps .apps-pathways{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:2px 8px;
+  min-width:0;
+  margin:6px 0 14px;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-panel-apps .apps-pathways :is(a,button){
+  display:inline-flex;
+  align-items:center;
+  min-width:0;
+  min-height:36px;
+  padding:6px 8px;
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+  font:inherit;
+  font-size:12px;
+  line-height:1.4;
+  text-align:start;
+  text-decoration:none;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-apps .apps-pathways :is(a,button):hover{background:var(--bg-hover);color:var(--text)}
+
+/* Desktop bridges share a flat list with statuses and checks kept readable. */
+#set-mask #set-panel-apps #desktop-bridges{
+  min-width:0;
+  margin:14px 0 18px;
+  padding:12px 0 14px;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #desktop-bridges .desktop-bridges-heading{align-items:center;gap:12px}
+#set-mask #desktop-bridges .desktop-bridges-heading{justify-content:flex-start;flex-wrap:wrap;gap:4px 10px}
+#set-mask #desktop-bridges .desktop-bridges-heading-copy{flex:0 1 max-content;max-width:70ch}
+#set-mask #desktop-bridges .desktop-bridges-heading h3{margin:0;color:var(--text);font-size:14px;font-weight:600;line-height:1.4}
+#set-mask #desktop-bridges .desktop-bridges-heading p{margin:3px 0 0;color:var(--settings-muted,var(--text-3));font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #desktop-bridges .desktop-bridges-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;margin-top:10px}
+#set-mask #desktop-bridges .desktop-bridge-card{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  min-width:0;
+  padding:10px 0 12px;
+  border:0;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #desktop-bridges .desktop-bridge-card-head{align-items:center;gap:8px}
+#set-mask #desktop-bridges .desktop-bridge-title-wrap{gap:3px 7px}
+#set-mask #desktop-bridges .desktop-bridge-name{font-size:13px;line-height:1.4}
+#set-mask #desktop-bridges .desktop-bridge-id{font-size:11px}
+#set-mask #desktop-bridges .desktop-bridge-overall,
+#set-mask #desktop-bridges .desktop-bridge-pill,
+#set-mask #desktop-bridges .desktop-bridge-check-stage{
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--text-2);
+  font-size:11px;
+  font-weight:500;
+  line-height:1.4;
+}
+#set-mask #desktop-bridges .desktop-bridge-overall[data-overall-state="ready"],
+#set-mask #desktop-bridges .desktop-bridge-pill[data-state="ok"],
+#set-mask #desktop-bridges .desktop-bridge-check[data-check-status="pass"] .desktop-bridge-check-state{color:var(--ok)}
+#set-mask #desktop-bridges .desktop-bridge-overall[data-overall-state="not_installed"],
+#set-mask #desktop-bridges .desktop-bridge-check[data-check-status="fail"] .desktop-bridge-check-state{color:var(--danger)}
+#set-mask #desktop-bridges .desktop-bridge-pills{gap:4px 12px}
+#set-mask #desktop-bridges .desktop-bridge-summary{margin:0;color:var(--text-2);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #desktop-bridges .desktop-bridge-endpoint{font-size:11.5px;overflow-wrap:anywhere;word-break:break-word}
+#set-mask #desktop-bridges .desktop-bridge-card-actions{gap:4px 10px}
+#set-mask #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect{
+  border:0;
+  box-shadow:none;
+  background:var(--accent);
+  color:var(--on-accent,#fff);
+  font-weight:600;
+}
+#set-mask #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,black);color:var(--on-accent,#fff)}
+#set-mask #desktop-bridges .desktop-bridge-details{margin-top:2px;padding-top:5px;border-top:1px solid var(--settings-line,var(--border-soft))}
+#set-mask #desktop-bridges .desktop-bridge-details-summary{min-height:36px;padding:7px 0;color:var(--text-2);font-size:12px;line-height:1.4;cursor:pointer}
+#set-mask #desktop-bridges .desktop-bridge-checks{gap:0;margin:5px 0 0}
+#set-mask #desktop-bridges .desktop-bridge-check{padding:6px 0;border-top:1px solid var(--settings-line,var(--border-soft));border-radius:0;background:transparent;font-size:11.5px;line-height:1.45}
+#set-mask #desktop-bridges .desktop-bridge-check:first-child{border-top:0}
+#set-mask #desktop-bridges .desktop-bridge-check-head{gap:7px}
+#set-mask #desktop-bridges .desktop-bridge-check-detail,
+#set-mask #desktop-bridges .desktop-bridge-check-remediation{margin:3px 0 0;font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+#set-mask #desktop-bridges .desktop-bridge-snippet{padding:7px 0;border-radius:0;background:transparent;overflow-wrap:anywhere}
+
+/* AG-UI connections use simple rows; only editable fields keep an outline. */
+#set-mask #set-panel-apps #agui-connections{
+  min-width:0;
+  margin:14px 0 18px;
+  padding:12px 0 14px;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #agui-connections .agui-connections-heading{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 10px}
+#set-mask #agui-connections .agui-connections-heading>div{flex:0 1 max-content;max-width:70ch}
+#set-mask #agui-connections .agui-connections h3{font-size:14px;font-weight:600}
+#set-mask #agui-connections .agui-connections-heading p{margin-top:3px;line-height:1.5}
+#set-mask #agui-connections .agui-connections-status{margin:5px 0 0}
+#set-mask #agui-connections .agui-connections-list{margin-top:6px}
+#set-mask #agui-connections .agui-connection-row{gap:12px;padding:8px 0;border-top:1px solid var(--settings-line,var(--border-soft))}
+#set-mask #agui-connections .agui-connection-name{font-size:12.5px}
+#set-mask #agui-connections .agui-connection-endpoint{font-size:11.5px;overflow-wrap:anywhere;word-break:break-word}
+#set-mask #agui-connections .agui-connection-actions{gap:4px 8px}
+#set-mask #agui-connections .agui-connection-state{font-size:11px}
+#set-mask #agui-connections .agui-connections-editor{margin-top:8px;border-top:1px solid var(--settings-line,var(--border-soft))}
+#set-mask #agui-connections .agui-connections-editor>summary{min-height:40px;padding:8px 0;color:var(--text-2);font-size:12px}
+#set-mask #agui-connections .agui-connection-fields{gap:8px 14px;padding:5px 0 0}
+#set-mask #agui-connections .agui-connection-field input{min-height:36px;border:1px solid var(--settings-line,var(--border-soft));border-radius:5px;background:var(--settings-control,var(--mac-control))}
+#set-mask #agui-connections .agui-connection-form-actions{gap:6px;margin-top:8px}
+
+/* Skin choices keep the preview as the visual sample; the surrounding option
+   uses a light selection wash and a short accent rule instead of a frame. */
+#set-mask #set-panel-apps #mcp-ui-skin-settings{
+  min-width:0;
+  margin:14px 0 16px;
+  padding:12px 0 14px;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-head{align-items:center;gap:12px}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-head h3{font-size:14px;font-weight:600}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-head p{margin-top:3px;font-size:12px;line-height:1.5}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-status{margin:5px 0 0;font-size:11.5px}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-grid{gap:10px 22px;margin-top:8px}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card{
+  gap:8px;
+  min-width:0;
+  padding:10px 0 9px;
+  border:0;
+  border-bottom:2px solid transparent;
+  border-radius:4px;
+  background:transparent;
+  box-shadow:none;
+  color:var(--text);
+  transition:background-color 120ms ease,border-color 120ms ease;
+}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card:hover:not(:disabled){border-color:transparent;background:var(--bg-hover);box-shadow:none}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card[aria-checked="true"],
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card.is-active{
+  border-bottom-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 5%,transparent);
+  box-shadow:none;
+}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card-head{gap:8px}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-badge{padding:0;border-radius:0;background:transparent;color:var(--accent);font-size:11.5px;font-weight:600}
+#set-mask #mcp-ui-skin-settings .ob-mcp-skin-card-desc{font-size:11.5px;line-height:1.45}
+
+/* Local BOT service: keep sections separated by hairlines, never nested cards. */
+#set-mask #set-panel-apps #bot-service-settings,
+#set-mask #set-panel-apps #tencent-meeting-section{
+  min-width:0;
+  margin:14px 0 18px;
+  padding:12px 0 14px;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #bot-service-settings .bot-service-heading{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 10px}
+#set-mask #bot-service-settings .bot-service-heading>div:first-child{flex:0 1 max-content;max-width:70ch}
+#set-mask #bot-service-settings .bot-service-heading-actions{justify-content:flex-start}
+#set-mask #bot-service-settings .bot-service-heading p{max-width:70ch;margin-top:3px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #bot-service-settings .bot-service-message{min-height:0;margin:5px 0 0;font-size:11.5px;line-height:1.5}
+#set-mask #bot-service-settings .bot-service-server,
+#set-mask #bot-service-settings .bot-service-publish,
+#set-mask #bot-service-settings .bot-service-publications-section{margin-top:12px;padding-top:10px;border-top:1px solid var(--settings-line,var(--border-soft))}
+#set-mask #bot-service-settings .bot-service h4{margin:0 0 7px;font-size:12.5px}
+#set-mask #bot-service-settings .bot-service-server-controls{gap:6px 10px}
+#set-mask #bot-service-settings .bot-service-port-note,
+#set-mask #bot-service-settings .bot-service-field-note{font-size:11.5px;line-height:1.45}
+#set-mask #bot-service-settings .bot-service input,
+#set-mask #bot-service-settings .bot-service select{min-height:36px;border:1px solid var(--settings-line,var(--border-soft));border-radius:5px;background:var(--settings-control,var(--mac-control))}
+#set-mask #bot-service-settings .bot-service-codex-share{
+  margin-top:10px;
+  padding:10px 0 0;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #bot-service-settings .bot-service-codex-head h5{font-size:12.5px}
+#set-mask #bot-service-settings .bot-service-codex-form{margin-top:7px}
+#set-mask #bot-service-settings .bot-service-codex-grid{gap:7px 10px}
+#set-mask #bot-service-settings .bot-service-codex-summary{padding:4px 0;border-radius:0;background:transparent}
+#set-mask #bot-service-settings .bot-service-share-badge,
+#set-mask #bot-service-settings .bot-service-key-suffix{padding:0;border-radius:0;background:transparent;color:var(--text-2);font-size:11px}
+#set-mask #bot-service-settings .bot-service-base-row{gap:6px;margin-top:8px}
+#set-mask #bot-service-settings .bot-service-addresses{gap:6px 16px;margin-top:8px}
+#set-mask #bot-service-settings .bot-service-metrics{margin-top:8px}
+#set-mask #bot-service-settings .bot-service-guide{margin-top:10px;padding-top:6px}
+#set-mask #bot-service-settings .bot-service-guide>summary{min-height:40px;padding:7px 0}
+#set-mask #bot-service-settings .bot-service-token-banner{padding:9px 0;border:0;border-top:1px solid var(--settings-line,var(--border-soft));border-radius:0;background:transparent}
+
+/* Tencent Meeting shares the same unboxed layout while keeping its token field clear. */
+#set-mask #tencent-meeting-section .tm-heading{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 10px}
+#set-mask #tencent-meeting-section .tm-heading>div:first-child{flex:0 1 max-content;max-width:70ch}
+#set-mask #tencent-meeting-section .tm-heading-actions{justify-content:flex-start}
+#set-mask #tencent-meeting-section h3{font-size:14px;font-weight:600}
+#set-mask #tencent-meeting-section .tm-heading p{margin-top:3px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #tencent-meeting-section .tm-heading-actions{gap:4px 8px}
+#set-mask #tencent-meeting-section .tm-badge{padding:0;border-radius:0;background:transparent;color:var(--text-2);font-size:11.5px}
+#set-mask #tencent-meeting-section .tm-badge[data-state="ready"]{background:transparent;color:var(--ok)}
+#set-mask #tencent-meeting-section .tm-token-row{gap:6px 8px;margin-top:8px}
+#set-mask #tencent-meeting-section .tm-token-row input{min-height:36px;border:1px solid var(--settings-line,var(--border-soft));border-radius:5px;background:var(--settings-control,var(--mac-control))}
+#set-mask #tencent-meeting-section .tm-cli-row{gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid var(--settings-line,var(--border-soft));font-size:11.5px}
+#set-mask #tencent-meeting-section .tm-message{margin:5px 0 0;font-size:11.5px;line-height:1.45}
+
+/* Codex Home diagnostics are a section, not another card inside Apps. */
+#set-mask #set-panel-apps #multi-codex-home-section{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  padding:12px 0 14px;
+  border:0;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #multi-codex-home-section :is(.multi-home-header,.multi-home-title-row){min-width:0}
+#set-mask #multi-codex-home-section .multi-home-title-row{gap:8px}
+#set-mask #multi-codex-home-section .multi-home-title-row h3{font-size:14px;line-height:1.4}
+#set-mask #multi-codex-home-section .multi-home-status{font-size:11.5px}
+#set-mask #multi-codex-home-section :is(.multi-home-description,.multi-home-message,.multi-home-meta,.multi-home-account,.multi-home-login-copy){font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#set-mask #multi-codex-home-section .multi-home-message:empty{display:none}
+#set-mask #multi-codex-home-section .multi-home-row{padding:8px 0 9px;border-top:1px solid var(--settings-line,var(--border-soft))}
+#set-mask #multi-codex-home-section .multi-home-binding-fields{grid-template-columns:repeat(2,minmax(0,1fr));max-width:100%;gap:7px 12px}
+#set-mask #multi-codex-home-section .multi-home-field input,
+#set-mask #multi-codex-home-section .multi-home-field select,
+#set-mask #multi-codex-home-section .multi-home-compact-select{min-height:36px;border:1px solid var(--settings-line,var(--border-soft));border-radius:5px;background:var(--settings-control,var(--mac-control))}
+#set-mask #multi-codex-home-section .multi-home-actions,
+#set-mask #multi-codex-home-section .multi-home-login-controls,
+#set-mask #multi-codex-home-section .multi-home-path-tools{gap:4px 8px}
+#set-mask #multi-codex-home-section .multi-home-connection-details{margin:4px 0 8px}
+#set-mask #multi-codex-home-section .multi-home-connection-details>summary{min-height:40px;padding:7px 0}
+
+@media(max-width:760px){
+  #set-mask #bot-as-settings .bot-as-item>summary{grid-template-columns:26px minmax(0,1fr) minmax(0,112px) 8px;gap:7px}
+  #set-mask #desktop-bridges .desktop-bridges-grid{grid-template-columns:minmax(0,1fr)}
+  #set-mask #tencent-meeting-section .tm-token-row input{flex-basis:100%;min-width:0}
+}
+@media(max-width:540px){
+  #set-mask #bot-as-settings .bot-as-heading .btn,
+  #set-mask #bot-as-settings .bot-as-detail .btn,
+  #set-mask #desktop-bridges .btn,
+  #set-mask #agui-connections .btn,
+  #set-mask #bot-service-settings .btn,
+  #set-mask #tencent-meeting-section .btn,
+  #set-mask #multi-codex-home-section .btn{min-height:44px}
+  #set-mask #bot-as-settings .bot-as-item>summary{grid-template-columns:26px minmax(0,1fr) minmax(0,88px) 8px;min-height:64px;gap:6px}
+  #set-mask #bot-as-settings .bot-as-state{font-size:11px}
+  #set-mask #bot-as-settings .bot-as-item[open]>.bot-as-detail{padding:4px 0 12px 34px}
+  #set-mask #desktop-bridges .desktop-bridges-heading,
+  #set-mask #agui-connections .agui-connections-heading,
+  #set-mask #bot-service-settings .bot-service-heading,
+  #set-mask #tencent-meeting-section .tm-heading{align-items:flex-start;flex-wrap:wrap}
+  #set-mask #agui-connections .agui-connections-heading>div,
+  #set-mask #bot-service-settings .bot-service-heading>div:first-child,
+  #set-mask #tencent-meeting-section .tm-heading>div:first-child{flex:1 1 100%}
+  #set-mask #agui-connections .agui-connection-row{grid-template-columns:minmax(0,1fr);gap:6px}
+  #set-mask #agui-connections .agui-connection-actions,
+  #set-mask #agui-connections .agui-connection-state{justify-content:flex-start;text-align:left}
+  #set-mask #agui-connections .agui-connection-fields{grid-template-columns:minmax(0,1fr)}
+  #set-mask #agui-connections .agui-connection-token-field{grid-column:auto}
+  #set-mask #bot-service-settings .bot-service-codex-grid,
+  #set-mask #multi-codex-home-section .multi-home-binding-fields{grid-template-columns:minmax(0,1fr)}
+  #set-mask #bot-service-settings .bot-service-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #set-mask #bot-service-settings .bot-service-metrics>div{min-width:0;padding:7px 10px 6px 0}
+  #set-mask #bot-service-settings .bot-service-metrics>div+div{padding-left:0;border-left:0}
+  #set-mask #bot-service-settings .bot-service-metrics>div:nth-child(even){padding-left:10px;border-left:1px solid var(--settings-line,var(--border-soft))}
+  #set-mask #bot-service-settings .bot-service-metrics>div:nth-child(n+3){border-top:1px solid var(--settings-line,var(--border-soft))}
+  #set-mask #tencent-meeting-section .tm-token-row input{flex-basis:100%;min-width:0}
+  #set-mask #tencent-meeting-section .tm-cli-row{align-items:flex-start}
+}
+@media(max-width:420px){
+  #set-mask #bot-as-settings .bot-as-item>summary{grid-template-columns:24px minmax(0,1fr) minmax(0,96px) 8px;gap:6px}
+  #set-mask #bot-as-settings .bot-as-state{max-width:96px}
+  #set-mask #bot-as-settings .ob-mode-mark{width:24px;height:24px}
+  #set-mask #bot-as-settings .ob-mode-mark :is(svg,img){width:24px;height:24px}
+  #set-mask #set-panel-apps .apps-pathways{gap:2px 4px}
+  #set-mask #set-panel-apps .apps-pathways :is(a,button){flex:1 1 calc(50% - 8px);padding-inline:6px;font-size:11.5px}
+  #set-mask #tencent-meeting-section .tm-token-row input{flex-basis:100%}
+}
+@media(pointer:coarse){
+  #set-mask #bot-as-settings .bot-as-item>summary,
+  #set-mask #bot-as-settings .bot-as-detail .btn,
+  #set-mask #bot-as-settings .bot-as-detail :is(select,input),
+  #set-mask #bot-as-settings .bot-as-config>summary,
+  #set-mask #bot-as-settings .bot-as-interaction>summary,
+  #set-mask #bot-as-pane .bot-as-detail .btn,
+  #set-mask #bot-as-pane .bot-as-detail :is(select,input),
+  #set-mask #bot-as-pane .bot-as-config>summary,
+  #set-mask #bot-as-pane .bot-as-interaction>summary,
+  #set-mask #desktop-bridges .desktop-bridge-details-summary,
+  #set-mask #agui-connections .agui-connections-editor>summary,
+  #set-mask #bot-service-settings .bot-service-guide>summary,
+  #set-mask #multi-codex-home-section .multi-home-connection-details>summary,
+  #set-mask #set-panel-apps .apps-pathways :is(a,button){min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+  #set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#mcp-ui-skin-settings,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) *,
+  #set-mask #set-panel-apps .apps-pathways :is(a,button){scroll-behavior:auto;transition:none}
+}
+@media(forced-colors:active){
+  #set-mask #set-panel-apps :is(#bot-as-settings,#bot-as-pane,#mcp-ui-skin-settings,#desktop-bridges,#agui-connections,#bot-service-settings,#tencent-meeting-section,#multi-codex-home-section) :focus-visible,
+  #set-mask #set-panel-apps .apps-pathways :is(a,button):focus-visible{outline:2px solid Highlight;outline-offset:2px}
+  #set-mask #set-panel-apps .ob-mcp-skin-card[aria-checked="true"],
+  #set-mask #set-panel-apps .ob-mcp-skin-card.is-active{outline:1px solid Highlight;outline-offset:-1px}
+}
+
+/* The ChatGPT and Bot Studio accounts are sibling settings, aligned to the
+   same two-column rhythm as the connection workbench. */
+#set-mask #set-apps-accounts{
+  container-type:inline-size;
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);
+  align-items:start;
+  column-gap:24px;
+  row-gap:12px;
+  min-width:0;
+  margin:0 0 12px;
+  padding:0 0 12px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+}
+#set-mask #set-apps-accounts>#set-apps-plan-slot{grid-column:1;min-width:0}
+#set-mask #set-apps-accounts #direct-plan-accounts-root{margin:0}
+#set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"]{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  flex-wrap:wrap;
+  gap:4px 10px;
+  min-width:0;
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"]>header{
+  order:1;
+  flex:0 1 auto;
+  min-width:0;
+}
+#set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"] h3{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+  margin:0;
+  color:var(--text);
+  font-size:14px;
+  font-weight:600;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"] h3 img{
+  flex:0 0 20px;
+  width:20px;
+  height:20px;
+  object-fit:contain;
+}
+#set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"]>p{
+  order:3;
+  flex:1 1 100%;
+  min-width:0;
+  margin:0;
+  color:var(--settings-muted,var(--text-2));
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-accounts #open-platform-account-settings{
+  order:2;
+  flex:0 1 auto;
+  align-self:center;
+  min-width:0;
+  min-height:36px;
+  padding:6px 8px;
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+  font:inherit;
+  font-size:12px;
+  line-height:1.4;
+  white-space:normal;
+}
+#set-mask #set-apps-accounts #open-platform-account-settings:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+#set-mask #set-apps-accounts #open-platform-account-settings:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Keep secondary connection paths available through the native disclosure. */
+#set-mask #set-panel-apps .apps-other-connections{
+  min-width:0;
+  margin:4px 0 14px;
+  padding:0;
+  border:0;
+  background:transparent;
+}
+#set-mask #set-panel-apps .apps-other-connections>summary{
+  min-width:0;
+  min-height:36px;
+  padding:7px 2px;
+  color:var(--settings-muted,var(--text-2));
+  font-size:12.5px;
+  line-height:1.4;
+  cursor:pointer;
+}
+#set-mask #set-panel-apps .apps-other-connections>summary:hover,
+#set-mask #set-panel-apps .apps-other-connections[open]>summary{color:var(--text)}
+#set-mask #set-panel-apps .apps-other-connections>summary:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-apps .apps-other-connections[open]>.apps-pathways{margin:2px 0 8px}
+
+@container (max-width:749px){
+  #set-mask #set-apps-accounts>#set-apps-plan-slot,
+  #set-mask #set-apps-accounts>section[aria-labelledby="platform-account-settings-title"]{grid-column:1/-1}
+}
+@media(pointer:coarse){
+  #set-mask #set-apps-accounts #open-platform-account-settings,
+  #set-mask #set-panel-apps .apps-other-connections>summary{min-height:44px}
+}
+@media(forced-colors:active){
+  #set-mask #set-apps-accounts #open-platform-account-settings:focus-visible,
+  #set-mask #set-panel-apps .apps-other-connections>summary:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+}
+
+/* The Bot mode list and the current MCP sample share one master/detail row. */
+#set-mask #set-apps-connect-layout{
+  min-width:0;
+  margin:10px 0 18px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"]{
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);
+  align-items:start;
+  column-gap:24px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"]>#bot-as-settings{
+  grid-column:1;
+  grid-row:1;
+  min-width:0;
+  margin:0;
+}
+#set-mask #set-apps-connect-layout[data-split="true"]>#mcp-ui-skin-settings,
+#set-mask #set-apps-connect-layout[data-split="true"]>#bot-as-pane{
+  grid-column:2;
+  grid-row:1;
+  min-width:0;
+  margin:0;
+}
+#set-mask #set-apps-connect-layout>#bot-as-pane[hidden],
+#set-mask #set-apps-connect-layout>#mcp-ui-skin-settings[hidden]{display:none!important}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item{
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item:last-of-type{border-bottom:0}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item>summary{
+  grid-template-columns:26px minmax(0,1fr) minmax(0,104px) 8px;
+  gap:7px 9px;
+  min-height:58px;
+  padding:6px 8px;
+  border-radius:6px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item:not([open])>summary:hover{
+  background:var(--bg-hover);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item[open]>summary{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-item[open]>summary .bot-as-label strong{color:var(--accent)}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-settings .bot-as-state{
+  max-width:104px;
+  font-size:11.5px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings{
+  padding:0;
+  border:0;
+  background:transparent;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-head{
+  display:block;
+  margin:0 0 4px;
+  padding-top:6px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-head h3,
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-pane-head h3{
+  margin:0;
+  color:var(--text);
+  font-size:15px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-head p{
+  margin:3px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12px;
+  line-height:1.45;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-scenario-clients{
+  display:flex;
+  flex-wrap:wrap;
+  gap:3px 10px;
+  margin:5px 0 0;
+  color:var(--text-2);
+  font-size:11.5px;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live{
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+  gap:0;
+  min-width:0;
+  min-height:0;
+  margin-top:8px;
+  padding:12px;
+  overflow:hidden;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:8px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+  transition:border-color 120ms ease,background-color 120ms ease;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-previewing="true"]{
+  border-color:color-mix(in srgb,var(--accent) 50%,var(--settings-line,var(--border-soft)));
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+  padding:0 0 9px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-head strong{
+  min-width:0;
+  color:inherit;
+  font-size:12.5px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-head span{
+  flex:0 0 auto;
+  color:var(--settings-muted,var(--text-3));
+  font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-body{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  min-width:0;
+  margin-top:8px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-task{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:5px 10px;
+  min-width:0;
+  padding:9px 10px;
+  border:0;
+  border-radius:6px;
+  background:color-mix(in srgb,var(--bg-hover) 75%,transparent);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-task .ob-agent-bot-identity{
+  min-width:0;
+  gap:6px;
+  color:var(--text);
+  font-size:12px;
+  font-weight:600;
+  line-height:1.35;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-task .ob-agent-bot-avatar .ob-avatar{
+  width:20px;
+  height:20px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-task .ob-agent-bot-name{max-width:132px}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-task>small{
+  min-width:0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:10.5px;
+  line-height:1.35;
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-progress{
+  grid-column:1/-1;
+  display:block;
+  width:100%;
+  height:3px;
+  overflow:hidden;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--text-3) 20%,transparent);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-live-progress>i{
+  display:block;
+  height:100%;
+  border-radius:inherit;
+  background:var(--accent);
+}
+
+/* The preview mirrors the four real client presentations with the same two
+   task records, while changing only their actual arrangement and surface. */
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="studio"] .ob-mcp-live-body{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+  gap:8px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="studio"] .ob-mcp-live-task{
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  gap:7px;
+  min-height:94px;
+  padding:10px;
+  background:color-mix(in srgb,var(--bg) 76%,var(--accent) 4%);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="studio"] .ob-mcp-live-task>small{
+  grid-column:1;
+  text-align:left;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-body{
+  counter-reset:mcp-live-task;
+  gap:0;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task{
+  counter-increment:mcp-live-task;
+  grid-template-columns:24px minmax(0,1fr) 42px;
+  gap:2px 8px;
+  padding:9px 2px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task::before{
+  content:counter(mcp-live-task,decimal-leading-zero);
+  grid-column:1;
+  grid-row:1/3;
+  color:var(--settings-muted,var(--text-3));
+  font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task .ob-agent-bot-identity{grid-column:2;grid-row:1}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task>small{grid-column:2;grid-row:2;text-align:left}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-progress{
+  grid-column:3;
+  grid-row:1/3;
+  width:38px;
+  height:4px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-body{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:9px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-task{
+  grid-template-columns:minmax(0,1fr);
+  align-content:center;
+  gap:6px;
+  min-height:92px;
+  padding:10px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:14px;
+  background:var(--bg);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-task>small{
+  grid-column:1;
+  text-align:left;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"]{
+  border-color:#303d4c;
+  background:#111821;
+  color:#e3ebf5;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-head{
+  border-bottom-color:#2b3745;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-head span{color:#68d6a5}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task{
+  position:relative;
+  grid-template-columns:minmax(0,1fr) auto;
+  padding:8px 9px 8px 13px;
+  border-left:2px solid #68d6a5;
+  border-radius:2px;
+  background:#19222d;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task:nth-child(2){border-left-color:#6aa8ff}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task .ob-agent-bot-identity{color:#e3ebf5;font-family:inherit}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task>small{color:#a5b2c2;font-family:inherit}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-progress{background:#293646}
+#set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-progress>i{background:#68d6a5}
+
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-grid{
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:4px;
+  margin-top:10px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  min-width:0;
+  min-height:40px;
+  padding:6px 5px;
+  border:0;
+  border-bottom:2px solid transparent;
+  border-radius:5px 5px 0 0;
+  background:transparent;
+  box-shadow:none;
+  color:var(--text-2);
+  font:inherit;
+  text-align:center;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card:hover:not(:disabled){border-color:transparent;background:var(--bg-hover);box-shadow:none;color:var(--text)}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card[aria-checked="true"],
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card.is-active{
+  border-bottom-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 7%,transparent);
+  box-shadow:none;
+  color:var(--text);
+  font-weight:600;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card[aria-checked="true"]:hover:not(:disabled),
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card.is-active:hover:not(:disabled){border-bottom-color:var(--accent)}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card[aria-checked="true"]::after,
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card.is-active::after{
+  content:"";
+  position:absolute;
+  inset-inline:12px;
+  inset-block-end:1px;
+  height:2px;
+  border-radius:1px;
+  background:var(--accent);
+  pointer-events:none;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:1px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card-head{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  min-width:0;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card-title{
+  min-width:0;
+  color:inherit;
+  font-size:11.5px;
+  font-weight:inherit;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-badge{display:none!important}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card-desc{display:none!important}
+#set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-status{
+  min-height:0;
+  margin:5px 0 0;
+  font-size:11.5px;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane{
+  min-width:0;
+  margin:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:var(--text);
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-pane-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:36px;
+  margin:0 0 10px;
+  padding:0 0 7px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-pane-head .btn{
+  display:grid;
+  place-items:center;
+  flex:0 0 36px;
+  width:36px;
+  min-height:36px;
+  padding:0;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:var(--text-2);
+  font-size:20px;
+  line-height:1;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-pane-head .btn:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-detail{padding:0}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-detail p{
+  margin:4px 0 6px;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-detail .btn:not(.primary):not(.danger){
+  min-height:36px;
+  padding:6px 8px;
+  border:0;
+  border-radius:5px;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-detail .btn:not(.primary):not(.danger):hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 8px;
+  min-width:0;
+  max-width:100%;
+  margin:0 0 8px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for>label{flex:0 0 auto;max-width:100%;color:var(--text-2);font-size:12px}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for>select,
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane #bot-as-filter{
+  box-sizing:border-box;
+  min-width:0;
+  min-height:36px;
+  padding:6px 9px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:5px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+  font:inherit;
+  font-size:12px;
+}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for>select{flex:0 1 260px;width:260px;max-width:100%}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane #bot-as-filter{width:100%;max-width:340px;margin:3px 0 8px}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for-logo{flex:0 0 24px;width:24px;height:24px;object-fit:contain}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for-logo[hidden]{display:none}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-scenario-detail{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-availability{display:block;margin:2px 0 3px;color:var(--text);font-weight:600}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-config{margin-top:6px}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-config>summary,
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-interaction>summary{min-height:36px;color:var(--text-2);font-size:12px;line-height:1.45;cursor:pointer}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-config>summary:hover,
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-interaction>summary:hover{color:var(--text)}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-config pre{margin:6px 0;padding:8px 10px;border-radius:5px;background:var(--bg-hover);color:var(--text-2);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-line{align-items:center;gap:4px 10px;padding:4px 0}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-line strong{color:var(--text);font-weight:600}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-line code{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+#set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-feedback:empty{display:none}
+
+/* Desktop bridge and external AG-UI sources form a balanced pair. */
+#set-mask #set-apps-connection-sources{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:start;
+  column-gap:28px;
+  min-width:0;
+  margin:2px 0 0;
+}
+#set-mask #set-apps-connection-sources>#desktop-bridges,
+#set-mask #set-apps-connection-sources>#agui-connections{
+  min-width:0;
+  margin:14px 0 18px;
+}
+
+@media(max-width:760px){
+  #set-mask #set-apps-connection-sources{display:block}
+}
+@media(max-width:540px){
+  #set-mask #set-apps-connect-layout[data-split="true"]{grid-template-columns:minmax(0,1fr);row-gap:14px}
+  #set-mask #set-apps-connect-layout[data-split="true"]>#bot-as-settings,
+  #set-mask #set-apps-connect-layout[data-split="true"]>#mcp-ui-skin-settings,
+  #set-mask #set-apps-connect-layout[data-split="true"]>#bot-as-pane{grid-column:1;grid-row:auto}
+  #set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live{min-height:0;padding:12px}
+  #set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="studio"] .ob-mcp-live-body,
+  #set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-body{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){
+  #set-mask #set-apps-connect-layout[data-split="true"] .ob-mcp-skin-live,
+  #set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card{transition:none}
+}
+@media(forced-colors:active){
+  #set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card:focus-visible,
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-pane-head .btn:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+  #set-mask #set-apps-connect-layout[data-split="true"] #mcp-ui-skin-settings .ob-mcp-skin-card[aria-checked="true"]{outline:1px solid Highlight;outline-offset:-1px}
+}
+
+@container (max-width:350px){
+  #set-mask #bot-as-settings .bot-as-for,
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for{
+    display:grid;
+    grid-template-columns:minmax(0,max-content) 16px minmax(0,1fr);
+    width:100%;
+    max-width:100%;
+  }
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for{grid-template-columns:minmax(0,max-content) 24px minmax(0,1fr)}
+  #set-mask #bot-as-settings .bot-as-for>select,
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for>select{
+    grid-column:1/-1;
+    grid-row:2;
+    width:100%;
+    max-width:100%;
+  }
+  #set-mask #bot-as-settings .bot-as-for-logo,
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-for-logo{grid-column:2;grid-row:1}
+  #set-mask #bot-as-settings .bot-as-scenario-detail,
+  #set-mask #set-apps-connect-layout[data-split="true"] #bot-as-pane .bot-as-scenario-detail{grid-column:1/-1;grid-row:3}
+}
+
+/* Keep the bridge heading and its refresh action together at narrow widths. */
+#set-mask #desktop-bridges .desktop-bridges-heading{
+  justify-content:space-between;
+  flex-wrap:nowrap;
+  gap:4px 10px;
+}
+#set-mask #desktop-bridges .desktop-bridges-heading-copy{
+  flex:1 1 0%;
+  min-width:0;
+  max-width:none;
+}
+#set-mask #desktop-bridges #desktop-bridges-refresh{
+  flex:0 0 auto;
+  align-self:flex-start;
+  margin-inline-start:auto;
+}
+@media(max-width:540px){
+  #set-mask #desktop-bridges .desktop-bridges-heading{flex-direction:row;flex-wrap:nowrap}
+}
+
+/* The bridge connect action is the primary action in this scoped panel. */
+#set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn{
+  background:var(--accent);
+  color:var(--on-accent,#fff);
+}
+#set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn:hover:not(:disabled){
+  background:color-mix(in srgb,var(--accent) 88%,black);
+  color:var(--on-accent,#fff);
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn,
+  :root:not([data-theme="light"]) #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn:hover:not(:disabled){color:#081426}
+}
+:root[data-theme="dark"] #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn,
+:root[data-theme="dark"] #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn:hover:not(:disabled),
+body[data-theme="dark"] #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn,
+body[data-theme="dark"] #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn:hover:not(:disabled),
+body.dark #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn,
+body.dark #set-mask #set-panel-apps #desktop-bridges .desktop-bridge-card-actions .desktop-bridge-connect.btn:hover:not(:disabled){color:#081426}
+
+/* In a stacked settings layout, retain the same readable task preview used by
+   the split pane. Without these rules the identity and status text run together. */
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live{
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  min-width:0;
+  margin-top:8px;
+  padding:12px;
+  overflow:hidden;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:8px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+  padding:0 0 9px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-head strong{
+  min-width:0;
+  font-size:12.5px;
+  font-weight:600;
+  line-height:1.4;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-head span{
+  flex:0 0 auto;
+  color:var(--settings-muted,var(--text-3));
+  font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-body{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+  gap:8px;
+  min-width:0;
+  margin-top:8px;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  gap:6px;
+  min-width:0;
+  min-height:82px;
+  padding:9px 10px;
+  border:0;
+  border-radius:6px;
+  background:color-mix(in srgb,var(--bg) 76%,var(--accent) 4%);
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task .ob-agent-bot-identity{
+  min-width:0;
+  gap:6px;
+  color:var(--text);
+  font-size:12px;
+  font-weight:600;
+  line-height:1.35;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task .ob-agent-bot-avatar .ob-avatar{width:20px;height:20px}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task .ob-agent-bot-name{min-width:0;max-width:132px}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task>small{
+  min-width:0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:10.5px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-progress{
+  display:block;
+  width:100%;
+  height:3px;
+  overflow:hidden;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--text-3) 20%,transparent);
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-progress>i{
+  display:block;
+  height:100%;
+  border-radius:inherit;
+  background:var(--accent);
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-task{
+  align-content:center;
+  min-height:88px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:12px;
+  background:var(--bg);
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-body{
+  grid-template-columns:minmax(0,1fr);
+  gap:0;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task{
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:3px 10px;
+  min-height:0;
+  padding:9px 2px;
+  border-bottom:1px solid var(--settings-line,var(--border-soft));
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-progress{grid-column:1/-1}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"]{
+  border-color:#303d4c;
+  background:#111821;
+  color:#e3ebf5;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-head{border-bottom-color:#2b3745}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-head span{color:#68d6a5}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task{
+  grid-template-columns:minmax(0,1fr) auto;
+  padding:8px 9px 8px 13px;
+  border-left:2px solid #68d6a5;
+  border-radius:2px;
+  background:#19222d;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task:nth-child(2){border-left-color:#6aa8ff}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-agent-bot-identity{color:#e3ebf5}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task>small{color:#a5b2c2}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-progress{grid-column:1/-1;background:#293646}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-progress>i{background:#68d6a5}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px 8px;
+  margin-top:10px;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-card{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  min-height:40px;
+  padding:8px 10px;
+  border-radius:6px;
+  text-align:center;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-card-head{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:4px 6px;
+  min-width:0;
+}
+#set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-card-title{
+  min-width:0;
+  font-size:12px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+@media(max-width:540px){
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-body{grid-template-columns:minmax(0,1fr)}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-card{min-height:44px;padding:8px}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-live-task{min-height:0}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="rail"] .ob-mcp-live-task{min-height:0}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task,
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task{grid-template-columns:minmax(0,1fr)}
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="kimi"] .ob-mcp-live-task>small,
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live[data-skin="terminal"] .ob-mcp-live-task>small{grid-column:1;text-align:left}
+}
+@media(prefers-reduced-motion:reduce){
+  #set-mask #set-apps-connect-layout[data-split="false"] #mcp-ui-skin-settings .ob-mcp-skin-live{transition:none}
+}
+/* External-provider header account entry overrides openbot-mcp-skin.css without adding a second inline <style> block to renderer/index.html. */
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]{
+  box-sizing:border-box;
+  min-width:0;
+  max-width:min(220px,100%);
+  min-height:30px;
+  padding:2px 4px;
+  border:0;
+  border-radius:4px;
+  background:transparent;
+  box-shadow:none;
+  color:var(--text-2,var(--text-3,#6b6b73));
+  font-size:11px;
+  font-weight:400;
+  line-height:1.35;
+  text-align:left;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]::before{content:none;display:none}
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]:hover:not(:disabled){border:0;background:var(--bg-hover,rgba(127,127,127,.08));color:var(--text,#222226)}
+#bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]:focus-visible{outline:2px solid var(--accent,#0866d5);outline-offset:2px}
+@media(pointer:coarse){#bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]{min-width:44px;min-height:44px}}
+@media(pointer:coarse) and (max-width:448px){
+  #bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]{
+    flex:0 0 auto;
+    width:max-content;
+    min-width:56px;
+    max-width:none;
+    min-height:44px;
+    padding:2px 5px;
+    line-height:1.25;
+    white-space:nowrap;
+    overflow-wrap:normal;
+  }
+  #bot-header button#bot-codex-account-pill.codex-account-pill[data-external-provider="true"]:focus-visible{outline-offset:0}
+}

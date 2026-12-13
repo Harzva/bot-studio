@@ -1,0 +1,48 @@
+{
+  "schema": "openbot.game/1",
+  "gameId": "caravan",
+  "name": "驿路通商",
+  "nameEn": "Caravan Routes",
+  "icon": "assets/game/icons/caravan.svg",
+  "rulesVersion": "caravan/1",
+  "rulesDoc": "docs/game-caravan.md",
+  "seats": {
+    "min": 3,
+    "max": 5
+  },
+  "teams": "free-for-all",
+  "observation": {
+    "mode": "private",
+    "playerPerspective": true,
+    "hidden": [
+      "otherHands",
+      "contractEndpoints",
+      "drawPileOrder",
+      "seed"
+    ],
+    "public": [
+      "market",
+      "routeOwnership",
+      "routeAward",
+      "season",
+      "wagonsLeft",
+      "contractCount"
+    ]
+  },
+  "registration": {
+    "autoSeats": null
+  },
+  "engine": "engine.cjs",
+  "entry": {
+    "view": "caravan-table",
+    "ui": "renderer/openbot-game-space.js#renderCaravanTable"
+  },
+  "assets": "assets/game/caravan",
+  "benchmark": {
+    "scoreKind": "points",
+    "zeroSum": false,
+    "scoring": "route points with seasonal doubling + contracts (+value / -ceil(value/2)) + longest caravan bonus 8"
+  },
+  "summary": "3–5 家商队铺设线路：货票面纳路可通用；季节对某种货物翻倍计价；密契未达成扣半价。",
+  "summaryEn": "3–5 caravans claim corridors: goods cards pay per corridor (grey takes any uniform kind); each season doubles one goods family; unmet contracts cost half their promise."
+}

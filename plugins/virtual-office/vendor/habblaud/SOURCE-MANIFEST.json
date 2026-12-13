@@ -1,0 +1,308 @@
+{
+  "repository": "https://github.com/marmottajr/habblaud",
+  "revision": "faa1a012b5fbf632c66dc6801c5383e53a542406",
+  "version": "1.0.3",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "client/src/art/api.ts",
+      "sha256": "66bf815e20559ec0823858b4e4f85c91d974c4abe41acc06f16c1e690a05bae7"
+    },
+    {
+      "path": "client/src/art/character/appearance.ts",
+      "sha256": "9b16e584997c20a737d67ce546898f2d49099def444f5a0ee11879ed32032487"
+    },
+    {
+      "path": "client/src/art/character/hair.ts",
+      "sha256": "945431f2ec343a27936328dbcf6f285d6112f2cd49b9480d9015b897cdc57948"
+    },
+    {
+      "path": "client/src/art/character/render.ts",
+      "sha256": "f14c416982fb0a8ab1697588bb2df795c50c8edb493435d8d58186e36f4f2af6"
+    },
+    {
+      "path": "client/src/art/core/color.ts",
+      "sha256": "fe2bf165690317c081dd5a23514476b3f97d1eecd126a3e3ed2ac0f970c2c122"
+    },
+    {
+      "path": "client/src/art/core/pixbuf.ts",
+      "sha256": "ba7d8ee74aec32fe064e7e7b6349eab9a4e3f8ad876d3959c19dc0318163a6a3"
+    },
+    {
+      "path": "client/src/art/core/sprite.ts",
+      "sha256": "335182d1fd57143496848cd58776bc8ceafbf0d4e5ff3a77903fa298207e766b"
+    },
+    {
+      "path": "client/src/art/dynamic.ts",
+      "sha256": "ec61930f10d1e7a3b9de0e279b7371eebb328c892a412283df754caa706de7c6"
+    },
+    {
+      "path": "client/src/art/furniture/common.ts",
+      "sha256": "078a58c2b23031f5423cb7495bef68c87c8691b0c947f9aeb235abc82cdd3047"
+    },
+    {
+      "path": "client/src/art/furniture/index.ts",
+      "sha256": "0ebbfdab383a5fde98dc62e2d4813d188f109b56d09cc2cf4dd4dd8553ee3397"
+    },
+    {
+      "path": "client/src/art/furniture/kit.ts",
+      "sha256": "0aa0367f5e246a7331d1172b0176d805e3c32f3d21e0112fbddfdd3d4a5c8f1f"
+    },
+    {
+      "path": "client/src/art/furniture/office.ts",
+      "sha256": "26583490d210f0228f29254ae488a0c63d5b844e6b3da699438340568ff3af65"
+    },
+    {
+      "path": "client/src/art/furniture/wall.ts",
+      "sha256": "8a08485c3a511d389ab6e4286710ae90fe6f7be9868069842209edb0a03ef5aa"
+    },
+    {
+      "path": "client/src/art/icons.ts",
+      "sha256": "a13a61f2d5e58579f99bdfe3e869a28faddd66e30442f8d6ae57e2bd2c22cbaa"
+    },
+    {
+      "path": "client/src/art/index.ts",
+      "sha256": "d4b9e9839dcf1af377cba2e0ebab480b9afcff669fbb4fc849dabd8e1dc88243"
+    },
+    {
+      "path": "client/src/art/seasonal.ts",
+      "sha256": "aa22522f207d7048d7d65fdcae8c31cd3c3110a7123282b34af1eac69e10ca5a"
+    },
+    {
+      "path": "client/src/art/surfaces/floor.ts",
+      "sha256": "c177f4788afd50d22c02a505026efd588a1302786df06cc033588de7a886acc2"
+    },
+    {
+      "path": "client/src/art/surfaces/rug.ts",
+      "sha256": "a326dbfe1381a595618b4e0eed3cf4b2b4d06e4a365747d10b80dfee15e4a292"
+    },
+    {
+      "path": "client/src/art/surfaces/walls.ts",
+      "sha256": "c5a0038c9930ada47e3d7c1841912621e27fee11418c02d36679019e0d5548dd"
+    },
+    {
+      "path": "client/src/art/theme.ts",
+      "sha256": "8ed2fcbc35cc0abd96c089c56299e5e1fba4275c3201b9a24b6dec28c946ae3a"
+    },
+    {
+      "path": "client/src/world/api.ts",
+      "sha256": "c93e464a365f10fb05302c6c1e4b99b544ed5de4d9ba316c53e5e9a6bcb71cbb"
+    },
+    {
+      "path": "client/src/world/assets.ts",
+      "sha256": "8372ce86e5e25153a1481a879f6d07bef0df2320d6979b2c1569a507f6538cee"
+    },
+    {
+      "path": "client/src/world/camera.ts",
+      "sha256": "ea95e7d151fbdfc006e86e6ef0283fed641067d87a9210f48541978e05364255"
+    },
+    {
+      "path": "client/src/world/constants.ts",
+      "sha256": "4b5c218f048142608371bfd7ad54cdfce2a969a8ee68759609fcdbabb33c396d"
+    },
+    {
+      "path": "client/src/world/debug.ts",
+      "sha256": "a3c18b5642e73d33069fcb1c74bae1ba06b176c42d9ba6cb2162237b5168044e"
+    },
+    {
+      "path": "client/src/world/index.ts",
+      "sha256": "d7ed3dfe26c3fa6a931b40bab0aaf17e0e6b3354ab888481fc5905f113feddbc"
+    },
+    {
+      "path": "client/src/world/input.ts",
+      "sha256": "2b87f928aca08e2d3f38f92806ec15ede232d63da849afa302de2ceaeb3f2b16"
+    },
+    {
+      "path": "client/src/world/layout/builder.ts",
+      "sha256": "2ff0bd6dcb3fafd3302c25b913f886f9b6c7b5c12bcb4ad386f2254b23c7e8d1"
+    },
+    {
+      "path": "client/src/world/layout/building.ts",
+      "sha256": "8bf518b02cfd61109b28c836cc878a72a05b151b8d91521b48f93bdf0d7215ad"
+    },
+    {
+      "path": "client/src/world/layout/core.ts",
+      "sha256": "084583b9deceeb034f58c08600d92f6ba3b8c006fe0af7dfe6507ee4e20fcecb"
+    },
+    {
+      "path": "client/src/world/layout/corridor.ts",
+      "sha256": "3f7faffb6f925430c27ffa1e29116f40271725f55f52907051804423b1197248"
+    },
+    {
+      "path": "client/src/world/layout/exterior.ts",
+      "sha256": "92e918a83213412557e5da0cd93a5d42f622091e17b0f053840bd0a33bc18382"
+    },
+    {
+      "path": "client/src/world/layout/geometry.ts",
+      "sha256": "ba163c0c49485ba57732aa7e241fc3c8f769e5ce0a47e146e7eeb49859515cf0"
+    },
+    {
+      "path": "client/src/world/layout/room.ts",
+      "sha256": "584a5c5e58c9117a0732296fbeb52eeef32b2850270ce41ded2b39a0f4f9f250"
+    },
+    {
+      "path": "client/src/world/path/astar.ts",
+      "sha256": "187522d2e50bc46dbd162d146bd6c45eee0659b126a7f7b7e72c362977457bd5"
+    },
+    {
+      "path": "client/src/world/path/grid.ts",
+      "sha256": "198e2f4a197556c99c5ebf84b586665dbb7f48d212ed39c4364a337f73513d63"
+    },
+    {
+      "path": "client/src/world/playback.ts",
+      "sha256": "28696ba27487d892e334c98ea81c344f5d17c6dbfd483219cc481605fc211ef6"
+    },
+    {
+      "path": "client/src/world/render/anim.ts",
+      "sha256": "0597f71a078e74daefb82e24c4c457a9067e0c975b9d1ad62a85f8a699131de2"
+    },
+    {
+      "path": "client/src/world/render/daylight.ts",
+      "sha256": "92d842b47b6973ed958af3f3c049b30ca06797f495911707cdc3f9f9124dc382"
+    },
+    {
+      "path": "client/src/world/render/github-fx.ts",
+      "sha256": "922a7295d9e78885dadd1619b225adb78a5229c8b011068031e7a065b53d58ca"
+    },
+    {
+      "path": "client/src/world/render/lighting.ts",
+      "sha256": "9117a0fe4eaf91e5e3cece5f43dfbca5ebf33c78a23ca77801616e05ee4ed9e3"
+    },
+    {
+      "path": "client/src/world/render/overlay.ts",
+      "sha256": "4cb03be61ef494215b0f32792034df6b8757b3e5e56e99fd7fe0c28e1063030b"
+    },
+    {
+      "path": "client/src/world/render/particles.ts",
+      "sha256": "fddb14d6bba38b0151e1ca2d3e904494499fc809e085ed96d875ba6bae19a5d0"
+    },
+    {
+      "path": "client/src/world/render/props.ts",
+      "sha256": "884a3d5d215c374f143de1cdae23fd32985b7c649f4b34c2c759c2eca1b89ffb"
+    },
+    {
+      "path": "client/src/world/render/renderer.ts",
+      "sha256": "83773da0be16af33af3b26d6df02fa64e029384c99e958f91bb9be2608e30d85"
+    },
+    {
+      "path": "client/src/world/render/scene.ts",
+      "sha256": "ebb3e876e0d943dc4c0477ca52975272f5721bb16e45e3de02abc8546b28e383"
+    },
+    {
+      "path": "client/src/world/render/seasonal.ts",
+      "sha256": "77fd9cd8db777c7dc6776a121c9e197a612e8371fc4d5e4aeb14b0899e1a4728"
+    },
+    {
+      "path": "client/src/world/render/shell-sprites.ts",
+      "sha256": "3d9784c68af9bf8d1cd87b37938d3fe664ddfa4360ef4e383f6cc94d85e8e93a"
+    },
+    {
+      "path": "client/src/world/sim/behavior.ts",
+      "sha256": "9f9b8d5ed90638faeaefb0a5029f7bb2e71df1883b53978eedc59e25aad628f2"
+    },
+    {
+      "path": "client/src/world/sim/character.ts",
+      "sha256": "d597eff5454752975ae71e8058c53d9a5a565b2d871f451a4278a0a67a63b3f6"
+    },
+    {
+      "path": "client/src/world/sim/elevator.ts",
+      "sha256": "9c75fdec836bad0bcff5d9220280cab985a95ae2a2599e0c697c4b75383ed1aa"
+    },
+    {
+      "path": "client/src/world/sim/github.ts",
+      "sha256": "30e06e40badbad7f945b8db44e992521e414b9d8a9f29e09b0856aff66ebd0e0"
+    },
+    {
+      "path": "client/src/world/sim/room-state.ts",
+      "sha256": "da507e111088c5e43c3474f6a82c83fb96cea728b7dc72201beb301a70f52ebc"
+    },
+    {
+      "path": "client/src/world/sim/shell.ts",
+      "sha256": "7708e20ce405bb4cdfb514d6dafabe4a445c9c5223fb4371e7b3b9833b961ff3"
+    },
+    {
+      "path": "client/src/world/sim/sim.ts",
+      "sha256": "dbca4f39a9908e28bf0690674a118a95d84afb49230029e4e99cbd17ddcfcd97"
+    },
+    {
+      "path": "client/src/world/sim/spots.ts",
+      "sha256": "1b65ff80ac4a68d8ca8e72e9aebffd5e0e4ce84d21d874f22398c65a2b2cd1b7"
+    },
+    {
+      "path": "client/src/world/sim/visitor.ts",
+      "sha256": "cbb53131f1ce34f390a7acf910362f8ae6313fbb0e3c144df16ec85dc221fcd4"
+    },
+    {
+      "path": "client/src/world/social/gathering.ts",
+      "sha256": "e2c77aebc39a40708c6415c34cbd76484308e5789bc9db664a7e521a8230293f"
+    },
+    {
+      "path": "client/src/world/social/lines.ts",
+      "sha256": "5b593137955d6e0f19863e9431d421c38bf17688cfc5483214d4d0e35125dba8"
+    },
+    {
+      "path": "client/src/world/social/persona.ts",
+      "sha256": "75414ceb47225c781ea012b223a846efe95463db91cc224f2fa375def58ca405"
+    },
+    {
+      "path": "client/src/world/social/social.ts",
+      "sha256": "cf4262d6d65dbf1eb6b8a87523354cf2f724574454154c15056bb5fa8486d2c4"
+    },
+    {
+      "path": "client/src/world/social/wallet.ts",
+      "sha256": "5381d407d28a346b92ee07a7cc27a5a851ac91f86dc3469548839c72c7beea7f"
+    },
+    {
+      "path": "client/src/world/sound-cues.ts",
+      "sha256": "06a48a5ca4022165a97e7969101aa8df4512bbae85b58aa61f3e67f9872d4b7f"
+    },
+    {
+      "path": "shared/activity.ts",
+      "sha256": "0411e3b74cc61c64ffe1733d132bc7a5ae8436d35fcc7900f4f57f024d0bb587"
+    },
+    {
+      "path": "shared/appearance.ts",
+      "sha256": "5bd070434db88f6a72da323309c13471a262969c459316935dd55ba05d50e797"
+    },
+    {
+      "path": "shared/hash.ts",
+      "sha256": "e7f09437e9967d519ffa0887e84eab2bbfbe1a01f37e2b00a0c0f07c361fa0bb"
+    },
+    {
+      "path": "shared/i18n.ts",
+      "sha256": "f6524dfcc9d70d801eff204b747bd865de7ac0e02ef3a4861df0456266df4417"
+    },
+    {
+      "path": "shared/locales/en.ts",
+      "sha256": "0b997af9ea595d384dd55e3e9fef51fa2e4ebfecb98dee142566a9e35db383af"
+    },
+    {
+      "path": "shared/types.ts",
+      "sha256": "086fe77a4fea492f457a069b506ce7306426c79c0d5ce1c734094fba16ddc9ae"
+    },
+    {
+      "path": "shared/world/appearance-flat.ts",
+      "sha256": "d4ad3d34e9cfd18c7941ac4b3b8ba94fabf73c78f28d032b6cf97b64aaddf19b"
+    },
+    {
+      "path": "shared/world/floor-labels.ts",
+      "sha256": "c79136fd20871fe23188e3a6ddf02cdafd10f33a778ee064b00fb70f0123060c"
+    },
+    {
+      "path": "shared/world/floor-names.ts",
+      "sha256": "1cc82a2a5adfd89c0483f7ee4efb3eae694a633d31502c08da2e21078bc559ac"
+    },
+    {
+      "path": "shared/world/office-from-world.ts",
+      "sha256": "fa811aea5dd1df5f7a10508086dbc65def17a013704a9b4c3f3208a9a59cb9bf"
+    },
+    {
+      "path": "shared/world/protocol.ts",
+      "sha256": "31fa3f54de250dfd1f64bbe5c7e3a15cb5a79200c0cc7c17c426885f298f8e96"
+    },
+    {
+      "path": "shared/world/traits.ts",
+      "sha256": "fbab93044930a4e7f34ce36e56f70a55115272e0d06ebdea96e7b0e9a099cecc"
+    }
+  ]
+}

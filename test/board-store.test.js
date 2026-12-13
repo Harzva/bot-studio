@@ -22,5 +22,5 @@ test('Old snapshots and malformed layout preferences fall back without changing 
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-board-store-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const store=new Store(dir);
   const bots=[{id:'alpha',messages:[{role:'user',text:'保留这句话'}]}];
   assert.equal(store.save({bots,view:'unsupported',boardLayout:'unsupported',boardDrafts:{alpha:{invalid:true}}}).ok,true);
-  const value=store.load();assert.equal(value.view,'chat');assert.equal(value.boardLayout,'grid');assert.deepEqual(value.boardDrafts,{});assert.deepEqual(value.bots,bots);
+  const value=store.load();assert.equal(value.view,'chat');assert.equal(value.boardLayout,'grid');assert.deepEqual(value.boardDrafts,{});assert.deepEqual(value.bots,[{...bots[0],supervisionEnabled:false}]);
 });

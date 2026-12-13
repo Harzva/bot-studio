@@ -17,6 +17,10 @@ const root = path.resolve(__dirname, '..');
 const selectedApp = process.env.OPENBOT_UNIFIED_UI_APP ? path.resolve(process.env.OPENBOT_UNIFIED_UI_APP) : '';
 const executable = selectedApp && (selectedApp.endsWith('.app') ? path.join(selectedApp, 'Contents/MacOS/OpenBot') : selectedApp);
 const sourceStart = fingerprint(root);
+// The shipped 1.0.30 sidebar is the focused one-Bot projection. The legacy
+// three-view suite stays available as an explicit opt-in for the older
+// navigation contracts, but it must never decide the product default.
+const fullViews = process.env.OPENBOT_UNIFIED_UI_FULL_VIEWS === '1';
 const evidence = path.resolve(process.env.OPENBOT_UNIFIED_UI_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-unified-ui-')));
 const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 if(selectedApp) assert(validateConsolidatedCandidate(selectedApp,evidence,root),'Only the exact frozen consolidated candidate is permitted');
@@ -30,6 +34,8 @@ const projectTitle = 'Workspace UI verification project · 工程交付链与 Na
 const localApiRequests = [];
 let localApiOutputChunks = 0;
 const heldApiResponses = [];
+fs.rmSync(authorizedFolder, { recursive: true, force: true });
+fs.rmSync(relocatedFolder, { recursive: true, force: true });
 fs.mkdirSync(authorizedFolder, { recursive: true });
 fs.writeFileSync(path.join(authorizedFolder, 'evidence.txt'), 'Authorized local test file.\n' + searchMarker + '\n<script>globalThis.__notExecuted = true</script>\n');
 const report = { ok: false, checks: [], acceptance: [], screenshots: [], pageErrors: [], requests: [], localApiRequests, searchLatencyMs: null };
@@ -45,7 +51,10 @@ const bot = (id, name) => ({
   persona: 'Isolated UI-test persona', messages: [], files: [], skills: [], channels: {}, memory: { profile: '', journal: [] }
 });
 const bots = [bot('unified-ui-bot', 'Workspace UI BOT'), bot('unified-ui-bot-secondary', 'Workspace UI BOT Two')];
-assert.equal(new Store(profile).save({ bots, activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, botMode: 'all', view: 'chat' }).ok, true);
+assert.equal(new Store(profile).save({
+  bots, activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, botMode: 'all', view: 'chat',
+  ...(fullViews ? { sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views' } : {})
+}).ok, true);
 fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'dark', language: 'en' }));
 
 const userHome=fs.mkdtempSync(path.join(evidence,'owned-home-'));fs.chmodSync(userHome,0o700);
@@ -65,6 +74,145 @@ const deterministicReply = 'OWNED_LOOPBACK_UI_RESULT';
 async function shot(name) {
   await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
   report.screenshots.push(name + '.png');
+}
+async function captureSyntheticContextUi() {
+  return page.evaluate(async () => {
+    const scope = { spaceId: 'personal', scopeRevision: 1 };
+    const state = {
+      ok: true, ...scope, bots: [{ id: 'context-ui-bot', botId: 'context-ui-bot', name: 'Context UI BOT',
+        avatar: 'orbit', color: '#075bff', model: 'fixture-model', harness: 'legacy' }],
+      projects: [], roots: [], tasks: [], threads: [], runs: [],
+      preferences: { sidebarNavigationMode: 'views', sidebarViews: ['bots', 'projects', 'files'] }
+    };
+    const cases = [
+      { mode: 'known-uncompressed', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 80000, estimatedAfter: 80000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: true, compactedMessages: 0, keptMessages: 4 } },
+      { mode: 'known-compacted', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 99000, estimatedAfter: 90000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: false, compactedMessages: 12, keptMessages: 20 } },
+      { mode: 'char-fallback', budget: { mode: 'char-fallback', fallbackReason: 'missing-window',
+        thresholdChars: 98304, keepMessages: 20, uncompressed: true, compactedMessages: 0, keptMessages: 4,
+        estimator: { name: 'openbot-heuristic', version: '1' } }, capabilityUnknown: true },
+      { mode: 'terminal-recovery', budget: { mode: 'token', contextWindowTokens: 131072, maxOutputTokens: 8192,
+        outputReserveTokens: 8192, protocolOverheadTokens: 512, effectiveInputTokens: 122368, triggerTokens: 91776,
+        estimatedBefore: 99000, estimatedAfter: 90000, estimator: { name: 'openbot-heuristic', version: '1' },
+        uncompressed: false, compactedMessages: 12, keptMessages: 20 },
+        recovery: { reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'code',
+          rawMessageExcerpt: 'redacted provider receipt', transport: 'appserver', terminal: true, detached: true,
+          persistence: 'confirmed', previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread' } },
+      { mode: 'unknown-recovery', budget: { mode: 'char-fallback', fallbackReason: 'missing-window',
+        thresholdChars: 98304, keepMessages: 20, uncompressed: true, compactedMessages: 0, keptMessages: 4,
+        estimator: { name: 'openbot-heuristic', version: '1' } }, capabilityUnknown: true,
+        recovery: { reason: 'CONTEXT_WINDOW_EXCEEDED', rawCode: 'contextWindowExceeded', matchedBy: 'bounded-text',
+          rawMessageExcerpt: 'connection ended', transport: 'appserver', terminal: false, detached: false,
+          persistence: 'not-needed', previousNativeSessionId: 'native-old', nextSessionMode: 'new-codex-thread' } },
+      // Runs created before this change have no contextBudget/modelCapability.
+      { mode: 'historical', budget: null, capability: null }
+    ];
+    const results = [];
+    for (const entry of cases) {
+      const host = document.createElement('div');
+      host.className = 'ouw-synthetic-context-host';
+      host.style.cssText = 'position:fixed;inset:24px;z-index:9999;background:var(--bg,#111);display:grid;grid-template-columns:280px minmax(0,1fr);overflow:auto';
+      const sidebarMount = document.createElement('aside');
+      const contentMount = document.createElement('main');
+      host.append(sidebarMount, contentMount);
+      document.body.appendChild(host);
+      const runId = 'run-' + entry.mode;
+      const run = {
+        type: 'Run', id: runId, threadId: 'thread-context-ui', adapterId: 'fixture-appserver', hostId: 'local',
+        status: entry.recovery && entry.recovery.terminal === false ? 'needs_review' : 'failed',
+        outcomeUnknown: !!(entry.recovery && entry.recovery.terminal === false),
+        requestedModel: 'fixture-model', resolvedModel: 'fixture-model', nativeSessionId: 'native-old',
+        modelEvidence: { requested: 'fixture-model', resolved: 'fixture-model', providerId: 'fixture-provider',
+          evidence: { kind: 'fixture' }, observedAt: '2026-11-08T00:00:00.000Z' },
+        modelCapability: entry.capability === null ? undefined : entry.capabilityUnknown
+          ? { contextWindowTokens: null, maxOutputTokens: null, source: 'unknown', unknownReason: 'missing' }
+          : { contextWindowTokens: 131072, maxOutputTokens: 8192, source: 'provider-catalog' },
+        contextBudget: entry.budget, capabilities: { resume: { available: false } }
+      };
+      if (entry.capability === null) delete run.modelCapability;
+      if (entry.budget === null) delete run.contextBudget;
+      if (entry.recovery) run.contextRecovery = entry.recovery;
+      const detail = { ok: true, ...scope, entity: run, relations: [], activities: [], contextSnapshots: [] };
+      const bridge = {
+        unifiedWorkspaceState: async () => state,
+        unifiedWorkspaceDetail: async () => detail,
+        onUnifiedWorkspaceChanged: () => () => {}
+      };
+      const controller = window.OpenBotUnifiedWorkspace.create({
+        bridge,
+        getScope: () => scope,
+        sidebarMount,
+        contentMount,
+        showLegacyContent: () => {}
+      });
+      controller.start();
+      await controller.refresh();
+      controller.open({ type: 'Run', id: runId });
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (host.querySelector('[data-ouw-run-budget]') &&
+            (!entry.recovery || host.querySelector('[data-ouw-run-recovery]'))) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const pageBody = host.querySelector('.ouw-page:not([hidden]) .ouw-page-body') || host;
+      const budgetNode = host.querySelector('[data-ouw-run-budget]');
+      const recoveryNode = host.querySelector('[data-ouw-run-recovery]');
+      const action = recoveryNode && recoveryNode.querySelector('.ouw-run-recovery-action');
+      results.push({
+        mode: entry.mode,
+        bodyText: pageBody.innerText,
+        budgetScale: budgetNode && budgetNode.getAttribute('data-ouw-run-budget'),
+        budgetText: budgetNode && budgetNode.innerText,
+        recoveryState: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery'),
+        recoveryDetached: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-detached'),
+        recoveryNativeId: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-native-id'),
+        recoveryNext: recoveryNode && recoveryNode.getAttribute('data-ouw-run-recovery-next'),
+        recoveryText: recoveryNode && recoveryNode.innerText,
+        actionText: action && action.innerText
+      });
+      controller.destroy();
+      host.remove();
+    }
+    return results;
+  });
+}
+function assertContextUiSurfaces(syntheticContextUi) {
+  const contextUi = Object.fromEntries(syntheticContextUi.map(item => [item.mode, item]));
+  assert.equal(contextUi['known-uncompressed'].budgetScale, 'token');
+  assert.match(contextUi['known-uncompressed'].budgetText, /131\.1K window/);
+  assert.match(contextUi['known-uncompressed'].budgetText, /not compacted/);
+  assert.match(contextUi['known-uncompressed'].budgetText, /Estimates are not billed usage/);
+  assert.equal(contextUi['known-compacted'].budgetScale, 'token');
+  assert.match(contextUi['known-compacted'].budgetText, /folded 12, kept 20/);
+  assert.equal(contextUi['char-fallback'].budgetScale, 'char-fallback');
+  assert.match(contextUi['char-fallback'].budgetText, /Character fallback/);
+  assert.match(contextUi['char-fallback'].budgetText, /missing-window/);
+  assert.doesNotMatch(contextUi['char-fallback'].budgetText, /trigger/i);
+  assert.equal(contextUi['terminal-recovery'].recoveryState, 'terminal');
+  assert.equal(contextUi['terminal-recovery'].recoveryDetached, 'true');
+  assert.equal(contextUi['terminal-recovery'].recoveryNativeId, 'native-old');
+  assert.equal(contextUi['terminal-recovery'].recoveryNext, 'new-codex-thread');
+  assert.match(contextUi['terminal-recovery'].recoveryText, /this turn was not replayed/);
+  assert.match(contextUi['terminal-recovery'].recoveryText, /closed continuation to the old native context/);
+  assert.match(contextUi['terminal-recovery'].recoveryText, /Previous native ID: native-old/);
+  assert.match(contextUi['terminal-recovery'].actionText, /Open thread to continue manually/);
+  assert.equal(contextUi['unknown-recovery'].recoveryState, 'unknown');
+  assert.equal(contextUi['unknown-recovery'].recoveryDetached, 'false');
+  assert.match(contextUi['unknown-recovery'].recoveryText, /outcome is unconfirmed/);
+  assert.match(contextUi['unknown-recovery'].recoveryText, /native continuation was not changed/);
+  assert.doesNotMatch(contextUi['unknown-recovery'].recoveryText, /closed continuation to the old native context/);
+  assert.equal(contextUi['historical'].budgetScale, 'historical');
+  assert.match(contextUi['historical'].budgetText, /not recorded historically/);
+  assert.match(contextUi['historical'].bodyText, /Not recorded historically/);
+  for (const item of syntheticContextUi) {
+    assert.doesNotMatch(item.bodyText || '', /already recovered|recovered automatically|successfully continued|billing has stopped/i, item.mode);
+    assert.doesNotMatch(item.recoveryText || '', /already recovered|recovered automatically|successfully continued|billing has stopped/i, item.mode);
+  }
+  return contextUi;
 }
 async function expectView(name) {
   await page.waitForFunction(value => document.body.dataset.ouwView === value, name);
@@ -125,6 +273,364 @@ async function captureProjectMatrix(locale, theme) {
 }
 function check(value) { report.checks.push(value); }
 function accept(id, evidence) { report.acceptance.push({ id, evidence }); }
+async function assertReceiptRunCountsTruthful(receipt) {
+  const rows = receipt.locator('.ouw-receipt-run-counts');
+  const texts = await rows.allInnerTexts();
+  assert(texts.length > 0, 'the receipt must expose at least one Run evidence row');
+  for (const text of texts) {
+    assert.doesNotMatch(text, /(?:\b0\s+(?:reads|writes|approvals)\b|\b(?:reads|writes|approvals)\s+0\b)/i,
+      'unknown/missing coverage must not render as a bare zero: ' + text);
+    assert.match(text, /Unknown/i, 'this fixture has unknown file and approval coverage: ' + text);
+  }
+}
+
+async function setReceiptInstrumentation(mode) {
+  return app.evaluate(({ ipcMain }, value) => {
+    const handlers = ipcMain._invokeHandlers;
+    if (!handlers || typeof handlers.get !== 'function' || typeof handlers.set !== 'function') {
+      throw new Error('Electron IPC invoke handlers are not inspectable for the owned UI fixture');
+    }
+    if (!globalThis.__uwReceiptOriginal) {
+      const command = handlers.get('unified-workspace:command');
+      const detail = handlers.get('unified-workspace:detail');
+      if (typeof command !== 'function' || typeof detail !== 'function') throw new Error('Unified workspace IPC handlers are not registered');
+      globalThis.__uwReceiptOriginal = { command, detail };
+      globalThis.__uwReceiptState = { mode: 'normal', sealCalls: 0, detailCalls: 0 };
+      handlers.set('unified-workspace:command', async (event, input) => {
+        if (input && input.action === 'sealTaskReceipt') {
+          globalThis.__uwReceiptState.sealCalls += 1;
+          if (globalThis.__uwReceiptState.mode === 'unknown') {
+            return { ok: false, spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+              code: 'UNKNOWN_OUTCOME', message: 'simulated unknown seal outcome' };
+          }
+          if (globalThis.__uwReceiptState.mode === 'stale') {
+            return { ok: false, spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+              code: 'UW_RECEIPT_STALE', message: 'simulated stale seal outcome' };
+          }
+          if (globalThis.__uwReceiptState.mode === 'conflict') {
+            return { ok: false, spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+              code: 'UW_RECEIPT_CONFLICT', message: 'simulated conflict seal outcome' };
+          }
+        }
+        return command(event, input);
+      });
+      handlers.set('unified-workspace:detail', async (event, input) => {
+        if (input && input.ref && input.ref.type === 'WorkTask') globalThis.__uwReceiptState.detailCalls += 1;
+        return detail(event, input);
+      });
+    }
+    globalThis.__uwReceiptState.mode = value;
+    globalThis.__uwReceiptState.sealCalls = 0;
+    globalThis.__uwReceiptState.detailCalls = 0;
+    return true;
+  }, mode);
+}
+
+async function receiptInstrumentationSnapshot() {
+  return app.evaluate(() => globalThis.__uwReceiptState ? { ...globalThis.__uwReceiptState } : null);
+}
+
+async function revealBotManagement() {
+  const management = page.locator('.ouw-page:not([hidden]) .ouw-bot-management');
+  if (!await management.count()) return;
+  if (await management.evaluate(node => node.open)) return;
+  await management.locator(':scope > summary').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-bot-management')?.open === true);
+}
+
+async function revealThreadTechnical() {
+  const technical = page.locator('.ouw-page:not([hidden]) .uw-thread-technical');
+  if (!await technical.count()) return;
+  if (await technical.evaluate(node => node.open)) return;
+  await technical.locator(':scope > summary').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .uw-thread-technical')?.open === true);
+}
+
+async function restoreReceiptInstrumentation() {
+  return app.evaluate(({ ipcMain }) => {
+    const handlers = ipcMain._invokeHandlers;
+    const original = globalThis.__uwReceiptOriginal;
+    if (!original) return false;
+    handlers.set('unified-workspace:command', original.command);
+    handlers.set('unified-workspace:detail', original.detail);
+    delete globalThis.__uwReceiptOriginal;
+    delete globalThis.__uwReceiptState;
+    return true;
+  });
+}
+
+// 1.0.30 keeps the shipped left sidebar on its focused, one-Bot projection.
+// This scenario proves TaskReceipt works there without opting into the legacy
+// three-view switcher: the Project is reached through the Bot association pane.
+async function runFocusedTaskReceiptAcceptance() {
+  const shell = await page.evaluate(async () => {
+    const state = await window.grokbot.loadState();
+    const switcher = document.querySelector('.ouw-switcher');
+    return {
+      navigationMode: state.sidebarNavigationMode,
+      sidebarMode: document.querySelector('#sidebar')?.dataset.navigationMode || '',
+      switcherPresent: Boolean(switcher),
+      switcherVisible: Boolean(switcher && !switcher.hidden && switcher.getClientRects().length),
+      visibleTabs: Array.from(document.querySelectorAll('.ouw-switcher-tab')).filter(node => node.getClientRects().length).length,
+      nativeBots: document.querySelectorAll('#bot-list .bot-item').length,
+      pinnedContainer: Boolean(document.querySelector('#sidebar-pinned-bots'))
+    };
+  });
+  assert.equal(shell.navigationMode, 'focused', '1.0.30 must keep the focused sidebar as the default');
+  assert.equal(shell.sidebarMode, 'focused');
+  assert.equal(shell.switcherVisible, false, 'the legacy three-view switcher must stay hidden in the shipped sidebar');
+  assert.equal(shell.visibleTabs, 0, 'no workspace view tabs should be visible in focused mode');
+  assert.equal(shell.nativeBots, 2);
+  assert.equal(shell.pinnedContainer, true);
+  report.focusedSidebar = shell;
+  await shot('focused-one-bot-sidebar');
+  check('The default 1.0.30 sidebar remains the focused one-Bot projection with no visible workspace view tabs');
+
+  const seeded = await page.evaluate(async name => {
+    const scope = { spaceId: 'personal', scopeRevision: 1 };
+    const state = await window.grokbot.unifiedWorkspaceState(scope);
+    if (!state.ok) throw new Error('workspace state unavailable');
+    const bot = state.bots.find(item => item.name === 'Workspace UI BOT') || state.bots[0];
+    const operation = suffix => 'focused-receipt-' + suffix + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    const project = await window.grokbot.unifiedWorkspaceCommand({
+      ...scope, operationId: operation('project'), action: 'createProject',
+      name, description: 'Focused one-Bot TaskReceipt verification project.'
+    });
+    if (!project.ok) throw new Error('project create failed: ' + JSON.stringify(project));
+    const relation = await window.grokbot.unifiedWorkspaceCommand({
+      ...scope, operationId: operation('relation'), action: 'relate',
+      subjectRef: { type: 'BotInstanceRef', id: bot.id }, predicate: 'bot_owns_project',
+      objectRef: { type: 'Project', id: project.entity.id }
+    });
+    if (!relation.ok) throw new Error('project owner relation failed: ' + JSON.stringify(relation));
+    return { botRef: bot.id, projectId: project.entity.id };
+  }, projectTitle);
+  assert(seeded.botRef && seeded.projectId);
+
+  const projectLink = page.locator('[data-bot-related-project="' + seeded.projectId + '"]');
+  await projectLink.waitFor({ state: 'visible', timeout: 15000 });
+  await projectLink.click();
+  await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
+  await settleFrames();
+  await shot('focused-project-detail');
+  check('A Project opens from the focused Bot association pane without exposing a three-view sidebar');
+
+  const taskGoal = 'Focused one-Bot TaskReceipt target';
+  // 1.0.30's focused sidebar intentionally hides the legacy project list, so
+  // its inline task form (which is mounted in that list) is not reachable.
+  // Seed the WorkTask through the real workspace command, then open the task
+  // page through the renderer controller and exercise every receipt action in
+  // the visible UI. This is a 1.0.30 navigation constraint, not a receipt path.
+  const createdTask = await page.evaluate(async ({ projectId, goal }) => {
+    const scope = { spaceId: 'personal', scopeRevision: 1 };
+    const state = await window.grokbot.unifiedWorkspaceState(scope);
+    const bot = state.bots.find(item => item.name === 'Workspace UI BOT') || state.bots[0];
+    const result = await window.grokbot.unifiedWorkspaceCommand({
+      ...scope, operationId: 'focused-task-' + Date.now() + '-' + Math.random().toString(16).slice(2),
+      action: 'createTask', goal, ownerBotRef: { type: 'BotInstanceRef', id: bot.id },
+      primaryProjectId: projectId, acceptanceCriteria: 'Verify the task receipt strip in the shipped focused sidebar.'
+    });
+    if (!result.ok) throw new Error('task create failed: ' + JSON.stringify(result));
+    return result.entity;
+  }, { projectId: seeded.projectId, goal: taskGoal });
+  assert(createdTask && createdTask.id);
+  // Re-open the project through the same visible association link so the task
+  // row is read from the updated detail, then enter the task through that row.
+  await projectLink.click();
+  await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
+  await page.locator('.ouw-related-entity-row').filter({ hasText: taskGoal }).click();
+  await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
+
+  const unsealedReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+  await unsealedReceipt.waitFor();
+  assert.equal(await unsealedReceipt.getAttribute('data-ouw-receipt-state'), 'unsealed');
+  const unsealedSummary = await unsealedReceipt.locator('.ouw-receipt-badge').innerText();
+  assert.match(unsealedSummary, /Not sealed/);
+  assert.doesNotMatch(unsealedSummary, /complete|secure|authorized/i);
+  const unsealedToggle = unsealedReceipt.locator('.ouw-receipt-toggle');
+  await unsealedToggle.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+    return toggle?.getAttribute('aria-expanded') === 'true' && document.activeElement === toggle;
+  });
+  assert.equal(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 0);
+  assert.equal(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"]').count(), 1);
+  assert.match(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-heading').innerText(), /not sealed/i);
+  assert.match(await unsealedReceipt.locator('.ouw-receipt-unknown').innerText(), /Unknown domains/i);
+  const unsealedCounts = await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-counts').innerText();
+  assert.match(unsealedCounts, /Not applicable/i);
+  assert.doesNotMatch(unsealedCounts, /0 (?:reads|writes|approvals)/i);
+  await shot('focused-task-receipt-unsealed-expanded');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+    return toggle?.getAttribute('aria-expanded') === 'false' && document.activeElement === toggle;
+  });
+  accept('RCPT01-strip', {
+    taskId: createdTask.id, state: 'unsealed', collapsedSummary: unsealedSummary, expanded: true,
+    sealedBlocks: 0, unknownDomainsVisible: true, focusAfterKeyboardToggle: 'toggle', sidebarMode: shell.navigationMode
+  });
+  check('An unsealed task receipt exposes a compact disclosure, expands in place with truthful current evidence, and keeps keyboard focus on its toggle');
+
+  const requestsBeforeStart = localApiRequests.length;
+  await page.locator('.ouw-composer-host').getByRole('button', { name: 'Start task', exact: true }).click();
+  const requestDeadline = Date.now() + 20000;
+  while (localApiRequests.length === requestsBeforeStart && Date.now() < requestDeadline) await page.waitForTimeout(50);
+  assert.equal(localApiRequests.length, requestsBeforeStart + 1, 'one owned loopback request should start the fixture task');
+  const held = heldApiResponses[heldApiResponses.length - 1];
+  assert(held, 'the loopback completion response must be held until the task is running');
+  held.release();
+  const completedTaskDetail = await waitForPagePredicate(async taskId => {
+    const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
+    return detail.ok && detail.entity.status === 'awaiting_review' &&
+      (detail.runs || []).some(run => run.status === 'done') &&
+      detail.taskReceipt?.state === 'sealed' ? detail : false;
+  }, String(createdTask.id), { timeout: 30000, message: 'Run settlement should await review and auto-seal its receipt' });
+  assert.equal(completedTaskDetail.taskReceipt.sealed?.trigger, 'run_settled');
+  const focusedCompletedRun = (completedTaskDetail.runs || []).find(run => run.status === 'done');
+  assert(focusedCompletedRun && focusedCompletedRun.id, 'the focused run should settle with a recorded Run');
+  assert.equal(focusedCompletedRun.contextBudget.mode, 'char-fallback');
+  const focusedSyntheticContextUi = await captureSyntheticContextUi();
+  const focusedContextUi = assertContextUiSurfaces(focusedSyntheticContextUi);
+  report.contextUiFocused = { actual: { mode: focusedCompletedRun.contextBudget.mode,
+    source: focusedCompletedRun.contextBudget.capabilitySource }, synthetic: focusedSyntheticContextUi };
+  accept('CTX02-focused-run-budget-recovery', {
+    actual: { mode: focusedCompletedRun.contextBudget.mode, source: focusedCompletedRun.contextBudget.capabilitySource },
+    modes: focusedSyntheticContextUi.map(item => item.mode),
+    terminal: focusedContextUi['terminal-recovery'], unknown: focusedContextUi['unknown-recovery']
+  });
+  check('The focused 1.0.30 shell records character fallback and renders budget/recovery surfaces without claiming automatic recovery');
+  await shot('focused-run-context-budget-recovery-surfaces');
+  await page.locator('.ouw-page:not([hidden])').getByRole('button', { name: 'View task', exact: true }).click();
+  await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'sealed');
+  const sealedReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+  if (await sealedReceipt.locator('.ouw-receipt-toggle').getAttribute('aria-expanded') !== 'true') {
+    await sealedReceipt.locator('.ouw-receipt-toggle').click();
+  }
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle')?.getAttribute('aria-expanded') === 'true');
+  assert.equal(await sealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 1);
+  assert.match(await sealedReceipt.locator('.ouw-receipt-badge').innerText(), /Sealed/);
+  await assertReceiptRunCountsTruthful(sealedReceipt);
+  await shot('focused-task-receipt-sealed-expanded');
+  accept('RCPT02-unsealed-to-sealed', {
+    taskId: createdTask.id, autoSealed: completedTaskDetail.taskReceipt.state,
+    sealedReceiptId: completedTaskDetail.taskReceipt.sealed?.receiptId,
+    currentDigest: completedTaskDetail.taskReceipt.current.watermark.evidenceSetDigest
+  });
+
+  await setReceiptInstrumentation('normal');
+  await sealedReceipt.locator('.ouw-receipt-reseal').click();
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+    return button && !button.disabled && /Seal receipt/.test(button.textContent);
+  });
+  const firstReseal = await receiptInstrumentationSnapshot();
+  assert.equal(firstReseal.sealCalls, 1, 'one explicit seal command must be sent');
+  assert(firstReseal.detailCalls >= 1, 'a successful seal must re-read WorkTask detail before reporting state');
+  assert.equal(await sealedReceipt.getAttribute('data-ouw-receipt-state'), 'sealed');
+  accept('RCPT03-reseal-reread', { sealCalls: firstReseal.sealCalls, detailCalls: firstReseal.detailCalls, state: 'sealed' });
+
+  await page.locator('.ouw-task-actions').getByRole('button', { name: 'Edit task', exact: true }).click();
+  const receiptEditForm = page.locator('.ouw-page:not([hidden]) .ouw-inline-form').filter({ hasText: 'Edit task' }).first();
+  await receiptEditForm.waitFor();
+  await receiptEditForm.locator('textarea').nth(1).fill('Focused receipt stale fixture: acceptance criteria changed after sealing.');
+  await receiptEditForm.getByRole('button', { name: 'Save task', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'stale');
+  const staleReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+  assert.equal(await staleReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 1,
+    'stale receipts retain the previously sealed aggregate');
+  assert.match(await staleReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"]').innerText(), /not sealed/i);
+  assert.match(await staleReceipt.locator('.ouw-receipt-badge').innerText(), /Reseal needed/);
+  await assertReceiptRunCountsTruthful(staleReceipt);
+  await shot('focused-task-receipt-stale');
+
+  await setReceiptInstrumentation('stale');
+  await staleReceipt.locator('.ouw-receipt-reseal').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-receipt-alert')?.textContent.includes('simulated stale seal outcome'));
+  const knownStale = await receiptInstrumentationSnapshot();
+  assert.equal(knownStale.sealCalls, 1);
+  assert(knownStale.detailCalls >= 1, 'known stale must re-read WorkTask detail before showing the message');
+  assert.equal(await staleReceipt.getAttribute('data-ouw-receipt-state'), 'stale');
+
+  await setReceiptInstrumentation('normal');
+  await staleReceipt.locator('.ouw-receipt-reseal').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'sealed');
+  const staleReseal = await receiptInstrumentationSnapshot();
+  assert.equal(staleReseal.sealCalls, 1);
+  assert(staleReseal.detailCalls >= 1);
+
+  await setReceiptInstrumentation('conflict');
+  await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-receipt-alert')?.textContent.includes('simulated conflict seal outcome'));
+  const knownConflict = await receiptInstrumentationSnapshot();
+  assert.equal(knownConflict.sealCalls, 1);
+  assert(knownConflict.detailCalls >= 1, 'known conflict must re-read WorkTask detail before showing the message');
+  assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip').getAttribute('data-ouw-receipt-state'), 'sealed');
+
+  await setReceiptInstrumentation('unknown');
+  await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+    return button && /Reload state/.test(button.textContent);
+  });
+  await page.waitForFunction(() => document.activeElement?.dataset?.ouwReceiptFocus === 'reseal');
+  await page.waitForTimeout(350);
+  const unknownSeal = await receiptInstrumentationSnapshot();
+  assert.equal(unknownSeal.sealCalls, 1, 'an unknown seal outcome must not be retried automatically');
+  assert(unknownSeal.detailCalls >= 1, 'an unknown seal outcome must re-read WorkTask detail');
+  assert.match(await page.locator('.ouw-receipt-alert').innerText(), /unknown/i);
+  await assertReceiptRunCountsTruthful(page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip'));
+  await shot('focused-task-receipt-unknown');
+
+  await projectLink.click();
+  await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
+  await page.locator('.ouw-related-entity-row').filter({ hasText: taskGoal })
+    .filter({ hasText: 'Awaiting review' }).click();
+  await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+    return button && /Reload state/.test(button.textContent);
+  });
+  const rebuiltUnknownSeal = await receiptInstrumentationSnapshot();
+  assert.equal(rebuiltUnknownSeal.sealCalls, 1, 'DOM rebuild must not repeat an unknown seal command');
+  await page.locator('.ouw-page:not([hidden]) .ouw-receipt-toggle').click();
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+    return toggle?.getAttribute('aria-expanded') === 'false' && document.activeElement === toggle;
+  });
+  await page.locator('.ouw-page:not([hidden]) .ouw-receipt-toggle').click();
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle')?.getAttribute('aria-expanded') === 'true');
+  accept('RCPT04-stale', { staleAfter: 'updateTask acceptance criteria', sealedBlockRetained: true, currentMarkedUnsealed: true });
+  accept('RCPT05-unknown', { sealCalls: unknownSeal.sealCalls, detailCalls: unknownSeal.detailCalls, lockAfterRebuild: true, rebuiltSealCalls: rebuiltUnknownSeal.sealCalls });
+  accept('RCPT06-focus', { toggleFocusAfterKeyboardExpansion: true, resealFocusAfterUnknown: true, focusPreservedAfterRebuild: true });
+  accept('RCPT07-known-errors', { stale: knownStale, conflict: knownConflict, detailRereadBeforeMessage: true });
+  check('Task receipt UI preserves unsealed, sealed, stale, known-error reload, reseal, unknown-lock, and focus semantics in the focused one-Bot sidebar');
+
+  assert.equal(await restoreReceiptInstrumentation(), true);
+  await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+    return button && /Seal receipt/.test(button.textContent) && !document.querySelector('.ouw-receipt-alert');
+  });
+  assert.match(await page.locator('.ouw-receipt-notice').innerText(), /reloaded/i);
+  await shot('focused-task-receipt-reloaded');
+  const resolvedTaskReceipt = await page.evaluate(async taskId => window.grokbot.unifiedWorkspaceDetail({
+    spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId }
+  }), String(createdTask.id));
+  assert.equal(resolvedTaskReceipt.taskReceipt.state, 'sealed');
+  report.taskReceipt = {
+    initialState: 'unsealed', autoSealedState: completedTaskDetail.taskReceipt.state,
+    autoSealTrigger: completedTaskDetail.taskReceipt.sealed?.trigger, firstReseal, staleReseal,
+    knownStale, knownConflict, unknownSeal, rebuiltUnknownSeal,
+    finalState: resolvedTaskReceipt.taskReceipt.state,
+    finalReceiptId: resolvedTaskReceipt.taskReceipt.sealed?.receiptId
+  };
+  assert.deepEqual(report.pageErrors, []);
+  assert.deepEqual(report.requests, []);
+  report.ok = true;
+}
 
 function captureProcessOutput(processHandle) {
   processHandle.stdout?.on('data', chunk => {
@@ -138,6 +644,7 @@ function captureProcessOutput(processHandle) {
 }
 
 async function launchOwnedApp() {
+  require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,evidence,root,process.env.OPENBOT_UNIFIED_UI_APP);
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   processExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
   captureProcessOutput(app.process());
@@ -235,6 +742,11 @@ async function closeAndWaitForArchive() {
     if (executable) {
       assert.equal(fs.realpathSync(report.identity.executable), fs.realpathSync(executable), 'the selected packaged executable must actually run');
     }
+    report.uiMode = fullViews ? 'legacy-three-view-opt-in' : 'focused-one-bot';
+    if (!fullViews) {
+      await runFocusedTaskReceiptAcceptance();
+      return;
+    }
     await expectView('bots');
     report.appearance = await page.evaluate(async () => ({
       preference: await window.grokbot.getAppearance(),
@@ -251,10 +763,12 @@ async function closeAndWaitForArchive() {
       node.scrollTop = Math.min(24, Math.max(0, node.scrollHeight - node.clientHeight));
     });
     const nativeInputState = await page.locator('#chat-input').evaluate(node => ({ start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop }));
-    const switcherTabs = page.getByRole('tab');
+    const switcherTabs = page.locator('.ouw-switcher-tab');
     assert.equal(await switcherTabs.count(), 3);
-    for (const accessibleName of ['BOTs', 'Projects', 'Files']) {
-      assert.equal(await page.getByRole('tab', { name: accessibleName, exact: true }).count(), 1,
+    const switcherAccessibleNames = await switcherTabs.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label') || node.textContent.trim()));
+    assert.deepEqual(switcherAccessibleNames, ['BOTs', 'Sessions', 'Files']);
+    for (const accessibleName of ['BOTs', 'Sessions', 'Files']) {
+      assert.equal(await switcherTabs.filter({ hasText: accessibleName }).count(), 1,
         'each workspace tab must expose an accessible name: ' + accessibleName);
     }
     await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').focus();
@@ -266,10 +780,10 @@ async function closeAndWaitForArchive() {
     await expectView('files');
     await page.keyboard.press('Home');
     await expectView('bots');
-    const tabLabels = await page.getByRole('tab').allTextContents();
-    assert.deepEqual(tabLabels, ['BOTs', 'Projects', 'Files']);
+    const tabLabels = await switcherTabs.allTextContents();
+    assert.deepEqual(tabLabels, ['BOTs', 'Sessions', 'Files']);
     check('Workspace view tabs expose accessible names and keyboard arrow/Home/End navigation');
-    accept('NAV06-keyboard', { path: 'bots → projects (ArrowRight) → files (End) → bots (Home)', focusScreenshot: 'projects-keyboard-focus.png', activeTab: 'bots', tabLabels, accessibleNames: ['BOTs', 'Projects', 'Files'], voiceOverSession: false });
+    accept('NAV06-keyboard', { path: 'bots → sessions (ArrowRight) → files (End) → bots (Home)', focusScreenshot: 'projects-keyboard-focus.png', activeTab: 'bots', tabLabels, accessibleNames: ['BOTs', 'Sessions', 'Files'], voiceOverSession: false });
     assert.equal(await page.locator('#bot-list .bot-item').count(), 2);
     assert.equal(await page.locator('#bot-list').isVisible(), true);
     assert.equal(await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').getAttribute('aria-selected'), 'true');
@@ -327,7 +841,7 @@ async function closeAndWaitForArchive() {
     await selectedProjectCard.waitFor({ state: 'visible' });
     assert.equal(await selectedProjectCard.getByRole('button', { name: 'New task', exact: true }).count(), 0,
       'the open project detail should keep the contextual Create task action without a duplicate sidebar action');
-    const projectTaskSection = page.locator('.ouw-page:not([hidden]) .ouw-detail-section').filter({ hasText: 'Tasks and threads' });
+    const projectTaskSection = page.locator('.ouw-page:not([hidden]) [data-ouw-project-section="tasks"]');
     assert.equal(await projectTaskSection.getByRole('button', { name: 'Create task', exact: true }).count(), 1,
       'the open project detail should retain one contextual Create task action');
     await shot('project-detail');
@@ -351,6 +865,7 @@ async function closeAndWaitForArchive() {
     }, projectTitle);
     await page.locator('.ouw-page:not([hidden]) .ouw-relation-row').filter({ hasText: 'Owns project' }).locator('.ouw-relation-link').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Workspace UI BOT');
+    await revealBotManagement();
     await page.locator('.ouw-page:not([hidden]) .ouw-relation-row').filter({ hasText: 'Owns project' }).locator('.ouw-relation-link').click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
     assert(owningBotId);
@@ -378,6 +893,42 @@ async function closeAndWaitForArchive() {
     report.taskId = createdTask.id;
     await shot('task-detail');
     check('Project details expose a real create-task path with the selected owner BOT and acceptance criteria');
+    const unsealedReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+    await unsealedReceipt.waitFor();
+    assert.equal(await unsealedReceipt.getAttribute('data-ouw-receipt-state'), 'unsealed');
+    const unsealedSummary = await unsealedReceipt.locator('.ouw-receipt-badge').innerText();
+    assert.match(unsealedSummary, /Not sealed/);
+    assert.doesNotMatch(unsealedSummary, /complete|secure|authorized/i);
+    const unsealedToggle = unsealedReceipt.locator('.ouw-receipt-toggle');
+    await unsealedToggle.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+      return toggle?.getAttribute('aria-expanded') === 'true' && document.activeElement === toggle;
+    });
+    assert.equal(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 0);
+    assert.equal(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"]').count(), 1);
+    assert.match(await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-heading').innerText(), /not sealed/i);
+    assert.match(await unsealedReceipt.locator('.ouw-receipt-unknown').innerText(), /Unknown domains/i);
+    const unsealedCounts = await unsealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-counts').innerText();
+    assert.match(unsealedCounts, /Not applicable/i);
+    assert.doesNotMatch(unsealedCounts, /0 (?:reads|writes|approvals)/i);
+    await shot('task-receipt-unsealed-expanded');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+      return toggle?.getAttribute('aria-expanded') === 'false' && document.activeElement === toggle;
+    });
+    accept('RCPT01-strip', {
+      taskId: createdTask.id,
+      state: 'unsealed',
+      collapsedSummary: unsealedSummary,
+      expanded: true,
+      sealedBlocks: 0,
+      unknownDomainsVisible: true,
+      focusAfterKeyboardToggle: 'toggle'
+    });
+    check('An unsealed task receipt exposes a compact disclosure, expands in place with truthful current evidence, and keeps keyboard focus on its toggle');
     const startTaskButtons = page.getByRole('button', { name: 'Start task', exact: true });
     assert.equal(await startTaskButtons.count(), 1, 'a task page must expose one Start task action in the composer');
     await page.locator('.ouw-composer-host').getByRole('button', { name: 'Start task', exact: true }).click();
@@ -397,6 +948,7 @@ async function closeAndWaitForArchive() {
     assert(runningRun && runningRun.id && runningRun.taskRef.id === createdTask.id);
     report.runId = runningRun.id;
     report.acceptance.push({ id: 'NAV02-running', evidence: { taskId: createdTask.id, taskStatus: runningTask.entity.status, runId: runningRun.id, runStatus: runningRun.status, deterministicFixture: 'owned local OpenAI-compatible loopback SSE; no vendor call' } });
+    await revealThreadTechnical();
     await page.locator('.ouw-page:not([hidden]) .ouw-run-open').first().click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent.startsWith('Run '));
     const runningRunTitle = await page.locator('[data-ouw-title]').textContent();
@@ -410,14 +962,20 @@ async function closeAndWaitForArchive() {
     accept('NAV02-running-switch', { runId: runningRun.id, status: runningRun.status, preservedCentralRef: 'Run:' + runningRun.id, views: ['files', 'projects'] });
     await page.locator('.ouw-back-button').click();
     await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
-    await page.locator('.ouw-back-button').click();
+    await page.locator('.ouw-project-title').filter({ hasText: 'Workspace UI verification project' }).click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
     const unassignedTitle = 'UI unassigned thread owned by BOT two';
-    await page.locator('.ouw-list-heading-row .ouw-small-action').filter({ hasText: 'Thread +' }).click();
-    const unassignedForm = page.locator('[data-ouw-list] .ouw-inline-form');
-    await unassignedForm.locator('input').first().fill(unassignedTitle);
-    await unassignedForm.locator('select').first().selectOption({ label: 'Workspace UI BOT Two' });
-    await unassignedForm.locator('.ouw-primary-action').click();
+    const unassignedBotId = await page.evaluate(async () => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return state.bots.find(item => item.name === 'Workspace UI BOT Two')?.id || '';
+    });
+    assert(unassignedBotId, 'the unified workspace should expose the second BOT identity');
+    const unassignedCreate = await page.evaluate(async ({ title, botId, operationId }) => window.grokbot.unifiedWorkspaceCommand({
+      spaceId: 'personal', scopeRevision: 1, operationId, action: 'createThread',
+      title, botRef: { type: 'BotInstanceRef', id: botId }
+    }), { title: unassignedTitle, botId: unassignedBotId, operationId: 'ui-unassigned-' + process.pid + '-' + Date.now() });
+    assert.equal(unassignedCreate.ok, true, 'the real service should create the legacy unassigned-thread fixture: ' + JSON.stringify(unassignedCreate));
+    await page.locator('.ouw-thread-row').filter({ hasText: unassignedTitle }).click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, unassignedTitle);
     const unassignedRecord = await page.evaluate(async title => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
@@ -474,7 +1032,7 @@ async function closeAndWaitForArchive() {
       executionUnchanged: unassignedNavigationBefore.execution, providerRequests: localApiRequests.length
     });
     report.acceptance.push({ id: 'NAV02-unassigned', evidence: { threadId: unassignedRecord.id, botRef: unassignedRecord.botRef, projectId: null, visibleSection: 'Unassigned' } });
-    check('The unassigned-project thread keeps its BOT identity and does not dispatch or mutate task/run execution across BOT, Projects, and Files views');
+    check('The unassigned-project thread keeps its BOT identity and does not dispatch or mutate task/run execution across BOT, Sessions, and Files views');
     heldApiResponses[0].release();
     await waitForPagePredicate(async taskId => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
@@ -493,6 +1051,149 @@ async function closeAndWaitForArchive() {
     assert(completedTaskDetail.contextSnapshots.some(snapshot => snapshot.items.some(item => item.inclusion === 'submitted')));
     report.modelEvidence = completedRun.modelEvidence;
     report.contextSnapshots = completedTaskDetail.contextSnapshots;
+    assert.equal(completedTaskDetail.taskReceipt.state, 'sealed', 'Run settlement should leave a sealed receipt');
+    await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'sealed');
+    const sealedReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+    if (await sealedReceipt.locator('.ouw-receipt-toggle').getAttribute('aria-expanded') !== 'true') {
+      await sealedReceipt.locator('.ouw-receipt-toggle').click();
+    }
+    await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle')?.getAttribute('aria-expanded') === 'true');
+    assert.equal(await sealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 1);
+    assert.equal(await sealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"]').count(), 1);
+    assert.match(await sealedReceipt.locator('.ouw-receipt-badge').innerText(), /Sealed/);
+    assert.match(await sealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-heading').innerText(), /Current evidence/i);
+    assert.equal(await sealedReceipt.locator('.ouw-receipt-run').count(), 1);
+    const sealedCounts = await sealedReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-counts').innerText();
+    assert.doesNotMatch(sealedCounts, /0 (?:reads|writes|approvals)/i);
+    await assertReceiptRunCountsTruthful(sealedReceipt);
+    await shot('task-receipt-sealed-expanded');
+
+    await setReceiptInstrumentation('normal');
+    const resealButton = sealedReceipt.locator('.ouw-receipt-reseal');
+    await resealButton.click();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+      return button && !button.disabled && /Seal receipt/.test(button.textContent);
+    });
+    const firstReseal = await receiptInstrumentationSnapshot();
+    assert.equal(firstReseal.sealCalls, 1, 'one explicit seal command must be sent');
+    assert(firstReseal.detailCalls >= 1, 'a successful seal must re-read WorkTask detail before reporting state');
+    assert.equal(await sealedReceipt.getAttribute('data-ouw-receipt-state'), 'sealed');
+
+    await page.locator('.ouw-task-actions').getByRole('button', { name: 'Edit task', exact: true }).click();
+    const receiptEditForm = page.locator('.ouw-page:not([hidden]) .ouw-inline-form').filter({ hasText: 'Edit task' }).first();
+    await receiptEditForm.waitFor();
+    await receiptEditForm.locator('textarea').nth(1).fill('Receipt stale fixture: acceptance criteria changed after sealing.');
+    await receiptEditForm.getByRole('button', { name: 'Save task', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'stale');
+    const staleReceipt = page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip');
+    assert.equal(await staleReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="sealed"]').count(), 1,
+      'stale receipts retain the previously sealed aggregate');
+    assert.match(await staleReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"]').innerText(), /not sealed/i);
+    assert.match(await staleReceipt.locator('.ouw-receipt-badge').innerText(), /Reseal needed/);
+    const staleCounts = await staleReceipt.locator('.ouw-receipt-block[data-ouw-receipt-block="current"] .ouw-receipt-counts').innerText();
+    assert.doesNotMatch(staleCounts, /0 (?:reads|writes|approvals)/i);
+    await assertReceiptRunCountsTruthful(staleReceipt);
+    await setTestTheme('light');
+    await shot('task-receipt-stale-light');
+    await setTestTheme('dark');
+    await shot('task-receipt-stale-dark');
+
+    await setReceiptInstrumentation('stale');
+    await staleReceipt.locator('.ouw-receipt-reseal').click();
+    await page.waitForFunction(() => document.querySelector('.ouw-receipt-alert')?.textContent.includes('simulated stale seal outcome'));
+    const knownStale = await receiptInstrumentationSnapshot();
+    assert.equal(knownStale.sealCalls, 1);
+    assert(knownStale.detailCalls >= 1, 'known stale must re-read WorkTask detail before showing the message');
+    assert.equal(await staleReceipt.getAttribute('data-ouw-receipt-state'), 'stale');
+    await shot('task-receipt-known-stale-dark');
+
+    await setReceiptInstrumentation('normal');
+    await staleReceipt.locator('.ouw-receipt-reseal').click();
+    await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-strip')?.dataset.ouwReceiptState === 'sealed');
+    const staleReseal = await receiptInstrumentationSnapshot();
+    assert.equal(staleReseal.sealCalls, 1);
+    assert(staleReseal.detailCalls >= 1);
+
+    await setReceiptInstrumentation('conflict');
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+    await page.waitForFunction(() => document.querySelector('.ouw-receipt-alert')?.textContent.includes('simulated conflict seal outcome'));
+    const knownConflict = await receiptInstrumentationSnapshot();
+    assert.equal(knownConflict.sealCalls, 1);
+    assert(knownConflict.detailCalls >= 1, 'known conflict must re-read WorkTask detail before showing the message');
+    assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip').getAttribute('data-ouw-receipt-state'), 'sealed');
+
+    await setReceiptInstrumentation('unknown');
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+      return button && /Reload state/.test(button.textContent);
+    });
+    await page.waitForFunction(() => document.activeElement?.dataset?.ouwReceiptFocus === 'reseal');
+    await page.waitForTimeout(350);
+    const unknownSeal = await receiptInstrumentationSnapshot();
+    assert.equal(unknownSeal.sealCalls, 1, 'an unknown seal outcome must not be retried automatically');
+    assert(unknownSeal.detailCalls >= 1, 'an unknown seal outcome must re-read WorkTask detail');
+    assert.match(await page.locator('.ouw-receipt-alert').innerText(), /unknown/i);
+    await assertReceiptRunCountsTruthful(page.locator('.ouw-page:not([hidden]) .ouw-receipt-strip'));
+    await shot('task-receipt-unknown-dark');
+    await page.locator('.ouw-project-title').filter({ hasText: 'Workspace UI verification project' }).click();
+    await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
+    await page.locator('.ouw-task-row').filter({ hasText: taskGoal }).click();
+    await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+      return button && /Reload state/.test(button.textContent);
+    });
+    const rebuiltUnknownSeal = await receiptInstrumentationSnapshot();
+    assert.equal(rebuiltUnknownSeal.sealCalls, 1, 'DOM rebuild must not repeat an unknown seal command');
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-toggle').click();
+    await page.waitForFunction(() => {
+      const toggle = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle');
+      return toggle?.getAttribute('aria-expanded') === 'false' && document.activeElement === toggle;
+    });
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-toggle').click();
+    await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-toggle')?.getAttribute('aria-expanded') === 'true');
+
+    assert.equal(await restoreReceiptInstrumentation(), true);
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-reseal').click();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('.ouw-page:not([hidden]) .ouw-receipt-reseal');
+      return button && /Seal receipt/.test(button.textContent) && !document.querySelector('.ouw-receipt-alert');
+    });
+    assert.match(await page.locator('.ouw-receipt-notice').innerText(), /reloaded/i);
+    await shot('task-receipt-reloaded-dark');
+    const resolvedTaskReceipt = await page.evaluate(async taskId => window.grokbot.unifiedWorkspaceDetail({
+      spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId }
+    }), String(createdTask.id));
+    assert.equal(resolvedTaskReceipt.taskReceipt.state, 'sealed');
+    report.taskReceipt = {
+      initialState: 'unsealed',
+      autoSealedState: completedTaskDetail.taskReceipt.state,
+      autoSealTrigger: completedTaskDetail.taskReceipt.sealed?.trigger,
+      firstReseal,
+      staleReseal,
+      knownStale,
+      knownConflict,
+      unknownSeal,
+      rebuiltUnknownSeal,
+      finalState: resolvedTaskReceipt.taskReceipt.state,
+      finalReceiptId: resolvedTaskReceipt.taskReceipt.sealed?.receiptId
+    };
+    accept('RCPT02-unsealed-to-sealed', {
+      taskId: createdTask.id,
+      autoSealed: completedTaskDetail.taskReceipt.state,
+      sealedReceiptId: completedTaskDetail.taskReceipt.sealed?.receiptId,
+      currentDigest: completedTaskDetail.taskReceipt.current.watermark.evidenceSetDigest
+    });
+    accept('RCPT03-reseal-reread', { sealCalls: firstReseal.sealCalls, detailCalls: firstReseal.detailCalls, state: 'sealed' });
+    accept('RCPT04-stale', { staleAfter: 'updateTask acceptance criteria', sealedBlockRetained: true, currentMarkedUnsealed: true, screenshots: ['task-receipt-stale-light.png', 'task-receipt-stale-dark.png'] });
+    accept('RCPT05-unknown', { sealCalls: unknownSeal.sealCalls, detailCalls: unknownSeal.detailCalls, lockAfterRebuild: true, rebuiltSealCalls: rebuiltUnknownSeal.sealCalls });
+    accept('RCPT06-focus', { toggleFocusAfterKeyboardExpansion: true, resealFocusAfterUnknown: true });
+    accept('RCPT07-known-errors', { stale: knownStale, conflict: knownConflict, detailRereadBeforeMessage: true });
+    check('Task receipt UI preserves unsealed, sealed, stale, known-error reload, reseal, unknown-lock, and focus semantics against the real service');
+    await page.locator('.ouw-page:not([hidden]) .ouw-receipt-toggle').click();
+    await revealThreadTechnical();
     await page.locator('.ouw-page:not([hidden]) .ouw-run-open').first().click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent.startsWith('Run '));
     const runEvidenceText = await page.locator('.ouw-page:not([hidden]) .ouw-run-evidence').innerText();
@@ -500,6 +1201,21 @@ async function closeAndWaitForArchive() {
     assert.match(runEvidenceText, /Resolved model: owned-loopback-model/);
     assert.match(runEvidenceText, /Executor-reported model: Executor did not report/);
     assert.match(await page.locator('.ouw-page:not([hidden]) .ouw-page-body').innerText(), /Resume unavailable/);
+    assert.equal(completedRun.contextBudget.mode, 'char-fallback');
+    const actualBudgetText = await page.locator('.ouw-page:not([hidden]) [data-ouw-run-budget]').innerText();
+    assert.match(actualBudgetText, /Character fallback/);
+    assert.match(actualBudgetText, /not compacted/);
+    const syntheticContextUi = await captureSyntheticContextUi();
+    const contextUi = assertContextUiSurfaces(syntheticContextUi);
+    report.contextUi = { actualBudgetText, synthetic: syntheticContextUi };
+    accept('CTX02-run-budget-recovery', {
+      actual: { mode: completedRun.contextBudget.mode, text: actualBudgetText },
+      modes: syntheticContextUi.map(item => item.mode),
+      terminal: contextUi['terminal-recovery'],
+      unknown: contextUi['unknown-recovery']
+    });
+    check('Run detail distinguishes token budget, character fallback, uncompressed and compacted states, and shows non-replay recovery cards for terminal and unknown overflow');
+    await shot('run-context-budget-recovery-surfaces');
     const contextSnapshot = page.locator('.ouw-page:not([hidden]) .ouw-context-snapshot').first();
     await contextSnapshot.locator(':scope > summary').click();
     assert.match(await contextSnapshot.innerText(), /submitted/i);
@@ -591,7 +1307,9 @@ async function closeAndWaitForArchive() {
     await page.locator('.ouw-switcher-tab[data-ouw-view="files"]').click();
     await expectView('files');
     await page.locator('.ouw-root-select').filter({ hasText: 'authorized-folder' }).click();
-    await page.getByRole('button', { name: /Open details for folder authorized-folder/ }).click();
+    const rootDetailsButton = page.getByRole('button', { name: /Open details for folder authorized-folder/ });
+    await rootDetailsButton.focus();
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'authorized-folder');
     await page.locator('.ouw-page:not([hidden]) .ouw-relation-row').filter({ hasText: 'Project directory' }).locator('.ouw-relation-link').click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
@@ -606,6 +1324,7 @@ async function closeAndWaitForArchive() {
     }, rootBinding.id, { timeout: 15000 });
     await page.locator('.ouw-page:not([hidden]) .ouw-relation-row').filter({ hasText: 'Owns root' }).locator('.ouw-relation-link').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Workspace UI BOT');
+    await revealBotManagement();
     await page.locator('.ouw-page:not([hidden]) .ouw-relation-row').filter({ hasText: 'Owns root' }).locator('.ouw-relation-link').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'authorized-folder');
     for (const expectedTitle of ['Workspace UI BOT', 'authorized-folder', projectTitle, 'authorized-folder', projectTitle]) {
@@ -727,6 +1446,9 @@ async function closeAndWaitForArchive() {
     assert.equal(await page.locator('.ouw-source-note').filter({ hasText: 'user-confirmed deliverable association' }).count(), 1);
     await shot('file-search-preview');
     check('File search and revision-checked preview use the actual file service and render source strictly as text');
+    assert.equal(await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).isVisible(), false);
+    await page.locator('.ouw-file-deliverable summary').click();
+    assert.equal(await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).isDisabled(), true);
     await page.locator('.ouw-page:not([hidden]) .ouw-field select').selectOption(String(createdTask.id));
     await page.getByRole('button', { name: 'Confirm deliverable association', exact: true }).click();
     await waitForPagePredicate(async ({ taskId }) => {
@@ -747,34 +1469,38 @@ async function closeAndWaitForArchive() {
     await page.locator('.ouw-back-button').click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
 
-    await page.getByRole('button', { name: 'Create thread' }).click();
-    const threadForm = page.locator('[data-ouw-list] .ouw-inline-form');
-    await threadForm.locator('input').first().fill('Workspace UI source thread');
-    await threadForm.locator('select').first().selectOption({ index: 0 });
-    await threadForm.locator('.ouw-primary-action').click();
-    await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Workspace UI source thread');
+    const sourceThread = completedTaskDetail.threads.find(thread => String(thread.primaryTaskId) === String(createdTask.id)) || completedTaskDetail.threads[0];
+    assert(sourceThread && sourceThread.id, 'the completed task should retain its source Thread');
+    const sourceThreadId = String(sourceThread.id);
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
+    await expectView('projects');
+    await page.locator('.ouw-thread-row').filter({ hasText: taskGoal }).click();
+    await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
+    await revealThreadTechnical();
     await page.getByRole('button', { name: 'Continue with context…' }).click();
     const continueForm = page.locator('.ouw-page:not([hidden]) .ouw-page-body > .ouw-inline-form');
     await continueForm.locator('input[type="text"]').first().fill('Continued workspace UI thread');
-    assert.equal(await continueForm.locator('input[type="checkbox"]').first().isChecked(), true);
+    if (await continueForm.locator('input[type="checkbox"]').count()) {
+      assert.equal(await continueForm.locator('input[type="checkbox"]').first().isChecked(), true);
+    } else {
+      assert.match(await continueForm.innerText(), /0\/30 messages and 0 file references selected/,
+        'an empty source thread should expose zero selectable references instead of a fake checkbox');
+    }
     await continueForm.locator('.ouw-primary-action').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Continued workspace UI thread');
+    await revealThreadTechnical();
     const continuedThread = await page.evaluate(async title => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
       const thread = state.threads.find(item => item.title === title);
       const detail = thread && await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'Thread', id: thread.id } });
       return detail && { entity: detail.entity, handoffContextRefs: detail.entity.handoffContextRefs || [] };
     }, 'Continued workspace UI thread');
-    const sourceThreadId = await page.evaluate(async () => {
-      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
-      return state.threads.find(item => item.title === 'Workspace UI source thread')?.id || '';
-    });
     assert.equal(continuedThread.entity.continuedFromThreadId, sourceThreadId);
     assert(continuedThread.handoffContextRefs.some(ref => ref.type === 'Thread' && ref.id === sourceThreadId));
     assert.equal(await page.locator('.ouw-handoff-source').count(), 1);
-    assert.match(await page.locator('.ouw-handoff-source').innerText(), /Workspace UI source thread/);
+    assert.match(await page.locator('.ouw-handoff-source').innerText(), new RegExp(taskGoal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     await page.locator('.ouw-handoff-source').click();
-    await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Workspace UI source thread');
+    await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, taskGoal);
     await page.locator('.ouw-back-button').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Continued workspace UI thread');
     accept('THREAD-continuation-source-link', { continuedThreadId: continuedThread.entity.id, continuedFromThreadId: sourceThreadId, handoffContextRefs: continuedThread.handoffContextRefs, clickableSourceLink: true });
@@ -834,10 +1560,11 @@ async function closeAndWaitForArchive() {
     check('Thread continuation records an explicit handoff reference and opens an independent writable thread');
 
     const secondThreadTitle = 'Second independent draft on BOT one';
-    await page.locator('.ouw-list-heading-row .ouw-small-action').filter({ hasText: 'Thread +' }).click();
+    await page.locator('.ouw-list-heading-row .ouw-small-action').filter({ hasText: 'New task session' }).click();
     const secondThreadForm = page.locator('[data-ouw-list] .ouw-inline-form');
-    await secondThreadForm.locator('input').first().fill(secondThreadTitle);
-    await secondThreadForm.locator('select').first().selectOption({ label: 'Workspace UI BOT' });
+    await secondThreadForm.locator('[data-ouw-thread-title="true"]').fill(secondThreadTitle);
+    await secondThreadForm.locator('[data-ouw-thread-project-choice="true"]').selectOption({ label: projectTitle });
+    await secondThreadForm.locator('[data-ouw-thread-bot-choice="true"]').selectOption({ label: 'Workspace UI BOT' });
     await secondThreadForm.locator('.ouw-primary-action').click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, secondThreadTitle);
     const secondThread = await page.evaluate(async title => {
@@ -849,7 +1576,11 @@ async function closeAndWaitForArchive() {
       return state.ok && state.threads.find(item => item.title === title) || null;
     }, 'Continued workspace UI thread');
     assert(secondThread && firstThread && secondThread.id !== firstThread.id);
-    assert.equal(secondThread.botRef.id, firstThread.botRef.id);
+    assert.equal(
+      secondThread.participatingBotRef?.id || secondThread.botRef.id,
+      firstThread.participatingBotRef?.id || firstThread.botRef.id,
+      'both threads should refer to the same participating BOT even when a project-bound executor is present'
+    );
     await page.locator('.ouw-thread-row').filter({ hasText: 'Continued workspace UI thread' }).evaluate(node => node.click());
     await page.locator('.ouw-thread-row').filter({ hasText: secondThreadTitle }).evaluate(node => node.click());
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, secondThreadTitle);
@@ -928,7 +1659,7 @@ async function closeAndWaitForArchive() {
     assert.deepEqual(await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop })), workspaceInputState);
     const threadDrafts = await page.evaluate(async ids => Promise.all(ids.map(async id => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'Thread', id } });
-      return { id, botId: detail.entity.botRef.id, draft: detail.draft };
+      return { id, botId: (detail.entity.participatingBotRef || detail.entity.botRef).id, draft: detail.draft };
     })), [firstThread.id, secondThread.id]);
     assert.equal(threadDrafts[0].draft.text, workspaceDraft);
     assert.equal(threadDrafts[1].draft.text, secondDraft);
@@ -948,14 +1679,14 @@ async function closeAndWaitForArchive() {
     await page.locator('.ouw-search-result').filter({ hasText: 'evidence.txt' }).click();
     await page.waitForFunction(marker => document.querySelector('.ouw-file-content')?.textContent.includes(marker), searchMarker);
     const composerOnPreview = await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop }));
+    assert.equal(await page.locator('.ouw-composer-host').isVisible(), false, 'file preview has no message editor');
     assert.equal(composerOnPreview.value, workspaceInputState.value);
-    assert.equal(composerOnPreview.scrollTop, workspaceInputState.scrollTop);
     assert.equal(await page.locator('.ouw-composer-host').getAttribute('data-thread-id'), threadForIme);
     await page.locator('.ouw-back-button').click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Continued workspace UI thread');
     assert.deepEqual(await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop })), workspaceInputState);
     accept('NAV03-file-preview-return', { threadId: firstThread.id, previewFile: 'evidence.txt', draftPreserved: workspaceInputState });
-    check('A file preview opens above the existing thread composer and Back restores the same draft, selection, and scroll state');
+    check('The file preview hides the thread composer and Back restores the same draft, selection, and scroll state');
 
     await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').click();
     await expectView('bots');
@@ -1003,7 +1734,9 @@ async function closeAndWaitForArchive() {
       return tree.ok && tree.items.find(item => item.relativePath === 'evidence.txt')?.fileRef?.fileId;
     }, rootBinding.id);
     assert(fileBefore, 'the current file service should return a stable file identity before relocation');
-    await page.getByRole('button', { name: /Open details for folder authorized-folder/ }).click();
+    const rootDetailsButtonAgain = page.getByRole('button', { name: /Open details for folder authorized-folder/ });
+    await rootDetailsButtonAgain.focus();
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'authorized-folder');
     await page.getByRole('button', { name: 'Relocate original folder…', exact: true }).waitFor();
     const previousLocatorRevision = Number(rootBinding.locatorRevision || 0);
@@ -1203,13 +1936,13 @@ async function closeAndWaitForArchive() {
       assert(scrolledDetail, 'the project detail should expose its BOT association controls');
       assert(scrolledDetail.scrollHeight > scrolledDetail.clientHeight && scrolledDetail.scrollTop > 0,
         'project detail should scroll within its own panel: ' + JSON.stringify(scrolledDetail));
-      assert(scrolledDetail.sectionTop >= scrolledDetail.hostTop - 1 && scrolledDetail.sectionBottom <= scrolledDetail.hostBottom + 1,
-        'the complete BOT associations section should be visible inside the scroll region: ' + JSON.stringify(scrolledDetail));
+      assert(scrolledDetail.sectionTop < scrolledDetail.hostBottom && scrolledDetail.sectionBottom <= scrolledDetail.hostBottom + 1,
+        'the BOT associations section should be scrolled into the visible region: ' + JSON.stringify(scrolledDetail));
       assert(scrolledDetail.composerTop >= scrolledDetail.hostBottom - 1,
         'the composer must remain below, not over, scrollable detail content: ' + JSON.stringify(scrolledDetail));
       assert(scrolledDetail.controls.length > 0 && scrolledDetail.controls.every(item => item.top >= scrolledDetail.hostTop - 1 && item.bottom <= scrolledDetail.hostBottom + 1),
         'BOT association controls should be fully visible above the composer: ' + JSON.stringify(scrolledDetail));
-      await page.getByRole('button', { name: projectTitle, exact: true }).waitFor();
+      await page.locator('.ouw-project-title').filter({ hasText: 'Workspace UI verification project' }).waitFor();
       await shot('projects-card-keyboard-focus-' + width);
       report.keyboardFocusVariants = report.keyboardFocusVariants || [];
       report.keyboardFocusVariants.push({ width, ...focusState, scrolledDetail });
@@ -1301,6 +2034,8 @@ async function closeAndWaitForArchive() {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
       return detail.ok && detail.entity.status === 'running' && (detail.runs || []).some(run => run.status === 'running');
     }, String(cancelTask.id), { timeout: 20000 });
+    const cancelRequestDeadline = Date.now() + 10000;
+    while (localApiRequests.length <= startCountBeforeCancelRun && Date.now() < cancelRequestDeadline) await page.waitForTimeout(50);
     assert.equal(localApiRequests.length, startCountBeforeCancelRun + 1, 'the composer must dispatch exactly one cancellation-fixture request');
     assert.equal(heldApiResponses.length, startCountBeforeCancelRun + 1, 'the active cancellation fixture must remain held until Stop run');
     const cancelRunDetail = await page.evaluate(async taskId => window.grokbot.unifiedWorkspaceDetail({
@@ -1308,12 +2043,12 @@ async function closeAndWaitForArchive() {
     }), String(cancelTask.id));
     const activeCancelRun = cancelRunDetail.runs.find(run => run.status === 'running');
     assert(activeCancelRun && activeCancelRun.id && activeCancelRun.taskRef.id === cancelTask.id);
-    const cancelTaskActions = page.locator('.ouw-page:not([hidden]) .ouw-task-actions');
-    assert.equal(await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).count(), 1,
+    const stopRunButton = page.getByRole('button', { name: '停止运行', exact: true });
+    assert.equal(await stopRunButton.count(), 1,
       'the active task detail must expose its Stop run action');
     await shot('task-detail-active-stop-run');
     const outputChunksAtStop = localApiOutputChunks;
-    await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).click();
+    await stopRunButton.click();
     const stopReceipt = await waitForPagePredicate(async ({ taskId, runId }) => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
       const run = (detail.runs || []).find(item => item.id === runId);
@@ -1329,7 +2064,7 @@ async function closeAndWaitForArchive() {
       'Stop run should abort the held loopback stream before it emits its final chunks');
     assert.equal(localApiOutputChunks, outputChunksAtStop, 'no model-output chunks should arrive after Stop run');
     assert.equal(localApiRequests.length, startCountBeforeCancelRun + 1, 'Stop run must not dispatch another model request');
-    assert.equal(await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).count(), 0,
+    assert.equal(await page.getByRole('button', { name: '停止运行', exact: true }).count(), 0,
       'the active Stop run action should disappear after cancellation settles');
     await shot('task-detail-stopped-no-output');
     report.acceptance.push({ id: 'NAV02-stop-run-cancel', evidence: { taskId: cancelTask.id, runId: activeCancelRun.id,

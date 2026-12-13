@@ -7,8 +7,13 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { writeJson, validBotId } = require('./persistence');
+const { validateAdmission, evaluateAdmission, snapshotFromFeishuEvent } = require('./channel-admission');
 const { BotServiceManager } = require('./bot-service-manager');
+const { resolveOptionalPackModule } = require('./optional-runtime-packs');
 const terminal = new Set(['sent', 'unknown', 'interrupted', 'rejected']);
+const PILOT_HISTORY_DAYS = 7;
+const PILOT_PAGE_SIZE = 50;
+const PILOT_MAX_PAGES = 20;
 const stopped = () => Object.assign(new Error('飞书连接已停止。'), { code: 'HTTP_403' });
 function fail(code, message = '飞书连接设置无效。') { throw Object.assign(new Error(message), { code }); }
 function exact(value, keys) {
@@ -29,7 +34,8 @@ function list(value, required = false) {
   return [...new Set(value)];
 }
 function validateConnection(c) {
-  exact(c, ['id', 'name', 'appId', 'appSecret', 'botId', 'botOpenId', 'allowedUsers', 'allowedGroups']);
+  exact(c, ['id', 'name', 'appId', 'appSecret', 'botId', 'botOpenId', 'allowedUsers', 'allowedGroups', 'admission']);
+  c.admission = validateAdmission(c.admission);
   if (!validBotId(c.id) || !validBotId(c.botId) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 80 ||
       !/^cli_[0-9a-fA-F]{16}$/.test(c.appId) || typeof c.appSecret !== 'string' || !c.appSecret.trim() || c.appSecret.length > 512 || /[\u0000-\u001f]/u.test(c.appSecret) ||
       typeof c.botOpenId !== 'string' || c.botOpenId.length > 160 || /[\s\u0000-\u001f]/u.test(c.botOpenId)) fail('INVALID_ARGUMENT');
@@ -49,10 +55,14 @@ function validate(data) {
 }
 
 class FeishuManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk, manualPilotConnectionId = '', fallbackRequire }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST');
     this.home = path.join(home, 'feishu'); this.file = path.join(this.home, 'settings.json');
-    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk });
+    const resolvedLoadSdk = loadSdk || (() => resolveOptionalPackModule('feishu-channel', '@larksuiteoapi/node-sdk', {
+      userDataDir: home,
+      fallbackRequire: fallbackRequire || (id => require(id)),
+    }));
+    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk: resolvedLoadSdk, manualPilotConnectionId });
     this.data = { version: 1, connections: [] }; this.entries = new Map(); this.epochs = new Map(); this.pending = 0; this.closed = false;
     this.queue = Promise.resolve(); this.storageError = false;
     try {
@@ -100,6 +110,7 @@ class FeishuManager {
         const counts = {}; for (const r of records) counts[r.status] = (counts[r.status] || 0) + 1;
         const { appSecret, ...publicConfig } = c;
         return { ...publicConfig, allowedUsers: [...c.allowedUsers], allowedGroups: [...c.allowedGroups], hasSecret: Boolean(appSecret),
+          admission: c.admission ?? { enabled: false, rules: [] }, admissionIgnored: e.admissionIgnored || 0,
           state: e.state, error: e.error, lastEventAt: e.lastEventAt, counts,
           recent: records.slice(-10).reverse().map(r => ({ id: r.requestId, requestId: r.requestId, status: r.status, error: r.errorCode || '', createdAt: r.createdAt, updatedAt: r.updatedAt })) };
       }) };
@@ -111,7 +122,8 @@ class FeishuManager {
     const old = input.id ? this.connection(input.id) : null;
     const c = { id: old?.id || 'feishu_' + crypto.randomUUID(), name: typeof input.name === 'string' ? input.name.trim() : '', appId: typeof input.appId === 'string' ? input.appId.trim() : '',
       appSecret: typeof input.appSecret === 'string' && input.appSecret.trim() ? input.appSecret.trim() : old?.appSecret,
-      botId: input.botId, botOpenId: input.botOpenId || '', allowedUsers: list(input.allowedUsers, true), allowedGroups: list(input.allowedGroups || []) };
+      botId: input.botId, botOpenId: input.botOpenId || '', allowedUsers: list(input.allowedUsers, true), allowedGroups: list(input.allowedGroups || []),
+      admission: input.admission !== undefined ? validateAdmission(input.admission) : validateAdmission(old?.admission) };
     validateConnection(c); this.host.requireBot(c.botId);
     if (old && old.appId !== c.appId && !(typeof input.appSecret === 'string' && input.appSecret.trim())) fail('FEISHU_SECRET_REQUIRED', '更换应用时请填写对应的 App Secret。');
     validate({ version: 1, connections: [...this.data.connections.filter(v => v.id !== c.id), c] });
@@ -172,6 +184,309 @@ class FeishuManager {
     return { appId: c.appId, appSecret: c.appSecret, domain: sdk.Domain.Feishu,
       httpInstance: this.http(sdk.defaultHttpInstance, signal), logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} } };
   }
+  manualPilotBinding({ connectionId, botId, chatId, operatorIds, customerIds }) {
+    this.ready();
+    const c = this.connection(connectionId);
+    // Imported Feishu operators are optional; send approval is local and mandatory.
+    const operators = list(operatorIds), customers = list(customerIds, true);
+    if (c.id !== this.manualPilotConnectionId || c.botId !== botId || !c.allowedGroups.includes(chatId) ||
+        this.entry(c.id).run || [...operators, ...customers].some(id => !c.allowedUsers.includes(id)) ||
+        operators.some(id => customers.includes(id))) fail('FEISHU_PILOT_SCOPE', '需要独立的测试飞书连接、群和已区分的测试成员。');
+    return { id:c.id, botId:c.botId, chatId, operators, customers, version:this.phoneRevision(c) };
+  }
+  async manualPilotClient(binding, work) {
+    const guard = () => {
+      this.beforeMutation();
+      const now = this.manualPilotBinding({ connectionId:binding.id, botId:binding.botId, chatId:binding.chatId,
+        operatorIds:binding.operators, customerIds:binding.customers });
+      if (now.version !== binding.version) fail('FEISHU_PILOT_STALE', '飞书测试连接配置已变化。');
+    };
+    guard();
+    const { sdk } = await this.modules(); guard();
+    const c = this.connection(binding.id);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const client = new sdk.Client(this.sdkOptions(sdk,c,controller.signal));
+      const result = await work(client, guard); guard();
+      return result;
+    } finally { clearTimeout(timer); controller.abort(); }
+  }
+  pilotTransport({ getBinding }) {
+    const bound = configuration => {
+      const binding = getBinding();
+      if (!binding || configuration.mode !== 'live' || configuration.botId !== binding.botId ||
+          configuration.chatId !== binding.chatId || configuration.connectionId !== binding.id + ':' + binding.version) fail('FEISHU_PILOT_SCOPE');
+      return binding;
+    };
+    const validId = value => typeof value === 'string' && /^om_[\w-]{1,120}$/.test(value);
+    const parse = (message, binding) => {
+      if (message?.chat_id !== binding.chatId || !validId(message.message_id) || message.thread_id) return null;
+      // A deletion record need not carry the original sender or body. The
+      // local store applies it only to a known message in this exact chat.
+      if (message.deleted === true) return { id:message.message_id,chatId:binding.chatId,retracted:true };
+      if (message.msg_type !== 'text') return null;
+      const sender = message.sender;
+      const human = sender?.sender_type === 'user' && sender.id_type === 'open_id';
+      const actor = human && binding.customers.includes(sender.id) ? 'customer' :
+        human && binding.operators.includes(sender.id) ? 'human' : null;
+      // Ignore other applications and unlisted group members. This app's Bot
+      // messages are read back from the pilot's own durable outbox.
+      if (!actor) return null;
+      let body; try { body = JSON.parse(message.body?.content); } catch (_) { return null; }
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      const at = Number(message.create_time);
+      if (!text || !Number.isSafeInteger(at) || at <= 0) return null;
+      const updatedAt = Number(message.update_time);
+      return { id:message.message_id,chatId:binding.chatId,actor,text:text.slice(0,1800),at,
+        ...(Number.isSafeInteger(updatedAt) && updatedAt >= at ? {updatedAt} : {}) };
+    };
+    return {
+      list: ({configuration}) => {
+        const binding = bound(configuration);
+        return this.manualPilotClient(binding, async (client, guard) => {
+          const params = {container_id_type:'chat',container_id:binding.chatId,sort_type:'ByCreateTimeDesc',
+            start_time:String(Math.floor(Date.now() / 1000) - PILOT_HISTORY_DAYS * 86400),page_size:PILOT_PAGE_SIZE};
+          const rows = [], seen = new Set();
+          let token;
+          for (let page=0;page<PILOT_MAX_PAGES;page++) {
+            const result = await client.im.message.list({params:{...params,...(token ? {page_token:token} : {})}});
+            guard();
+            if (result?.code !== 0 || !Array.isArray(result.data?.items) || result.data.items.length > PILOT_PAGE_SIZE)
+              fail('FEISHU_PILOT_READ', '飞书测试会话不可读，请核对机器人和权限。');
+            const {items,has_more:more,page_token:next} = result.data;
+            rows.push(...items.flatMap(message => parse(message,binding) || []));
+            if (more === false) return rows;
+            if (more !== true || typeof next !== 'string' || !next || next.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(next) || seen.has(next))
+              fail('FEISHU_PILOT_HISTORY_CURSOR', '飞书历史分页没有完整读回，本次未合并消息。');
+            token=next;
+            seen.add(next);
+          }
+          fail('FEISHU_PILOT_HISTORY_LIMIT', '最近七天的消息超过测试会话读取上限，本次未合并消息。');
+        });
+      },
+      send: ({configuration,anchorId,anchorText,text,operationId,beforeSend}) => {
+        const binding = bound(configuration);
+        if (!validId(anchorId) || typeof text !== 'string' || !text || text.length > 1800 ||
+            typeof operationId !== 'string' || !/^[\w-]{1,50}$/.test(operationId)) fail('FEISHU_PILOT_SCOPE');
+        return this.manualPilotClient(binding, async (client,guard) => {
+          const original = await client.im.message.get({path:{message_id:anchorId}});
+          guard();
+          const latest = original?.code === 0 && Array.isArray(original.data?.items)
+            ? original.data.items.filter(message => message.message_id === anchorId).map(message => parse(message,binding)).find(message => message?.actor === 'customer') : null;
+          if (!latest) fail('FEISHU_PILOT_ANCHOR_STALE', '飞书中的客户来信已不可用，未发送。请重新同步会话。');
+          if (latest.text !== anchorText) fail('FEISHU_PILOT_ANCHOR_STALE', '飞书中的客户来信已编辑，未发送。请重新同步会话。');
+          beforeSend?.();
+          const result = await client.im.message.reply({path:{message_id:anchorId},
+            data:{msg_type:'text',content:JSON.stringify({text}),uuid:operationId}});
+          guard();
+          if (result?.code !== 0 || result.data?.chat_id !== binding.chatId || !validId(result.data?.message_id)) fail('FEISHU_PILOT_REPLY', '飞书发送未确认。');
+          return { id:result.data.message_id };
+        });
+      }
+    };
+  }
+  phoneTargets(botId) {
+    this.ready(); this.host.requireBot(botId);
+    return { ok: true, connections: this.data.connections.filter(c => c.botId === botId).map(c => ({
+      connectionId: c.id, connectionRevision: this.phoneRevision(c), name: c.name, connected: this.entry(c.id).state === 'connected',
+      recipientOpenIds: [...c.allowedUsers], capability: 'phone-buzz', realtimeVoice: false
+    })) };
+  }
+  notificationTargets() {
+    this.ready();
+    return {
+      ok: true,
+      connections: this.data.connections.map(c => ({
+        connectionId: c.id,
+        connectionRevision: this.phoneRevision(c),
+        name: c.name,
+        botId: c.botId,
+        connected: this.entry(c.id).state === 'connected',
+        allowedUsers: [...c.allowedUsers],
+        allowedGroups: [...c.allowedGroups],
+        hasSecret: Boolean(c.appSecret),
+      }))
+    };
+  }
+  sendDirectNotification(input, { botId, allowAnyBot = false, signal } = {}) {
+    return this.serialized(async () => {
+      exact(input, ['connectionId', 'requestId', 'recipientOpenId', 'text']);
+      if (
+        typeof input.requestId !== 'string' || !/^[A-Za-z0-9_.:-]{8,128}$/.test(input.requestId) ||
+        typeof input.recipientOpenId !== 'string' || !/^ou_[A-Za-z0-9_-]{1,128}$/.test(input.recipientOpenId) ||
+        typeof input.text !== 'string' || !input.text.trim() || Array.from(input.text).length > 12000
+      ) {
+        fail('FEISHU_DIRECT_INVALID_REQUEST', '飞书私聊通知参数无效。');
+      }
+      const c = this.connection(input.connectionId);
+      const guard = () => {
+        this.ready();
+        if (signal?.aborted) throw Object.assign(new Error('ABORTED'), { code: 'ABORTED' });
+        if (!allowAnyBot && c.botId !== botId) fail('FEISHU_DIRECT_BOT_DENIED', '当前 Bot 无权使用此飞书连接。');
+        if (!c.allowedUsers.includes(input.recipientOpenId)) fail('FEISHU_DIRECT_RECIPIENT_DENIED', '收件人未在飞书允许名单中。');
+      };
+      guard();
+      const [{ DeliveryStore }, { sdk }] = await Promise.all([
+        import(pathToFileURL(path.join(__dirname, '../integrations/channels/delivery-store.mjs')).href),
+        this.modules(),
+      ]);
+      guard();
+      privateDir(path.join(this.home, 'alert-receipts'));
+      privateDir(path.join(this.home, 'alert-receipts', c.id));
+      const appHash = crypto.createHash('sha256').update(c.appId).digest('hex');
+      const dir = path.join(this.home, 'alert-receipts', c.id, appHash);
+      privateDir(dir);
+      for (const name of ['deliveries.json', 'channel.lock', 'channel.lock.recovering']) {
+        const target = path.join(dir, name);
+        let st;
+        try { st = fs.lstatSync(target); } catch (err) { if (err.code === 'ENOENT') continue; throw err; }
+        if (st.isSymbolicLink() || !st.isFile() || (st.mode & 0o077) || st.size > 16 * 1024 * 1024) fail('PRIVATE_STATE_REQUIRED');
+      }
+      const store = new DeliveryStore({ dir, namespace: 'feishu-direct:' + c.appId });
+      const formatReceipt = (r, duplicate = false) => ({
+        ok: r.status === 'accepted',
+        status: r.status,
+        requestId: r.messageId,
+        recipientOpenId: r.senderId,
+        messageId: r.providerMessageId || null,
+        duplicate,
+        code: r.errorCode || '',
+        providerCode: r.providerCode ?? null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      });
+      try {
+        const records = store.list();
+        const existing = records.find(r => r.messageId === input.requestId);
+        if (existing) {
+          if (existing.text !== input.text || existing.senderId !== input.recipientOpenId) {
+            fail('FEISHU_DIRECT_REQUEST_CONFLICT', '相同 requestId 不能用于不同内容的飞书通知。');
+          }
+          if (existing.status === 'queued') {
+            store.update(existing, { status: 'interrupted', errorCode: 'FEISHU_DIRECT_INTERRUPTED' });
+          }
+          return formatReceipt(existing, true);
+        }
+        if (records.length >= 5000) fail('FEISHU_DIRECT_JOURNAL_FULL', '飞书私聊通知回执已达上限。');
+        guard();
+        const { receipt } = store.enqueue({
+          messageId: input.requestId,
+          senderId: input.recipientOpenId,
+          conversationId: 'direct',
+          text: input.text,
+          reply: {},
+        });
+        const reject = (code, providerCode = null) => {
+          store.update(receipt, { status: 'rejected', errorCode: code, providerCode });
+          return formatReceipt(receipt);
+        };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        const reqSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+        try {
+          guard();
+          store.update(receipt, { status: 'sending' });
+          const client = new sdk.Client(this.sdkOptions(sdk, c, reqSignal));
+          const uuid = crypto.createHash('sha256').update(c.appId + ':' + input.requestId).digest('hex').slice(0, 32);
+          const sent = await client.im.message.create({
+            params: { receive_id_type: 'open_id' },
+            data: { receive_id: input.recipientOpenId, msg_type: 'text', content: JSON.stringify({ text: input.text }), uuid },
+          });
+          if (Number.isInteger(sent?.code) && sent.code !== 0) return reject('FEISHU_DIRECT_MESSAGE_REJECTED', sent.code);
+          if (sent?.code !== 0 || typeof sent.data?.message_id !== 'string' || !sent.data.message_id) {
+            throw Object.assign(new Error('FEISHU_DIRECT_RESPONSE_INVALID'), { code: 'FEISHU_DIRECT_RESPONSE_INVALID' });
+          }
+          store.update(receipt, { providerMessageId: sent.data.message_id });
+          guard();
+          store.update(receipt, { status: 'accepted', errorCode: '' });
+          return formatReceipt(receipt);
+        } catch (error) {
+          const providerCode = error?.response?.data?.code;
+          if (error?.response?.status === 400 && Number.isInteger(providerCode) && providerCode >= 230000 && providerCode < 240000) {
+            return reject('FEISHU_DIRECT_MESSAGE_REJECTED', providerCode);
+          }
+          const uncertain = receipt.status === 'sending';
+          store.update(receipt, {
+            status: uncertain ? 'unknown' : 'interrupted',
+            errorCode: uncertain ? 'FEISHU_DIRECT_DELIVERY_UNCERTAIN' : 'FEISHU_DIRECT_INTERRUPTED',
+          });
+          return formatReceipt(receipt);
+        } finally {
+          clearTimeout(timer);
+          controller.abort();
+        }
+      } finally {
+        store.close();
+      }
+    });
+  }
+  sendGroupAlert(input, { botId, allowAnyBot = false, signal } = {}) {
+    return this.serialized(async () => {
+      exact(input, ['connectionId', 'requestId', 'chatId', 'text']);
+      const c = this.connection(input.connectionId);
+      const guard = () => {
+        this.ready();
+        if (signal?.aborted) throw Object.assign(new Error('ABORTED'), { code: 'ABORTED' });
+        if (!allowAnyBot && c.botId !== botId) fail('FEISHU_GROUP_BOT_DENIED', '当前 Bot 无权向该飞书群发送通知。');
+        if (!c.allowedGroups.includes(input.chatId)) fail('FEISHU_GROUP_RECIPIENT_DENIED', '目标群未在飞书允许群名单中。');
+      };
+      guard();
+      const [{ sendGroupNotification }, { sdk }] = await Promise.all([
+        import(pathToFileURL(path.join(__dirname, '../integrations/channels/feishu-group.mjs')).href),
+        this.modules(),
+      ]);
+      guard();
+      privateDir(path.join(this.home, 'group-alert-receipts'));
+      privateDir(path.join(this.home, 'group-alert-receipts', c.id));
+      const appHash = crypto.createHash('sha256').update(c.appId).digest('hex');
+      const dir = path.join(this.home, 'group-alert-receipts', c.id, appHash);
+      privateDir(dir);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const reqSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      try {
+        const client = new sdk.Client(this.sdkOptions(sdk, c, reqSignal));
+        return await sendGroupNotification({
+          dir,
+          appId: c.appId,
+          allowedGroups: c.allowedGroups,
+          client,
+          guard,
+          input: { requestId: input.requestId, chatId: input.chatId, text: input.text },
+        });
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
+    });
+  }
+  phoneRevision(c) { return crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex'); }
+  phoneNotify(input, { botId, signal } = {}) {
+    const epoch = this.epochs.get(input?.connectionId) || 0;
+    return this.serialized(async () => {
+      exact(input, ['connectionId', 'connectionRevision', 'requestId', 'recipientOpenId', 'text']);
+      const c = this.connection(input.connectionId), e = this.entry(c.id), run = e.run;
+      const guard = () => {
+        this.ready();
+        if (signal?.aborted || (this.epochs.get(c.id) || 0) !== epoch || !run?.active || e.run !== run || e.state !== 'connected') throw stopped();
+        if (c.botId !== botId) fail('FEISHU_PHONE_BOT_DENIED');
+        if (input.connectionRevision !== this.phoneRevision(c)) fail('FEISHU_PHONE_CONNECTION_CHANGED');
+        this.host.requireBot(botId);
+      };
+      guard();
+      const { sendPhoneNotification } = await import(pathToFileURL(path.join(__dirname, '../integrations/channels/feishu-phone.mjs')).href);
+      guard();
+      const { sdk } = await this.modules(); guard();
+      const requestSignal = signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal;
+      const client = new sdk.Client(this.sdkOptions(sdk, c, requestSignal));
+      privateDir(path.join(this.home, 'phone-receipts'));
+      privateDir(path.join(this.home, 'phone-receipts', c.id));
+      return sendPhoneNotification({ dir: path.join(this.home, 'phone-receipts', c.id, c.appId),
+        appId: c.appId, allowedUsers: c.allowedUsers, client, guard,
+        input: { requestId: input.requestId, recipientOpenId: input.recipientOpenId, text: input.text } });
+    });
+  }
   probe(input) { return this.serialized(async () => {
     exact(input, ['id']); const c = this.connection(input.id), controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -182,7 +497,10 @@ class FeishuManager {
       this.ready();
       if (response?.code !== 0 || !response.tenant_access_token) fail('FEISHU_CREDENTIALS_FAILED');
       return { ...this.result(), health: true };
-    } catch (_) { fail('FEISHU_CREDENTIALS_FAILED', '飞书凭据检查失败，请核对应用与网络。'); }
+    } catch (error) {
+      if (error?.code?.startsWith('OPTIONAL_PACK_')) throw error;
+      fail('FEISHU_CREDENTIALS_FAILED', '飞书凭据检查失败，请核对应用与网络。');
+    }
     finally { clearTimeout(timer); controller.abort(); }
   }); }
   connect(input) {
@@ -191,6 +509,7 @@ class FeishuManager {
     exact(input, ['id']);
     if ((this.epochs.get(input.id) || 0) !== requestedEpoch) throw stopped();
     const c = this.connection(input.id), e = this.entry(c.id);
+    if (c.id === this.manualPilotConnectionId) fail('FEISHU_PILOT_MANUAL_ONLY', '测试客服连接仅允许人工审核回复。');
     if (e.run?.active) return this.result();
     await this.stopConnection(c.id);
     // A stop/configuration request can invalidate this attempt while the old
@@ -241,7 +560,12 @@ class FeishuManager {
         onReady: ready, onReconnected: ready,
         onReconnecting: () => { if (run.active) e.state = 'connecting'; }, onError: failed });
       const dispatcher = new sdk.EventDispatcher({}).register({ 'im.message.receive_v1': async event => {
-        try { guard(); e.lastEventAt = Date.now(); return run.channel.receive(event); }
+        try { guard(); e.lastEventAt = Date.now();
+          // Super 模式两级准入的程序层：规则命中 ignore 的事件在此丢弃，不进入会话。
+          const verdict = evaluateAdmission(c.admission, snapshotFromFeishuEvent(event));
+          if (verdict.action === 'ignore') { e.admissionIgnored = (e.admissionIgnored || 0) + 1; return { admitted: false, ruleId: verdict.ruleId }; }
+          return run.channel.receive(event);
+        }
         catch (_) { if (run.active) { failed(); fail('CHANNEL_RECEIPT_WRITE_FAILED'); } }
       } });
       run.handshakeTimer = setTimeout(failed, 20000);
@@ -256,10 +580,21 @@ class FeishuManager {
         if (state === 'failed' || (e.state === 'connected' && state !== 'connected')) failed();
       }, 500);
       run.channel.start(); return this.result();
-    } catch (_) {
+    } catch (error) {
       await this.stopConnection(c.id, run.active ? 'failed' : e.state === 'failed' ? 'failed' : 'disconnected', run.active || e.state === 'failed' ? 'FEISHU_CONNECTION_FAILED' : '');
+      if (error?.code?.startsWith('OPTIONAL_PACK_')) throw error;
       fail('FEISHU_CONNECTION_FAILED', '飞书连接未建立，请核对应用事件订阅、凭据和网络。');
     }
+  }); }
+  setAdmission(input) { return this.serialized(async () => {
+    exact(input, ['id', 'admission']); this.connection(input.id);
+    const admission = validateAdmission(input.admission);
+    this.beforeMutation();
+    const next = { ...this.data, connections: this.data.connections.map(c => c.id === input.id ? { ...c, admission } : c) };
+    validate(next); privateDir(this.home);
+    try { writeJson(this.file, next); this.data = next; } catch (_) { fail('STATE_WRITE_FAILED', '准入规则保存失败，请检查目录后重试。'); }
+    this.fence(input.id);
+    return this.result();
   }); }
   disconnect(input) {
     try { this.ready(); this.beforeMutation(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }

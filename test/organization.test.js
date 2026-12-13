@@ -20,6 +20,19 @@ async function run() {
     const executing = organization.instructions(state, primary, true); assert.match(executing, /bots_list/); assert.match(executing, /tasks_dispatch/); assert.match(executing, /tasks_wait/);
     assert.match(executing, /拒绝后不要重试/); assert.match(executing, /其它独立任务继续/); assert.equal(primary.toolsEnabled, false);
   });
+  await test('主 Bot 按本轮工具区分 Claude 文字协作和通用派单', async () => {
+    const bot={id:'brain'}, state={orgMinimal:true,primaryBotId:bot.id};
+    const native=organization.instructions(state,bot,false,{claudePeer:true});
+    assert.match(native,/claude_bot/); assert.match(native,/settings_manage/); assert.match(native,/用户确认/);
+    assert.doesNotMatch(native,/只能对话和规划|tasks_dispatch/); assert.match(native,/没有通用派单/);
+    const full=organization.instructions(state,bot,true,{claudePeer:true});
+    assert.match(full,/claude_bot/); assert.match(full,/tasks_dispatch/); assert.match(full,/不得改用其他通道/);
+    for(const value of [false,'true',null,undefined]){
+      assert.doesNotMatch(organization.instructions(state,bot,false,{claudePeer:value}),/claude_bot/);
+    }
+    assert.equal(organization.instructions(state,{id:'worker'},false,{claudePeer:true}),'');
+    assert.equal(organization.instructions({...state,orgMinimal:false},bot,false,{claudePeer:true}),'');
+  });
   await test('停止主轮取消其正在运行和排队子任务，独立任务继续且迟到结果不复活', async () => {
     const controls = new Map(), starts = []; let saved;
     const board = new TaskBoard({ limits: { parallel: 2 }, persist: list => { saved = JSON.parse(JSON.stringify(list)); },
@@ -39,14 +52,64 @@ async function run() {
     let replayed = 0; const cold = new TaskBoard({ runner: () => { replayed++; } }); cold.load(saved); cold.pump(); await turn(); assert.equal(replayed, 0);
   });
   await test('单个取消保存失败仍中止其它本轮子任务，空来源不批量取消', async () => {
-    const signals = []; let fail = false;
-    const board = new TaskBoard({ persist: () => { if (fail) throw Error('owned disk failure'); },
-      runner: (_task, ctx) => new Promise(resolve => { signals.push({ signal: ctx.signal, resolve }); }) });
+    const signals = []; let fail = false, durable;
+    const board = new TaskBoard({ persist: rows => {
+      if (fail) throw Error('owned disk failure');
+      durable = JSON.stringify(rows);
+    }, runner: (task, ctx) => new Promise((resolve, reject) => { signals.push({ id: task.id, signal: ctx.signal, resolve, reject }); }) });
     board.enqueue(newTask({ id: 'a', botId: 'a', parentRunId: 'round' })); board.enqueue(newTask({ id: 'b', botId: 'b', parentRunId: 'round' })); await turn();
     assert.equal(organization.cancelDelegatedTasks(board, ''), 0); assert(signals.every(control => !control.signal.aborted));
-    fail = true; const failures = []; organization.cancelDelegatedTasks(board, 'round', error => failures.push(error.message));
+    const before = durable;
+    assert.equal(signals.length, 2);
+    assert(JSON.parse(durable).every(task => task.status === 'running'));
+    fail = true; const failures = [];
+    const confirmed = organization.cancelDelegatedTasks(board, 'round', (error, task) => failures.push({ code: error.code, taskId: task.id }));
+    assert.equal(confirmed, 0);
+    assert.equal(board.acceptanceUncertain, true);
+    assert(failures.every(error => error.code === 'TASK_ACCEPTANCE_UNCERTAIN'));
+    assert(board.list().every(task => task.cancelPending === true));
     assert.equal(failures.length, 2); assert(signals.every(control => control.signal.aborted));
-    fail = false; signals.forEach(control => control.resolve({ text: 'late' })); await turn(); await turn(); assert(board.list().every(task => task.status === 'canceled'));
+    fail = false;
+    signals.find(control => control.id === failures[0].taskId).reject(Object.assign(Error('late'), { completionStatus: 'confirmed' }));
+    signals.find(control => control.id === failures[1].taskId).resolve({ text: 'late', completion: { status: 'confirmed' } });
+    await turn(); await turn();
+    assert(board.list().every(task => task.status === 'canceled' && task.output === '' && task.completionStatus === 'unknown' && !task.cancelPending));
+    assert.equal(durable, before);
+    let replayed = 0;
+    const cold = new TaskBoard({ runner: () => { replayed++; } });
+    cold.load(JSON.parse(durable)); cold.pump(); await turn();
+    assert.equal(replayed, 0);
+    assert(cold.list().every(task => task.status === 'interrupted' && task.output === ''));
+  });
+  await test('删除或迁移 Bot 时保存失败仍逐项停止，不误停仍有授权的 Bot', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    const start = source.indexOf('function cancelDeletedBotTasks(');
+    const end = source.indexOf('function assertTaskBot(', start);
+    assert(start > 0 && end > start);
+    const calls = new Map(), warnings = [];
+    let fail = false;
+    const board = new TaskBoard({ limits: { parallel: 3 }, persist: () => !fail,
+      runner: (task, ctx) => new Promise(resolve => calls.set(task.id, { signal: ctx.signal, resolve })) });
+    for (const id of ['deleted', 'moved', 'kept']) board.enqueue(newTask({ id, botId: id }));
+    await turn(); assert.equal(calls.size, 3);
+    fail = true;
+    require('node:vm').runInNewContext(source.slice(start, end) + '\ncancelDeletedBotTasks();', {
+      board, organization, console: { warn: message => warnings.push(message) },
+      currentState: { bots: [{ id: 'moved', executionLocation: 'node' }, { id: 'kept' }] }
+    });
+    assert.equal(warnings.length, 2);
+    for (const [id, call] of calls) {
+      assert.equal(call.signal.aborted, id !== 'kept');
+      call.resolve({ text: 'result' });
+    }
+    await turn(); await turn();
+    for (const id of ['deleted', 'moved']) {
+      assert.equal(board.get(id).status, 'canceled');
+      assert.equal(board.get(id).completionStatus, 'unknown');
+      assert.equal(board.get(id).output, '');
+    }
+    assert.equal(board.get('kept').output, 'result');
+    assert.equal(board.get('kept').resultPending, true);
   });
   await test('原会话身份跨Store重启保留，恢复目标删除后只清引用不影响Bot', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-organization-store-'));

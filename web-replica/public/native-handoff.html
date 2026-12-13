@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BotStudio 原生接续确认</title>
+<link rel="stylesheet" href="/styles/native-handoff.css">
+<script type="module" src="/core/native-handoff-preview.js"></script>
+</head>
+<body>
+<main>
+<p class="eyebrow">BOTSTUDIO · 会话接续</p>
+<h1>确认要接续的内容</h1>
+<p>只读预览不会创建目标会话。检查保留和舍弃的范围后，再确认接续。</p>
+<p id="availability" role="status">正在检查原生接续宿主。</p>
+<p id="workspaceExit" hidden><a href="/">返回 BotStudio 工作台</a></p>
+<button id="restoreReceipt" type="button" hidden>核对当前会话</button>
+<p id="restoreNotice" role="status" aria-live="polite"></p>
+<form id="source" hidden>
+<label for="sourceId">来源会话 ID</label>
+<div class="input"><input id="sourceId" required maxlength="150" autocomplete="off"><button id="previewButton">查看预览</button></div>
+</form>
+<section id="report" hidden aria-labelledby="detailsTitle">
+<h2 id="detailsTitle">接续到 Codex</h2>
+<dl><div><dt>保留可见文本</dt><dd id="retained"></dd></div>
+<div><dt>不接续的历史记录</dt><dd id="omitted"></dd></div>
+<div><dt>脱敏后的消息</dt><dd id="redacted"></dd></div></dl>
+<p>不会复制附件、工具执行或原来的权限批准；不会自动发新消息。</p>
+</section>
+<p id="notice" role="status" aria-live="polite"></p>
+<div id="controls" class="controls" hidden><button id="confirm" type="button" disabled>确认并接续</button><button id="cancel" type="button" hidden>取消交接</button></div>
+<section id="continuePanel" hidden aria-labelledby="continueTitle">
+<h2 id="continueTitle">继续原会话</h2>
+<p>仍是同一条逻辑会话。只有点发送才会提交新消息。</p>
+<form id="continueForm">
+<label for="followUp">新消息</label>
+<div class="input"><input type="text" id="followUp" maxlength="6000" required autocomplete="off"><button id="sendFollowUp">发送新消息</button></div>
+<p id="sendNotice" role="status" aria-live="polite"></p>
+<button id="checkReceipt" type="button" hidden>核对上次发送</button>
+<p id="receiptNotice" role="status" aria-live="polite"></p>
+<button id="timelineRefresh" type="button">查看最近消息</button>
+<p id="timelineNote" role="status"></p>
+<ol id="timeline" class="timeline"></ol>
+</form>
+</section>
+</main>
+</body>
+</html>

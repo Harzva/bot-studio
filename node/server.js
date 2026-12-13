@@ -106,6 +106,9 @@ function tokenFrom(req) {
 
 function appConnectionError(error) {
   const groups = [
+    [403, '应用授权管理需要在可信桌面所有者入口完成', ['BROKER_OWNER_REQUIRED']],
+    [503, '应用授权代理暂不可用', ['BROKER_CONFIGURATION', 'BROKER_UNAVAILABLE', 'BROKER_FAULT', 'BROKER_CLOSED', 'BROKER_TIMEOUT']],
+    [403, '此 Bot 尚未获准执行应用操作', ['BROKER_DENIED']],
     [503, '应用授权服务暂不可用，请核对节点配置和存储状态', ['AUTH_NOT_CONFIGURED', 'AUTH_STORE_UNAVAILABLE', 'AUTH_STORE_INVALID',
       'AUTH_SERVICE_CLOSED', 'APP_CONNECTIONS_UNAVAILABLE', 'AUDIT_RECORD_MISSING']],
     [403, '此应用操作尚未获得授权', ['APP_ACTION_DENIED', 'PROVIDER_DENIED']],
@@ -163,10 +166,10 @@ function createNodeServer(opts) {
 
     if (req.method === 'GET' && pathname === '/') {
       html(res, 200,
-        '<!doctype html><meta charset="utf-8"><title>OpenBot Node</title>' +
+        '<!doctype html><meta charset="utf-8"><title>Bot Studio Node</title>' +
         '<body style="font:15px/1.7 -apple-system,sans-serif;background:#0b0b0d;color:#e8e8ea;padding:40px">' +
-        '<h1 style="font-size:20px">OpenBot Node 正在运行</h1>' +
-        '<p style="color:#9a9aa2">这是一个自托管的 OpenBot 节点。桌面端在「设置 → 云上节点」里填入地址与访问令牌即可接入。</p>' +
+        '<h1 style="font-size:20px">Bot Studio Node 正在运行</h1>' +
+        '<p style="color:#9a9aa2">这是一个自托管的 Bot Studio 节点。桌面端在「设置 → 云上节点」里填入地址与访问令牌即可接入。</p>' +
         '<p style="color:#9a9aa2">接口需要令牌；健康检查：<code>GET /api/v1/health</code></p></body>');
       return;
     }
@@ -275,6 +278,7 @@ function createNodeServer(opts) {
         else if (req.method === 'GET' && route === 'events') result = execution.poll(query.get('after') || 0);
         else if (req.method === 'GET' && route === 'tasks') result = execution.tasks();
         else if (req.method === 'GET' && /^tasks\/[^/]+$/.test(route)) result = execution.task(decodeURIComponent(route.split('/')[1]));
+        else if (req.method === 'GET' && /^delegated-read\/[a-f0-9]{64}$/.test(route)) result = await execution.delegatedReadQuery(route.slice('delegated-read/'.length), { callerAccountId: query.get('accountId') || undefined, callerVaultId: query.get('vaultId') || undefined });
         else if (req.method === 'GET' && route === 'screens') { execution.ready(); result = { ok: true, screens: execution.screenList() }; }
         else if (req.method === 'POST') {
           const body = parseJsonBody(await requestBody(req));
@@ -282,6 +286,15 @@ function createNodeServer(opts) {
           if (route === 'session/open') result = execution.openSession(body);
           else if (route === 'session/heartbeat') result = execution.heartbeat(body);
           else if (route === 'session/close') result = execution.closeSession(body);
+          else if (route === 'group-chat/turn') {
+            const controller = new AbortController();
+            const abort = () => controller.abort();
+            res.once('close', abort);
+            try { result = await execution.groupChats.run(body, controller.signal); }
+            finally { res.removeListener('close', abort); }
+          }
+          else if (route === 'group-chat/cancel') result = execution.groupChats.cancel(body);
+          else if (route === 'delegated-read') result = await execution.delegatedReadAccept(body);
           else if (route === 'tasks') result = execution.submit(body);
           else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
           else if (/^tasks\/[^/]+\/artifacts\/[^/]+$/.test(route)) {
@@ -289,7 +302,7 @@ function createNodeServer(opts) {
             result = execution.taskArtifact(decodeURIComponent(parts[1]), decodeURIComponent(parts[3]), body);
           }
           else if (route === 'approvals') result = execution.decide(body);
-          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download)$/.test(route)) {
+          else if (/^screens\/[^/]+\/(status|capture|preview|control|input|open|close|launch|permission|files|file-read|file-write|browser-state|browser-command|browser-upload|browser-download)$/.test(route)) {
             const parts = route.split('/'); result = await execution.screen(decodeURIComponent(parts[1]), parts[2], body);
           }
         }
@@ -459,7 +472,7 @@ function createNodeServer(opts) {
           unlocked: runtime.keys.ready,
           entries: runtime.keys.list(),
           agents: runtime.keys.listAgents(),
-          hint: runtime.keys.ready ? '' : '节点启动时没有设置 OPENBOT_KEYS_PASSPHRASE，凭据网关处于关闭状态'
+          hint: runtime.keys.ready ? '' : '节点启动时没有设置 BOTSTUDIO_KEYS_PASSPHRASE 或 OPENBOT_KEYS_PASSPHRASE，凭据网关处于关闭状态'
         });
         return;
       }

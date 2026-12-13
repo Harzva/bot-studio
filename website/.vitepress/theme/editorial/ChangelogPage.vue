@@ -75,8 +75,8 @@ async function copyChangelog() {
       <figure class="editorial-print changelog-cover">
         <StoryImage name="real-subagent-focus" alt="BotStudio 的 Subagent 派单桥与 Codex 接入设置" priority />
         <figcaption>
-          <strong>BotStudio 1.0.36</strong>
-          <span>12 月 1 日 · Apple Silicon 正式发布<br>12 月 2 至 3 日 · 桌面桥与 MCP App 后续更新</span>
+          <strong>BotStudio 1.0.39</strong>
+          <span>12 月 13 日 · Apple Silicon 正式发布<br>统一账号登录、跨会话回忆、独立 MCP 悬浮动态窗与可选插件</span>
           <a class="editorial-text-link" :href="withBase('/download/#macos')">查看 macOS 下载</a>
         </figcaption>
       </figure>

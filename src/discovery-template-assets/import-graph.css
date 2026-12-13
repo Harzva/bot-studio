@@ -1,0 +1,254 @@
+.import-graph-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.import-graph-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.import-graph-field:has(input) {
+  flex: 0 1 290px;
+}
+.import-graph-controls input,
+.import-graph-controls select {
+  width: 100%;
+}
+.import-graph-context {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-block: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.import-graph-context p {
+  margin: 0;
+}
+.import-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.import-graph-legend span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.import-graph-legend i {
+  display: inline-block;
+  width: 16px;
+  border-top: 2px solid #9ca89d;
+}
+.import-graph-legend i.bound {
+  border-color: #226443;
+}
+.import-graph-legend i.proposal {
+  border-top-style: dashed;
+  border-color: #806139;
+}
+.import-graph-viewport {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f9f9f3;
+}
+.import-graph-viewport:focus-visible {
+  outline: 2px solid #38694e;
+  outline-offset: 2px;
+}
+.import-graph-board {
+  position: relative;
+  min-width: 940px;
+}
+.import-graph-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.import-graph-wires path {
+  fill: none;
+  stroke: #88978b;
+  stroke-width: 1.35;
+  opacity: .6;
+}
+.import-graph-wires path.bound {
+  stroke: #226443;
+  stroke-width: 1.8;
+  opacity: .82;
+}
+.import-graph-wires path.proposal {
+  stroke: #8a6b42;
+  stroke-width: 1.45;
+  stroke-dasharray: 5 4;
+  opacity: .75;
+}
+.import-graph-wires path.is-selected {
+  stroke-width: 2.4;
+  opacity: 1;
+}
+.import-graph-wires path.is-dimmed {
+  opacity: .16;
+}
+.import-graph-columns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(120px, .78fr) minmax(145px, 1.03fr) minmax(155px, 1.14fr) minmax(125px, .85fr) minmax(154px, 1.12fr);
+  gap: 27px;
+  padding: 12px 13px 14px;
+  align-items: start;
+}
+.import-graph-lane {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+.import-graph-lane-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 2px;
+  padding: 0 3px 4px;
+  border-bottom: 2px solid #c3d4c7;
+  color: #2c5140;
+  font-size: 13px;
+}
+.import-graph-lane-heading span:last-child {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.import-graph-lane-agent .import-graph-lane-heading { border-bottom-color: #c7d7e2; }
+.import-graph-lane-project .import-graph-lane-heading { border-bottom-color: #c5d8bc; }
+.import-graph-lane-folder .import-graph-lane-heading { border-bottom-color: #e0d3ba; }
+.import-graph-lane-session .import-graph-lane-heading { border-bottom-color: #bfd8d0; }
+.import-graph-lane-bot .import-graph-lane-heading { border-bottom-color: #cad5bc; }
+.import-graph-node {
+  appearance: none;
+  position: relative;
+  min-width: 0;
+  min-height: 61px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid #d5ddd2;
+  border-radius: 6px;
+  background: #fffefa;
+  color: #254233;
+  text-align: left;
+  cursor: pointer;
+}
+.import-graph-lane-agent .import-graph-node,
+.import-graph-lane-bot .import-graph-node {
+  min-height: 40px;
+}
+.import-graph-node:hover,
+.import-graph-node.is-selected {
+  background: #e9f2e5;
+  border-color: #518063;
+}
+.import-graph-node.is-dimmed {
+  background: #f5f7ef;
+  border-color: #e0e6d9;
+  color: #5d6e62;
+}
+.import-graph-node.is-dimmed .import-graph-logo { opacity: .64; }
+.import-graph-node:focus-visible {
+  z-index: 1;
+  border-color: #346349;
+  outline: 2px solid #346349;
+  outline-offset: 2px;
+  opacity: 1;
+}
+.import-graph-logo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: 0 0 18px;
+}
+.import-graph-logo.is-kimi {
+  background: #20232b;
+  padding: 2px;
+  border-radius: 3px;
+}
+.import-graph-node-copy {
+  display: block;
+  min-width: 0;
+}
+.import-graph-node-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 650;
+}
+.import-graph-node-note {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.import-graph-inspector {
+  padding: 10px 12px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  min-width: 0;
+}
+.import-graph-inspector h4 { margin: 0; font-size: 14px; }
+.import-graph-detail-name { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.import-graph-detail-name a { font-size: 12px; }
+.import-graph-details-meta,
+.import-graph-path {
+  color: var(--muted);
+  margin: 3px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.import-graph-path { color: #364c40; }
+.import-graph-facts {
+  display: flex;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  margin: 7px 0 3px;
+}
+.import-graph-fact dt { color: var(--muted); font-size: 10.5px; }
+.import-graph-fact dd { margin: 2px 0 0; font-size: 13px; font-weight: 650; }
+.import-graph-related { margin: 5px 0 0; padding-left: 19px; }
+.import-graph-related li { margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
+.import-graph-related span { margin-inline-start: 8px; color: var(--muted); }
+@media (max-width: 580px) {
+  .import-graph-field { flex: 1 1 105px; }
+  .import-graph-field:has(input) { flex: 1 1 165px; }
+  .import-graph-legend { gap: 5px 8px; }
+}
+@media (pointer: coarse) {
+  .import-graph-node,
+  .import-graph-controls .button,
+  .import-graph-controls input,
+  .import-graph-controls select {
+    min-height: 44px;
+  }
+  .import-graph-lane-agent .import-graph-node,
+  .import-graph-lane-bot .import-graph-node {
+    min-height: 44px;
+  }
+}

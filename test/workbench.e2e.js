@@ -68,8 +68,8 @@ async function shot(page,name){await page.waitForTimeout(180);await page.screens
   check('New Bot is reachable by keyboard and cancel restores focus',await page.locator('#modal-mask').isHidden() && await page.locator('#btn-new-bot').evaluate(e=>document.activeElement===e));
   await page.click('#btn-organize');
   await page.locator('[data-org-tab="bots"]').focus();await page.keyboard.press('ArrowRight');
-  check('Work tabs support arrow navigation with one keyboard tab stop',await page.locator('[data-org-tab="office"]').evaluate(e=>document.activeElement===e&&e.getAttribute('aria-selected')==='true') && await page.locator('.org-tab[tabindex="0"]').count()===1);
-  for(const tab of ['bots','office','companion','tasks','screens','audit']){await page.click('[data-org-tab="'+tab+'"]');await shot(page,'work-'+tab);}
+  check('Work tabs skip uninstalled Office and keep one keyboard tab stop',await page.locator('[data-org-tab="office"]').isHidden() && await page.locator('[data-org-tab="companion"]').evaluate(e=>document.activeElement===e&&e.getAttribute('aria-selected')==='true') && await page.locator('.org-tab[tabindex="0"]').count()===1);
+  for(const tab of ['bots','companion','tasks','screens','audit']){await page.click('[data-org-tab="'+tab+'"]');await shot(page,'work-'+tab);}
   await page.click('#org-close');await page.click('#btn-more');await page.click('#toggle-config');await shot(page,'inspector-preview');
   await page.click('#btn-more');await page.click('#toggle-config');
   await page.click('#btn-more');await page.click('#btn-ctx');await shot(page,'context-preview');await page.keyboard.press('Escape');

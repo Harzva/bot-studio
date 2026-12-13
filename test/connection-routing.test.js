@@ -3,19 +3,16 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const vm = require('vm');
 const { Config } = require('../src/config');
+const { registerBotsTasksIpc } = require('../src/main-domains/ipc-bots-tasks');
 
 function connectionHandler(config, calls) {
-  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = source.indexOf("  handle('llm:test',");
-  const end = source.indexOf("\n\n  handle('agents:list',", start);
-  assert(start >= 0 && end > start, 'actual connection handler must be present');
   let handler;
-  vm.runInNewContext(source.slice(start, end), {
-    config, handle: (_name, fn) => { handler = fn; },
+  registerBotsTasksIpc({
+    config, handle: (name, fn) => { if (name === 'llm:test') { assert(!handler); handler = fn; } },
     llm: { testConnection: async request => { calls.push({ ...request }); return { ok: !!request.apiKey }; } }
   });
+  assert.equal(typeof handler, 'function', 'actual connection handler must be present');
   return handler;
 }
 
@@ -38,8 +35,8 @@ async function run() {
     await handler(null, { profileId: 'b' });
     await handler(null);
     assert.deepEqual(calls, [
-      { baseUrl: 'https://b.test/v1', apiKey: 'fixture-b-routing-key' },
-      { baseUrl: 'https://a.test/v1', apiKey: 'fixture-a-routing-key' }
+      { baseUrl: 'https://b.test/v1', apiKey: 'fixture-b-routing-key', model: 'b-model' },
+      { baseUrl: 'https://a.test/v1', apiKey: 'fixture-a-routing-key', model: 'a-model' }
     ]);
     assert.equal(config.view().activeProfileId, 'a');
   });
@@ -55,8 +52,8 @@ async function run() {
     config.upsertProfile({ id: 'b', baseUrl: 'https://changed.test/v1', apiKey: '' });
     assert.equal((await handler(null, { profileId: 'b' })).ok, false);
     assert.deepEqual(calls, [
-      { baseUrl: 'https://empty.test/v1', apiKey: '' },
-      { baseUrl: 'https://changed.test/v1', apiKey: '' }
+      { baseUrl: 'https://empty.test/v1', apiKey: '', model: '' },
+      { baseUrl: 'https://changed.test/v1', apiKey: '', model: 'b-model' }
     ]);
     assert.equal(config.effective().apiKey, 'fixture-a-routing-key');
   });

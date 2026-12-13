@@ -33,6 +33,14 @@ async function until(check, label, timeout = 3500) {
 }
 async function canBind(port) { const server = http.createServer(); await listen(server, port); await closeServer(server); }
 const request = (id, text = 'hello') => ({ requestId: id, conversationId: 'same-conversation', text });
+const webProfile = 'fixture-deepseek';
+const publicPage = 'https://www.rfc-editor.org/rfc/rfc9110';
+const webSource = { url: publicPage, title: 'HTTP Semantics' };
+function toolMessage(name, args) {
+  return { role: 'assistant', content: null, tool_calls: [
+    { id: 'call_fixture', type: 'function', function: { name, arguments: JSON.stringify(args) } }
+  ] };
+}
 const stateSeed = () => ({ version: 6, primaryBotId: 'support', activeId: 'OTHER_BOT_PRIVATE_ID', shared: {
   files: [{ name: 'PRIVATE_SHARED_FILE', content: 'PRIVATE_SHARED_CONTENT' }], skills: [{ name: 'PRIVATE_SHARED_SKILL' }] },
   bots: ['support', 'OTHER_BOT_PRIVATE_ID'].map(id => ({ id, name: id === 'support' ? 'Support Bot' : 'OTHER_BOT_PRIVATE_NAME',
@@ -44,6 +52,7 @@ const stateSeed = () => ({ version: 6, primaryBotId: 'support', activeId: 'OTHER
     skills: [{ name: 'PRIVATE_DESKTOP_SKILL', content: 'PRIVATE_DESKTOP_SKILL_CONTENT' }] })) });
 
 async function fixture(t, managerOptions = {}) {
+  const { modelReply, ...managerConfig } = managerOptions;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-manager-'));
   const f = { home, state: stateSeed(), calls: [], slow: [], errors: [], clients: [], managers: [] };
   f.model = http.createServer(async (req, res) => {
@@ -51,9 +60,16 @@ async function fixture(t, managerOptions = {}) {
       assert.equal(req.url, '/v1/chat/completions'); assert.equal(req.headers.authorization, 'Bearer fixture-only-key');
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      assert.equal(body.model, 'fixture-model'); assert.deepEqual(body.tools || [], []);
+      assert.equal(body.model, 'fixture-model');
       const text = body.messages.filter(message => message.role === 'user').at(-1)?.content;
       assert.equal(typeof text, 'string'); f.calls.push(body);
+      if (modelReply) {
+        const message = await modelReply(body, text);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+        return;
+      }
+      assert.deepEqual(body.tools || [], []);
       const respond = () => {
         if (res.destroyed || res.writableEnded) return;
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -84,7 +100,7 @@ async function fixture(t, managerOptions = {}) {
   f.config = new Config(home);
   assert.equal(f.config.upsertProfile({ id: 'fixture', baseUrl: `http://127.0.0.1:${modelPort}/v1`, model: 'fixture-model', apiKey: 'fixture-only-key' }).ok, true);
   f.newManager = overrides => {
-    const manager = new BotServiceManager({ home, config: f.config, getState: () => f.state, ...managerOptions, ...overrides });
+    const manager = new BotServiceManager({ home, config: f.config, getState: () => f.state, ...managerConfig, ...overrides });
     f.managers.push(manager); return manager;
   };
   f.manager = f.newManager();
@@ -121,6 +137,165 @@ async function fixture(t, managerOptions = {}) {
   }, 'real model response');
   return f;
 }
+
+async function prepareWeb(f, modelTools = ['web_search', 'web_read'], directTools = ['web_search', 'web_read']) {
+  assert.equal(f.config.upsertProfile({ id: webProfile, baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash', apiKey: 'owned-tool-fixture' }).ok, true);
+  const pub = await f.publish();
+  const p = '/v1/bots/' + pub;
+  const policy = (revision, model, direct) => f.manager.setWebPolicy({ publicationId: pub, expectedRevision: revision,
+    modelTools: model, directTools: direct, profileId: webProfile });
+  await policy(0, modelTools, directTools);
+  const model = await f.grant(pub);
+  const direct = directTools.length ? await f.manager.grant({ publicationId: pub, name: 'direct-only', directTools, requestsPerMinute: 600 }) : null;
+  await f.manager.start();
+  return { pub, p, model, direct, policy };
+}
+
+test('published research model chooses search/read; REST and MCP direct calls share the tool but not Bot authority', options, async t => {
+  const events = [];
+  const f = await fixture(t, {
+    modelReply(body, text) {
+      assert.deepEqual(body.tools.map(item => item.function.name), ['web_search', 'web_read']);
+      assert.doesNotMatch(JSON.stringify(body.messages), /PRIVATE_DESKTOP|PRIVATE_SHARED|OTHER_BOT_PRIVATE/);
+      const output = body.messages.at(-1);
+      if (output.role === 'tool') {
+        assert.match(output.content, /rfc9110/);
+        return { role: 'assistant', content: 'Found HTTP Semantics. A fake citation is https://unverified.example.com/.' };
+      }
+      return text.includes('读取') ? toolMessage('web_read', { url: publicPage }) : toolMessage('web_search', { query: 'HTTP Semantics' });
+    },
+    webFetch: async (url, request) => {
+      events.push({ url, args: JSON.parse(request.body) });
+      return Response.json(url.endsWith('/search') ? { results: [{ ...webSource, snippet: 'HTTP semantics' }] }
+        : { title: webSource.title, content: 'Public RFC content' });
+    }
+  });
+  const { pub, p, model, direct } = await prepareWeb(f);
+  for (const [id, text] of [['find', '搜索 HTTP 语义的规范'], ['read', '读取 ' + publicPage]]) {
+    const sent = await f.api(model.token, 'POST', p + '/requests', { requestId: id, conversationId: id, text });
+    assert.equal(sent.status, 200);
+    const done = await f.done(model.token, p, sent.body.request.id);
+    assert.equal(done.request.status, 'done');
+    assert.deepEqual(done.request.sources, [webSource]);
+  }
+  const calls = f.calls.length;
+  const denied = await f.api(model.token, 'POST', p + '/tools/web_search', { query: 'HTTP Semantics' });
+  assert.equal(denied.status, 403);
+  assert.equal((await f.api(model.token, 'POST', p + '/tools/submit', request('not-a-tool'))).status, 404);
+  assert.equal((await f.api(direct.token, 'POST', p + '/requests', request('direct-denied'))).status, 403);
+  const mcp = await f.mcp(pub, direct.token);
+  assert.deepEqual((await mcp.listTools()).tools.map(tool => tool.name), ['web_search', 'web_read']);
+  assert.equal((await mcp.callTool({ name: 'openbot_submit', arguments: {} })).isError, true);
+  const directHttp = await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'HTTP Semantics' });
+  assert.equal(directHttp.status, 200);
+  assert.deepEqual(directHttp.body.sources, [webSource]);
+  const directMcp = await f.call(mcp, 'web_search', { query: 'HTTP Semantics' });
+  assert.deepEqual(directMcp, directHttp.body);
+  assert.equal(f.calls.length, calls);
+  assert.deepEqual(events.map(event => event.url.split('/').at(-1)), ['search', 'fetch', 'search', 'search']);
+});
+
+test('unlisted model tools never reach the provider; publication and credential revocation discard late responses', options, async t => {
+  let active, finish;
+  const seen = [];
+  const f = await fixture(t, {
+    modelReply(body, text) {
+      assert.deepEqual(body.tools?.map(row => row.function.name) || [], text === 'after-revoke' ? [] : ['web_search']);
+      if (body.messages.at(-1).role === 'tool' || text === 'after-revoke') return { role: 'assistant', content: 'No verified sources.' };
+      if (text === 'try-read') return toolMessage('web_read', { url: publicPage });
+      return toolMessage('web_search', { query: text });
+    },
+    webFetch: async (_url, req) => {
+      seen.push(req.signal);
+      active = req.signal;
+      return new Promise(resolve => { finish = () => resolve(Response.json({ results: [webSource] })); });
+    }
+  });
+  const { p, pub, model, direct, policy } = await prepareWeb(f, ['web_search'], ['web_search']);
+  const mcp = await f.mcp(pub, direct.token);
+  assert.deepEqual((await mcp.listTools()).tools.map(tool => tool.name), ['web_search']);
+  const send = async (id, text = id) => {
+    const r = await f.api(model.token, 'POST', p + '/requests', { requestId: id, conversationId: id, text });
+    assert.equal(r.status, 200);
+    return r.body.request.id;
+  };
+  const unlisted = await send('try-read');
+  const unlistedDone = await f.done(model.token, p, unlisted);
+  assert.equal(unlistedDone.request.status, 'done');
+  assert.equal(unlistedDone.request.sources, undefined);
+  assert.equal(seen.length, 0);
+  const id = await send('slow-model');
+  await until(() => active, 'web tool started');
+  const queued = await f.api(model.token, 'POST', p + '/requests', { requestId: 'queued', conversationId: 'slow-model', text: 'queued' });
+  assert.equal(queued.body.request.status, 'queued');
+  await policy(1, [], []);
+  assert.equal(active.aborted, true);
+  finish();
+  assert.equal((await f.done(model.token, p, id)).request.status, 'canceled');
+  assert.equal((await f.done(model.token, p, queued.body.request.id)).request.status, 'canceled');
+  assert.equal((await f.done(model.token, p, id)).request.sources, undefined);
+  assert.equal((await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'denied' })).status, 401);
+  await assert.rejects(mcp.listTools());
+  await f.done(model.token, p, await send('after-revoke'));
+  assert.equal(seen.length, 1);
+  await policy(2, ['web_search'], ['web_search']);
+  assert.equal(await send('slow-model'), id);
+  assert.equal((await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'old grant' })).status, 401);
+  assert.equal(seen.length, 1, 'regrant must not replay original receipt');
+  const newDirect = await f.manager.grant({ publicationId: pub, name: 'new-direct', directTools: ['web_search'], requestsPerMinute: 600 });
+  active = undefined;
+  const pending = f.api(newDirect.token, 'POST', p + '/tools/web_search', { query: 'slow direct' });
+  await until(() => active, 'direct started');
+  await f.manager.revoke({ grantId: newDirect.grantId });
+  assert.equal(active.aborted, true);
+  finish();
+  const canceled = await pending;
+  assert.equal(canceled.body.ok, false);
+  assert.equal(canceled.body.sources, undefined);
+  assert.equal((await f.api(newDirect.token, 'POST', p + '/tools/web_search', { query: 'revoked' })).status, 401);
+});
+
+test('web policy accepts only the official tool credential origin', options, async t => {
+  const f = await fixture(t);
+  const pub = await f.publish();
+  assert.equal(f.config.upsertProfile({ id: webProfile, baseUrl: 'https://api.deepseek.comv1',
+    model: 'fixture-model', apiKey: 'not-a-deepseek-credential' }).ok, true);
+  await assert.rejects(f.manager.setWebPolicy({ publicationId: pub, expectedRevision: 0,
+    modelTools: ['web_search'], directTools: [], profileId: webProfile }), { code: 'PUBLISHED_WEB_NOT_CONFIGURED' });
+  assert.equal(f.manager.status().publications[0].webPolicy.revision, 0);
+});
+
+test('HTTP and MCP reject an old direct response if policy changes after the service call settles', options, async t => {
+  let afterInvoke;
+  const f = await fixture(t, {
+    webFetch: async () => Response.json({ results: [webSource] }),
+    loadModule: async () => {
+      const mod = await import('@openbot/bot-service');
+      return { ...mod, createService: async (...args) => {
+        const service = await mod.createService(...args), invoke = service.invoke.bind(service);
+        service.invoke = async (...input) => {
+          const result = await invoke(...input);
+          if (input[1] === 'web_search') await afterInvoke();
+          return result;
+        };
+        return service;
+      } };
+    }
+  });
+  const { pub, p, direct, policy } = await prepareWeb(f, ['web_search'], ['web_search']);
+  // Change only model permission. The same direct bearer remains valid and
+  // the vendored service does not reload, so its own generation cannot fence this.
+  afterInvoke = () => policy(1, [], ['web_search']);
+  const httpResult = await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'valid' });
+  assert.equal(httpResult.status, 403);
+  assert.equal(httpResult.body.sources, undefined);
+  const mcp = await f.mcp(pub, direct.token);
+  afterInvoke = () => policy(2, ['web_search'], ['web_search']);
+  const mcpResult = await mcp.callTool({ name: 'web_search', arguments: { query: 'valid' } });
+  assert.equal(mcpResult.isError, true);
+  assert.equal(mcpResult.structuredContent.sources, undefined);
+});
 
 async function allTextFiles(directory) {
   let text = '';
@@ -186,6 +361,32 @@ test('native manager publishes a private capability once; live API/MCP share rec
   await f.manager.start();
   const afterRestart = await f.api(alice.token, 'POST', root + '/requests', request('shared-id', 'ALICE_HISTORY_SECRET'));
   assert.equal(afterRestart.body.duplicate, true); assert.equal(afterRestart.body.request.id, first.body.request.id); assert.equal(f.calls.length, 3);
+});
+
+test('MCP validates service tool schemas and rejects invalid submits without model access', options, async t => {
+  const f = await fixture(t), publication = await f.publish(), grant = await f.grant(publication);
+  await f.manager.start();
+  const client = await f.mcp(publication, grant.token);
+  const { tools } = await client.listTools();
+  const schema = tools.find(tool => tool.name === 'openbot_submit').inputSchema;
+  assert.equal(schema.type, 'object');
+  assert.ok(schema.required.includes('text'));
+  for (const args of [
+    { request_id: 'invalid-empty', conversation_id: 'validation', text: '' },
+    { request_id: 'invalid-type', conversation_id: 'validation', text: 42 },
+    { request_id: 'invalid-missing', conversation_id: 'validation' },
+  ]) {
+    const result = await client.callTool({ name: 'openbot_submit', arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(result));
+  }
+  assert.equal(f.calls.length, 0);
+  const submitted = await f.call(client, 'openbot_submit', {
+    request_id: 'valid-after-rejections', conversation_id: 'validation', text: 'VALID_SCHEMA_REQUEST',
+  });
+  const done = await f.done(grant.token, '/v1/bots/' + publication, submitted.request.id);
+  assert.equal(done.request.status, 'done');
+  assert.match(done.request.text, /FIXTURE_RESULT: VALID_SCHEMA_REQUEST/);
+  assert.equal(f.calls.length, 1);
 });
 
 test('revoking a caller cancels a real in-flight model request and blocks existing MCP authority', options, async t => {
@@ -402,4 +603,325 @@ test('AG-UI cancellation comes from original authority; restarting the manager n
   await f.manager.stop(); await f.manager.start();
   assert.deepEqual((await observeOfficial(f, publication, grant.token, accepted.body.request.id)).at(-1).outcome, { type: 'cancelled' });
   assert.equal(f.calls.length, 1);
+});
+
+// Preserve the real server/config flow; redirect only the fixture port so
+// tests never bind the formal desktop service port.
+async function autoStartFixture(t) {
+  const port = await freePort();
+  const f = await fixture(t, { loadModule: async () => {
+    const mod = await import('@openbot/bot-service');
+    return { ...mod, createBotServer: options => mod.createBotServer({ ...options, port }) };
+  } });
+  await f.manager.configure({ port: 4818 });
+  return f;
+}
+
+test('approved sole publication restores once after close; explicit stop persists off', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  const grant = await f.grant(pub, 'kept'), revoked = await f.grant(pub, 'revoked');
+  await f.manager.revoke({ grantId: revoked.grantId });
+  await f.manager.start();
+  await assert.rejects(f.manager.setAutoStart({ publicationId: 'pub_other' }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await assert.rejects(f.manager.setAutoStart({ publicationId: pub, extra: true }), { code: 'INVALID_ARGUMENT' });
+  const enabled = await f.manager.setAutoStart({ publicationId: pub });
+  assert.equal(enabled.autoStart.publicationId, pub);
+  assert.equal(fs.statSync(f.manager.autoStartFile).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.manager.autoStartFile, 'utf8')), { version: 1, publicationId: pub });
+  await f.manager.close();
+  const cold = f.newManager();
+  f.manager = cold;
+  assert.equal(cold.status().running, false);
+  assert.equal(cold.status().autoStart.publicationId, pub);
+  assert.equal((await cold.restoreAutoStart()).running, true);
+  assert.equal((await cold.restoreAutoStart()).running, true, 'restore is attempted once per process');
+  assert.equal((await f.api(grant.token, 'GET', '/v1/bots/' + pub)).status, 200);
+  assert.equal((await f.api(revoked.token, 'GET', '/v1/bots/' + pub)).status, 401);
+  const stopped = await cold.stop();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.autoStart.publicationId, null);
+  assert.equal(JSON.parse(fs.readFileSync(cold.autoStartFile, 'utf8')).publicationId, null);
+  await cold.close();
+  const reopened = f.newManager();
+  await reopened.restoreAutoStart();
+  assert.equal(reopened.status().running, false);
+  assert.equal(reopened.status().autoStart.publicationId, null);
+});
+
+test('auto-start defaults off and malformed or missing state fails closed without backups', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  assert.equal(fs.existsSync(f.manager.autoStartFile), false);
+  assert.equal(f.manager.status().autoStart.publicationId, null);
+  await f.manager.restoreAutoStart();
+  assert.equal(f.manager.status().running, false);
+  await f.manager.close();
+  fs.writeFileSync(f.manager.autoStartFile, '{broken auto-start', { mode: 0o600 });
+  fs.writeFileSync(f.manager.autoStartFile + '.bak', JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const corrupt = f.newManager();
+  assert.equal(corrupt.status().autoStart.publicationId, null);
+  assert.equal(corrupt.status().autoStart.error, 'AUTO_START_UNAVAILABLE');
+  await corrupt.restoreAutoStart();
+  assert.equal(corrupt.status().running, false);
+  assert.equal(fs.readFileSync(corrupt.autoStartFile, 'utf8'), '{broken auto-start');
+  const disabled = await corrupt.setAutoStart({ publicationId: null });
+  assert.equal(disabled.autoStart.publicationId, null);
+  assert.equal(JSON.parse(fs.readFileSync(corrupt.autoStartFile, 'utf8')).publicationId, null);
+});
+
+test('auto-start refuses ineligible, missing and scope-drifted publications', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start();
+  await f.manager.setAutoStart({ publicationId: pub });
+  await assert.rejects(f.manager.publish({ botId: 'OTHER_BOT_PRIVATE_ID' }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await assert.rejects(f.manager.configure({ port: await freePort() }), { code: 'STOP_REQUIRED' });
+  await assert.rejects(f.manager.configure({ agUiEnabled: true }), { code: 'STOP_REQUIRED' });
+  await f.manager.stop();
+  await f.manager.configure({ port: await freePort() });
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const drifted = f.newManager();
+  await drifted.restoreAutoStart();
+  assert.equal(drifted.status().running, false);
+  assert.equal(drifted.status().autoStart.publicationId, pub, 'drift does not silently clear the preference');
+  await drifted.close();
+
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: 'pub_missing' }), { mode: 0o600 });
+  const missing = f.newManager();
+  await missing.restoreAutoStart();
+  assert.equal(missing.status().running, false);
+  await missing.close();
+
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  await assert.rejects(f.manager.configure({ port: 4818 }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await f.manager.setAutoStart({ publicationId: null });
+  await f.manager.configure({ port: 4818 });
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const ineligible = f.newManager();
+  f.state.bots[0].agent = { id: 'cli' };
+  await assert.rejects(ineligible.restoreAutoStart(), { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(ineligible.status().running, false);
+  await assert.rejects(ineligible.setAutoStart({ publicationId: pub }), { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(JSON.parse(fs.readFileSync(ineligible.autoStartFile, 'utf8')).publicationId, pub);
+});
+
+test('removing the configured publication clears auto-start before removal', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start();
+  await f.manager.setAutoStart({ publicationId: pub });
+  await f.manager.remove({ publicationId: pub });
+  assert.equal(f.manager.status().publications.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(f.manager.autoStartFile, 'utf8')).publicationId, null);
+  const settings = JSON.parse(fs.readFileSync(f.manager.file, 'utf8'));
+  assert.deepEqual(Object.keys(settings).sort(), ['port', 'publications', 'version']);
+  await f.manager.close();
+  const cold = f.newManager();
+  await cold.restoreAutoStart();
+  assert.equal(cold.status().running, false);
+});
+
+
+test('auto-start does not bind if the Bot changes while the service loads', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start(); await f.manager.setAutoStart({ publicationId: pub }); await f.manager.close();
+  let entered, resume, bound = false;
+  const loading = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const cold = f.newManager({ loadModule: async () => {
+    entered(); await gate;
+    const mod = await import('@openbot/bot-service');
+    return { ...mod, createBotServer: () => { bound = true; throw new Error('must not bind'); } };
+  } });
+  const restored = cold.restoreAutoStart(); await loading;
+  f.state.bots[0].agent = { id: 'changed' }; resume();
+  await assert.rejects(restored, { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(bound, false); assert.equal(cold.status().running, false);
+});
+
+test('R16 legacy settings.json compatibility, service.json strict schema exclusion, tombstone without tokenHash, and credential cleanup', options, async t => {
+  const f = await fixture(t);
+  const pubRes = await f.manager.publish({ botId: 'support' });
+  const pubId = pubRes.publications[0].id;
+
+  // 1. Legacy settings.json without createdAt/lastUsedAt/keySuffix/expiresAt or revokedGrants loads cleanly
+  const legacyHash = createHash('sha256').update('obs_legacy-token-1234').digest('hex');
+  fs.writeFileSync(f.manager.file, JSON.stringify({
+    version: 1,
+    port: f.manager.data.port,
+    publications: [{
+      id: pubId,
+      botId: 'support',
+      name: 'Support Bot',
+      grants: [{ id: 'caller_legacy1', name: 'Legacy Caller', scopes: ['bot:read'], requestsPerMinute: 60, tokenHash: legacyHash }]
+    }]
+  }), { mode: 0o600 });
+  const legacyMgr = f.newManager();
+  assert.equal(legacyMgr.storageError, false);
+  const legacyStatus = legacyMgr.status();
+  assert.equal(legacyStatus.publications[0].grants[0].createdAt, null);
+  assert.equal(legacyStatus.publications[0].grants[0].keySuffix, null);
+  assert.deepEqual(legacyStatus.publications[0].revokedGrants, []);
+  await legacyMgr.close();
+
+  // 2. Grant with expiresInDays stores lifecycle metadata in settings.json/status(), excludes them from service.json, and unlinks credential file on revoke
+  const created = await f.manager.grant({ publicationId: pubId, name: 'Expiring Key', readOnly: false, requestsPerMinute: 60, expiresInDays: 7 });
+  assert.equal(created.ok, true);
+  assert.ok(fs.existsSync(f.manager.credentialFile(created.grantId)));
+  const activeGrant = created.status.publications[0].grants.find(g => g.id === created.grantId);
+  assert.equal(activeGrant.keySuffix, created.token.slice(-4));
+  assert.equal(Number.isSafeInteger(activeGrant.createdAt), true);
+  assert.equal(activeGrant.lastUsedAt, null);
+  assert.equal(Number.isSafeInteger(activeGrant.expiresAt) && activeGrant.expiresAt > activeGrant.createdAt, true);
+
+  await f.manager.start();
+  const serviceJson = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  const svcGrant = serviceJson.grants.find(g => g.id === created.grantId);
+  assert.deepEqual(Object.keys(svcGrant).sort(), ['id', 'publicationId', 'requestsPerMinute', 'scopes', 'tokenHash', 'upstream']);
+
+  // Revoke archives tombstone without tokenHash or raw token, unlinks credentialFile
+  const revoked = await f.manager.revoke({ grantId: created.grantId });
+  assert.equal(fs.existsSync(f.manager.credentialFile(created.grantId)), false);
+  const tomb = revoked.publications[0].revokedGrants[0];
+  assert.equal(tomb.id, created.grantId);
+  assert.equal(tomb.keySuffix, created.token.slice(-4));
+  assert.equal(tomb.reason, 'revoked');
+  assert.equal(Object.hasOwn(tomb, 'tokenHash'), false);
+  const serializedAll = JSON.stringify(revoked);
+  assert.equal(serializedAll.includes(created.token), false);
+  assert.equal(serializedAll.includes('tokenHash'), false);
+});
+
+test('R16 double-lock expiry rejects inline before reload, purges expired grant from service.json, and handles non-fatal lastUsedAt flush', options, async t => {
+  const f = await fixture(t);
+  const pubId = (await f.manager.publish({ botId: 'support' })).publications[0].id;
+  await f.manager.start();
+
+  // Create valid grant first, verify live HTTP works & records lastUsedAt
+  const good = await f.manager.grant({ publicationId: pubId, name: 'Active Caller', readOnly: false, requestsPerMinute: 60, expiresInDays: 30 });
+  const apiUrl = f.manager.status().publications[0].apiUrl;
+  const okResp = await fetch(apiUrl, { headers: { Authorization: 'Bearer ' + good.token } });
+  assert.equal(okResp.status, 200);
+  const afterUse = f.manager.status().publications[0].grants.find(g => g.id === good.grantId);
+  assert.equal(Number.isSafeInteger(afterUse.lastUsedAt), true);
+
+  // Non-fatal throttled lastUsedAt flush failure must never fail requests or set storageError
+  f.manager.lastUsedFlushAt = 0;
+  const origFile = f.manager.file;
+  f.manager.file = path.join(f.home, 'missing-dir-for-flush', 'settings.json');
+  f.manager.recordGrantUsed(good.grantId, Date.now() + 120_000);
+  assert.equal(f.manager.storageError, false);
+  f.manager.file = origFile;
+
+  // Load a live binding first, then advance only the expiry clock. A slow
+  // disk can otherwise consume the entire lifetime before reload sees it.
+  const now = Date.now();
+  const expiresAt = now + 86_400_000;
+  const exp = await f.manager.grant({ publicationId: pubId, name: 'Expired Caller', readOnly: false, requestsPerMinute: 60, expiresAt });
+  assert.equal(f.manager.grantAuthorizations().some(a => a.grantId === exp.grantId), true);
+  const wallClock = Date.now;
+  t.mock.method(Date, 'now', () => wallClock() + expiresAt - now);
+  assert.equal(f.manager.grantAuthorizations().some(a => a.grantId === exp.grantId), false);
+  await f.manager.writeServiceConfig();
+  const svcAfterWrite = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  assert.equal(svcAfterWrite.grants.some(g => g.id === exp.grantId), false);
+
+  // Inline HTTP request triggers FORBIDDEN (403) or 401 after async reload and archives expired tombstone
+  const expResp = await fetch(apiUrl, { headers: { Authorization: 'Bearer ' + exp.token } });
+  assert.equal([401, 403].includes(expResp.status), true);
+  await until(() => f.manager.status().publications[0].revokedGrants.some(r => r.id === exp.grantId && r.reason === 'expired'), 'expired grant tombstone archived');
+});
+
+test('R17 stopInternal closes gateway even if server.close() throws', options, async t => {
+  const f = await fixture(t);
+  let gatewayClosed = false;
+  f.manager.server = { close: async () => { throw new Error('close boom'); } };
+  f.manager.service = { close: async () => {}, metrics: () => null };
+  f.manager.gateway = { close: async () => { gatewayClosed = true; }, data: { jobs: [] } };
+  await assert.rejects(() => f.manager.stopInternal(), /close boom/);
+  assert.equal(gatewayClosed, true);
+  assert.equal(f.manager.server, null);
+  assert.equal(f.manager.gateway, null);
+});
+
+test('Step 1 dailyRequestLimit persists in settings/status, excludes service.json, enforces HTTP 429 without double-counting idempotency, and keeps CLI/Codex blocked', options, async t => {
+  const f = await fixture(t);
+  f.state.bots.push({
+    id: 'codex-bot', name: 'Codex Bot', providerId: 'fixture', model: 'fixture-model',
+    harness: 'legacy', agent: { id: 'codex' }, toolsEnabled: true, executionLocation: 'local'
+  });
+  await assert.rejects(() => f.manager.publish({ botId: 'codex-bot' }), { code: 'CLI_ACP_UNSUPPORTED' });
+
+  await f.manager.configure({ openAIChatEnabled: true });
+  const pubId = await f.publish('support');
+  await assert.rejects(
+    () => f.manager.grant({ publicationId: pubId, name: 'Bad Quota', readOnly: false, requestsPerMinute: 60, dailyRequestLimit: 0 }),
+    { code: 'INVALID_ARGUMENT' }
+  );
+  const friend = await f.manager.grant({ publicationId: pubId, name: 'Friend Quota', readOnly: false, requestsPerMinute: 60, dailyRequestLimit: 2 });
+  await f.manager.start();
+
+  const status0 = f.manager.status();
+  assert.equal(status0.publications[0].openAIBaseUrl, status0.url + '/v1');
+  const grant0 = status0.publications[0].grants.find(g => g.id === friend.grantId);
+  assert.equal(grant0.dailyRequestLimit, 2);
+  assert.equal(grant0.todayRequests, 0);
+
+  const svcJson = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  const svcGrant = svcJson.grants.find(g => g.id === friend.grantId);
+  assert.deepEqual(Object.keys(svcGrant).sort(), ['id', 'publicationId', 'requestsPerMinute', 'scopes', 'tokenHash', 'upstream']);
+
+  const r1 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-1', 'FIRST'));
+  assert.equal(r1.status, 200);
+  const r1Dup = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-1', 'FIRST'));
+  assert.equal(r1Dup.status, 200);
+  assert.equal(r1Dup.body.duplicate, true);
+  assert.equal(f.manager.status().publications[0].grants.find(g => g.id === friend.grantId).todayRequests, 1);
+
+  const r2 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-2', 'SECOND'));
+  assert.equal(r2.status, 200);
+  assert.equal(f.manager.status().publications[0].grants.find(g => g.id === friend.grantId).todayRequests, 2);
+
+  const r3 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-3', 'THIRD'));
+  assert.equal(r3.status, 429);
+
+  const reloaded = f.newManager();
+  const relGrant = reloaded.status().publications[0].grants.find(g => g.id === friend.grantId);
+  assert.equal(relGrant.dailyRequestLimit, 2);
+  assert.equal(relGrant.todayRequests, 2);
+  await reloaded.close();
+});
+
+test('a published Chat API request observes the accepted job without spending the caller limit', options, async t => {
+  const f = await fixture(t);
+  await f.manager.configure({ openAIChatEnabled: true });
+  const model = await f.publish('support');
+  const grant = await f.manager.grant({ publicationId: model, name:'Low quota client', readOnly:false, requestsPerMinute:10, dailyRequestLimit:1 });
+  await f.manager.start();
+  const completion = fetch(f.manager.status().url + '/v1/chat/completions', {
+    method:'POST',
+    headers:{ authorization:'Bearer ' + grant.token, 'content-type':'application/json' },
+    body:JSON.stringify({ model, stream:true, messages:[{role:'user',content:'SLOW_CHAT_OBSERVATION'}] }),
+    signal:AbortSignal.timeout(10000)
+  });
+  for (let attempt=0; !f.slow.length && attempt<200; attempt+=1) {
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.equal(f.slow.length,1);
+  // A held job spans more polls than the caller's minute quota.
+  await new Promise(resolve => setTimeout(resolve, 750));
+  f.slow[0].respond();
+  const response = await completion;
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/^text\/event-stream/);
+  const body = await response.text();
+  assert.match(body,/SLOW_CHAT_OBSERVATION/);
+  assert.match(body,/data: \[DONE\]/);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.manager.getTodayRequests(grant.grantId),1);
+  for (let remaining=9; remaining>0; remaining-=1) {
+    const list = await fetch(f.manager.status().url + '/v1/models', {headers:{ authorization:'Bearer '+grant.token }});
+    assert.equal(list.status,200);
+    await list.text();
+  }
+  const limited = await fetch(f.manager.status().url + '/v1/models', {headers:{ authorization:'Bearer '+grant.token }});
+  assert.equal(limited.status,429);
+  await limited.text();
 });

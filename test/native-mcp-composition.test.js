@@ -6,13 +6,17 @@ const {createNativeSettingsTools,nativeSettingsSessionIdentity}=require('../src/
 const {createNativeAppObservationTools}=require('../src/app-observation-tools');
 function temp(t){const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'native-mcp-composition-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 const servers=()=>['openbot_settings','app_observation'].map((name,i)=>({name,command:process.execPath,args:['/owned/'+name],env:[{name:'OWNED_SECRET',value:'private-test-bridge-'+i}]}));
-for(const id of ['codex','claude'])test(id+' real CLI receives both exact MCP configs and emits no secrets in results/status',async t=>{
+// Codex itself is App Server only; the TOML `-c mcp_servers.*` argv format is exercised through an approved codex-cli adapter.
+let adapterSequence=0;
+for(const id of ['codex-cli adapter','claude'])test(id+' real CLI receives both exact MCP configs and emits no secrets in results/status',async t=>{
+ const toml=id!=='claude';
  const dir=temp(t),file=path.join(dir,'argv.json'),script=path.join(dir,'owned.js');
- fs.writeFileSync(script,`const fs=require('fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(file)},JSON.stringify(process.argv.slice(2)));console.log(JSON.stringify(${JSON.stringify(id==='codex'?{type:'item.completed',item:{type:'agent_message',text:'owned completed'}}:{type:'result',result:'owned completed'})}));});`);
+ fs.writeFileSync(script,`const fs=require('fs');let input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(file)},JSON.stringify(process.argv.slice(2)));console.log(JSON.stringify(${JSON.stringify(toml?{type:'item.completed',item:{type:'agent_message',text:'owned completed'}}:{type:'result',result:'owned completed'})}));});`);
  const messages=[],mcpServers=servers();
- const out=await agents.runAgent({spec:{id,name:'owned',bin:process.execPath,cli:{args:[script],stdin:true}},cwd:dir,prompt:'owned',mcpServers,onStatus:x=>messages.push(x),onProtocolEvidence:x=>messages.push(x)});
+ const spec=toml?agents.registerAdapter({schema:'openbot.agent-adapter',version:1,id:'owned-toml-composition-'+(++adapterSequence),name:'owned',command:'owned-toml-fixture',transports:{cli:{args:[script],prompt:'stdin',output:'events'}},capabilities:{mcp:'codex-cli'}}):{id,name:'owned',bin:process.execPath,cli:{args:[script],stdin:true}};
+ const out=await agents.runAgent({spec,bin:process.execPath,cwd:dir,prompt:'owned',mcpServers,onStatus:x=>messages.push(x),onProtocolEvidence:x=>messages.push(x)});
  const argv=JSON.parse(fs.readFileSync(file));
- if(id==='codex')for(const s of mcpServers)assert(argv.some(x=>x.startsWith('mcp_servers.'+s.name+'=')&&x.includes(s.command)&&x.includes(s.args[0])&&x.includes(s.env[0].value)));
+ if(toml)for(const s of mcpServers)assert(argv.some(x=>x.startsWith('mcp_servers.'+s.name+'=')&&x.includes(s.command)&&x.includes(s.args[0])&&x.includes(s.env[0].value)));
  else {const config=JSON.parse(argv[argv.indexOf('--mcp-config')+1]);assert.deepEqual(Object.keys(config.mcpServers),mcpServers.map(s=>s.name));for(const s of mcpServers)assert.equal(config.mcpServers[s.name].env.OWNED_SECRET,s.env[0].value);}
  for(const s of mcpServers){assert(!JSON.stringify(out).includes(s.env[0].value));assert(!JSON.stringify(messages).includes(s.env[0].value));}
 });

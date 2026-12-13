@@ -10,7 +10,7 @@ const { openOrgWorkspaceService } = require('../src/org-workspace-service');
 const { BotCreationService } = require('../src/bot-creation-service');
 const scope = { spaceId: 'personal', scopeRevision: 1 };
 async function fixture(t, options = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-discovery-apply-'));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-discovery-apply-')));
   const root = path.join(home, 'selected'); fs.mkdirSync(root); const projectPath = path.join(root, 'project'); fs.mkdirSync(projectPath);
   let state = { bots: [{ id: 'existing', name: 'Existing', toolsEnabled: true, messages: [{ text: 'PRIVATE' }] }], primaryBotId: 'existing' };
   let organization, workspace, applications, authorized = true, createCalls = 0, bindCalls = 0;
@@ -52,6 +52,65 @@ test('applies validated plan using actual Bot, organization and workspace stores
   assert.equal(f.organization.state().spaces.length, 1);
   const journal = JSON.parse(fs.readFileSync(result.journalRef)); assert.equal(journal.status, 'complete');
   assert.equal(fs.statSync(result.journalRef).mode & 0o077, 0);
+});
+test('organization initialization links each project to its expressly chosen Bots and reads back the roots', async t => {
+  const f = await fixture(t), { inventory, proposal } = f.input;
+  const otherFolder = path.join(inventory.roots[0], 'other-project');
+  fs.mkdirSync(otherFolder);
+  inventory.projects.push({ ...inventory.projects[0], id: 'p-other', name: 'Other project', canonicalPath: otherFolder });
+  proposal.workspaces[0].projectIds.push('p-other');
+  proposal.bots.push({ ...proposal.bots[0], id: 'existing', existingBotId: 'existing', action: 'reuse', name: 'Existing', projectIds: ['p-other', 'p'] });
+
+  const result = await f.application.apply(f.input);
+  const { spaceId, bots, rootIds } = result.mapping.projects.p[0];
+  assert.deepEqual(bots.map(({ botId, role }) => [botId, role]), [[result.mapping.bots.new, 'owner'], ['existing', 'participant']]);
+  assert.equal(f.workspace.root(spaceId, rootIds[0]).canonicalPath, inventory.projects[0].canonicalPath);
+  const other = result.mapping.projects['p-other'][0];
+  assert.deepEqual(other.bots.map(({ botId, role }) => [botId, role]), [['existing', 'owner']]);
+  assert.equal(f.workspace.root(spaceId, other.rootIds[0]).canonicalPath, otherFolder);
+  await f.restart();
+  assert.deepEqual((await f.application.apply(f.input)).mapping, result.mapping);
+});
+test('a completed legacy first-owner journal reports its verified prior owner without changing project assignments', async t => {
+  const f = await fixture(t);
+  f.input.proposal.workspaces[0].botIds = ['existing', 'new'];
+  const result = await f.application.apply(f.input);
+  const { spaceId, projectId, bots } = result.mapping.projects.p[0];
+  const workspaceScope = { ...scope, spaceId };
+  const projectRef = { type: 'Project', id: projectId };
+  f.workspace.command({ ...workspaceScope, action: 'endRelation', operationId: 'legacy-replace-fixture', relationId: bots[0].relationId });
+  const { entity: owner } = f.workspace.command({ ...workspaceScope, action: 'relate', operationId: 'legacy-owner-fixture',
+    predicate: 'bot_owns_project', objectRef: projectRef, subjectRef: f.workspace.botReference(spaceId, 'existing') });
+  const journal = JSON.parse(fs.readFileSync(result.journalRef));
+  delete journal.steps['project-bots:w:p'];
+  journal.steps['owner:w:p'] = { status: 'done', result: { relationId: owner.id } };
+  fs.writeFileSync(result.journalRef, JSON.stringify(journal));
+  await f.restart();
+
+  const replay = await f.application.apply(f.input);
+  assert.deepEqual(replay.mapping.projects.p[0].bots.map(({ botId, relationId }) => [botId, relationId]), [['existing', owner.id]]);
+  assert.deepEqual(replay.warnings.map(({ code }) => code), ['LEGACY_PROJECT_BOTS']);
+  assert.deepEqual(f.workspace.repository.queryRelations({ spaceId, ref: projectRef, predicate: 'bot_participates_project' }), []);
+});
+test('duplicate scanned checkout rows reuse one verified authorized RootBinding in the same space', async t => {
+  const f = await fixture(t), input = structuredClone(f.input);
+  const stat = fs.statSync(input.inventory.projects[0].canonicalPath, { bigint: true });
+  const checkoutIdentity = { path: input.inventory.projects[0].canonicalPath, dev: String(stat.dev), ino: String(stat.ino) };
+  input.inventory.projects[0].checkoutIdentities = [checkoutIdentity];
+  input.inventory.projects.push({ ...input.inventory.projects[0], id: 'p-duplicate-row', name: 'Same checkout, distinct scanned row', checkoutPaths: [checkoutIdentity.path], checkoutIdentities: [checkoutIdentity] });
+  input.proposal.workspaces[0].projectIds.push('p-duplicate-row');
+  const result = await f.application.apply(input);
+  assert.equal(f.bindCalls, 1);
+  assert.equal(result.entities.roots.length, 1);
+  assert.equal(result.mapping.projects['p'].length, 1);
+  assert.equal(result.mapping.projects['p-duplicate-row'].length, 1);
+  assert.notEqual(result.mapping.projects['p'][0].projectId, result.mapping.projects['p-duplicate-row'][0].projectId);
+  const spaceId = result.mapping.workspaces.w, root = result.entities.roots[0];
+  assert.equal(f.workspace.state({ spaceId, scopeRevision: 1 }).roots.length, 1);
+  for (const mapping of result.mapping.projects['p-duplicate-row']) {
+    const linked = f.workspace.repository.queryRelations({ spaceId, ref: { type: 'Project', id: mapping.projectId }, predicate: 'project_binds_root' });
+    assert.deepEqual(linked.map(relation => relation.objectRef.id), [root.id]);
+  }
 });
 test('partial failure resumes without duplicating prior Bot, workspace, project or relation', async t => {
   let failing = true;

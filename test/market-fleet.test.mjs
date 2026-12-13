@@ -174,9 +174,16 @@ test('upgrade and rollback merge real signed templates while preserving local pe
   assert.equal(down.ok, true, down.message); assert.equal(down.version, '1.0.0');
   assert.equal(f.state.bots.at(-1).settingsRevision, 2);
   const saved = f.restart();
-  for (const key of ['id', 'persona', 'messages', 'memory', 'files', 'toolsEnabled', 'containerEnabled', 'permissionRevision']) {
+  for (const key of ['id', 'persona', 'messages', 'files', 'toolsEnabled', 'containerEnabled', 'permissionRevision']) {
     assert.deepEqual(f.state.bots.at(-1)[key], preserved[key], key);
   }
+  const memory=f.state.bots.at(-1).memory;
+  assert.equal(memory.profile,preserved.memory.profile);assert.deepEqual(memory.journal,preserved.memory.journal);
+  assert.equal(memory._personal.schema,1);assert(Number.isSafeInteger(memory._personal.revision)&&memory._personal.revision>=1);
+  const records=memory._personal.state.records;assert.deepEqual(records.map(r=>r.text).sort(),['MY_JOURNAL','MY_MEMORY']);
+  for(const record of records){assert.equal(record.ownerBotId,own.id);assert.equal(record.kind,'bot');assert.equal(record.orgSpaceId,null);assert.equal(record.allowedOrgSpaceIds,null);assert.deepEqual(record.sourceRefs,[]);assert.equal(record.version,1);assert.deepEqual(record.readerBotIds,[own.id]);assert.deepEqual(record.writerBotIds,[own.id]);assert.equal(record.deleted,false);}
+  assert.deepEqual(memory._personal.layout.map(row=>row.id).sort(),records.map(row=>row.id).sort());
+  assert.deepEqual(memory._personal.layout.map(row=>row.section).sort(),['journal','profile']);
   assert.equal((await saved.list()).installed[0].version, '1.0.0');
   assert.equal(f.state.marketInstalled[0].times, 1);
 });
@@ -356,19 +363,23 @@ test('deleting one bundle member revokes the whole installation without deleting
   assert.equal((await f.restart().upgrade({ id: installed.record.id })).code, 'MARKET_NOT_INSTALLED');
 });
 
-test('post-rename chmod failure is recognized as committed and memory/ledger match durable state', async t => {
-  const f = fixture(t), service = f.service(), originalChmod = fs.chmodSync;
+test('post-rename error after mode is sealed is recognized as committed and memory/ledger match durable state', async t => {
+  const f = fixture(t), service = f.service(), originalRename = fs.renameSync;
   let failures = 0;
-  fs.chmodSync = (file, ...args) => {
-    if (file === f.store.file) {
+  // Permissions now precede the rename. Inject the ambiguous outcome at the
+  // commit boundary and still require an exact read-back of the new ledger.
+  fs.renameSync = (from, to, ...args) => {
+    const result = originalRename(from, to, ...args);
+    if (to === f.store.file) {
       failures++;
-      throw Object.assign(new Error('Owned chmod failure after successful rename'), { code: 'EIO' });
+      throw Object.assign(new Error('Owned failure after successful rename'), { code: 'EIO' });
     }
-    return originalChmod(file, ...args);
+    return result;
   };
   let installed;
   try { installed = await service.install({ id: item, version: '1.0.0' }); }
-  finally { fs.chmodSync = originalChmod; }
+  finally { fs.renameSync = originalRename; }
+  assert.equal(fs.statSync(f.store.file).mode & 0o777, 0o600);
   assert.equal(failures, 1);
   assert.equal(installed.ok, true, installed.message);
   const disk = f.store.load();
@@ -404,14 +415,15 @@ test('actual main Store wrapper prunes retained host ledger in memory before a r
   const f = fixture(t);
   const installed = await f.service().install({ id: item, version: '1.0.0' });
   assert.equal(installed.ok, true); const previousId = installed.record.bots[0].botId;
-  const source = fs.readFileSync(process.env.OPENBOT_MARKET_MAIN_TEST_SOURCE || path.join(repo, 'main.js'), 'utf8');
-  const start = source.indexOf('  const saveBotState = store.save.bind(store);');
-  const end = source.indexOf('  agentPluginManager = await', start);
+  const source = fs.readFileSync(process.env.OPENBOT_MARKET_MAIN_TEST_SOURCE || path.join(repo, 'src/main-domains/window-lifecycle.js'), 'utf8');
+  const start = source.indexOf('  const saveBotState = mainCtx.store.save.bind(mainCtx.store);');
+  const end = source.indexOf('  mainCtx.agentPluginManager = await', start);
   assert(start >= 0 && end > start, 'production Store wrapper source boundaries exist');
   const context = vm.createContext({ profileWriteBlocked: false, currentState: copy(f.state),
     store: { save: f.store.save.bind(f.store) }, pruneMarketInstalled,
     settingsCommitContext: { assertCurrent() {}, current: () => null },
     assertOrgWorkspaceCompatibility() {}, app: { getPath: () => f.home } });
+  context.mainCtx = context;
   vm.runInContext(source.slice(start, end), context);
   const next = { ...copy(context.currentState), bots: context.currentState.bots.filter(value => value.id !== previousId) };
   delete next.marketInstalled; // Older renderer/Fleet callers do not carry this host-owned field.

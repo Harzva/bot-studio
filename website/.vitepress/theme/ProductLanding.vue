@@ -82,6 +82,7 @@ const footerGroups: FooterGroup[] = [
       { label: '工作屏幕', href: withBase('/#screens') },
       { label: '运行底座', href: withBase('/#runtime') },
       { label: '模型与设备', href: withBase('/#models') },
+      { label: '产品对比', href: withBase('/compare.html') },
       { label: '支持范围', href: statusHref },
     ],
   },
@@ -167,6 +168,7 @@ function closeNavigation() {
           <a href="#runtime" @click="closeNavigation">运行底座</a>
           <a href="#models" @click="closeNavigation">模型与设备</a>
           <a href="#platforms" @click="closeNavigation">平台与下载</a>
+          <a :href="withBase('/compare.html')" @click="closeNavigation">产品对比</a>
           <a :href="withBase('/agent-os/')" @click="closeNavigation">Agent OS</a>
           <a :href="withBase('/evolution/')" @click="closeNavigation">演进史</a>
           <a :href="withBase('/blog/')" @click="closeNavigation">博客</a>
@@ -217,6 +219,7 @@ function closeNavigation() {
           <h2 id="delegation-title">拆给伙伴分头做，结果汇总回来。</h2>
           <p>主脑守住目标并派发小任务，各伙伴独立完成后把结果带回主线；以下角色示意可配置的分工。</p>
         </div>
+        <a class="landing-button landing-button-secondary" :href="withBase('/bot-as-anything/index.html')">探索 Bot as Anything 的接入场景</a>
         <BotMotionShowcase />
       </section>
 

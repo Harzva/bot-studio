@@ -36,6 +36,11 @@ test('real recording service persists separate bounded media and attaches timest
   assert.equal(service.status('b').active.targetName, 'Safari');
   const result = await service.stop('a', started.recordingId);
   assert.equal(result.frameCount, 2); assert.equal(service.status('a').active, null);
+  const exact = service.statusExact('a', started.recordingId);
+  assert.equal(exact.mediaState, 'complete'); assert.equal(exact.publishable, true); assert.equal(exact.physicalClosure, true);
+  const reopened = new AppRecording({ root, backend: { status: () => ({ supported: true }) }, getBot: id => id === 'a' ? { id } : null });
+  assert.equal(reopened.statusExact('a', started.recordingId).mediaState, 'complete');
+  assert.equal(reopened.statusExact('a', started.recordingId).publishable, true);
   assert.equal(fs.statSync(path.join(root, started.recordingId, 'video.mp4')).mode & 0o777, 0o600);
   const messages = service.attach('a', started.recordingId, [{ role: 'user', content: 'what changed?' }]);
   assert.equal(messages[0].content.filter(x => x.type === 'image_url').length, 2);
@@ -47,6 +52,30 @@ test('a different Bot cannot stop or read a recording', async t => {
   await assert.rejects(service.stop('b', started.recordingId), /不属于/);
   await service.stop('a', started.recordingId);
   assert.throws(() => service.read('b', started.recordingId), /不属于/);
+});
+test('export reads only finalized owned MP4 bytes and rejects unfinished, foreign, replaced and truncated media', async t => {
+  const f = fixture(t), started = await f.service.start('a');
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+  const result = await f.service.stop('a', started.recordingId);
+  const exported = f.service.readVideoForExport('a', started.recordingId);
+  assert.equal(exported.bytes.length, result.bytes); assert.equal(exported.bytes.toString('ascii', 4, 8), 'ftyp');
+  assert.match(exported.sha256, /^[a-f0-9]{64}$/);
+  assert.throws(() => f.service.readVideoForExport('b', started.recordingId), /不属于/);
+  const file = path.join(f.root, started.recordingId, 'video.mp4'), original = file + '.original';
+  fs.renameSync(file, original); fs.symlinkSync(original, file);
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+  fs.unlinkSync(file); fs.writeFileSync(file, exported.bytes.subarray(0, 12));
+  assert.throws(() => f.service.readVideoForExport('a', started.recordingId));
+});
+
+test('browser recording tool accepts only bounded audio/duration options and cannot supply a target window', async () => {
+  const tool = createAppObservationTool(), calls = [], deps = { appObserve: async args => { calls.push(args); return { ok: true }; } };
+  await tool.run({ action: 'start-browser-recording' }, deps);
+  await tool.run({ action: 'start-browser-recording', audioMode: 'system', maxDurationSeconds: 180 }, deps);
+  for (const value of [{ source: 'screen' }, { targetId: 'a'.repeat(32) }, { windowId: 123 }, { botId: 'other' }, { audioMode: 'silent' }, { maxDurationSeconds: 181 }, { maxDurationSeconds: 0 }, { maxDurationSeconds: 2.5 }]) {
+    await assert.rejects(tool.run({ action: 'start-browser-recording', ...value }, deps), { code: 'INVALID_PARAMS' });
+  }
+  assert.equal(calls.length, 2);
 });
 test('missing microphone permission prevents process launch and never downgrades to silent video', async t => {
   const f = fixture(t, { permission: 'denied' });

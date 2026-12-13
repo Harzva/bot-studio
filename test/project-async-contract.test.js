@@ -12,6 +12,7 @@ const { openOrgWorkspaceService } = require('../src/org-workspace-service');
 const { openTeamModeService } = require('../src/team-mode-service');
 const { TeamAsyncService } = require('../src/team-async-service');
 const { sharedBotRuntimeGate, keyForWorkspaceBot } = require('../src/bot-runtime-gate');
+const { createBotTaskReflection } = require('../src/bot-task-reflection');
 const ref = value => ({ type: value.type, id: value.id });
 const expected = state => ({ taskRevision: state.taskRevision, generation: state.generation, summaryDigest: state.summaryRef.digest, criteriaSatisfied: true });
 async function fixture(t, options = {}) {
@@ -40,7 +41,8 @@ async function fixture(t, options = {}) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const api = { apiKey: 'fixture-key-only', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'fixture-model' };
-  function createService() { return new TeamAsyncService({ workspace, team, artifactRoot: path.join(home, 'artifacts'), getApi: () => api, authorizeProject: ({ projectId }) => allowed.has(projectId), onError: e => errors.push(e) }); }
+  function createService() { return new TeamAsyncService({ workspace, team, artifactRoot: path.join(home, 'artifacts'), getApi: () => api, authorizeProject: ({ projectId }) => allowed.has(projectId),
+    onError: e => errors.push(e), onTaskReflection: options.onTaskReflection && (event => options.onTaskReflection(event, f)) }); }
   service = createService();
   const f = { home, space, projects, tasks, calls, errors, team, allowed, command,
     get workspace() { return workspace; }, get service() { return service; },
@@ -85,6 +87,60 @@ test('adopting a task with empty acceptance criteria preserves the original busi
   assert.equal(task.acceptanceCriteria, ''); assert.equal(task.goal, original.goal); assert.deepEqual(task.creator, original.creator);
 });
 
+test('Team reflection uses durable runs and owner confirmation enriches the original task frequency once', async t => {
+  const receipts = [];
+  let reflection;
+  const f = await fixture(t, {
+    respond: (input, f) => input.messages[0].content.includes('Summarize')
+      ? { content: 'Fixture final summary: I verified everything and it passed.' }
+      : f.defaultResponse(input),
+    onTaskReflection: (event, f) => {
+      reflection ||= createBotTaskReflection({ home: f.home, getBot: id => ({ id }) });
+      const run = f.workspace.read(event.spaceId, 'Run', event.runId);
+      const task = f.workspace.read(event.spaceId, 'WorkTask', event.taskId);
+      const operation = f.workspace.repository.getOperation({ spaceId: event.spaceId, operationId: run.asyncAttempt.operationId });
+      receipts.push({ event, runStatus: run.status, taskStatus: task.status, operationStatus: operation.status, recorded: reflection.record(event) });
+      if (event.review) throw Error('fixture synchronous reflection failure after recording');
+      return Promise.reject(Error('fixture asynchronous reflection failure after recording'));
+    },
+  });
+  const state = await f.run();
+  assert.equal(receipts.length, 4);
+  assert.ok(receipts.every(row => row.event.outcome === 'completed' && row.runStatus === 'done' && row.operationStatus === 'confirmed'));
+  assert.ok(receipts.every(row => row.event.review === undefined));
+  const summary = receipts.find(row => row.event.runId === state.summaryRef.runId);
+  assert.equal(summary.taskStatus, 'awaiting_review');
+  assert.equal(summary.event.taskId, state.rootId);
+  assert.equal(summary.event.evidenceDigest, state.summaryRef.digest);
+  assert.deepEqual(summary.event.plan, ['Analyze dev', 'Analyze test']);
+  assert.doesNotMatch(JSON.stringify(receipts), /Fixture final summary|fixture-key-only/);
+
+  const accept = { action: 'accept', spaceId: f.space.id, projectId: f.projects[0].id, rootId: state.rootId, requestId: 'reflect-owner-confirmation' };
+  await assert.rejects(() => f.service.command({ ...accept, expected: { ...expected(state), summaryDigest: '0'.repeat(64) } }), { code: 'TA_STALE_ACCEPTANCE' });
+  await assert.rejects(() => f.service.command({ ...accept, expected: { ...expected(state), criteriaSatisfied: false } }), { code: 'TA_CRITERIA_CONFIRMATION_REQUIRED' });
+  assert.equal(receipts.length, 4);
+  assert.equal((await f.service.command({ ...accept, expected: expected(state) })).status, 'completed');
+  assert.equal(receipts.length, 5);
+  const owner = receipts.at(-1);
+  assert.equal(owner.taskStatus, 'completed');
+  assert.deepEqual(owner.event.review, {
+    kind: 'owner-confirmation', status: 'passed', reviewerId: 'desktop-owner:local:owner', receiptId: owner.event.eventId,
+    taskId: summary.event.taskId, sourceRunId: summary.event.runId, outputDigest: summary.event.evidenceDigest,
+  });
+  assert.equal(owner.recorded.methodId, summary.recorded.methodId);
+  assert.equal(owner.recorded.occurrences, 1);
+  assert.equal(owner.recorded.recentOccurrences, 1);
+  assert.equal(reflection.record(owner.event).status, 'duplicate');
+  const { spaceId, botId, instanceId } = owner.event;
+  const aggregate = reflection.summarize({ spaceId, botIds: [botId], instances: [{ botId, instanceId }] });
+  assert.equal(aggregate.latest.length, 1);
+  assert.equal(aggregate.latest[0].occurrences, 1);
+  assert.equal(aggregate.latest[0].entries[0].reviewKind, 'owner-confirmation');
+  await f.reopen();
+  assert.equal((await f.service.command({ ...accept, expected: expected(state) })).status, 'completed');
+  assert.equal(receipts.length, 5);
+});
+
 test('duplicate request and recovery keep original root and never redispatch completed attempts', async t => {
   const f = await fixture(t), state = await f.run();
   assert.equal((await f.service.command(f.input())).rootId, state.rootId); assert.equal(f.calls.length, 4);
@@ -106,20 +162,39 @@ test('stale revision, wrong leader and foreign project context reject before any
 });
 
 test('known planning failure cannot complete or silently create a replacement root', async t => {
-  const f = await fixture(t, { respond: () => ({ content: 'invalid planning JSON' }) }), state = await f.run();
+  const receipts = [];
+  const f = await fixture(t, { respond: () => ({ content: 'invalid planning JSON' }), onTaskReflection: (event, f) => {
+    const run = f.workspace.read(event.spaceId, 'Run', event.runId);
+    const operation = f.workspace.repository.getOperation({ spaceId: event.spaceId, operationId: run.asyncAttempt.operationId });
+    receipts.push({ event, status: run.status, operation });
+  } }), state = await f.run();
   assert.equal(state.status, 'waiting_input'); assert.equal(state.phase, 'needs_review'); assert.equal(state.summaryRef, null); assert.equal(f.calls.length, 1);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].event.outcome, 'failed');
+  assert.equal(receipts[0].event.review, undefined);
+  assert.match(receipts[0].event.evidenceDigest, /^[a-f0-9]{64}$/);
+  assert.equal(receipts[0].status, 'failed');
+  assert.equal(receipts[0].operation.status, 'failed');
+  assert.equal(receipts[0].operation.steps.find(step => step.stepId === 'failure').receipt.code, 'TA_INVALID_PLAN');
   await f.reopen(); assert.equal(f.calls.length, 1);
+  assert.equal(receipts.length, 1);
   assert.equal(f.workspace.repository.listEntities({ spaceId: f.space.id, type: 'WorkTask' }).filter(t => !t.parentWorkTaskId).length, 6);
 });
 
 test('uncertain member outcomes stay unknown across recovery and block explicit full acceptance', async t => {
-  const f = await fixture(t, { respond: (input, f) => { if (input.messages[0].content.includes('Return only JSON')) return f.defaultResponse(input); throw Error('fixture transport failure'); } }), state = await f.run();
+  const receipts = [];
+  const f = await fixture(t, { respond: (input, f) => { if (input.messages[0].content.includes('Return only JSON')) return f.defaultResponse(input); throw Error('fixture transport failure'); },
+    onTaskReflection: event => receipts.push(event) }), state = await f.run();
   assert.notEqual(state.status, 'completed'); assert.equal(state.hasUnknown, true);
+  assert.equal(state.runs.find(run => run.id === state.summaryRef.runId).origin, 'host-status');
+  assert.deepEqual(receipts.map(event => event.runId), [state.runs.find(run => run.kind === 'plan').id]);
+  assert.equal(receipts[0].review, undefined);
   const calls = f.calls.length;
   await f.reopen(); assert.equal(f.calls.length, calls);
   const recovered = f.service.core.inspect(f.service.ctx(f.space.id), state.rootId);
   assert.equal(recovered.hasUnknown, true);
   await assert.rejects(() => f.service.command({ action: 'accept', spaceId: f.space.id, projectId: f.projects[0].id, rootId: state.rootId, requestId: 'false-accept', expected: expected(recovered) }), { code: 'TA_NOT_ACCEPTABLE' });
+  assert.equal(receipts.length, 1);
 });
 
 test('project revocation while planning is queued prevents the first model request', async t => {

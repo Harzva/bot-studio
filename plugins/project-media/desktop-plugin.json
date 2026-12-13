@@ -1,0 +1,268 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "project-media",
+  "name": "Project Media",
+  "version": "0.1.1",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "project-media.read",
+    "project-media.browse",
+    "project-media.preview",
+    "project-media.export",
+    "project-media.workbench"
+  ],
+  "requiredHostCapabilities": [
+    "project-media.metadata.v1",
+    "project-media.filter.v1",
+    "project-media.preview.v1",
+    "project-media.export.v1"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "project-media.inventory",
+        "title": "工程媒体清单",
+        "description": "按类型和名称检索已授权工程根的索引，返回分类总数、匹配数和最多 100 条匹配记录。",
+        "method": "inventory",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "image",
+                "video",
+                "audio"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "project-media.browse",
+        "title": "浏览工程素材",
+        "description": "只读扫描当前 Bot 明确关联的本机工程目录。按文件夹、类型和名称浏览素材。",
+        "method": "browse",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "image",
+                "video",
+                "audio"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.browse"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "project-media.preview",
+        "title": "快速查看素材",
+        "description": "使用系统快速查看预览刚刚浏览过的素材，文件发生变化时请重新浏览。",
+        "method": "preview",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "required": [
+            "projectId",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.preview"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "project-media.projects",
+        "title": "选择素材工程",
+        "description": "查看当前 Bot 已关联目录的工程。",
+        "method": "projects",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.browse"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "project-media.export",
+        "title": "另存封面或兼容视频",
+        "description": "将所选素材导出为 WebP 封面或 MP4 兼容视频，保留原件。",
+        "method": "export",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "poster",
+                "portable"
+              ]
+            }
+          },
+          "required": [
+            "projectId",
+            "id",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.export"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "project-media.workbench",
+        "title": "导出离线素材工作台",
+        "description": "将最多 12 项素材的名称、分组和封面另存为独立网页，或经确认后注册到 HarvisBar。快照不会随撤权自动删除。",
+        "method": "workbench",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "minItems": 1,
+              "maxItems": 12
+            },
+            "target": {
+              "type": "string",
+              "enum": [
+                "html",
+                "harvisbar"
+              ]
+            }
+          },
+          "required": [
+            "projectId",
+            "ids",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "project-media.workbench"
+        ],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

@@ -24,7 +24,7 @@ function createWindowGate({ capability, getOrigin, handle }) {
       bytes.length === expected.length && crypto.timingSafeEqual(bytes, expected);
     if (!allowed) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-      res.end('请从 OpenBot 的「Bot 市场」窗口访问。');
+      res.end('请从 Bot Studio 的「Bot 市场」窗口访问。');
       return;
     }
     // The account app has no reason to see or accidentally log this authority.
@@ -46,7 +46,7 @@ class MarketDesktopHost {
   }
 
   async start() {
-    if (this.closed) throw new Error('市场窗口已关闭，请重新启动 OpenBot。');
+    if (this.closed) throw new Error('市场窗口已关闭，请重新启动 Bot Studio。');
     if (this.starting) return this.starting;
     this.starting = this._start().catch(async error => {
       await this._dispose();
@@ -62,7 +62,7 @@ class MarketDesktopHost {
       load('app'), load('store'), load('sessions'), load('catalogue')
     ]);
     this.assertAllowed();
-    if (this.closed) throw new Error('OpenBot 正在退出。');
+    if (this.closed) throw new Error('Bot Studio 正在退出。');
     this.accountStore = await openStore({ file: path.join(this.home, 'market-web', 'accounts.json') });
     this.marketApp = createApp({
       root: this.root, store: this.accountStore, sessions: createSessionStore(),
@@ -106,14 +106,14 @@ class MarketDesktopHost {
       requestHeaders[CAPABILITY_HEADER] = capability;
       callback({ requestHeaders });
     });
-    if (this.closed) throw new Error('OpenBot 正在退出。');
+    if (this.closed) throw new Error('Bot Studio 正在退出。');
   }
 
   async open() {
     this.assertAllowed();
     await this.start();
     this.assertAllowed();
-    if (this.closed) throw new Error('OpenBot 正在退出。');
+    if (this.closed) throw new Error('Bot Studio 正在退出。');
     if (this.window && !this.window.isDestroyed()) {
       if (this.window.isMinimized()) this.window.restore();
       this.window.show();
@@ -121,7 +121,7 @@ class MarketDesktopHost {
       return;
     }
     const window = new this.BrowserWindow({
-      title: 'OpenBot Bot 市场', width: 1100, height: 800, minWidth: 640, minHeight: 560,
+      title: 'Bot Studio Bot 市场', width: 1100, height: 800, minWidth: 640, minHeight: 560,
       webPreferences: { session: this.browserSession, nodeIntegration: false,
         contextIsolation: true, sandbox: true, webSecurity: true }
     });

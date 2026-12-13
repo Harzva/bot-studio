@@ -1,0 +1,1003 @@
+/* Settings page sections share one quiet rhythm. Related short controls use
+   two columns; labels and their values stay together within each column. */
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section),
+#set-mask #set-panel-data > .settings-section,
+#set-mask #set-panel-data > details.settings-section {
+  margin:0 0 22px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) > h4,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) > h4,
+#set-mask #set-panel-data > .settings-section > h4 {
+  margin:0 0 8px;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.45;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .settings-group,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) .settings-group,
+#set-mask #set-panel-data .settings-group {
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  overflow:visible;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-copy p,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) .setting-copy p,
+#set-mask #set-panel-data .setting-copy p {
+  max-width:72ch;
+  margin:3px 0 0;
+  font-size:12.5px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) .setting-row,
+#set-mask #set-panel-data .setting-row {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px 10px;
+  min-width:0;
+  min-height:52px;
+  padding:8px 0;
+  border:0;
+  border-bottom:1px solid var(--settings-line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .settings-group > .setting-row:last-child,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) .settings-group > .setting-row:last-child,
+#set-mask #set-panel-data .settings-group > .setting-row:last-child {
+  border-bottom:0;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .setting-copy,
+#set-mask #set-panel-model :is(#set-api-section,#set-model-health-section) .setting-row > .setting-copy,
+#set-mask #set-panel-data .setting-row > .setting-copy {
+  flex:0 1 auto;
+  min-width:0;
+  max-width:44ch;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .t,
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .chat-typography-controls,
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options,
+#set-mask #set-panel-model #set-api-section .setting-row > .t,
+#set-mask #set-panel-data .setting-row > .t {
+  justify-self:start;
+  min-width:0;
+  max-width:100%;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .t,
+#set-mask #set-panel-model #set-api-section .setting-row > .t,
+#set-mask #set-panel-data .setting-row > .t {
+  box-sizing:border-box;
+  flex:0 1 220px;
+  width:auto;
+  min-width:min(160px,100%);
+  max-width:min(320px,100%);
+  min-height:36px;
+  padding:7px 10px;
+  border:0;
+  border-radius:7px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+  box-shadow:none;
+  font-size:12.5px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .t:hover:not(:disabled),
+#set-mask #set-panel-model #set-api-section .setting-row > .t:hover:not(:disabled),
+#set-mask #set-panel-data .setting-row > .t:hover:not(:disabled) {
+  background:var(--bg-hover);
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) :is(input.t,select.t,textarea.t,button,summary):focus-visible,
+#set-mask #set-panel-model #set-api-section :is(input.t,select.t,textarea.t,button,summary):focus-visible,
+#set-mask #set-panel-model #set-model-health-section :is(button,summary):focus-visible,
+#set-mask #set-panel-data :is(input.t,select.t,textarea.t,button,summary):focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .btn:not(.primary),
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .settings-group .btn:not(.primary),
+#set-mask #set-panel-data .setting-row > .btn:not(.primary),
+#set-mask #set-panel-data .settings-group .btn:not(.primary) {
+  min-height:36px;
+  border:0;
+  background:transparent;
+  color:var(--text-2);
+  box-shadow:none;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .btn:not(.primary):hover:not(:disabled),
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .settings-group .btn:not(.primary):hover:not(:disabled),
+#set-mask #set-panel-data .setting-row > .btn:not(.primary):hover:not(:disabled),
+#set-mask #set-panel-data .settings-group .btn:not(.primary):hover:not(:disabled) {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+
+/* General: pair short appearance choices, chat switches and companion options. */
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-appearance-heading"] > .settings-group,
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-chat-heading"] > .settings-group,
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-companion-heading"] > .settings-group,
+#set-mask #set-panel-general #set-general-health-section > .settings-group {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:24px;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-appearance-heading"] > .settings-group > .setting-row:nth-child(5),
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-chat-heading"] > .settings-group > .setting-row:nth-child(5) {
+  grid-column:1 / -1;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .preference-switch {
+  display:grid;
+  grid-template-columns:max-content auto;
+  justify-content:start;
+  align-content:start;
+  align-items:center;
+  width:max-content;
+  max-width:100%;
+  min-height:0;
+  gap:3px 10px;
+  padding-block:8px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .preference-switch-main {
+  display:contents;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .preference-switch-title {
+  grid-column:1;
+  grid-row:1;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .preference-switch-note {
+  grid-column:1 / -1;
+  grid-row:2;
+  max-width:60ch;
+  line-height:1.5;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .preference-switch > input {
+  grid-column:2;
+  grid-row:1;
+  align-self:center;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:2px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options > button {
+  min-width:40px;
+  min-height:36px;
+  padding:6px 10px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options > button[aria-checked="true"] {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .chat-typography-controls {
+  display:flex;
+  width:100%;
+  gap:6px;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .chat-typography-controls > .t {
+  flex:1 1 0;
+  width:0;
+  min-width:0;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .chat-typography-controls > #set-chat-font {
+  flex-grow:1.35;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .chat-typography-controls > #set-chat-font-size {
+  flex-grow:.85;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .ob-mcp-skin-general-controls {
+  display:flex;
+  align-items:center;
+  justify-self:start;
+  gap:6px;
+  width:100%;
+  max-width:320px;
+  min-width:0;
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .ob-mcp-skin-general-controls > select {
+  flex:1 1 0;
+  min-width:0;
+}
+#set-mask #set-panel-general #set-general-health-section .setting-row > div:last-child {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  gap:4px 8px;
+  min-width:0;
+}
+#set-mask #set-panel-general #set-general-health-section .setting-row > div:last-child .btn {
+  min-height:36px;
+  border:0;
+  box-shadow:none;
+}
+#set-mask #set-panel-general #set-general-health-section .setting-row > div:last-child .btn:not(.primary) {
+  background:transparent;
+  color:var(--text-2);
+}
+#set-mask #set-panel-general #set-general-health-section .setting-row > div:last-child .btn:not(.primary):hover:not(:disabled) {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+#set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .role-label-status {
+  overflow-wrap:anywhere;
+}
+
+/* Sidebar-view switches sit beside their labels; the note follows beneath. */
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch,
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] .sidebar-views-group > .preference-switch {
+  display:grid;
+  grid-template-columns:max-content auto;
+  justify-content:start;
+  align-content:start;
+  align-items:center;
+  width:max-content;
+  max-width:100%;
+  min-height:0;
+  gap:3px 10px;
+  padding:9px 0;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] .preference-switch-main {
+  display:contents;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] .preference-switch-title {
+  grid-column:1;
+  grid-row:1;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] .preference-switch-note {
+  grid-column:1 / -1;
+  grid-row:2;
+  max-width:72ch;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] .preference-switch > input {
+  grid-column:2;
+  grid-row:1;
+  align-self:center;
+}
+
+/* Keep the rail-shortcut action beside the setting it edits. */
+#set-mask #set-panel-general #set-rail-shortcuts-section > .settings-group > .setting-row {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  width:fit-content;
+  max-width:100%;
+  gap:8px 16px;
+}
+#set-mask #set-panel-general #set-rail-shortcuts-section > .settings-group > .setting-row > .setting-copy {
+  flex:0 1 34ch;
+  min-width:0;
+  max-width:34ch;
+}
+#set-mask #set-panel-general #set-rail-shortcuts-section > .settings-group > .setting-row > .btn {
+  flex:0 0 auto;
+  margin-inline-start:0;
+  white-space:normal;
+}
+
+/* API: four common fields in a two-column form, labels above their controls. */
+#set-mask #set-panel-model #set-sub {
+  max-width:72ch;
+  margin:0 0 12px;
+  font-size:12.5px;
+  line-height:1.55;
+}
+#set-mask #set-panel-model #set-api-section {
+  margin:0 0 12px;
+}
+#set-mask #set-panel-model #set-api-section > .settings-group {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 24px;
+}
+#set-mask #set-panel-model #set-api-section .setting-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  align-items:start;
+  gap:5px;
+  min-height:0;
+  padding:10px 0;
+}
+#set-mask #set-panel-model #set-profile-name-row {
+  grid-column:1 / -1;
+}
+#set-mask #set-panel-model #set-api-section .setting-row > .t {
+  justify-self:stretch;
+  width:100%;
+  max-width:none;
+}
+#set-mask #set-panel-model #set-status {
+  max-width:72ch;
+  margin:0 0 14px;
+  font-size:12px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-model #set-api-result {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px 12px;
+  min-width:0;
+  margin:0 0 18px;
+}
+#set-mask #set-panel-model #set-api-result:has(#set-status[hidden]):has(#set-footer[hidden]) {
+  display:none;
+}
+#set-mask #set-panel-model #set-api-result #set-status {
+  min-width:0;
+  max-width:72ch;
+  margin:0;
+}
+#set-mask #set-panel-model #set-api-result #set-footer {
+  flex:0 0 auto;
+}
+#set-mask #set-panel-model #set-api-result #set-model-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 8px;
+}
+#set-mask #set-panel-model #set-api-result #set-model-actions .btn {
+  min-height:36px;
+  padding-inline:12px;
+}
+#set-mask #set-panel-model #set-api-result #set-model-actions .btn:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-model #set-status.error {
+  color:var(--danger);
+}
+#set-mask #set-panel-model #set-model-health-section {
+  margin:0 0 18px;
+}
+#set-mask #set-panel-model #set-model-health-section .setting-row {
+  min-height:0;
+  padding:8px 0;
+}
+#set-mask #set-panel-model #set-model-health-section .setting-copy [role="status"] {
+  margin-top:5px;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  gap:4px 8px;
+  min-width:0;
+}
+#set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child .btn {
+  min-height:36px;
+  padding-inline:9px;
+  border:0;
+  box-shadow:none;
+}
+#set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child .btn:not(.primary) {
+  background:transparent;
+  color:var(--text-2);
+}
+#set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child .btn:not(.primary):hover:not(:disabled) {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+#set-mask #set-panel-model #set-model-health-section #set-model-open-bot-health {
+  border:0;
+  background:transparent;
+  color:var(--text-2);
+  box-shadow:none;
+}
+#set-mask #set-panel-model #set-model-health-section #set-model-open-bot-health:hover:not(:disabled) {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+
+/* Data: short sync and migration actions form compact two-column groups. */
+#set-mask #set-panel-data > .settings-section[aria-labelledby="set-sync-heading"] > .settings-group,
+#set-mask #set-panel-data > .settings-section[aria-labelledby="set-migrate-heading"] > .settings-group,
+#set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 24px;
+}
+#set-mask #set-panel-data > .settings-section[aria-labelledby="set-sync-heading"] > .settings-group > .setting-row,
+#set-mask #set-panel-data > .settings-section[aria-labelledby="set-migrate-heading"] > .settings-group > .setting-row {
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:start;
+  gap:8px 12px;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section .grokbot-sync-pending {
+  grid-column:1 / -1;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section {
+  margin-block-end:22px;
+}
+#set-mask #set-panel-data .grokbot-sync-intro,
+#set-mask #set-panel-data .mem-migrate-intro {
+  max-width:72ch;
+  margin:0 0 8px;
+  font-size:12.5px;
+  line-height:1.55;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card {
+  overflow:visible;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .setting-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  align-items:start;
+  gap:6px;
+  min-height:0;
+  padding:9px 0;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .setting-row:has(#set-grokbot-sync-enabled) {
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:start;
+  gap:5px 12px;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .setting-row:has(#set-grokbot-sync-enabled) > .setting-copy {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  min-width:0;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .setting-row:has(#set-grokbot-sync-enabled) > .preference-switch {
+  grid-column:2;
+  grid-row:1;
+  align-self:start;
+  margin:0;
+}
+#set-mask #set-panel-data .grokbot-sync-card .setting-row > .t,
+#set-mask #set-panel-data .grokbot-sync-source {
+  justify-self:start;
+  width:100%;
+  max-width:320px;
+  min-height:36px;
+}
+#set-mask #set-panel-data .grokbot-sync-source {
+  display:flex;
+  align-items:center;
+  padding:7px 10px;
+  border:0;
+  border-radius:7px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text-2);
+  font-size:12.5px;
+  line-height:1.45;
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .grokbot-sync-actions-row {
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  grid-column:auto;
+}
+#set-mask #set-panel-data .grokbot-sync-card > .grokbot-sync-actions-row > .setting-copy { min-width:0; }
+#set-mask #set-panel-data .grokbot-sync-card > .grokbot-sync-actions-row > .setting-copy > p { margin-top:3px; }
+#set-mask #set-panel-data .grokbot-sync-card > .grokbot-sync-actions-row .btn {
+  justify-self:start;
+}
+#set-mask #set-panel-data .grokbot-sync-pending {
+  padding:10px 0 0;
+  border-top:1px solid var(--settings-line);
+}
+#set-mask #set-panel-data .grokbot-sync-change-list {
+  display:grid;
+  gap:0;
+  margin:0 0 10px;
+}
+#set-mask #set-panel-data .grokbot-sync-change {
+  padding:8px 0;
+  border:0;
+  border-bottom:1px solid var(--settings-line);
+  border-radius:0;
+  background:transparent;
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .grokbot-sync-change:last-child {
+  border-bottom:0;
+}
+#set-mask #set-panel-data .grokbot-sync-change[data-kind="missing"] {
+  border-inline-start:2px solid var(--settings-line);
+  padding-inline-start:9px;
+}
+#set-mask #set-panel-data .grokbot-sync-change-head {
+  justify-content:flex-start;
+  flex-wrap:wrap;
+  gap:4px 9px;
+}
+#set-mask #set-panel-data .grokbot-sync-change-head > :first-child {
+  flex:0 1 auto;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .grokbot-sync-change-head > .grokbot-sync-change-kind {
+  margin-inline-start:0;
+}
+#set-mask #set-panel-data .grokbot-sync-pending-note,
+#set-mask #set-panel-data #set-grokbot-sync-status {
+  max-width:72ch;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data #meta-profile-status {
+  margin:5px 0 0;
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .setting-row > .t:focus-visible,
+#set-mask #set-panel-data .mem-migrate-field > .t:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+
+/* Memory migration: a prompt first, then a compact source / model / target flow. */
+#set-mask #set-panel-data .mem-migrate {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-panel-data .mem-migrate-prompt {
+  flex:1 1 320px;
+  min-width:0;
+  max-width:72ch;
+  color:var(--text-2);
+  font-size:12.5px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .mem-migrate-toolbar,
+#set-mask #set-panel-data .mem-migrate-target {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-end;
+  gap:10px 12px;
+}
+#set-mask #set-panel-data .mem-migrate-toolbar > #mem-migrate-scan {
+  flex:0 0 auto;
+  margin-inline-start:auto;
+  min-height:36px;
+  border:0;
+  box-shadow:none;
+}
+#set-mask #set-panel-data .mem-migrate-field {
+  display:flex;
+  flex:1 1 280px;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+}
+#set-mask #set-panel-data .mem-migrate-field > span {
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.4;
+}
+#set-mask #set-panel-data .mem-migrate-label {
+  display:inline-flex;
+  min-width:0;
+  align-items:center;
+  gap:6px;
+}
+#set-mask #set-panel-data .mem-migrate-field > select.t {
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:36px;
+  padding:7px 10px;
+  border:0;
+  border-radius:7px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+  box-shadow:none;
+}
+#set-mask #set-panel-data .mem-migrate-field > select.t:hover:not(:disabled) {
+  background:var(--bg-hover);
+}
+#set-mask #set-panel-data .mem-migrate-target:not(:has(#mem-migrate-existing-field:not([hidden]))) > .mem-migrate-field:first-child {
+  flex:0 1 320px;
+  max-width:100%;
+}
+#set-mask #set-panel-data .mem-migrate-note,
+#set-mask #set-panel-data .mem-migrate-status {
+  max-width:72ch;
+  margin:0;
+  font-size:12px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .mem-migrate-note:empty,
+#set-mask #set-panel-data .mem-migrate-status:empty {
+  display:none;
+}
+#set-mask #set-panel-data .mem-migrate-note.is-error,
+#set-mask #set-panel-data .mem-migrate-status.is-error {
+  color:var(--danger);
+}
+#set-mask #set-panel-data .mem-migrate-magpie {
+  max-width:72ch;
+  margin:0 0 8px;
+  padding:3px 0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--text-2);
+  font-size:11.5px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .mem-migrate-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-end;
+  gap:8px;
+  padding-top:8px;
+  border-top:1px solid var(--settings-line);
+}
+#set-mask #set-panel-data .mem-migrate-count {
+  flex:1 1 220px;
+  min-width:0;
+  margin-right:auto;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+#set-mask #set-panel-data .mem-migrate .btn:not(.primary),
+#set-mask #set-panel-data .mem-migrate .mem-session-preview {
+  min-height:36px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:var(--text-2);
+  box-shadow:none;
+}
+#set-mask #set-panel-data .mem-migrate .btn:not(.primary):hover:not(:disabled),
+#set-mask #set-panel-data .mem-migrate .mem-session-preview:hover:not(:disabled) {
+  background:var(--settings-selected);
+  color:var(--text);
+}
+#set-mask #set-panel-data .mem-migrate .btn.primary:disabled {
+  background:var(--settings-selected);
+  color:var(--text-2);
+  opacity:1;
+  cursor:default;
+}
+#set-mask #set-panel-data .mem-migrate .mem-session-preview:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-data .mem-migrate-list {
+  border:0;
+  border-block:1px solid var(--settings-line);
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-panel-data .mem-migrate-preview {
+  padding:10px 0 8px 14px;
+  border:0;
+  border-inline-start:1px solid var(--settings-line);
+  border-radius:0;
+  background:transparent;
+}
+#set-mask #set-panel-data .mem-preview-head {
+  background:var(--settings-surface);
+}
+#set-mask #set-panel-data .mem-preview-close {
+  min-width:32px;
+  min-height:32px;
+  border:0;
+  background:transparent;
+}
+#set-mask #set-panel-data #set-imported-history > summary {
+  display:flex;
+  align-items:center;
+  min-height:48px;
+  padding:8px 0;
+  border:0;
+  border-bottom:1px solid var(--settings-line);
+  border-radius:0;
+  background:transparent;
+  color:var(--text);
+  font-size:14px;
+  font-weight:600;
+  cursor:pointer;
+  list-style:none;
+}
+#set-mask #set-panel-data #set-imported-history > summary::-webkit-details-marker {
+  display:none;
+}
+#set-mask #set-panel-data #set-imported-history > summary::after {
+  content:"";
+  width:7px;
+  height:7px;
+  margin-inline-start:auto;
+  border-top:1.5px solid currentColor;
+  border-right:1.5px solid currentColor;
+  transform:rotate(45deg);
+}
+#set-mask #set-panel-data #set-imported-history[open] > summary::after {
+  transform:rotate(135deg);
+}
+
+/* Keep each session's preview action next to that session's details. */
+#set-mask #set-panel-data .mem-session {
+  grid-template-columns:16px fit-content(64ch) max-content;
+  justify-content:start;
+  gap:8px 10px;
+  padding-inline:0;
+}
+#set-mask #set-panel-data .mem-session-main {
+  min-width:0;
+  max-width:64ch;
+}
+#set-mask #set-panel-data .mem-session-title,
+#set-mask #set-panel-data .mem-session-meta {
+  white-space:normal;
+  overflow:visible;
+  text-overflow:clip;
+  overflow-wrap:anywhere;
+}
+
+/* Migration client marks are 16px; constrain the avatar SVG, whose source is
+   intentionally rendered larger in other contexts. */
+#set-mask #set-panel-data #mem-migrate-source-mark,
+#set-mask #set-panel-data #mem-migrate-bot-mark {
+  display:inline-flex;
+  flex:0 0 16px;
+  width:16px;
+  height:16px;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+  vertical-align:middle;
+}
+#set-mask #set-panel-data #mem-migrate-source-mark .ob-client-mark {
+  flex:0 0 16px;
+  width:16px;
+  height:16px;
+}
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-identity,
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-avatar,
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-avatar .ob-avatar {
+  display:inline-flex;
+  flex:0 0 16px;
+  width:16px;
+  height:16px;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+}
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-identity {
+  gap:0;
+}
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-avatar .ob-avatar :is(svg,img) {
+  display:block;
+  width:16px;
+  height:16px;
+}
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-executor,
+#set-mask #set-panel-data #mem-migrate-bot-mark .ob-agent-bot-name {
+  display:none;
+}
+
+/* Keep global display state authoritative; hidden controls are not supposed
+   to take up layout space before the user's explicit scan. */
+#set-mask #set-panel-data .mem-migrate [hidden] {
+  display:none!important;
+}
+
+@media (max-width:1000px) {
+  #set-mask #set-panel-model #set-model-health-section .setting-row {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child {
+    grid-column:1 / -1;
+  }
+}
+
+@media (max-width:760px) {
+  #set-mask #set-panel-general > .settings-section[aria-labelledby="set-appearance-heading"] > .settings-group,
+  #set-mask #set-panel-general > .settings-section[aria-labelledby="set-chat-heading"] > .settings-group,
+  #set-mask #set-panel-general > .settings-section[aria-labelledby="set-companion-heading"] > .settings-group,
+  #set-mask #set-panel-general #set-general-health-section > .settings-group,
+  #set-mask #set-panel-model #set-api-section > .settings-group,
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-sync-heading"] > .settings-group,
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-migrate-heading"] > .settings-group,
+  #set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #set-mask #set-panel-general > .settings-section[aria-labelledby="set-appearance-heading"] > .settings-group > .setting-row:nth-child(5),
+  #set-mask #set-panel-general > .settings-section[aria-labelledby="set-chat-heading"] > .settings-group > .setting-row:nth-child(5),
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-sync-heading"] > .settings-group > .setting-row:nth-child(5),
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-migrate-heading"] > .settings-group > .setting-row:nth-child(3),
+  #set-mask #set-panel-data #set-grokbot-sync-section .grokbot-sync-actions-row,
+  #set-mask #set-panel-data #set-grokbot-sync-section .grokbot-sync-pending {
+    grid-column:auto;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row,
+  #set-mask #set-panel-data .setting-row {
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row:not(.preference-switch),
+  #set-mask #set-panel-model #set-api-section .setting-row {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #set-mask #set-panel-model #set-api-result {
+    align-items:start;
+    gap:8px;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .t {
+    flex:0 1 220px;
+    width:auto;
+    max-width:min(320px,100%);
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .chat-typography-controls {
+    flex:0 1 320px;
+    width:auto;
+    max-width:100%;
+  }
+  #set-mask #set-panel-model #set-api-section .setting-row > .t {
+    grid-column:1 / -1;
+    width:100%;
+    max-width:none;
+  }
+  #set-mask #set-panel-data .grokbot-sync-card .setting-row > .t,
+  #set-mask #set-panel-data .grokbot-sync-source {
+    grid-column:1 / -1;
+    width:100%;
+    max-width:none;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options {
+    grid-column:1 / -1;
+    justify-content:flex-start;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .ob-mcp-skin-general-controls {
+    flex:0 1 320px;
+    width:auto;
+    max-width:100%;
+  }
+  #set-mask #set-panel-general #set-general-health-section .setting-row > div:last-child,
+  #set-mask #set-panel-model #set-model-health-section .setting-row > div:last-child {
+    grid-column:1 / -1;
+  }
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-sync-heading"] > .settings-group > .setting-row,
+  #set-mask #set-panel-data > .settings-section[aria-labelledby="set-migrate-heading"] > .settings-group > .setting-row {
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #set-mask #set-panel-data .grokbot-sync-card > .setting-row:not(:has(#set-grokbot-sync-enabled)):not(.grokbot-sync-actions-row) {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #set-mask #set-panel-data .grokbot-sync-card > .setting-row:has(#set-grokbot-sync-enabled),
+  #set-mask #set-panel-data .grokbot-sync-card > .setting-row.grokbot-sync-actions-row {
+    grid-template-columns:minmax(0,1fr) auto;
+  }
+  #set-mask #set-panel-data .mem-migrate-toolbar > #mem-migrate-scan {
+    margin-inline-start:0;
+  }
+  #set-mask #set-panel-data .mem-migrate-target:not([hidden]) > .mem-migrate-field:first-child {
+    flex:1 1 100%;
+    max-width:none;
+  }
+  #set-mask #set-panel-data .mem-migrate-browse[data-preview="true"] {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #set-mask #set-panel-data .mem-session {
+    grid-template-columns:16px minmax(0,1fr) max-content;
+    gap:6px 10px;
+  }
+  #set-mask #set-panel-data .mem-session-preview {
+    grid-column:3;
+    grid-row:1;
+    justify-self:start;
+  }
+  #set-mask #set-panel-data .mem-session-main {
+    max-width:none;
+  }
+  #set-mask #set-panel-data .mem-migrate-preview {
+    padding:10px 0 8px;
+    border-inline-start:0;
+    border-top:1px solid var(--settings-line);
+  }
+}
+
+@media (pointer:coarse) {
+  #set-mask #set-panel-model #set-api-result #set-model-actions .btn {
+    min-height:44px;
+  }
+  #set-mask #set-panel-general > .settings-section:not(#set-bot-permission-section):not(#set-system-permissions-section) .setting-row > .sidebar-avatar-size-options > button,
+  #set-mask #set-panel-data .mem-migrate-toolbar > #mem-migrate-scan,
+  #set-mask #set-panel-data .mem-migrate .btn,
+  #set-mask #set-panel-data .mem-migrate .mem-session-preview {
+    min-height:44px;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  #set-mask #set-panel-data #set-imported-history > summary::after {
+    transition:none;
+  }
+}
+
+/* The linked-perspective explanation is short enough to stay with its toggle.
+   Keep it visible in compact mode and allow it to wrap naturally on narrow screens. */
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch:has(> input#set-workspace-perspective-experiment) {
+  display:grid;
+  grid-template-columns:minmax(0,max-content) 36px;
+  align-items:start;
+  width:fit-content;
+  max-width:100%;
+  gap:4px 10px;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch:has(> input#set-workspace-perspective-experiment) > .preference-switch-main {
+  display:flex;
+  grid-column:1;
+  grid-row:1;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:4px 8px;
+  min-width:0;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch:has(> input#set-workspace-perspective-experiment) .preference-switch-title {
+  flex:0 0 auto;
+  grid-column:auto;
+  grid-row:auto;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch:has(> input#set-workspace-perspective-experiment) .preference-switch-note {
+  display:inline;
+  flex:0 1 auto;
+  grid-column:auto;
+  grid-row:auto;
+  max-width:38ch;
+  margin:0;
+}
+#set-mask #set-panel-general > .settings-section[aria-labelledby="set-sidebar-views-heading"] > .preference-switch:has(> input#set-workspace-perspective-experiment) > input {
+  grid-column:2;
+  grid-row:1;
+  align-self:start;
+}
+
+/* Give the toggle and status row a dedicated, high-priority two-column layout. */
+#set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card > .setting-row:has(> .preference-switch > input#set-grokbot-sync-enabled) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:start;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card > .setting-row:has(> .preference-switch > input#set-grokbot-sync-enabled) > .setting-copy {
+  grid-column:1;
+  grid-row:1;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section > .grokbot-sync-card > .setting-row:has(> .preference-switch > input#set-grokbot-sync-enabled) > .preference-switch {
+  grid-column:2;
+  grid-row:1;
+  justify-self:start;
+}
+
+/* Keep each review type beside its change name, including after responsive rules. */
+#set-mask #set-panel-data #set-grokbot-sync-section .grokbot-sync-change .grokbot-sync-change-head {
+  justify-content:flex-start;
+}
+#set-mask #set-panel-data #set-grokbot-sync-section .grokbot-sync-change .grokbot-sync-change-head > .grokbot-sync-change-kind {
+  margin-inline-start:0;
+}

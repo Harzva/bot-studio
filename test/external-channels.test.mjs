@@ -241,7 +241,7 @@ test('hung outgoing send has a bounded wait and remains unknown without an autom
 
 test('channel previews bound Unicode text with a full-result pointer and Lark requests have finite scoped timeouts', async () => {
   const long = '😀'.repeat(20000), preview = channelReplyPreview(long), calls = [];
-  assert(Array.from(preview).length <= 1800); assert.match(preview, /完整结果请在 OpenBot 查看/);
+  assert(Array.from(preview).length <= 1800); assert.match(preview, /完整结果请在 Bot Studio 查看/);
   assert.equal(channelReplyPreview('短结果'), '短结果');
   const source = Object.fromEntries(['request', 'get', 'post', 'delete', 'head', 'options', 'put', 'patch']
     .map(method => [method, async (...args) => calls.push([method, ...args])]));

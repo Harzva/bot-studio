@@ -18,9 +18,13 @@ const PATHS = {
 };
 const TOKEN_SOURCES = new Set(Object.values(PATHS).flat());
 const COST_PATHS = new Set(['cost.amount', 'cost.total', 'cost']);
+const ATTRIBUTION_SOURCES = new Set(['model-evidence', 'protocol-receipt', 'account-binding']);
+const MAX_LABEL = 200;
 const OMIT = /secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|prompt(?!_tokens|_cache)|^text$|^accounting$|^reported$/i;
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const label = value => typeof value === 'string' && value.length > 0 && value.length <= MAX_LABEL &&
+  !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const amount = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 const rounds = value => count(value) && value <= MAX_ROUNDS;
@@ -250,4 +254,50 @@ function accumulateUsage(aggregate, rawUsage) {
   return { ...totals, accounting };
 }
 
-module.exports = { accumulateUsage, normalizeUsage, emptyAccounting, unknownAccounting, readAccounting, mergeAccounting };
+// Project summaries are a projection of durable Run records, never a quota
+// estimate. Provider and account labels require an explicit host receipt.
+function summarizeRunUsage(runs) {
+  const seen = new Map();
+  let duplicateReceipts = 0;
+  for (const run of runs) {
+    const id = label(run?.id);
+    if (!id) continue;
+    const adapterId = label(run.adapterId) || 'unknown';
+    const attribution = run.usageAttribution;
+    const providerId = ATTRIBUTION_SOURCES.has(attribution?.source) ? label(attribution.providerId) : null;
+    const accountId = providerId ? label(attribution.accountId) : null;
+    const accounting = run.usage == null ? unknownAccounting() : normalizeUsage(run.usage);
+    const key = JSON.stringify([adapterId, providerId, accountId]);
+    const fingerprint = JSON.stringify([key, accounting]);
+    const previous = seen.get(id);
+    if (!previous) seen.set(id, { key, adapterId, providerId, accountId, accounting, fingerprint, conflict: false });
+    else if (previous.fingerprint !== fingerprint) previous.conflict = true;
+    else duplicateReceipts++;
+  }
+  const groups = new Map();
+  let accounting = emptyAccounting();
+  let conflictingRuns = 0;
+  const fold = (current, value) => {
+    if (!current) return null;
+    try { return mergeAccounting(current, value, { keepReported: false }); }
+    catch (error) { if (error instanceof RangeError) return null; throw error; }
+  };
+  for (const row of seen.values()) {
+    if (row.conflict) {
+      conflictingRuns++;
+      accounting = fold(accounting, unknownAccounting());
+      continue;
+    }
+    let group = groups.get(row.key);
+    if (!group) {
+      group = { adapterId: row.adapterId, providerId: row.providerId, accountId: row.accountId, runs: 0, accounting: emptyAccounting(), balance: null };
+      groups.set(row.key, group);
+    }
+    group.runs++;
+    group.accounting = fold(group.accounting, row.accounting);
+    accounting = fold(accounting, row.accounting);
+  }
+  return { uniqueRuns: seen.size, duplicateReceipts, conflictingRuns, accounting, groups: [...groups.values()], balance: null };
+}
+
+module.exports = { accumulateUsage, normalizeUsage, emptyAccounting, unknownAccounting, readAccounting, mergeAccounting, summarizeRunUsage };

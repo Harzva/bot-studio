@@ -1,0 +1,23 @@
+{
+  "name": "@openbot/contextstudio",
+  "version": "0.1.0",
+  "description": "Scoped ContextStudio metadata search and graph for Bot Studio",
+  "license": "MIT",
+  "main": "./worker.cjs",
+  "files": [
+    "worker.cjs",
+    "desktop-plugin.json",
+    "vendor/",
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22.13 <26"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

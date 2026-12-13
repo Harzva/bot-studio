@@ -100,7 +100,7 @@
   // Entity view: tasks explain relations, but never become canvas vertices.
   // Keep the evidence rules in build() as the single source of truth.
   function buildBotGraph(input) {
-    var data = input || {}, base = build(data), bots = new Map(), entities = new Map(), relations = new Map();
+    var data = input || {}, base = build(data), bots = new Map(), entities = new Map(), taskIdSets = new Map(), relations = new Map();
     (Array.isArray(data.bots) ? data.bots : []).forEach(function (bot) {
       if (!bot || !botIdentifier(bot.id)) return;
       bots.set(bot.id, { id: bot.id, label: text(bot.name, 80) || bot.id,
@@ -113,6 +113,7 @@
         entities.set(id, { id: id, kind: kind === 'unknown-target' ? 'unknown' : kind, botId: kind === 'bot' ? botId : '',
           label: bot ? bot.label : label, avatar: bot ? bot.avatar : '', color: bot ? bot.color : null,
           missing: kind === 'bot' && !bot, taskIds: [], incomingTaskCount: 0, outgoingTaskCount: 0, activeTasks: 0 });
+        taskIdSets.set(id, new Set());
       } else if (kind === 'bot') {
         var existing = entities.get(id);
         if (existing.missing && existing.label === botId && label && label !== botId) existing.label = label;
@@ -136,8 +137,17 @@
       relation.statusCounts[task.status] = (relation.statusCounts[task.status] || 0) + 1;
       if (relation.provenance !== task.provenance) relation.provenance = 'mixed';
       from.outgoingTaskCount++; to.incomingTaskCount++;
+      var useSetDedup = typeof require === 'function' && (function () {
+        try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('unionFindCommunities'); } catch (_) { return false; }
+      })();
       [from, to].forEach(function (node) {
-        if (node.taskIds.indexOf(task.taskId) >= 0) return;
+        if (useSetDedup) {
+          var seenSet = taskIdSets.get(node.id);
+          if (seenSet.has(task.taskId)) return;
+          seenSet.add(task.taskId);
+        } else {
+          if (node.taskIds.indexOf(task.taskId) >= 0) return;
+        }
         node.taskIds.push(task.taskId); if (active) node.activeTasks++;
       });
       return Object.assign({}, task, { sourceNodeId: from.id, targetNodeId: to.id });

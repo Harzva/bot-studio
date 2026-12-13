@@ -1,14 +1,24 @@
 {
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-13",
   "platforms": [
     {
       "id": "macos",
       "name": "macOS",
       "status": "preview",
       "statusLabel": "公开下载",
-      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.36",
+      "releaseUrl": "https://github.com/Harzva/bot-studio/releases/tag/v1.0.39",
       "requiresRepositoryAccess": false,
       "packages": [
+        {
+          "name": "Bot.Studio-1.0.39-arm64.dmg",
+          "version": "1.0.39",
+          "arch": "darwin-arm64",
+          "channel": "github-release",
+          "bytes": 414600416,
+          "sha256": "e53c6641fcd24373e73013b0445834bb7755941246ced6fe201c02a3552f2de7",
+          "url": "https://github.com/Harzva/bot-studio/releases/download/v1.0.39/Bot.Studio-1.0.39-arm64.dmg",
+          "releaseDate": "2026-12-13"
+        },
         {
           "name": "Bot.Studio-1.0.36-arm64.dmg",
           "version": "1.0.36",

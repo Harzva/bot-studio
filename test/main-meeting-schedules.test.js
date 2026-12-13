@@ -86,12 +86,12 @@ test('a synchronous profile-recovery guard during appointment restoration does n
 });
 
 test('future-appointment cancel remains a no-op for an unopened store, including during shutdown', async () => {
-  const a = source.indexOf("  handle('meeting-schedules:cancel',");
-  const b = source.indexOf("\n  handle('meetings:stop',", a);
-  assert(a >= 0 && b > a);
   let handler, observed;
-  const scope = { meetingScheduleServicePromise: null, handle: (_channel, fn) => { handler = fn; } };
-  vm.runInNewContext(source.slice(a, b), scope);
+  const scope = { meetingScheduleServicePromise: null, handle(name, fn) {
+    if (name === 'meeting-schedules:cancel') { assert.equal(handler, undefined); handler = fn; }
+  } };
+  require('../src/main-domains/ipc-bots-tasks').registerBotsTasksIpc(scope);
+  assert.equal(typeof handler, 'function');
   assert.equal((await handler(null, { scheduleId: 'owned' })).ok, true);
   scope.meetingScheduleServicePromise = Promise.resolve({ cancel(input) { observed = input; return { ok: true }; } });
   const input = { scheduleId: 'owned' }; assert.equal((await handler(null, input)).ok, true); assert.equal(observed, input);

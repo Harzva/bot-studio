@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenBot self-hosted browser node
+Description=Bot Studio self-hosted browser node
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

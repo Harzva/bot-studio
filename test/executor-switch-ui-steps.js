@@ -6,19 +6,18 @@ const TRIGGER = '[data-executor-switch-trigger]';
 const OVERLAY = '[data-executor-switch-overlay]';
 const SEARCH = '[data-executor-switch-search]';
 const OPTIONS = '[data-executor-switch-options]';
-const MODEL = '[data-executor-switch-model]';
 const SUBMIT = '[data-executor-switch-submit]';
 const ENGLISH_BUILTIN_DESCRIPTIONS = Object.freeze({
   dsh: 'Default executor',
   pi: 'Optional executor',
   legacy: 'Original tool loop',
-  'agent:codex': 'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings',
+  'agent:codex': 'App Server: persistent Home session; Codex CLI: one-shot calls.',
   'agent:claude': 'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration',
   'agent:gemini': 'Google open-source CLI; this preset uses one-shot calls; permissions follow the CLI configuration',
   'agent:kimi': 'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration',
   'agent:qwen': 'Qwen agent; new bindings default to ACP, with the original CLI entry point retained; permissions follow the CLI configuration',
   'agent:grok': 'Grok coding CLI; output parsing supports some JSON events, and ACP is not declared; permissions follow the CLI configuration',
-  'agent:agy': 'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration',
+  'agent:agy': 'Google Antigravity agent; new bindings connect over ACP; tool permissions follow Antigravity settings and Bot Studio approval',
   'agent:pi': 'pi-coding-agent with noninteractive -p and JSON output; permissions follow the CLI configuration',
   'agent:opencode': 'Open-source coding agent with ACP server support; permissions follow the CLI configuration',
   'agent:cursor-agent': 'Cursor command-line agent; permissions follow the CLI configuration',
@@ -305,17 +304,17 @@ async function run({ page, app, capture, pass, inspect }) {
       await moreMenu.waitFor({ state: 'visible' });
       const headerLayout = await page.evaluate(() => {
         const header = document.querySelector('#bot-header');
-        const identity = header && header.querySelector('.header-identity');
         const trigger = header && header.querySelector('[data-executor-switch-trigger]');
         return {
           childCount: header ? header.children.length : 0,
-          triggerInsideIdentity: Boolean(identity && trigger && trigger.parentElement === identity)
+          headerTrigger: Boolean(trigger),
+          composerTriggerCount: document.querySelectorAll('#composer-executor-mount [data-executor-switch-trigger]').length
         };
       });
       assert.equal(headerLayout.childCount, 3,
         'the executor control must stay within the identity column at ' + width + 'px');
-      assert.equal(headerLayout.triggerInsideIdentity, true,
-        'the executor control remains grouped with Bot identity at ' + width + 'px');
+      assert.equal(headerLayout.headerTrigger, false, 'no duplicate executor control in the header');
+      assert.equal(headerLayout.composerTriggerCount, 1, 'one executor control below the composer');
       await capture('00-more-menu-' + width);
       await page.keyboard.press('Escape');
       await moreMenu.waitFor({ state: 'hidden' });
@@ -372,9 +371,9 @@ async function run({ page, app, capture, pass, inspect }) {
     assert.match(await piCore.innerText(), /API/);
     assert.equal(await piCore.getAttribute('aria-disabled'), 'false');
     await piCore.click();
-    const model = page.locator(MODEL);
+    const model = page.locator('[data-executor-switch-api-model]');
     await model.waitFor({ state: 'visible' });
-    assert.equal(await model.inputValue(), 'owned-model', 'the API model draft comes from the owned fixture config');
+    assert.equal(await model.inputValue(), 'owned-model', 'the API model comes from the owned fixture model list');
     assert.equal(await page.locator('[data-executor-switch-transport]').isVisible(), false, 'API selection does not expose a native protocol selector');
     assert.equal(await piCore.getAttribute('aria-selected'), 'true');
     const submit = page.locator(SUBMIT);
@@ -388,7 +387,7 @@ async function run({ page, app, capture, pass, inspect }) {
     const dsh = page.locator(OPTIONS + ' [data-executor-id="dsh"]');
     await dsh.waitFor({ state: 'visible' });
     await dsh.click();
-    assert.equal(await model.inputValue(), 'owned-model', 'the API model remains present when selecting DSH again');
+    assert.equal(await model.inputValue(), 'owned-model', 'the API model remains selected when selecting DSH again');
     await page.waitForFunction(() => {
       const row = document.querySelector('[data-executor-switch-options] [data-executor-id="dsh"]');
       const submit = document.querySelector('[data-executor-switch-submit]');

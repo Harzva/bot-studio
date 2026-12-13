@@ -1,0 +1,1257 @@
+#!/usr/bin/env node
+'use strict';
+// Bot Studio CLI: dispatch real text tasks to desktop Bots through the local CLI
+// bridge (loopback + private token). Default execution follows each Bot's
+// saved executor binding — dsh kernel and its configured provider API.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const USAGE = `Bot Studio CLI（命令: botstudio / openbot）— 把任务真实派发给桌面 Bot Studio 的 Bot 执行
+
+用法:
+  botstudio bots                          列出 Bot 与可用性
+  botstudio bot <名称|ID>                 查看 Bot 详情（harness/模型/绑定）
+  botstudio bot create [选项]             无头创建 Bot（支持 --from-package <文件> 或 --name/--persona/--title/--color/--avatar）并返回回执
+  botstudio settings describe [选项]      发现 Bot Studio 无头控制平面能力（--domain/--query/--action）
+  botstudio settings read [选项]          读取配置对象（--target class|instance|workspace|preferences --bot ID）
+  botstudio settings action <actionId>    执行 audited 管理动作并落盘回执（--args JSON | --stdin [--request-id UUID] [--allow-desktop-approval]）
+  botstudio settings update [选项]        CAS 修改配置并落盘回执（--stdin 或 --target/--expected-revision/--patch JSON）
+  botstudio settings import --stdin       导入 Bot JSON 配置（--request-id UUID --expected-revision N [--bot ID]）
+  botstudio settings receipt <requestId>  按原 UUID v4 查询设置回执（--limit N 配合 settings receipts）
+  botstudio exec -b <bot> <任务文本>       派发并等待结果（默认）
+      别名: run；-b 可重复，向多个 Bot 各派一份并等待全部结束
+      --workspace <绝对目录>             owner 原生工程派单，保存的 native Bot 与模型；沿用原生会话策略（工作空间绑定可复用）
+      --stdin                            从管道读取任务文本
+      --no-wait                          只派发不等待（等同 send）
+      --timeout <秒>                     等待超时（默认 900）
+  botstudio send -b <bot> <任务文本>       派发后立即返回任务 ID
+  botstudio tasks [--bot B] [--status S] [--limit N]   列出近期任务
+  botstudio task <ID>                     查看任务状态与结果
+  botstudio wait <ID> [--timeout 秒]      等待任务结束
+  botstudio cancel <ID>                   取消任务
+  botstudio status                        CLI 桥与桌面端状态
+  botstudio bridges                       查看桌面端桥接三态状态（Antigravity Desktop / Codex Desktop）
+  botstudio antigravity status [--bot ID] 查看 Antigravity Desktop 桥接三态与项目列表
+  botstudio antigravity connect [选项]    注册/绑定 Antigravity Desktop Bot
+      [--bot ID] [--name NAME] [--project ID] [--conversation ID] [--runtime PATH]
+  botstudio antigravity sessions [选项]   列出 Antigravity 桌面会话 [--bot ID] [--project ID] [--limit N]
+  botstudio antigravity projects [--bot ID] 列出 Antigravity 活跃项目
+  botstudio antigravity rename <CID>      智能重命名指定 Antigravity 会话 [--dry-run] [--force]
+  botstudio antigravity steer <CID> <指令> 向 Antigravity 会话投递引导指令 [--title T] [--force-lease]
+  botstudio antigravity batch <子命令>    批量计划 (propose/apply/undo)
+  botstudio antigravity events [选项]     读取 Antigravity 事件流 [--since N] [--limit N] [--wait S]
+  botstudio mika status [--bot ID]        查看手机端 Mika / WeMika MCP 连接状态与暴露工具
+  botstudio mika connect [选项]           连接并绑定手机端 Mika / WeMika（默认 USB，或 --url/--token）
+      [--serial S] [--package PKG] [--port P] [--magpie-port P] [--url URL --token T] [--auto-unlock]
+  botstudio mika answer <回复> [--task ID] 回复手机端 Mika 的追问
+  botstudio mika steer <补充> [--task ID]  向运行中的手机端 Mika 任务追加要求
+  botstudio mika tool <名称> [--args JSON] 调用手机端 Mika / WeMika MCP 工具
+  botstudio mika crm [--query Q] [--analyze] 读取手机端 WeMika CRM 概览
+  botstudio mika moments [联系人]         查看手机端 WeMika 朋友圈档案
+  botstudio mika events [--since N] [--wait S] 读取/长轮询 WeMika 实时事件流
+  botstudio mika feedback [--limit N]     查看手机端 Mika 自动回传的完成反馈记录
+  botstudio mika batch run [选项] --task "..." [--task "..."]   派发手机串行/并行任务列表
+      [--mode serial|parallel] [--concurrency N] [--wait] [--wait-seconds S] [--title T] [--bot ID]
+  botstudio mika batch list [--limit N]   查看近期手机任务列表
+  botstudio mika batch status <ID>        查看指定手机任务列表状态与逐条进度
+  botstudio mika batch cancel <ID> [--item ITEM_ID]  取消整个批次或单条子任务
+  botstudio mika reset [--bot ID]         重置与手机端 Mika 的多轮对话上下文
+  botstudio workbench doctor              检查本机 DSH 工作台入口
+  botstudio workbench list <botId>        读取指定 Bot 的工作台面板与动作
+  botstudio workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
+  botstudio workbench status <requestId>  按原请求 ID 查询动作回执
+  botstudio workflow export               将自回归流程包导出为 JSON
+  botstudio workflow import --stdin       校验流程包并输出规范化 JSON
+  botstudio publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
+  botstudio benchmark status              查看能力基准与真实轮次状态计数
+  botstudio benchmark run [--capability webgen|appgen|mediaops]
+                        [--difficulty easy|medium|hard|expert|extreme]
+                        [--seed <1-128字符>] [-b <Bot名称|ID>]
+  botstudio benchmark get <roundId>       查看轮次与关联任务
+  botstudio benchmark score <roundId> --receipt-file <绝对路径>
+                                        从 JSON 验收回执文件提交 owner 评分
+  botstudio -b <bot> "<任务>"             等同 exec 的快捷形式
+
+全局: --json 输出机器可读 JSON；--home <目录> 覆盖 Bot Studio 数据目录（也支持兼容别名 openbot）。
+
+退出码: 0 成功；1 失败/已取消；2 用法或请求错误；3 结果未知/超时；4 桌面端不可达。
+
+示例:
+  botstudio -b lily "整理这份周报的要点"
+  botstudio exec -b lily --stdin < notes.txt
+  botstudio exec -b lily -b 小程序交付 Bot "各自评估这个方案的风险" --json`;
+
+const fail = (message, code = 2) => { process.stderr.write(`error: ${message}\n`); process.exit(code); };
+const JSON_OUT = process.argv.includes('--json');
+const emit = value => { process.stdout.write((JSON_OUT ? JSON.stringify(value, null, 2) : typeof value === 'string' ? value : JSON.stringify(value)) + '\n'); };
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const BOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+const HEX64 = /^[a-f0-9]{64}$/;
+const PANEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const WORKBENCH_FIELDS = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
+
+function homeDir() {
+  const flag = process.argv.indexOf('--home');
+  if (flag !== -1 && process.argv[flag + 1]) {
+    const value = process.argv[flag + 1];
+    process.argv.splice(flag, 2);
+    return path.resolve(value);
+  }
+  return process.env.BOTSTUDIO_USER_DATA || process.env.OPENBOT_USER_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'openbot');
+}
+
+function client() {
+  const home = homeDir();
+  const endpointFile = path.join(home, 'cli-bridge', 'endpoint.json');
+  const tokenFile = path.join(home, 'cli-bridge', 'token');
+  if (!fs.existsSync(endpointFile) || !fs.existsSync(tokenFile)) {
+    fail('桌面端没有正在运行的 CLI 桥（先启动 Bot Studio 桌面应用）。', 4);
+  }
+  let endpoint;
+  try { endpoint = JSON.parse(fs.readFileSync(endpointFile, 'utf8')); }
+  catch { fail('CLI 桥端点文件无效，请重启桌面应用。', 4); }
+  if (endpoint.version !== 1 || !Number.isInteger(endpoint.port)) fail('CLI 桥端点无效。', 4);
+  const token = fs.readFileSync(tokenFile, 'utf8').trim();
+  const call = async (method, route, body, { timeoutMs = 10000 } = {}) => {
+    let response;
+    try {
+      response = await fetch(`http://127.0.0.1:${endpoint.port}${route}`, { method,
+        headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    } catch { fail('桌面端不可达：应用可能已退出。', 4); }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (!response.ok) fail(`${payload?.code || response.status}: ${payload?.message || '请求失败'}`);
+    return payload;
+  };
+  return { call, home };
+}
+
+const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
+
+const awaitingReview = task => task.status === 'queued' && task.queueBlock?.code === 'EXECUTOR_OUTCOME_UNKNOWN';
+const uncertainTask = task => task.status === 'unknown' || awaitingReview(task);
+
+async function waitTask(api, id, timeoutSeconds) {
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  while (true) {
+    const { task } = await api('GET', `/v1/tasks/${encodeURIComponent(id)}`);
+    if (TERMINAL.has(task.status) || awaitingReview(task)) return task;
+    if (Date.now() > deadline) fail(`等待超时：任务 ${id} 暂无最终结果（${task.status}），用 botstudio task ${id} 回查，不要重复派发。`, 3);
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+function taskText(task) {
+  if (JSON_OUT) return task;
+  const lines = [`task:  ${task.id}`, `bot:   ${task.botName}`, `state: ${awaitingReview(task) ? "待核对 · 尚未启动" : task.status}`];
+  if (task.errorCode) lines.push(`error: ${task.errorCode}${task.errorMessage ? ' — ' + task.errorMessage : ''}`);
+  if (task.result?.text) lines.push('', task.result.text.trim());
+  return lines.join('\n');
+}
+
+function taskLine(task) {
+  return JSON_OUT ? task : `${task.id}  ${awaitingReview(task) ? '待核对 · 尚未启动 · 请在 Bot Studio 核查上一轮' : task.status.padEnd(10)} ${task.botName}  ${new Date(task.updatedAt).toISOString()}`;
+}
+
+function collect(values, value) { values.push(value); return values; }
+
+function plainObject(value) {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function readStdinJson(maxBytes = 512 * 1024) {
+  const bytes = Buffer.alloc(maxBytes + 1);
+  let length = 0, count;
+  try {
+    while (length < bytes.length && (count = fs.readSync(0, bytes, length, bytes.length - length, null))) length += count;
+  }
+  catch { fail('无法读取 stdin JSON。'); }
+  if (length === bytes.length) fail(`JSON 输入超过 ${Math.round(maxBytes / 1024)} KiB。`);
+  try { return JSON.parse(bytes.toString('utf8', 0, length)); } catch { fail('JSON 输入不是有效 JSON。'); }
+}
+
+function stripGlobalFlags(argvList) {
+  const out = [];
+  for (let i = 0; i < argvList.length; i += 1) {
+    if (argvList[i] === '--json') continue;
+    if (argvList[i] === '--home') { i += 1; continue; }
+    out.push(argvList[i]);
+  }
+  return out;
+}
+
+function deriveUuidV4(seed) {
+  const bytes = crypto.createHash('sha256').update(String(seed)).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function formatSettingsReceipt(receipt) {
+  const rev = (receipt.beforeRevision !== null || receipt.afterRevision !== null)
+    ? `${receipt.beforeRevision ?? '-'} -> ${receipt.afterRevision ?? '-'}`
+    : '-';
+  const lines = [
+    `receiptId:  ${receipt.receiptId}`,
+    `requestId:  ${receipt.requestId}`,
+    `status:     ${receipt.status}${receipt.idempotentReplay ? ' (idempotentReplay)' : ''}`,
+    `operation:  ${receipt.operation} / ${receipt.actionId}`,
+    `approval:   ${receipt.approvalMode}`,
+    `botId:      ${receipt.botId || '-'}`,
+    `revision:   ${rev}`,
+    `resultHash: ${receipt.resultSha256}`,
+    `committed:  ${new Date(receipt.committedAt).toISOString()}`,
+  ];
+  if (receipt.errorCode) lines.push(`error:      ${receipt.errorCode}${receipt.errorMessage ? ' — ' + receipt.errorMessage : ''}`);
+  return lines.join('\n');
+}
+
+function workflowCommand(argv) {
+  const args = argv.filter(arg => arg !== '--json');
+  const exporting = args.length === 1 && args[0] === 'export';
+  const importing = args.length === 2 && args[0] === 'import' && args[1] === '--stdin';
+  if (!exporting && !importing) fail('用法：botstudio workflow export 或 botstudio workflow import --stdin。');
+
+  // The installed CLI is unpacked, but its shared package contract remains in ASAR.
+  const unpacked = path.dirname(__dirname);
+  if (!process.versions.electron && path.basename(unpacked) === 'app.asar.unpacked') {
+    const resources = path.dirname(unpacked);
+    const macos = path.resolve(resources, '..', 'MacOS');
+    const binary = ['Bot Studio', 'OpenBot'].map(name => path.join(macos, name)).find(file => fs.existsSync(file));
+    const archive = path.join(resources, 'app.asar');
+    if (!binary || !fs.existsSync(archive)) fail('找不到安装包中的工作流组件。', 4);
+    const { spawnSync } = require('node:child_process');
+    const result = spawnSync(binary, [path.join(archive, 'bin', 'openbot'), 'workflow', ...args], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit',
+    });
+    if (result.error || result.status === null) fail('无法启动安装包中的工作流组件。', 4);
+    process.exitCode = result.status;
+    return;
+  }
+
+  const { makeGoalWorkflowPackage, parseGoalWorkflowPackage, MAX_GOAL_WORKFLOW_PACKAGE_BYTES } =
+    require('../src/project-goal-workflow-package');
+  if (exporting) return process.stdout.write(JSON.stringify(makeGoalWorkflowPackage(), null, 2) + '\n');
+  if (process.stdin.isTTY) fail('请从文件或管道提供工作流 JSON。');
+  const bytes = Buffer.alloc(MAX_GOAL_WORKFLOW_PACKAGE_BYTES + 1);
+  let size = 0;
+  try {
+    while (size < bytes.length) {
+      const count = fs.readSync(0, bytes, size, bytes.length - size, null);
+      if (!count) break;
+      size += count;
+    }
+  } catch {
+    fail('无法从 stdin 读取工作流 JSON。');
+  }
+  return process.stdout.write(JSON.stringify(parseGoalWorkflowPackage(bytes.subarray(0, size)), null, 2) + '\n');
+}
+
+function strictWorkbenchRequest(input) {
+  if (!plainObject(input) || Object.keys(input).length !== WORKBENCH_FIELDS.length ||
+      !WORKBENCH_FIELDS.every(key => Object.hasOwn(input, key))) {
+    fail('workbench invoke 需要 requestId、botId、workbenchRevision、panelId、actionId 和 arguments。');
+  }
+  if (typeof input.requestId !== 'string' || !UUID_V4.test(input.requestId)) fail('requestId 必须是调用方预先生成并保存的小写 UUID v4。');
+  if (typeof input.botId !== 'string' || !BOT_ID.test(input.botId)) fail('botId 无效。');
+  if (typeof input.workbenchRevision !== 'string' || !HEX64.test(input.workbenchRevision)) fail('workbenchRevision 必须是 list 返回的 64 位小写十六进制修订。');
+  if (typeof input.panelId !== 'string' || !PANEL_ID.test(input.panelId)) fail('panelId 无效。');
+  if (typeof input.actionId !== 'string' || !ACTION_ID.test(input.actionId)) fail('actionId 无效。');
+  if (!plainObject(input.arguments)) fail('arguments 必须是 JSON object。');
+  return input;
+}
+
+function parseWorkbench(rest) {
+  const args = [];
+  let stdin = false;
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === '--json') continue;
+    if (arg === '--stdin') {
+      if (stdin) fail('workbench 的 --stdin 不能重复。');
+      stdin = true;
+      continue;
+    }
+    if (arg === '--home') {
+      if (!rest[index + 1] || rest[index + 1].startsWith('-')) fail('--home 需要一个目录。');
+      index += 1;
+      continue;
+    }
+    args.push(arg);
+  }
+  const action = args.shift() || fail('请提供 workbench 动作：doctor / list / invoke / status。');
+  if (!['doctor', 'list', 'invoke', 'status'].includes(action)) fail(`未知 workbench 动作 "${action}"。可选：doctor / list / invoke / status。`);
+  if (stdin !== (action === 'invoke')) fail('仅 workbench invoke 使用 --stdin JSON。');
+  if (args.some(arg => arg.startsWith('-'))) fail('workbench 不接受额外选项；动作输入只通过 --stdin JSON 提交。');
+  if (action === 'doctor' && args.length) fail('workbench doctor 不接受位置参数。');
+  if (action === 'list') {
+    if (args.length !== 1) fail('workbench list 需要一个 botId。');
+    if (!BOT_ID.test(args[0])) fail('workbench list 的 botId 无效。');
+  }
+  if (action === 'invoke' && args.length) fail('workbench invoke 只接受 --stdin JSON，不接受位置参数。');
+  if (action === 'status') {
+    if (args.length !== 1) fail('workbench status 需要一个 requestId。');
+    if (!UUID_V4.test(args[0])) fail('workbench status 的 requestId 必须是小写 UUID v4。');
+  }
+  return { action, ...(action === 'list' ? { botId: args[0] } : {}), ...(action === 'status' ? { requestId: args[0] } : {}),
+    ...(action === 'invoke' ? { input: strictWorkbenchRequest(readStdinJson()) } : {}) };
+}
+
+function workbenchReceiptText(receipt) {
+  const lines = [
+    `request: ${receipt.requestId}`, `bot:     ${receipt.botId}`,
+    `panel:   ${receipt.panelId}`, `action:  ${receipt.actionId}`,
+    `state:   ${receipt.status}`,
+  ];
+  if (receipt.code) lines.push(`code:    ${receipt.code}`);
+  if (receipt.resultOmitted) lines.push('result:  omitted (too large or not public JSON)');
+  else if (receipt.result !== undefined) lines.push('result:  ' + JSON.stringify(receipt.result, null, 2));
+  if (receipt.status === 'accepted') lines.push('', '已提交；请保存 requestId，并用 botstudio workbench status <requestId> 回查。本命令不会自动等待或重试。');
+  if (receipt.status === 'unknown') lines.push('', '结果未知；请继续用原 requestId 回查，不要重新提交。');
+  return lines.join('\n');
+}
+
+async function workbenchCommand({ api, home, request }) {
+  if (request.action === 'doctor') {
+    const { providers } = await api('GET', '/v1/workbench/providers');
+    if (JSON_OUT) return emit({ ok: true, home, providers });
+    return emit([
+      'workbench: available',
+      `home:      ${home}`,
+      `providers: ${providers.length}`,
+      ...providers.map(provider => `  ${provider.botId}  ${provider.name}`),
+    ].join('\n'));
+  }
+  if (request.action === 'list') {
+    const result = await api('GET', `/v1/workbench/bots/${encodeURIComponent(request.botId)}`);
+    if (JSON_OUT) return emit({ ok: true, workbench: result.workbench });
+    const lines = [`bot:       ${result.workbench.botId}`, `revision:  ${result.workbench.revision}`];
+    for (const panel of result.workbench.panels || []) {
+      lines.push('', `panel: ${panel.id} — ${panel.title}`);
+      for (const item of panel.actions || []) lines.push(`  action: ${item.id} — ${item.title}`);
+    }
+    return emit(lines.join('\n'));
+  }
+  if (request.action === 'invoke') {
+    const { receipt } = await api('POST', '/v1/workbench/actions', request.input);
+    if (JSON_OUT) emit({ ok: true, receipt });
+    else emit(workbenchReceiptText(receipt));
+    process.exitCode = receipt.status === 'failed' || receipt.status === 'canceled' ? 1 : receipt.status === 'unknown' ? 3 : 0;
+    return;
+  }
+  const { receipt } = await api('GET', `/v1/workbench/actions/${encodeURIComponent(request.requestId)}`);
+  if (JSON_OUT) emit({ ok: true, receipt });
+  else emit(workbenchReceiptText(receipt));
+  process.exitCode = receipt.status === 'failed' || receipt.status === 'canceled' ? 1 : receipt.status === 'unknown' ? 3 : 0;
+}
+
+const BENCHMARK_ACTIONS = new Set(['status', 'run', 'get', 'score']);
+const BENCHMARK_CAPABILITIES = new Set(['webgen', 'appgen', 'mediaops']);
+const BENCHMARK_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert', 'extreme']);
+
+function parseBenchmark(rest, globalBot) {
+  const args = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    if (rest[index] === '--json') continue;
+    if (rest[index] === '--home') {
+      if (!rest[index + 1] || rest[index + 1].startsWith('-')) fail('--home 需要一个目录。');
+      index += 1;
+      continue;
+    }
+    args.push(rest[index]);
+  }
+  const action = args.shift() || 'status';
+  if (!BENCHMARK_ACTIONS.has(action)) fail(`未知 benchmark 动作 "${action}"。可选：status / run / get / score。`);
+  if (globalBot.length && action !== 'run') fail('-b/--bot 仅适用于 benchmark run。');
+  if (globalBot.length > 1) fail('benchmark run 的 -b/--bot 不能重复或冲突。');
+
+  const values = { bot: globalBot[0] };
+  const seen = new Set(globalBot.length ? ['bot'] : []);
+  const positional = [];
+  const options = {
+    '-b': ['bot', 'run'], '--bot': ['bot', 'run'],
+    '--capability': ['capability', 'run'], '--difficulty': ['difficulty', 'run'],
+    '--seed': ['seed', 'run'], '--receipt-file': ['receiptFile', 'score'],
+  };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    const option = options[arg];
+    if (option) {
+      const [key, allowedAction] = option;
+      if (action !== allowedAction) fail(`未知参数 ${arg}`);
+      if (seen.has(key)) fail(`重复或冲突参数 ${arg}。`);
+      const value = args[index + 1];
+      if (value === undefined || value.startsWith('-')) fail(`${arg} 需要一个值。`);
+      seen.add(key); values[key] = value; index += 1;
+    } else if (arg.startsWith('-')) fail(`未知参数 ${arg}`);
+    else positional.push(arg);
+  }
+
+  if (action === 'status' || action === 'run') {
+    if (positional.length) fail(`benchmark ${action} 不接受位置参数：${positional.join(' ')}`);
+  } else {
+    if (!positional.length) fail(`请提供 roundId，例如 botstudio benchmark ${action} <roundId>${action === 'score' ? ' --receipt-file <绝对路径>' : ''}。`);
+    if (positional.length > 1) fail(`benchmark ${action} 只接受一个 roundId。`);
+    if (!positional[0].trim()) fail('roundId 不能为空。');
+    values.roundId = positional[0];
+  }
+
+  if (action === 'run') {
+    if (values.bot !== undefined && !values.bot.trim()) fail('-b/--bot 需要非空 Bot 名称或 ID。');
+    if (values.capability !== undefined && !BENCHMARK_CAPABILITIES.has(values.capability)) {
+      fail(`未知能力 "${values.capability}"。可选：webgen / appgen / mediaops。`);
+    }
+    if (values.difficulty !== undefined && !BENCHMARK_DIFFICULTIES.has(values.difficulty)) {
+      fail(`未知难度 "${values.difficulty}"。可选：easy / medium / hard / expert / extreme。`);
+    }
+    if (values.seed !== undefined && (!values.seed.trim() || values.seed.length > 128)) {
+      fail('--seed 必须是 1–128 字符的非空字符串。');
+    }
+  }
+  if (action === 'score') {
+    if (values.receiptFile === undefined) fail('benchmark score 需要 --receipt-file <绝对路径>。');
+    if (!path.isAbsolute(values.receiptFile)) fail('--receipt-file 必须使用绝对路径。');
+    let text;
+    try { text = fs.readFileSync(values.receiptFile, 'utf8'); }
+    catch (error) { fail(`无法读取验收回执文件：${error.message}`); }
+    try { values.artifact = JSON.parse(text); }
+    catch (error) { fail(`验收回执不是有效 JSON：${error.message}`); }
+    if (!values.artifact || typeof values.artifact !== 'object' || Array.isArray(values.artifact)) fail('验收回执 JSON 必须是对象。');
+  }
+  return { action, ...values };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(USAGE + '\n');
+    process.exit(argv.includes('--help') || argv.includes('-h') ? 0 : 2);
+  }
+  let index = 0;
+  const globalBot = [];
+  let timeout = 900;
+  for (; index < argv.length; index += 1) {
+    if (argv[index] === '-b' || argv[index] === '--bot') { if (!argv[index + 1] || argv[index + 1].startsWith('-')) fail('-b 需要一个 Bot 名称。'); globalBot.push(argv[index + 1]); index += 1; }
+    else if (argv[index] === '--timeout') { timeout = Number(argv[index + 1] ?? fail('--timeout 需要秒数。')); index += 1; }
+    else if (argv[index] === '--home') { if (!argv[index + 1] || argv[index + 1].startsWith('-')) fail('--home 需要一个目录。'); index += 1; }
+    else if (argv[index] === '--json') { /* JSON_OUT is derived from process.argv. */ }
+    else break;
+  }
+  const command = argv[index];
+  // Validate the command name before touching the bridge, so an unknown
+  // command reports itself even when the desktop app is not running. A
+  // non-command first word combined with -b is the implicit-exec shortcut.
+  const COMMANDS = new Set(['bots', 'bot', 'settings', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication', 'workflow', 'mika', 'antigravity', 'bridges']);
+  if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
+  const rest = argv.slice(index + 1);
+  if (command === 'workflow') {
+    if (argv.slice(0, index).some(arg => arg !== '--json')) fail('工作流导入导出只支持全局 --json。');
+    return workflowCommand(rest);
+  }
+  if (command === 'benchmark' && argv.filter(arg => arg === '--home').length > 1) fail('benchmark 的 --home 不能重复。');
+  if (command === 'workbench' && argv.filter(arg => arg === '--home').length > 1) fail('workbench 的 --home 不能重复。');
+  // Benchmark syntax and receipt files are validated before bridge discovery,
+  // so usage errors remain visible even when the desktop app is not running.
+  const benchmark = command === 'benchmark' ? parseBenchmark(rest, globalBot) : null;
+  const workbenchRequest = command === 'workbench' ? parseWorkbench(rest) : null;
+  const { call: api, home } = client();
+  if (command === 'workbench') return workbenchCommand({ api, home, request: workbenchRequest });
+  if (command === 'publication') {
+    if (rest.filter(arg => arg !== '--json').join(' ') !== '--stdin') fail('publication 要求 --stdin JSON。');
+    let input;
+    try { input = JSON.parse(fs.readFileSync(0, 'utf8')); } catch (_) { fail('无法读取发布管理 JSON。'); }
+    return emit(await api('POST', '/v1/publication-admin', input));
+  }
+  const textFrom = args => {
+    if (args.includes('--stdin')) {
+      try { return fs.readFileSync(0, 'utf8'); } catch { fail('--stdin 无法读取管道输入。'); }
+    }
+    const text = args.filter(arg => arg !== '--').join(' ');
+    if (!text.trim()) fail('请提供任务文本，或用 --stdin 从管道读取。');
+    return text;
+  };
+  if (command === 'bots') {
+    const { bots } = await api('GET', '/v1/bots');
+    if (JSON_OUT) return emit({ bots });
+    return emit(bots.map(bot => bot.available
+      ? `[${bot.textAvailable === false && bot.workspaceAvailable ? '工程入口·需--workspace' : '可执行'}] ${bot.name}  harness=${bot.agentId || bot.harness || '-'} model=${bot.agentId ? bot.nativeModel || '-' : bot.model || '-'}  ${bot.id}`
+      : `[不可执行] ${bot.name} — ${bot.message || bot.reason || '未知原因'}  ${bot.id}`).join('\n'));
+  }
+  if (command === 'bot') {
+    const cleanRest = stripGlobalFlags(rest);
+    if (cleanRest[0] === 'create') {
+      const subArgs = cleanRest.slice(1);
+      if (!subArgs.length) fail('用法: botstudio bot create --name <名称> [...] 或 --from-package <文件.botstudio.json>');
+      let packageFile;
+      let explicitRequestId;
+      let explicitProviderId;
+      const overrides = {};
+      for (let i = 0; i < subArgs.length; i += 1) {
+        const arg = subArgs[i];
+        if (arg === '--from-package') packageFile = subArgs[++i] ?? fail('--from-package 需要 JSON 文件路径。');
+        else if (arg === '--name') overrides.name = subArgs[++i] ?? fail('--name 需要值。');
+        else if (arg === '--persona') overrides.persona = subArgs[++i] ?? fail('--persona 需要值。');
+        else if (arg === '--title') overrides.title = subArgs[++i] ?? fail('--title 需要值。');
+        else if (arg === '--avatar') overrides.avatar = subArgs[++i] ?? fail('--avatar 需要值。');
+        else if (arg === '--color') overrides.color = subArgs[++i] ?? fail('--color 需要值。');
+        else if (arg === '--role') overrides.role = subArgs[++i] ?? fail('--role 需要值。');
+        else if (arg === '--style') overrides.style = subArgs[++i] ?? fail('--style 需要值。');
+        else if (arg === '--section') overrides.section = subArgs[++i] ?? fail('--section 需要值。');
+        else if (arg === '--model') overrides.model = subArgs[++i] ?? fail('--model 需要值。');
+        else if (arg === '--provider-id') explicitProviderId = subArgs[++i] ?? fail('--provider-id 需要值。');
+        else if (arg === '--harness') overrides.harness = subArgs[++i] ?? fail('--harness 需要值。');
+        else if (arg === '--temperature') {
+          const val = Number(subArgs[++i] ?? fail('--temperature 需要数值。'));
+          if (!Number.isFinite(val)) fail('--temperature 必须是有效数字。');
+          overrides.temperature = val;
+        }
+        else if (arg === '--request-id') explicitRequestId = subArgs[++i] ?? fail('--request-id 需要 UUID v4。');
+        else fail(`未知 bot create 参数 ${arg}`);
+      }
+      if (explicitRequestId !== undefined && !UUID_V4.test(explicitRequestId)) {
+        fail('--request-id 必须是小写 UUID v4。');
+      }
+      let pkgBot = {};
+      if (packageFile) {
+        let parsedPkg;
+        try { parsedPkg = JSON.parse(fs.readFileSync(path.resolve(packageFile), 'utf8')); }
+        catch (err) { fail(`无法读取 Bot 角色包文件 ${packageFile}: ${err.message}`); }
+        if (parsedPkg?.schema === 'botstudio.profile-package/1' && Array.isArray(parsedPkg?.profile?.bots) && parsedPkg.profile.bots.length) {
+          pkgBot = parsedPkg.profile.bots[0];
+        } else if (parsedPkg?.schema === 'openbot.meta-profile/1' && Array.isArray(parsedPkg?.bots) && parsedPkg.bots.length) {
+          pkgBot = parsedPkg.bots[0];
+        } else if (parsedPkg?.schema === 'openbot.bot-settings/1' && plainObject(parsedPkg.profile)) {
+          pkgBot = parsedPkg.profile;
+        } else if (plainObject(parsedPkg)) {
+          pkgBot = parsedPkg;
+        } else {
+          fail('无法识别的 Bot 角色包 JSON 结构。');
+        }
+      }
+      const merged = { ...pkgBot, ...overrides };
+      if (typeof merged.name !== 'string' || !merged.name.trim()) fail('bot create 需要 --name 或角色包中的 bots[0].name。');
+      const createRequestId = explicitRequestId || crypto.randomUUID();
+      const createArgs = {
+        name: merged.name.trim().slice(0, 24),
+        ...(typeof merged.persona === 'string' && merged.persona ? { persona: merged.persona.slice(0, 8000) } : {}),
+        ...(typeof merged.model === 'string' && merged.model ? { model: merged.model.trim() } : {}),
+      };
+      const createRes = await api('POST', '/v1/settings/action', {
+        requestId: createRequestId,
+        actionId: 'bot.create',
+        args: createArgs,
+      }, { timeoutMs: 30000 });
+      const createReceipt = createRes.receipt;
+      const botId = createReceipt?.botId || createReceipt?.result?.id;
+      if (!botId) fail('bot.create 成功但未返回 botId。');
+
+      const patch = {};
+      for (const key of ['title', 'avatar', 'color', 'role', 'style', 'section', 'tags', 'skills', 'temperature', 'harness', 'roleLabelOverrides']) {
+        if (merged[key] !== undefined && merged[key] !== null && merged[key] !== '') {
+          patch[key] = merged[key];
+        }
+      }
+      if (explicitProviderId !== undefined) {
+        patch.providerId = explicitProviderId;
+      } else if (typeof merged.providerId === 'string' && merged.providerId && merged.providerId !== 'legacy-default') {
+        patch.providerId = merged.providerId;
+      }
+      const receipts = [createReceipt];
+      if (Object.keys(patch).length > 0) {
+        const readRes = await api('GET', `/v1/settings/read?target=class&botId=${encodeURIComponent(botId)}`);
+        const updateRequestId = explicitRequestId ? deriveUuidV4(`bot-create-patch:${explicitRequestId}`) : crypto.randomUUID();
+        const updateRes = await api('POST', '/v1/settings/update', {
+          requestId: updateRequestId,
+          target: 'class',
+          botId,
+          expectedRevision: readRes.revision,
+          patch,
+        }, { timeoutMs: 30000 });
+        receipts.push(updateRes.receipt);
+      }
+      const { bot } = await api('GET', `/v1/bots/${encodeURIComponent(botId)}`);
+      if (JSON_OUT) return emit({ ok: true, botId, bot, receipts });
+      return emit([
+        `created:  ${bot.name} (${bot.id})`,
+        `title:    ${bot.title || '-'}`,
+        `skills:   ${bot.skillCount ?? 0}`,
+        ...receipts.map((r, idx) => `--- receipt #${idx + 1} ---\n` + formatSettingsReceipt(r)),
+      ].join('\n'));
+    }
+    const reference = cleanRest[0] ?? fail('请提供 Bot 名称或 ID。');
+    const { bot } = await api('GET', `/v1/bots/${encodeURIComponent(reference)}`);
+    if (JSON_OUT) return emit({ bot });
+    return emit([
+      `name:     ${bot.name}`, `id:       ${bot.id}`,
+      `harness:  ${bot.agentId || bot.harness || '-'}`, `model:    ${bot.agentId ? bot.nativeModel || '-' : bot.model || '-'}`,
+      `textAvailable: ${bot.textAvailable ?? bot.available}`, `workspaceAvailable: ${bot.workspaceAvailable || false}`,
+      ...(bot.workspaceAvailable ? [`workspacePolicy: owner-only / saved native binding / session=${bot.workspaceSessionMode || 'existing-native-policy'} / preflight required`] : []),
+      `provider: ${bot.providerId || '-'}`, `location: ${bot.executionLocation || '-'}`,
+      `agent:    ${bot.agentId || '-'}`,
+      bot.available ? `state:    ${bot.textAvailable === false && bot.workspaceAvailable ? '工程入口可用；必须显式 --workspace，保存绑定与原有会话策略，实际执行前检查' : '可执行（默认按保存的执行器绑定执行）'}` : `state:    不可执行 — ${bot.message || bot.reason}`,
+    ].join('\n'));
+  }
+  if (command === 'settings') {
+    const cleanRest = stripGlobalFlags(rest);
+    const sub = cleanRest.shift() || fail('请提供 settings 子命令：describe / read / action / update / import / receipt / receipts。');
+    if (sub === 'describe') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--domain') qs.set('domain', cleanRest[++i] ?? fail('--domain 需要值。'));
+        else if (arg === '--query') qs.set('query', cleanRest[++i] ?? fail('--query 需要值。'));
+        else if (arg === '--action') qs.set('actionId', cleanRest[++i] ?? fail('--action 需要值。'));
+        else if (arg === '--offset') qs.set('offset', cleanRest[++i] ?? fail('--offset 需要值。'));
+        else if (arg === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else fail(`未知 settings describe 参数 ${arg}`);
+      }
+      const res = await api('GET', '/v1/settings/describe' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      return emit((res.items || []).map(item =>
+        `[${item.bridgeTier || item.status}] ${item.id}  (${item.domain}/${item.operation})${item.title ? ' — ' + item.title : ''}`
+      ).join('\n') || '（无匹配设置项）');
+    }
+    if (sub === 'read') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--target') qs.set('target', cleanRest[++i] ?? fail('--target 需要值。'));
+        else if (arg === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (arg === '--space') qs.set('spaceId', cleanRest[++i] ?? fail('--space 需要值。'));
+        else fail(`未知 settings read 参数 ${arg}`);
+      }
+      const res = await api('GET', '/v1/settings/read' + (qs.toString() ? `?${qs}` : ''));
+      return emit(res);
+    }
+    if (sub === 'action') {
+      const actionId = cleanRest.shift();
+      if (!actionId || actionId.startsWith('-')) fail('settings action 需要 actionId，例如 botstudio settings action bot.create --args \'{"name":"Demo"}\'');
+      let args = {};
+      let requestId;
+      let allowDesktopApproval = false;
+      let usedStdin = false;
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--args') {
+          try { args = JSON.parse(cleanRest[++i] ?? fail('--args 需要 JSON 对象。')); }
+          catch { fail('--args 必须是合法 JSON 对象。'); }
+        } else if (arg === '--stdin') {
+          usedStdin = true;
+          args = readStdinJson(512 * 1024);
+        } else if (arg === '--request-id') {
+          requestId = cleanRest[++i] ?? fail('--request-id 需要 UUID v4。');
+        } else if (arg === '--allow-desktop-approval') {
+          allowDesktopApproval = true;
+        } else {
+          fail(`未知 settings action 参数 ${arg}`);
+        }
+      }
+      if (requestId === undefined) requestId = crypto.randomUUID();
+      if (!UUID_V4.test(requestId)) fail('requestId 必须是小写 UUID v4。');
+      if (!plainObject(args)) fail('args 必须是 JSON object。');
+      if (usedStdin && Object.hasOwn(args, 'requestId') && args.actionId === actionId && plainObject(args.args)) {
+        // Accept full action envelope from stdin if provided.
+        requestId = args.requestId;
+        args = args.args;
+      }
+      const res = await api('POST', '/v1/settings/action', {
+        requestId,
+        actionId,
+        args,
+        ...(allowDesktopApproval ? { allowDesktopApproval: true } : {}),
+      }, { timeoutMs: allowDesktopApproval ? 120000 : 30000 });
+      if (JSON_OUT) return emit(res);
+      return emit(formatSettingsReceipt(res.receipt));
+    }
+    if (sub === 'update') {
+      let body;
+      let requestId;
+      let allowDesktopApproval = false;
+      if (cleanRest.includes('--stdin')) {
+        body = readStdinJson(512 * 1024);
+        if (!plainObject(body)) fail('settings update --stdin 需要 JSON 对象。');
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          if (cleanRest[i] === '--stdin') continue;
+          if (cleanRest[i] === '--request-id') body.requestId = cleanRest[++i] ?? fail('--request-id 需要 UUID v4。');
+          else if (cleanRest[i] === '--allow-desktop-approval') body.allowDesktopApproval = true;
+          else fail(`未知 settings update 参数 ${cleanRest[i]}`);
+        }
+        if (!body.requestId) body.requestId = crypto.randomUUID();
+      } else {
+        body = {};
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          const arg = cleanRest[i];
+          if (arg === '--target') body.target = cleanRest[++i] ?? fail('--target 需要值。');
+          else if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+          else if (arg === '--space') body.spaceId = cleanRest[++i] ?? fail('--space 需要值。');
+          else if (arg === '--expected-revision') body.expectedRevision = Number(cleanRest[++i] ?? fail('--expected-revision 需要整数。'));
+          else if (arg === '--patch') {
+            try { body.patch = JSON.parse(cleanRest[++i] ?? fail('--patch 需要 JSON 对象。')); }
+            catch { fail('--patch 必须是合法 JSON 对象。'); }
+          } else if (arg === '--request-id') requestId = cleanRest[++i] ?? fail('--request-id 需要 UUID v4。');
+          else if (arg === '--allow-desktop-approval') allowDesktopApproval = true;
+          else fail(`未知 settings update 参数 ${arg}`);
+        }
+        body.requestId = requestId || crypto.randomUUID();
+        if (allowDesktopApproval) body.allowDesktopApproval = true;
+      }
+      if (!UUID_V4.test(body.requestId)) fail('requestId 必须是小写 UUID v4。');
+      const res = await api('POST', '/v1/settings/update', body, { timeoutMs: body.allowDesktopApproval ? 120000 : 30000 });
+      if (JSON_OUT) return emit(res);
+      return emit(formatSettingsReceipt(res.receipt));
+    }
+    if (sub === 'import') {
+      if (!cleanRest.includes('--stdin')) fail('settings import 需要 --stdin 提供 JSON 载荷。');
+      const body = readStdinJson(512 * 1024);
+      if (!plainObject(body)) fail('settings import --stdin 需要 JSON 对象。');
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--stdin') continue;
+        if (cleanRest[i] === '--request-id') body.requestId = cleanRest[++i] ?? fail('--request-id 需要 UUID v4。');
+        else fail(`未知 settings import 参数 ${cleanRest[i]}`);
+      }
+      if (!body.requestId) body.requestId = crypto.randomUUID();
+      if (!UUID_V4.test(body.requestId)) fail('requestId 必须是小写 UUID v4。');
+      const res = await api('POST', '/v1/settings/import', body, { timeoutMs: 30000 });
+      if (JSON_OUT) return emit(res);
+      return emit(formatSettingsReceipt(res.receipt));
+    }
+    if (sub === 'receipt') {
+      const requestId = cleanRest[0] ?? fail('settings receipt 需要 UUID v4 requestId。');
+      if (!UUID_V4.test(requestId)) fail('requestId 必须是小写 UUID v4。');
+      const res = await api('GET', `/v1/settings/receipts/${encodeURIComponent(requestId)}`);
+      if (JSON_OUT) return emit(res);
+      return emit(formatSettingsReceipt(res.receipt));
+    }
+    if (sub === 'receipts') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要整数。'));
+        else fail(`未知 settings receipts 参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/settings/receipts' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      return emit((res.receipts || []).map(r =>
+        `${r.receiptId}  ${r.requestId}  ${r.status.padEnd(9)} ${r.actionId}  bot=${r.botId || '-'}  ${new Date(r.committedAt).toISOString()}`
+      ).join('\n') || '（暂无设置回执）');
+    }
+    fail(`未知 settings 子命令 "${sub}"。可选：describe / read / action / update / import / receipt / receipts。`);
+  }
+  const implicitExec = !COMMANDS.has(command) && globalBot.length > 0;
+  if (implicitExec || command === 'exec' || command === 'run' || command === 'send') {
+    const targets = [...globalBot];
+    let args = implicitExec ? [command, ...rest] : [...rest];
+    let localTimeout = null;
+    let workspace;
+    for (let scan = 0; scan < args.length; scan += 1) {
+      if (args[scan] === '-b' || args[scan] === '--bot') { targets.push(args[scan + 1] ?? fail('-b 需要一个 Bot 名称。')); args.splice(scan, 2); scan -= 1; }
+      else if (args[scan] === '--timeout') { localTimeout = Number(args[scan + 1] ?? fail('--timeout 需要秒数。')); args.splice(scan, 2); scan -= 1; }
+      else if (args[scan] === '--workspace') {
+        if (workspace !== undefined || !args[scan + 1] || !path.isAbsolute(args[scan + 1])) fail('--workspace 需要唯一的现存绝对目录。');
+        workspace = args[scan + 1];
+        args.splice(scan, 2); scan -= 1;
+      }
+    }
+    if (!targets.length) fail('请用 -b 指定要派活的 Bot，例如 botstudio -b lily "任务"。');
+    const noWait = command === 'send' || args.includes('--no-wait');
+    const text = textFrom(args.filter(arg => arg !== '--no-wait'));
+    const tasks = [];
+    for (const target of targets) {
+      const { task } = await api('POST', '/v1/tasks', { bot: target, text, ...(workspace === undefined ? {} : { workspace }) });
+      tasks.push(task);
+    }
+    if (noWait) {
+      if (JSON_OUT) return emit({ tasks });
+      return emit(tasks.map(task => taskText(task).split('\n').slice(0, 3).join('\n')).join('\n---\n') + '\n（未等待；用 botstudio task <ID> 回查结果）');
+    }
+    const settled = [];
+    for (const task of tasks) settled.push(await waitTask(api, task.id, localTimeout ?? timeout));
+    if (JSON_OUT) {
+      emit({ tasks: settled });
+      process.exitCode = settled.some(task => task.status === 'failed' || task.status === 'canceled') ? 1
+        : settled.some(uncertainTask) ? 3 : 0;
+      return;
+    }
+    const output = settled.map(taskText).join('\n' + '-'.repeat(40) + '\n');
+    process.stdout.write(output + '\n');
+    if (settled.some(task => task.status === 'failed' || task.status === 'canceled')) process.exit(1);
+    if (settled.some(uncertainTask)) process.exit(3);
+    return;
+  }
+  if (command === 'tasks') {
+    const params = new URLSearchParams();
+    for (let scan = 0; scan < rest.length; scan += 1) {
+      if (rest[scan] === '--json') continue;
+      if (rest[scan] === '--bot') params.set('bot', rest[scan + 1] ?? fail('--bot 需要值。')), scan += 1;
+      else if (rest[scan] === '--status') params.set('status', rest[scan + 1] ?? fail('--status 需要值。')), scan += 1;
+      else if (rest[scan] === '--limit') params.set('limit', rest[scan + 1] ?? fail('--limit 需要值。')), scan += 1;
+      else fail(`未知参数 ${rest[scan]}`);
+    }
+    const { tasks } = await api('GET', '/v1/tasks' + (params.toString() ? `?${params}` : ''));
+    if (JSON_OUT) return emit({ tasks });
+    return emit(tasks.map(taskLine).join('\n') || '（暂无任务）');
+  }
+  if (command === 'task') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    const { task } = await api('GET', `/v1/tasks/${encodeURIComponent(id)}`);
+    return emit(taskText(task));
+  }
+  if (command === 'wait') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    let seconds = timeout;
+    const flag = rest.indexOf('--timeout');
+    if (flag !== -1) seconds = Number(rest[flag + 1] ?? fail('--timeout 需要秒数。'));
+    const task = await waitTask(api, id, seconds);
+    emit(taskText(task));
+    process.exit(task.status === 'completed' ? 0 : uncertainTask(task) ? 3 : 1);
+    return;
+  }
+  if (command === 'cancel') {
+    const id = rest[0] ?? fail('请提供任务 ID。');
+    const { task } = await api('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
+    if (JSON_OUT) return emit({ task });
+    return emit(`cancel requested: ${task.id} (${task.status})`);
+  }
+  if (command === 'benchmark') {
+    const body = { action: benchmark.action };
+    if (benchmark.action === 'run') {
+      if (benchmark.bot !== undefined) {
+        const { bot } = await api('GET', `/v1/bots/${encodeURIComponent(benchmark.bot)}`);
+        if (!bot?.id) fail('Bot 解析响应缺少 bot.id。');
+        body.solverBotId = bot.id;
+      }
+      for (const key of ['capability', 'difficulty', 'seed']) {
+        if (benchmark[key] !== undefined) body[key] = benchmark[key];
+      }
+    } else if (benchmark.action === 'get' || benchmark.action === 'score') {
+      body.roundId = benchmark.roundId;
+      if (benchmark.action === 'score') body.artifact = benchmark.artifact;
+    }
+    const result = await api('POST', '/v1/benchmark', body);
+    if (benchmark.action === 'get') {
+      const { round, task } = result;
+      if (JSON_OUT) return emit({ round, task, ...(result.appVersion ? { appVersion: result.appVersion } : {}) });
+      const lines = [
+        `round:      ${round.id}`, `state:      ${round.status}`,
+        `capability: ${round.capability || '-'}`, `difficulty: ${round.difficulty || '-'}`,
+        `task:       ${task?.id || round.taskId || '-'}`,
+      ];
+      if (task?.status) lines.push(`task state: ${task.status}`);
+      const output = task?.output || task?.result?.text;
+      if (typeof output === 'string' && output.trim()) lines.push('', output.trim());
+      return emit(lines.join('\n'));
+    }
+    if (benchmark.action === 'score') {
+      const { round } = result;
+      if (JSON_OUT) return emit({ round });
+      return emit(`receipt scored: ${round.id}\n  state: ${round.status}`);
+    }
+    if (JSON_OUT) return emit(result);
+    if (result.summary) {
+      const sm = result.summary;
+      process.stdout.write(`Super Benchmark\n  difficulty: ${sm.currentDifficulty}\n  rounds: ${sm.totalRounds} (pass ${sm.totalPassed} / fail ${sm.totalFailed})\n`);
+      const counts = Object.entries(sm.statusCounts || {}).map(([status, count]) => `${status}=${count}`).join(' ');
+      process.stdout.write(`  status: ${counts || 'none'}\n`);
+      for (const [cap, stat] of Object.entries(sm.byCapability || {})) process.stdout.write(`  ${cap}: ${Object.entries(stat).map(([status, count]) => `${status}=${count}`).join(' ')}\n`);
+    } else if (result.round) {
+      process.stdout.write(`challenge dispatched: ${result.round.id}\n  bot: ${result.round.solverBotId}\n  difficulty: ${result.round.difficulty}\n  taskId: ${result.round.taskId || 'pending'}\n`);
+    } else process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return;
+  }
+  if (command === 'mika') {
+    const cleanRest = [];
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === '--json') continue;
+      if (rest[i] === '--home') { i += 1; continue; }
+      cleanRest.push(rest[i]);
+    }
+    const action = cleanRest.shift() || fail('请提供 mika 动作：status / connect / answer / steer / tool / crm / moments / events / feedback / batch / reset。');
+    if (action === 'status') {
+      let botId;
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/status' + (botId ? `?botId=${encodeURIComponent(botId)}` : ''));
+      if (JSON_OUT) return emit(res);
+      return emit([
+        `bot:       ${res.botId}`,
+        `flavor:    ${res.flavor || 'mika'} (${res.serverInfo?.version || 'unknown'})`,
+        `transport: ${res.transport} (${res.url})`,
+        ...(res.model ? [`device:    ${res.model} (${res.serial || ''})`] : []),
+        ...(res.packageName ? [`package:   ${res.packageName}`] : []),
+        ...(res.magpieRelayPort ? [`magpie:    reverse tcp:${res.magpieRelayPort}`] : []),
+        ...(res.callbackUrl ? [`callback:  ${res.callbackUrl}`] : []),
+        `tools:     ${(res.tools || []).join(', ')}`,
+        `ready:     ${res.deviceState?.device?.ready ?? 'unknown'}`,
+      ].join('\n'));
+    }
+    if (action === 'connect') {
+      const body = {};
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (arg === '--name') body.name = cleanRest[++i] ?? fail('--name 需要值。');
+        else if (arg === '--serial') body.serial = cleanRest[++i] ?? fail('--serial 需要值。');
+        else if (arg === '--package') body.packageName = cleanRest[++i] ?? fail('--package 需要值。');
+        else if (arg === '--port') body.localPort = Number(cleanRest[++i] ?? fail('--port 需要值。'));
+        else if (arg === '--magpie-port') body.magpieRelayPort = Number(cleanRest[++i] ?? fail('--magpie-port 需要值。'));
+        else if (arg === '--url') { body.transport = 'http'; body.url = cleanRest[++i] ?? fail('--url 需要值。'); }
+        else if (arg === '--token') body.token = cleanRest[++i] ?? fail('--token 需要值。');
+        else if (arg === '--auto-unlock') body.autoUnlock = true;
+        else if (arg === '--usb') body.transport = 'usb';
+        else fail(`未知参数 ${arg}`);
+      }
+      const res = await api('POST', '/v1/mika/connect', body);
+      if (JSON_OUT) return emit(res);
+      return emit(`connected: ${res.botId} (${res.flavor || 'mika'} · ${res.transport} · ${res.url})`);
+    }
+    if (action === 'answer' || action === 'steer') {
+      const body = {};
+      const parts = [];
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--task') body.taskId = cleanRest[++i] ?? fail('--task 需要值。');
+        else parts.push(cleanRest[i]);
+      }
+      body.text = parts.join(' ').trim();
+      if (!body.text) fail(`mika ${action} 需要内容。`);
+      const res = await api('POST', `/v1/mika/${action}`, body);
+      if (JSON_OUT) return emit(res);
+      return emit(`${action} accepted: task=${res.taskId}`);
+    }
+    if (action === 'tool') {
+      const name = cleanRest.shift() || fail('mika tool 需要工具名称。');
+      const body = { name, arguments: {} };
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--args') {
+          try { body.arguments = JSON.parse(cleanRest[++i] ?? ''); } catch { fail('--args 必须是合法 JSON 对象。'); }
+        } else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/mika/tool', body);
+      return emit(res);
+    }
+    if (action === 'crm') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--query') qs.set('query', cleanRest[++i] ?? fail('--query 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--analyze') qs.set('includeAnalysis', '1');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/wemika/summary' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const lines = [
+        `package:  ${res.status?.package_name || 'wemika'} (events seq=${res.status?.latest_event_seq ?? 0})`,
+        `contacts: ${res.crm?.total ?? 0}`,
+      ];
+      for (const c of res.crm?.contacts || []) {
+        lines.push(`  - ${c.display_name} [${c.stage}]${c.taken_over ? ' (已人工接管)' : ''}${c.note ? ` · ${c.note.slice(0, 60)}` : ''}`);
+      }
+      return emit(lines.join('\n'));
+    }
+    if (action === 'moments') {
+      const body = { name: 'wemika_moments_review', arguments: {} };
+      const names = [];
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else names.push(cleanRest[i]);
+      }
+      if (names.length) body.arguments.contact = names.join(' ');
+      const res = await api('POST', '/v1/mika/tool', body);
+      return emit(res);
+    }
+    if (action === 'events') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--since') qs.set('sinceSeq', cleanRest[++i] ?? fail('--since 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--wait') qs.set('waitSeconds', cleanRest[++i] ?? fail('--wait 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/events' + (qs.toString() ? `?${qs}` : ''));
+      return emit(res);
+    }
+    if (action === 'feedback') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/mika/feedback' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const items = res.items || [];
+      return emit(items.map(f => `[${f.status}] task=${f.taskId} -> bot=${f.callerBotId} (${f.source}): ${String(f.answer || f.reason || f.question || '').slice(0, 100)}`).join('\n') || '（暂无手机反馈记录）');
+    }
+    if (action === 'batch') {
+      const sub = cleanRest.shift() || fail('请提供 mika batch 子命令：run / list / status / cancel。');
+      const formatBatchText = batch => {
+        if (!batch) return '（未找到任务列表）';
+        const c = batch.counts || {};
+        const lines = [
+          `batch:   ${batch.batchId}${batch.title ? ` (${batch.title})` : ''}`,
+          `mode:    ${batch.mode}${batch.mode === 'parallel' ? ` (concurrency=${batch.concurrency})` : ''}`,
+          `status:  ${batch.status} (done=${c.done ?? 0} failed=${c.failed ?? 0} active=${c.active ?? 0} queued=${c.queued ?? 0} cancelled=${c.cancelled ?? 0} skipped=${c.skipped ?? 0})`,
+        ];
+        for (const it of batch.items || []) {
+          const detail = it.answer || it.reason || it.question || '';
+          lines.push(`  - [${it.status}] ${it.id}: ${String(it.title || it.goal || '').slice(0, 60)}${detail ? ` -> ${String(detail).replace(/\s+/g, ' ').slice(0, 80)}` : ''}`);
+        }
+        return lines.join('\n');
+      };
+      if (sub === 'run') {
+        const body = { tasks: [] };
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          const arg = cleanRest[i];
+          if (arg === '--mode') body.mode = cleanRest[++i] ?? fail('--mode 需要 serial 或 parallel。');
+          else if (arg === '--concurrency') body.concurrency = Number(cleanRest[++i] ?? fail('--concurrency 需要整数值。'));
+          else if (arg === '--wait') body.wait = true;
+          else if (arg === '--wait-seconds') body.waitSeconds = Number(cleanRest[++i] ?? fail('--wait-seconds 需要数值。'));
+          else if (arg === '--title') body.title = cleanRest[++i] ?? fail('--title 需要值。');
+          else if (arg === '--bot') body.profileBotId = cleanRest[++i] ?? fail('--bot 需要值。');
+          else if (arg === '--continue-on-error') body.continueOnError = true;
+          else if (arg === '--no-context') body.passContext = false;
+          else if (arg === '--task') body.tasks.push(cleanRest[++i] ?? fail('--task 需要任务描述。'));
+          else if (arg.startsWith('--')) fail(`未知参数 ${arg}`);
+          else body.tasks.push(arg);
+        }
+        if (!body.tasks.length) fail('mika batch run 至少需要一条 --task "..."。');
+        const res = await api('POST', '/v1/mika/batches', body);
+        if (JSON_OUT) return emit(res);
+        return emit(`mode: ${res.mode}\n` + formatBatchText(res.batch));
+      }
+      if (sub === 'list') {
+        const qs = new URLSearchParams();
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+          else fail(`未知参数 ${cleanRest[i]}`);
+        }
+        const res = await api('GET', '/v1/mika/batches' + (qs.toString() ? `?${qs}` : ''));
+        if (JSON_OUT) return emit(res);
+        const items = res.items || [];
+        return emit(items.map(b => `[${b.status}] ${b.batchId} (${b.mode} · ${b.counts?.done ?? 0}/${b.counts?.total ?? 0})${b.title ? ` ${b.title}` : ''}`).join('\n') || '（暂无手机任务列表）');
+      }
+      if (sub === 'status') {
+        const id = cleanRest.shift() || fail('mika batch status 需要 batchId。');
+        if (cleanRest.length) fail(`未知参数 ${cleanRest[0]}`);
+        const res = await api('GET', `/v1/mika/batches/${encodeURIComponent(id)}`);
+        if (JSON_OUT) return emit(res);
+        return emit(formatBatchText(res.batch));
+      }
+      if (sub === 'cancel') {
+        const id = cleanRest.shift() || fail('mika batch cancel 需要 batchId。');
+        const body = {};
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          if (cleanRest[i] === '--item') body.itemId = cleanRest[++i] ?? fail('--item 需要子任务 ID。');
+          else fail(`未知参数 ${cleanRest[i]}`);
+        }
+        const res = await api('POST', `/v1/mika/batches/${encodeURIComponent(id)}/cancel`, body);
+        if (JSON_OUT) return emit(res);
+        return emit(`cancelled: ${res.batchId}${res.itemId ? ` (item=${res.itemId})` : ''}\n` + formatBatchText(res.batch));
+      }
+      fail(`未知 mika batch 子命令 "${sub}"。可选：run / list / status / cancel。`);
+    }
+    if (action === 'reset') {
+      const body = {};
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/mika/reset-conversation', body);
+      return emit(JSON_OUT ? res : `conversation reset: ${res.botId}`);
+    }
+    fail(`未知 mika 动作 "${action}"。可选：status / connect / answer / steer / tool / crm / moments / events / feedback / batch / reset。`);
+  }
+  if (command === 'bridges') {
+    let botId;
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === '--json') continue;
+      if (rest[i] === '--home') { i += 1; continue; }
+      if (rest[i] === '--bot') botId = rest[++i] ?? fail('--bot 需要值。');
+      else fail(`未知参数 ${rest[i]}`);
+    }
+    const res = await api('GET', '/v1/desktop-bridges/status' + (botId ? `?botId=${encodeURIComponent(botId)}` : ''));
+    if (JSON_OUT) return emit(res);
+    const items = Array.isArray(res.items) ? res.items : [res.antigravity, res.codexhost].filter(Boolean);
+    const lines = [];
+    for (const item of items) {
+      const inst = item.installed ? '已安装' : '未安装';
+      const conf = item.configured ? '配置完整' : '待配置';
+      const lat = Number.isFinite(item.endpoint?.latencyMs) ? ` (${item.endpoint.latencyMs}ms)` : '';
+      const conn = item.connected ? `连接顺畅${lat}` : '未连接';
+      lines.push(`${item.displayName || item.provider} [${item.overallState}]`);
+      lines.push(`  三态: ${inst} · ${conf} · ${conn}`);
+      if (item.endpoint?.url) lines.push(`  端点: ${item.endpoint.url}`);
+      if (item.summary) lines.push(`  摘要: ${item.summary}`);
+      for (const chk of item.checks || []) {
+        if (chk.status !== 'pass') {
+          lines.push(`  [${chk.status}] ${chk.label}: ${chk.detail}${chk.remediation ? ` -> ${chk.remediation}` : ''}`);
+        }
+      }
+    }
+    return emit(lines.join('\n') || '（暂无桌面端桥接状态）');
+  }
+  if (command === 'antigravity') {
+    const cleanRest = [];
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === '--json') continue;
+      if (rest[i] === '--home') { i += 1; continue; }
+      cleanRest.push(rest[i]);
+    }
+    const action = cleanRest.shift() || fail('请提供 antigravity 动作：status / connect / sessions / projects / rename / steer / batch / events。');
+    if (action === 'status') {
+      let botId;
+      let includeCodex = false;
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--codex') includeCodex = true;
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const qs = new URLSearchParams();
+      if (botId) qs.set('botId', botId);
+      if (includeCodex) qs.set('includeCodex', '1');
+      const res = await api('GET', '/v1/antigravity/status' + (qs.toString() ? `?${qs}` : ''));
+      if (JSON_OUT) return emit(res);
+      const agy = res.antigravity || res;
+      const inst = agy.installed ? '已安装' : '未安装';
+      const conf = agy.configured ? '配置完整' : '待配置';
+      const lat = Number.isFinite(agy.endpoint?.latencyMs) ? ` (${agy.endpoint.latencyMs}ms)` : '';
+      const conn = agy.connected ? `连接顺畅${lat}` : '未连接';
+      const lines = [
+        `provider:     ${agy.displayName || 'Antigravity Desktop'} (${agy.overallState})`,
+        `states:       ${inst} · ${conf} · ${conn}`,
+        ...(agy.endpoint?.url ? [`endpoint:     ${agy.endpoint.url}`] : []),
+        `lsReachable:  ${Boolean(res.lsReachable)}`,
+        `projects:     ${Array.isArray(res.projects) ? res.projects.length : 0}`,
+      ];
+      for (const proj of (res.projects || []).slice(0, 10)) {
+        lines.push(`  - ${proj.name || proj.projectId} (${proj.projectId || ''})`);
+      }
+      return emit(lines.join('\n'));
+    }
+    if (action === 'connect') {
+      const body = {};
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (arg === '--name') body.name = cleanRest[++i] ?? fail('--name 需要值。');
+        else if (arg === '--project') body.defaultProjectId = cleanRest[++i] ?? fail('--project 需要值。');
+        else if (arg === '--conversation') body.defaultConversationId = cleanRest[++i] ?? fail('--conversation 需要值。');
+        else if (arg === '--runtime') body.runtimePathOverride = cleanRest[++i] ?? fail('--runtime 需要值。');
+        else fail(`未知参数 ${arg}`);
+      }
+      const res = await api('POST', '/v1/antigravity/connect', body);
+      if (JSON_OUT) return emit(res);
+      return emit(`connected: ${res.botId} (${res.overallState}${res.status?.endpoint?.url ? ` · ${res.status.endpoint.url}` : ''})`);
+    }
+    if (action === 'sessions') {
+      const body = { action: 'list' };
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        const arg = cleanRest[i];
+        if (arg === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (arg === '--project') body.projectId = cleanRest[++i] ?? fail('--project 需要值。');
+        else if (arg === '--limit') body.pageSize = Number(cleanRest[++i] ?? fail('--limit 需要整数值。'));
+        else fail(`未知参数 ${arg}`);
+      }
+      const res = await api('POST', '/v1/antigravity/tool', body);
+      if (JSON_OUT) return emit(res);
+      const list = Array.isArray(res.conversations) ? res.conversations : (Array.isArray(res.sessions) ? res.sessions : []);
+      return emit(list.map(c => `${c.conversationId || c.id}  [${c.status || '-'}]  ${c.title || '(untitled)'}`).join('\n') || '（暂无会话）');
+    }
+    if (action === 'projects') {
+      const body = { action: 'projects' };
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/antigravity/tool', body);
+      if (JSON_OUT) return emit(res);
+      return emit((res.projects || []).map(p => `${p.projectId || p.id}  ${p.name || p.label || ''}`).join('\n') || '（暂无活跃项目）');
+    }
+    if (action === 'rename') {
+      const conversationId = cleanRest.shift() || fail('antigravity rename 需要 conversationId。');
+      const body = { action: 'smartRename', conversationId };
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--dry-run') body.dryRun = true;
+        else if (cleanRest[i] === '--force') body.force = true;
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('POST', '/v1/antigravity/tool', body);
+      return emit(res);
+    }
+    if (action === 'steer') {
+      const conversationId = cleanRest.shift() || fail('antigravity steer 需要 conversationId。');
+      const body = { conversationId };
+      const parts = [];
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+        else if (cleanRest[i] === '--title') body.title = cleanRest[++i] ?? fail('--title 需要值。');
+        else if (cleanRest[i] === '--force-lease') body.forceLease = true;
+        else parts.push(cleanRest[i]);
+      }
+      body.prompt = parts.join(' ').trim();
+      if (!body.prompt) fail('antigravity steer 需要指令内容。');
+      const res = await api('POST', '/v1/antigravity/steer', body);
+      return emit(res);
+    }
+    if (action === 'batch') {
+      const sub = cleanRest.shift() || fail('请提供 antigravity batch 子命令：propose / apply / undo。');
+      if (sub === 'propose') {
+        const body = { action: 'propose', dryRun: true };
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+          else if (cleanRest[i] === '--command') body.command = cleanRest[++i] ?? fail('--command 需要值。');
+          else if (cleanRest[i] === '--actions') {
+            try { body.actions = JSON.parse(cleanRest[++i] ?? ''); } catch { fail('--actions 必须是合法 JSON 数组。'); }
+          } else fail(`未知参数 ${cleanRest[i]}`);
+        }
+        return emit(await api('POST', '/v1/antigravity/batch', body));
+      }
+      if (sub === 'apply' || sub === 'undo') {
+        const planHash = cleanRest.shift() || fail(`antigravity batch ${sub} 需要 planHash。`);
+        const body = { action: sub, dryRun: false, planHash };
+        for (let i = 0; i < cleanRest.length; i += 1) {
+          if (cleanRest[i] === '--bot') body.botId = cleanRest[++i] ?? fail('--bot 需要值。');
+          else fail(`未知参数 ${cleanRest[i]}`);
+        }
+        return emit(await api('POST', '/v1/antigravity/batch', body));
+      }
+      fail(`未知 antigravity batch 子命令 "${sub}"。可选：propose / apply / undo。`);
+    }
+    if (action === 'events') {
+      const qs = new URLSearchParams();
+      for (let i = 0; i < cleanRest.length; i += 1) {
+        if (cleanRest[i] === '--bot') qs.set('botId', cleanRest[++i] ?? fail('--bot 需要值。'));
+        else if (cleanRest[i] === '--since') qs.set('sinceSeq', cleanRest[++i] ?? fail('--since 需要值。'));
+        else if (cleanRest[i] === '--limit') qs.set('limit', cleanRest[++i] ?? fail('--limit 需要值。'));
+        else if (cleanRest[i] === '--wait') qs.set('waitSeconds', cleanRest[++i] ?? fail('--wait 需要值。'));
+        else fail(`未知参数 ${cleanRest[i]}`);
+      }
+      const res = await api('GET', '/v1/antigravity/events' + (qs.toString() ? `?${qs}` : ''));
+      return emit(res);
+    }
+    fail(`未知 antigravity 动作 "${action}"。可选：status / connect / sessions / projects / rename / steer / batch / events。`);
+  }
+  if (command === 'status' || command === 'whoami') {
+    const status = await api('GET', '/v1/status');
+    if (JSON_OUT) return emit({ status });
+    return emit([
+      `desktop:  Bot Studio ${status.appVersion}`,
+      `bridge:   ${status.running ? `127.0.0.1:${status.port}` : 'stopped'}`,
+      `active:   ${status.active} / limit ${status.maxConcurrent}`,
+      ...(status.blocked ? [`blocked:  ${status.blocked} 待核对 · 尚未启动`] : []),
+      `tasks:    ${status.total} total`,
+    ].join('\n'));
+  }
+  fail(`未知命令 "${command}"。用 botstudio --help 查看用法。`);
+}
+
+main().catch(error => fail(error.code ? `${error.code}: ${error.message}` : String(error)));

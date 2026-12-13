@@ -5,7 +5,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {spawnSync}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
 const recovery=require('../src/unified-workspace-recovery');
-const {openUnifiedWorkspaceStore}=require('../src/unified-workspace-store');
+const {openUnifiedWorkspaceStore,SCHEMA_VERSION,SCHEMA_MIGRATIONS}=require('../src/unified-workspace-store');
 const digest=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const actorRef={sourceType:'fixture-owner',storeId:'local',nativeId:'owner'};
 function fixture(t){
@@ -45,6 +45,34 @@ test('recovery fixture: no fence, lost fence, revision drift and epoch drift can
   let changed=false;await assert.rejects(f.backup('revision-change',{fault:({phase})=>{if(phase==='after-copy'&&!changed){changed=true;f.state.revisions.legacy++;}}}),{code:'SOURCE_CHANGED'});
   changed=false;await assert.rejects(f.backup('epoch-change',{fault:({phase})=>{if(phase==='after-copy'&&!changed){changed=true;f.state.epoch='different-epoch';}}}),{code:'SOURCE_CHANGED'});
   assert.equal(fs.existsSync(f.destination('revision-change')),false);assert.equal(fs.existsSync(f.destination('epoch-change')),false);
+});
+
+test('recovery fixture: progress reports monotonic file counts through verify and publish',{timeout:15000},async t=>{
+  const f=fixture(t),events=[];
+  const result=await f.backup('progress',{onProgress:event=>events.push({...event})});
+  const archiving=events.filter(event=>event.phase==='archiving');
+  assert.ok(archiving.length>=2,'progress starts before the first file and reports again');
+  assert.equal(archiving[0].processedFiles,0);
+  assert.ok(archiving[0].totalFiles>=3);
+  for(let i=1;i<archiving.length;i+=1){
+    assert.ok(archiving[i].processedFiles>=archiving[i-1].processedFiles,'file progress never goes backwards');
+    assert.ok(archiving[i].processedBytes>=archiving[i-1].processedBytes,'byte progress never goes backwards');
+  }
+  assert.equal(archiving.at(-1).processedFiles,result.files);
+  assert.equal(archiving.at(-1).totalFiles,result.files);
+  const verifying=events.filter(event=>event.phase==='verifying');
+  assert.ok(verifying.length>=2,'verification reports its starting and completed progress');
+  const verificationStart=verifying.findIndex(event=>event.processedFiles===0);
+  assert.ok(verificationStart>=0,'verification reports its starting progress');
+  const verificationEvents=verifying.slice(verificationStart);
+  assert.equal(verificationEvents.at(-1).processedFiles,result.files);
+  assert.equal(verificationEvents.at(-1).processedBytes,verificationEvents.at(-1).totalBytes);
+  for(let i=1;i<verificationEvents.length;i+=1){
+    assert.ok(verificationEvents[i].processedFiles>=verificationEvents[i-1].processedFiles,'verification file progress never goes backwards');
+    assert.ok(verificationEvents[i].processedBytes>=verificationEvents[i-1].processedBytes,'verification byte progress never goes backwards');
+  }
+  assert.ok(events.some(event=>event.phase==='publishing'));
+  assert.equal(events.at(-1).phase,'publishing');
 });
 
 test('recovery fixture: noncooperating JSON and WAL writes are detected before publication',{timeout:15000},async t=>{
@@ -90,7 +118,7 @@ test('recovery fixture: post-upgrade archive remains readable through old-profil
     {kind:'relate',relation:{id:'relation-exact-id',subjectRef:{type:'WorkTask',id:'task-exact-id'},predicate:'task_uses_thread',objectRef:{type:'Thread',id:'thread-exact-id'},evidence:{kind:'explicit-owner-action'}}},
   ]});store.close();
   const transcript={schema:'openbot.unified-transcripts/1',revision:2,messages:[{id:'message-exact-id',threadId:'thread-exact-id',text:'NEW_MESSAGE_BODY'}]};fs.writeFileSync(path.join(f.source,'transcripts.json'),JSON.stringify(transcript),{mode:0o600});fs.writeFileSync(path.join(f.source,'files','new-artifact.txt'),'NEW_ARTIFACT_BYTES',{mode:0o600});
-  f.state.schemas.workspace=1;f.state.revisions.workspace=1;const sources=[{...f.sources[0],sqlite:[...f.sources[0].sqlite,{relativePath:'workspace.db',userVersions:[1]}]}];
+  f.state.schemas.workspace=SCHEMA_VERSION;f.state.revisions.workspace=1;const sources=[{...f.sources[0],sqlite:[...f.sources[0].sqlite,{relativePath:'workspace.db',userVersions:[SCHEMA_VERSION]}]}];
   const upgraded=(await f.backup('after-upgrade',{kind:'post-upgrade',sources})).archiveDirectory;
   const tasks=await recovery.readArchiveMetadata({archiveDirectory:upgraded,relativePath:'data/profile/workspace.db',spaceId:'personal',type:'WorkTask',authorize:()=>true});assert.equal(tasks[0].id,'task-exact-id');assert.equal(tasks[0].goal,'NEW_TASK_BODY');
   const relations=await recovery.readArchiveMetadata({archiveDirectory:upgraded,relativePath:'data/profile/workspace.db',spaceId:'personal',type:'Relation',authorize:()=>true});assert.equal(relations[0].id,'relation-exact-id');
@@ -156,7 +184,7 @@ test('recovery fixture: persistent file identities are included and retain exact
 });
 
 test('recovery fixture: completed migration does not admit a sidecar upgraded to an unknown future schema',{timeout:15000},async t=>{
-  const f=fixture(t),args={source:f.source,sqlite:f.sources[0].sqlite,destination:f.destination('completed-sidecar'),migrationId:'completed-future',sourceSchema:'legacy/1',supportedSourceSchemas:['legacy/1'],withWriteFence:f.withWriteFence,
+  const f=fixture(t),args={source:f.source,sqlite:f.sources[0].sqlite,destination:f.destination('completed-sidecar'),migrationId:'completed-future',sourceSchema:'legacy/1',supportedSourceSchemas:['legacy/1'],targetSchemaVersion:1,withWriteFence:f.withWriteFence,
     project:async({sidecarDirectory})=>{const db=new DatabaseSync(path.join(sidecarDirectory,'workspace.db'));db.exec('PRAGMA user_version=1');db.close();}};
   await recovery.migrateWorkspaceSidecar(args);
   const db=new DatabaseSync(path.join(args.destination,'metadata/workspace.db'));db.exec('PRAGMA user_version=99');db.close();
@@ -191,4 +219,99 @@ test('recovery fixture: selected source names reject traversal, missing entries 
     assert.equal(fs.existsSync(f.destination('invalid-selection')),false);
   }
   await assert.rejects(f.backup('db-outside-selection',{sources:[{...f.sources[0],includePaths:['state.json']}]}),{code:'INVALID_ARGUMENT'});
+});
+
+// —— 1.0.13 恢复窗口（发布回归修复）：真实 v1/v2 夹具与 sidecar target 窗口 ——
+// 真实 v1 工作区：执行冻结迁移 v1 DDL（非 v2 改 PRAGMA 伪装）；v1 内容经原始行写入。
+function createWorkspaceV1(file){
+  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);SCHEMA_MIGRATIONS[0].up(db);db.close();fs.chmodSync(file,0o600);
+}
+function putV1Entity(file,entity){
+  const db=new DatabaseSync(file);db.prepare('INSERT INTO entities(space_id,type,id,revision,body) VALUES(?,?,?,?,?)')
+    .run('personal',entity.type,entity.id,1,JSON.stringify(entity));db.close();
+}
+
+test('recovery fixture: v1 archive views and restores exactly; real v1→v2 migration through the store chain',{timeout:20000},async t=>{
+  const f=fixture(t);
+  const v1File=path.join(f.source,'workspace-v1.db');createWorkspaceV1(v1File);
+  putV1Entity(v1File,{type:'WorkTask',id:'v1-task',goal:'V1_TASK',status:'ready'});
+  const v1Digest=digest(v1File);
+  f.state.schemas.workspace=1;f.state.revisions.workspace=1;
+  const sources=[{...f.sources[0],sqlite:[...f.sources[0].sqlite,{relativePath:'workspace-v1.db',userVersions:[1]}]}];
+  const archive=(await f.backup('v1-workspace',{sources})).archiveDirectory;
+  // v1 只读查看：viewer 窗口 [1..SCHEMA_VERSION]。
+  const tasks=await recovery.readArchiveMetadata({archiveDirectory:archive,relativePath:'data/profile/workspace-v1.db',spaceId:'personal',type:'WorkTask',authorize:()=>true});
+  assert.equal(tasks.length,1);assert.equal(tasks[0].id,'v1-task');assert.equal(tasks[0].goal,'V1_TASK');
+  // v1 精确恢复：字节保真、版本保持 1（restore 不自动升级）。
+  const restored=await recovery.restoreWorkspaceArchive({archiveDirectory:archive,destination:f.destination('v1-restored')});
+  const restoredFile=path.join(restored.roots[0].path,'workspace-v1.db');
+  // 字节保真语义：restore 与归档副本字节一致（归档一致性快照可能与源文件字节不同）；备份不修改源文件。
+  assert.equal(digest(restoredFile),digest(path.join(archive,'data/profile/workspace-v1.db')));
+  assert.equal(digest(v1File),v1Digest);
+  const before=new DatabaseSync(restoredFile,{readOnly:true});assert.equal(before.prepare('PRAGMA user_version').get().user_version,1);before.close();
+  // 实际 v1→v2 迁移：打开 store 触发冻结迁移链，实体仍在。
+  const store=openUnifiedWorkspaceStore({file:restoredFile,authorize:()=>true});
+  const after=new DatabaseSync(restoredFile,{readOnly:true});assert.equal(after.prepare('PRAGMA user_version').get().user_version,SCHEMA_VERSION);after.close();
+  assert.equal(store.getEntity({spaceId:'personal',ref:{type:'WorkTask',id:'v1-task'}}).goal,'V1_TASK');
+  store.close();
+});
+
+test('recovery fixture: metadata viewer accepts only the workspace schema window (rejects 0 and future)',{timeout:15000},async t=>{
+  const f=fixture(t);
+  for(const version of [0,SCHEMA_VERSION+1]){
+    const file=path.join(f.source,'viewer-'+version+'.db');const db=new DatabaseSync(file);db.exec('PRAGMA user_version='+version);db.close();fs.chmodSync(file,0o600);
+  }
+  const sources=[{...f.sources[0],sqlite:[...f.sources[0].sqlite,{relativePath:'viewer-0.db',userVersions:[0]},{relativePath:'viewer-'+(SCHEMA_VERSION+1)+'.db',userVersions:[SCHEMA_VERSION+1]}]}];
+  const archive=(await f.backup('viewer-window',{sources})).archiveDirectory;
+  for(const rel of ['data/profile/viewer-0.db','data/profile/viewer-'+(SCHEMA_VERSION+1)+'.db']){
+    await assert.rejects(recovery.readArchiveMetadata({archiveDirectory:archive,relativePath:rel,spaceId:'personal',type:'WorkTask',authorize:()=>true}),{code:'UNSUPPORTED_SCHEMA'});
+  }
+});
+
+test('recovery fixture: sidecar target window—workspace product must equal the declared target; old target-1 replays only with its original request',{timeout:20000},async t=>{
+  const f=fixture(t);
+  const base={source:f.source,sqlite:f.sources[0].sqlite,sourceSchema:'legacy/1',supportedSourceSchemas:['legacy/1'],withWriteFence:f.withWriteFence};
+  // future target 拒绝（参数窗口校验）。
+  await assert.rejects(recovery.migrateWorkspaceSidecar({...base,destination:f.destination('sc-future'),migrationId:'sc-future',targetSchemaVersion:SCHEMA_VERSION+1,project:async()=>{}}),{code:'UNSUPPORTED_SCHEMA'});
+  assert.equal(fs.existsSync(f.destination('sc-future')),false);
+  // target 1 实际 v2：产物不等于声明 target → 拒绝。
+  await assert.rejects(recovery.migrateWorkspaceSidecar({...base,destination:f.destination('sc-target1-actual2'),migrationId:'sc-t12',targetSchemaVersion:1,
+    project:async({sidecarDirectory})=>{const store=openUnifiedWorkspaceStore({file:path.join(sidecarDirectory,'workspace.db'),authorize:()=>true});store.close();}}),{code:'UNSUPPORTED_SCHEMA'});
+  assert.equal(fs.existsSync(f.destination('sc-target1-actual2')),false);
+  // target 2 实际 v1：同样拒绝。
+  await assert.rejects(recovery.migrateWorkspaceSidecar({...base,destination:f.destination('sc-target2-actual1'),migrationId:'sc-t21',targetSchemaVersion:SCHEMA_VERSION,
+    project:async({sidecarDirectory})=>{createWorkspaceV1(path.join(sidecarDirectory,'workspace.db'));}}),{code:'UNSUPPORTED_SCHEMA'});
+  assert.equal(fs.existsSync(f.destination('sc-target2-actual1')),false);
+  // 旧 target-1：真实 v1 产物完成；同请求重放 ✓；换 target 的请求 → MIGRATION_CONFLICT（不偷偷改 requestDigest）。
+  const args1={...base,destination:f.destination('sc-v1'),migrationId:'sc-v1',targetSchemaVersion:1,
+    project:async({sidecarDirectory})=>{createWorkspaceV1(path.join(sidecarDirectory,'workspace.db'));}};
+  const done=await recovery.migrateWorkspaceSidecar(args1);assert.equal(done.replayed,false);
+  assert.equal((await recovery.migrateWorkspaceSidecar(args1)).replayed,true);
+  await assert.rejects(recovery.migrateWorkspaceSidecar({...args1,targetSchemaVersion:SCHEMA_VERSION}),{code:'MIGRATION_CONFLICT'});
+  const product=new DatabaseSync(path.join(f.destination('sc-v1'),'metadata','workspace.db'),{readOnly:true});
+  assert.equal(product.prepare('PRAGMA user_version').get().user_version,1);product.close();
+});
+
+test('recovery fixture: completed target-2 replay refuses a real v1 replacement without upgrading or rerunning projection',{timeout:20000},async t=>{
+  const f=fixture(t);let calls=0;
+  const sourceFiles=['state.json','legacy.db','legacy.db-wal'].map(name=>path.join(f.source,name)).filter(file=>fs.existsSync(file));
+  const sourceBefore=sourceFiles.map(file=>[file,digest(file)]);
+  const args={source:f.source,sqlite:f.sources[0].sqlite,destination:f.destination('completed-target2-replaced'),migrationId:'completed-target2-replaced',
+    sourceSchema:'legacy/1',supportedSourceSchemas:['legacy/1'],targetSchemaVersion:SCHEMA_VERSION,withWriteFence:f.withWriteFence,
+    project:async({sidecarDirectory})=>{calls++;const store=openUnifiedWorkspaceStore({file:path.join(sidecarDirectory,'workspace.db'),authorize:()=>true});store.close();}};
+  assert.equal((await recovery.migrateWorkspaceSidecar(args)).replayed,false);
+  assert.equal((await recovery.migrateWorkspaceSidecar(args)).replayed,true);assert.equal(calls,1);
+  const productFile=path.join(args.destination,'metadata','workspace.db'),journalFile=path.join(args.destination,'migration.json');
+  const current=new DatabaseSync(productFile,{readOnly:true});assert.equal(current.prepare('PRAGMA user_version').get().user_version,SCHEMA_VERSION);current.close();
+  assert.equal(JSON.parse(fs.readFileSync(journalFile,'utf8')).targetSchemaVersion,SCHEMA_VERSION);
+  // Replace with an actual frozen-v1 schema, never a v2 DB with a lowered PRAGMA.
+  const replacement=path.join(f.home,'real-v1-replacement.db');createWorkspaceV1(replacement);fs.renameSync(replacement,productFile);
+  const productBefore=digest(productFile),journalBefore=digest(journalFile);
+  await assert.rejects(recovery.migrateWorkspaceSidecar(args),{code:'UNSUPPORTED_SCHEMA'});
+  assert.equal(calls,1,'Completed replay must not rerun the host projection');
+  assert.equal(digest(productFile),productBefore,'Rejected replay must not upgrade or rewrite the replacement');
+  assert.equal(digest(journalFile),journalBefore,'Rejected replay must not alter its completed journal');
+  for(const [file,before] of sourceBefore)assert.equal(digest(file),before,'Legacy source bytes remain unchanged');
+  const unchanged=new DatabaseSync(productFile,{readOnly:true});assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version,1);unchanged.close();
 });

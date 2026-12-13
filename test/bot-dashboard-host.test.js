@@ -26,6 +26,7 @@ test('missing/empty organization reads do not initialize, lock, create or restor
   assert.equal(readExistingDashboardOrganization(home, state).status, 'uninitialized');
   assert.equal(fs.existsSync(home), false);
   fs.mkdirSync(home, { mode: 0o755 });
+  fs.chmodSync(home, 0o755);
   assert.equal(readExistingDashboardOrganization(home, state).status, 'uninitialized');
   assert.deepEqual(fs.readdirSync(home), []);
   fs.mkdirSync(path.join(home, 'org-workspaces'), { mode: 0o700 });

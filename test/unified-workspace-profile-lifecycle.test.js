@@ -14,6 +14,9 @@ const fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('no
 const code=${JSON.stringify(code)},cp=require('node:child_process');
 let home=process.argv[2];const mode=process.argv[3],root=home+'.unified-recovery';let injectedChild,archiveHelper;
 const originalSpawn=cp.spawn,originalTimeout=setTimeout;
+// A durable failed checkpoint can precede process exit. Keep that interval
+// observable without changing the actual archive or any of its deadlines.
+if(mode==='bad-source')cp.spawn=(exe,args,options)=>originalSpawn(exe,['--require',path.join(__dirname,'slow-exit.cjs'),...args],options);
 if(mode.startsWith('disconnect-'))cp.spawn=(...args)=>{archiveHelper=originalSpawn(...args);return archiveHelper;};
 
 if(mode==='spawn-failure'||mode==='ready-timeout'){
@@ -56,6 +59,16 @@ const {acquireNodeInstanceLock}=require(path.join(code,'src/node-instance-lock')
 `;
 async function owned(t,mode){
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-exit-helper-')),home=path.join(base,'profile'),script=path.join(base,'parent.cjs');
+ if(mode==='bad-source')fs.writeFileSync(path.join(base,'slow-exit.cjs'),`
+  const fs=require('node:fs'),path=require('node:path');
+  process.once('beforeExit',()=>{
+   const deadline=Date.now()+10000;
+   const timer=setInterval(()=>{
+    if(!fs.existsSync(path.join(__dirname,'release'))&&Date.now()<deadline)return;
+    clearInterval(timer);fs.writeFileSync(path.join(__dirname,'exiting'),'yes');
+   },25);
+  });
+ `,{mode:0o600});
  fs.writeFileSync(script,childCode,{mode:0o600});let stderr='';
  const child=fork(script,[home,mode],{execArgv:[],stdio:['ignore','ignore','pipe','ipc'],env:process.env});child.stderr.on('data',chunk=>stderr+=chunk);
  const messages=[];child.on('message',value=>messages.push(value));
@@ -86,7 +99,13 @@ fixtureTest('durable lease refuses startup while the actual old parent owns the 
 });
 fixtureTest('post-exit archive failure is durable and blocks access; next startup retries safely after the original source is repaired',async t=>{
  const f=await owned(t,'bad-source');assert.deepEqual(await f.exit,{code:0,signal:null});
- await assert.rejects(profile.waitForProfileArchive({home:f.home}),/退出归档失败/);
+ await waitUntil(()=>f.pending().status==='failed',5000);
+ assert.equal(fs.existsSync(path.join(f.base,'exiting')),false);
+ assert.throws(()=>profile.preflightUnifiedProfile({home:f.home}),{code:'UW_PROFILE_ARCHIVE_PENDING'});
+ try{await assert.rejects(profile.waitForProfileArchive({home:f.home,timeoutMs:150}),{code:'UW_PROFILE_ARCHIVE_PENDING'});}
+ finally{fs.writeFileSync(path.join(f.base,'release'),'yes');}
+ await assert.rejects(profile.waitForProfileArchive({home:f.home}),{code:'UW_PROFILE_UNSAFE_SOURCE',message:/退出归档失败/});
+ assert.equal(fs.readFileSync(path.join(f.base,'exiting'),'utf8'),'yes');
  assert.equal(f.pending().status,'failed');assert.equal(fs.readFileSync(path.join(f.home,'bots.json'),'utf8'),'ORIGINAL_BYTES');
  await assert.rejects(profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true}),{code:'UW_PROFILE_UNSAFE_SOURCE'});
  fs.unlinkSync(path.join(f.home,'unsafe-link'));

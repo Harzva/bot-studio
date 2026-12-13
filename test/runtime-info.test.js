@@ -13,16 +13,16 @@ const oldBuild = require('../scripts/build-manifest');
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-runtime-info-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const dir of ['src', 'node', 'renderer', 'cloud-resources']) fs.mkdirSync(path.join(root, dir));
+  for (const dir of ['src', 'node', 'renderer', 'cloud-resources', 'desktop-runtime']) fs.mkdirSync(path.join(root, dir));
   for (const file of ['main.js', 'preload.js', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt',
     'src/z.js', 'src/a.js', 'node/index.js', 'renderer/index.html', 'cloud-resources/source.txt']) {
     fs.writeFileSync(path.join(root, file), 'Owned fixture: ' + file);
   }
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'openbot', productName: 'OpenBot', version: '0.9.2' }));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'openbot', productName: 'Bot Studio', version: '0.9.2' }));
   const create = options => createRuntimeInfo({ root, kind: 'desktop', versions: { node: '22.22.3', electron: '44.0.0' }, platform: 'darwin', arch: 'arm64', ...options });
   const manifest = changes => {
     const files = fingerprint(root).files;
-    const value = { product: 'OpenBot', version: '0.9.2', builtAt: '2026-10-19T00:00:00.000Z', files,
+    const value = { product: 'Bot Studio', version: '0.9.2', builtAt: '2026-10-19T00:00:00.000Z', files,
       sourceSha256: hash(JSON.stringify(files)), ...changes };
     fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify(value));
     return value;
@@ -37,7 +37,7 @@ function legacyFingerprint(root) {
     if (fs.statSync(target).isDirectory()) fs.readdirSync(target).sort().forEach(child => visit(name + '/' + child));
     else files[name] = digest(fs.readFileSync(target));
   }
-  ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources'].forEach(visit);
+  ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources', 'desktop-runtime'].forEach(visit);
   return { files, sourceSha256: digest(JSON.stringify(files)) };
 }
 

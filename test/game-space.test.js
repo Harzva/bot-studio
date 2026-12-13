@@ -72,7 +72,7 @@ test('explicit local poker view reveals only selected participant and replay pre
   assert.throws(()=>f.service.replay({hallId:id,roundId:shown.matchId,turn:0,viewBotId:'outsider'}),{code:'GAME_BAD_VIEW'});
   const next=await f.service.command({expectedRevision:f.service.state().revision,type:'step',hallId:id,...view});assert.equal(next.halls[0].viewBotId,'b');
   const stored=fs.readFileSync(path.join(f.home,'games.json'));
-  assert.equal(f.service.benchmark({source:'demo'}).matches,240);assert.equal(f.service.benchmark({source:'local'}).matches,0);
+  assert.equal(f.service.benchmark({source:'demo'}).matches,560);assert.equal(f.service.benchmark({source:'local'}).matches,0);
   assert(fs.readFileSync(path.join(f.home,'games.json')).equals(stored),'reading either ranking pool never writes game state');
 });
 test('multiple halls finish, retain result and exact replay across service restart',async t=>{

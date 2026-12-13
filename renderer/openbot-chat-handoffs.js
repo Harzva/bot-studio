@@ -3,23 +3,19 @@
 
   var states = new WeakMap();
   var delegates = new WeakMap();
+  var recoveryRows = new WeakMap();
   var mountSnapshots = new WeakMap();
   var expandedByContainer = new WeakMap();
   var nextId = 1;
   var exchangeState = null;
   var pendingExchangeTrigger = null;
-  var executionLogoFiles = {
-    dsh: 'dsh.svg', pi: 'pi.svg', legacy: 'legacy.svg', codex: 'codex.svg',
-    claude: 'claude.svg', gemini: 'gemini.svg', kimi: 'kimi.svg', qwen: 'qwen.svg',
-    grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg',
-    'cursor-agent': 'cursor-agent.svg', goose: 'goose.svg', copilot: 'copilot.svg',
-    amp: 'amp.svg', aider: 'aider.png', codebuddy: 'codebuddy.svg', cline: 'cline.svg'
-  };
   var executionNames = {
-    dsh: 'DeepSeek Harness', pi: 'Pi Core', legacy: 'OpenBot', codex: 'Codex', claude: 'Claude',
+    dsh: 'DeepSeek Harness', pi: 'Pi Core', legacy: 'Bot Studio', codex: 'Codex', claude: 'Claude',
     gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen', grok: 'Grok', agy: 'Antigravity',
     opencode: 'OpenCode', 'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot',
-    amp: 'Amp', aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline'
+    amp: 'Amp', aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline',
+    workbuddy: 'WorkBuddy', hermes: 'Hermes Agent', openclaw: 'OpenClaw', zcode: 'ZCode',
+    muse: 'Muse Code', openai: 'OpenAI', 'grok-bot': 'Grok Bot', openbot: 'Bot Studio', local: 'Bot Studio'
   };
   var traceIdentifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
   var traceVersion = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}$/;
@@ -120,9 +116,24 @@
   }
 
   function taskStatus(item) {
+    if (item.cancelPending) return tr('停止中', 'Stopping');
+    if (item.approvalPending) return tr('待批准', 'Awaiting approval');
+    if (item.paused) return tr('已暂停', 'Paused');
     var event = item && item.executionEvent;
     var eventPhase = event && event.schema === 1 && event.type === 'task.snapshot' && typeof event.phase === 'string'
       ? event.phase.toLowerCase() : '';
+    if(eventPhase==='failed' && item.failureKind){
+      var reasons={
+        auth:['需要重新授权','Sign in again'],access:['需要授权 Magpie','Authorize Magpie'],
+        quota:['额度已用完','Quota exhausted'],limit:['请求过于频繁','Rate limited'],
+        gateway:['网关不可用','Gateway unavailable'],model:['模型不可用','Model unavailable'],
+        protocol:['网关响应异常','Gateway error'],rejected:['请求未获接受','Request declined'],
+        session:['请新建会话','Start a new chat'],changed:['连接已变化','Connection changed'],
+        conflict:['连接冲突','Connection conflict'],timeout:['任务超时','Task timed out'],
+        network:['网络连接中断','Network unavailable'],install:['未找到执行器','Executor not found']
+      };
+      if(Object.hasOwn(reasons,item.failureKind))return tr(...reasons[item.failureKind]);
+    }
     var authoritative = {
       queued: ['排队中', 'Queued'], running: ['运行中', 'Running'], completed: ['已完成', 'Completed'],
       failed: ['失败', 'Failed'], canceled: ['已取消', 'Cancelled'], interrupted: ['已中断', 'Interrupted'],
@@ -149,18 +160,26 @@
 
   function executionRecord(item) {
     var value = item && item.execution;
+    var event = item && item.executionEvent;
+    if (event && item.taskId && event.taskId && event.taskId !== item.taskId) return null;
+    if (event && event.runId && value && event.runId !== value.runId) return null;
+    if (root.OpenBotChatHandoffProjection?.execution) return root.OpenBotChatHandoffProjection.execution(value);
     if (!value || value.schema !== 1 || !traceIdentifier.test(text(value.runId)) ||
         !traceIdentifier.test(text(value.executorId)) || !Number.isSafeInteger(value.generation) || value.generation < 0 ||
-        [null, 'cli', 'acp'].indexOf(value.transport) < 0) return null;
+        ([null, 'cli', 'acp'].indexOf(value.transport) < 0 && !(value.transport === 'appserver' && value.executorId === 'agent:codex') && !(value.transport === 'agui' && /^agui:.+/.test(value.executorId)))) return null;
     return value;
   }
 
-  function appendExecutionAttribution(meta, item) {
+  function appendExecutionAttribution(meta, item, iconOnly) {
     var record = executionRecord(item);
     if (!record) return;
     var id = text(record.executorId);
-    var brand = id.indexOf('agent:') === 0 ? id.slice(6) : id;
-    var name = id === 'pi' ? 'Pi Core' : id === 'agent:pi' ? 'Pi CLI' : (executionNames[brand] || brand);
+    var executorKey = id.indexOf('agent:') === 0 ? id.slice(6) : id;
+    var brandApi = root.OpenBotAgentBrand;
+    var brand = brandApi && typeof brandApi.brandId === 'function'
+      ? brandApi.brandId(id) : (executionNames[executorKey] ? executorKey : 'generic');
+    var name = id === 'pi' ? 'Pi Core' : id === 'agent:pi' ? 'Pi CLI' : (executionNames[executorKey] || executorKey);
+    if (record.transport === 'agui') name = 'AG-UI';
     if (!name) return;
 
     var attribution = element('span', 'chat-handoff-exchange-executor');
@@ -171,24 +190,23 @@
     if (traceVersion.test(text(record.agentVersion))) versions.push(tr('智能体版本 ', 'Agent ') + text(record.agentVersion));
     if (versions.length) attribution.title += ' · ' + versions.join(' · ');
 
-    var logo = element('span', 'chat-handoff-exchange-executor-logo');
-    logo.dataset.brand = executionLogoFiles[brand] ? brand : 'generic';
+    var logo = brandApi && typeof brandApi.createLogo === 'function'
+      ? brandApi.createLogo(root.document, id, { className: 'chat-handoff-exchange-executor-logo', size: 14 })
+      : element('span', 'chat-handoff-exchange-executor-logo ob-agent-brand-logo');
+    logo.dataset.brand = brand;
     logo.setAttribute('aria-hidden', 'true');
-    var image = root.document.createElement('img');
-    image.alt = '';
-    image.width = 14;
-    image.height = 14;
-    image.decoding = 'async';
-    image.src = 'assets/agent-logos/' + (executionLogoFiles[brand] || 'generic.svg');
-    image.addEventListener('error', function () {
-      if (!image.dataset.fallback) {
-        image.dataset.fallback = 'true';
-        image.src = 'assets/agent-logos/generic.svg';
-      } else image.hidden = true;
-    });
-    logo.appendChild(image);
+    if (!(brandApi && typeof brandApi.createLogo === 'function')) {
+      var image = root.document.createElement('img');
+      image.alt = '';
+      image.width = 14;
+      image.height = 14;
+      image.decoding = 'async';
+      image.src = 'assets/agent-logos/generic.svg';
+      logo.appendChild(image);
+    }
     attribution.appendChild(logo);
-    attribution.appendChild(root.document.createTextNode(' ' + name));
+    if (iconOnly) attribution.setAttribute('aria-label', name);
+    else attribution.appendChild(root.document.createTextNode(' ' + name));
     meta.appendChild(attribution);
   }
 
@@ -261,6 +279,54 @@
     host.appendChild(pair);
   }
 
+  // The compact and expanded versions use the same action and the same
+  // immutable run reference. A status pill by itself is never sufficient.
+  function appendTaskControl(row,item,worker,options,direction,expanded) {
+    var event=item.executionEvent;
+    if(!event || event.schema!==1 || event.type!=='task.snapshot' || event.taskId!==item.taskId ||
+        event.botId!==worker?.id || !event.runId || !worker?.bot)return;
+    var name=worker.name, title=item.title||name;
+    function action(kind,copy,description) {
+      var control=element('button','chat-handoff-rest chat-handoff-'+kind,copy);
+      control.type='button';
+      control.dataset.handoffAction=kind;
+      control.dataset.handoffControlTask=item.taskId;
+      control.setAttribute('aria-label',name+' · '+description+' · '+title);
+      row.appendChild(control);
+      return control;
+    }
+    if (['sent','received'].includes(direction) && ['queued','running'].includes(event.phase) &&
+        !item.cancelPending && !item.ended && typeof options.onStopTask==='function') {
+      var ref={taskId:item.taskId,runId:event.runId,viewerId:options.botId,workerId:event.botId,
+        senderId:direction==='sent'?options.botId:item.peerId};
+      var copy=event.phase==='queued'?tr('取消','Cancel'):tr('停止','Stop');
+      var stop=action('stop',copy,copy);
+      stop.dataset.handoffStop=item.taskId;
+      stop.addEventListener('click',async function(){
+        if(stop.disabled || !stop.isConnected)return;
+        stop.disabled=true;
+        stop.textContent=tr('停止中','Stopping');
+        var ok=false;
+        try{ok=await options.onStopTask(ref);}finally{
+          if(!ok && stop.isConnected){stop.disabled=false;stop.textContent=copy;}
+        }
+      });
+      return;
+    }
+    if (!['feedback','received'].includes(direction) || event.phase!=='failed')return;
+    var execution=executionRecord(item);
+    var binding=worker.bot.executorBinding;
+    if(item.connectionReview===true && execution?.executorId==='agent:claude' && execution.transport==='cli' &&
+        execution.generation===binding?.generation && binding?.executorId==='agent:claude' && root.OpenBotClaudeRepair?.canUse(worker.bot)){
+      var repair=action('connection',tr('更换连接','Change connection'),tr('更换 Claude 连接','Change Claude connection'));
+      repair.setAttribute('aria-haspopup','dialog');
+      repair.addEventListener('click',function(){root.OpenBotClaudeRepair.open(worker.id,repair);});
+    }else if(!expanded && typeof options.onOpenTask==='function'){
+      var reason=action('reason',tr('查看详情','Details'),tr('查看任务详情','View task details'));
+      reason.dataset.handoffOpenTask=item.taskId;
+    }
+  }
+
   function appendTaskDetail(list, item, options, peers, source, direction) {
     var id = text(item.taskId);
     if (!id) return;
@@ -282,10 +348,12 @@
     }
     var status = taskStatus(item);
     if (status) meta.appendChild(element('span', 'chat-handoff-task-status', status));
+    appendExecutionAttribution(meta, item);
     copy.appendChild(meta);
     copy.appendChild(element('span', 'chat-handoff-task-title', title));
     row.appendChild(copy);
 
+    appendTaskControl(row,item,direction==='received'?source:peer,options,direction,true);
     var actions = element('div', 'chat-handoff-task-actions');
     var open = iconControl('button', 'external', tr('打开任务：', 'Open task: ') + title);
     open.dataset.handoffOpenTask = id;
@@ -301,7 +369,9 @@
       exchange.dataset.handoffAction = 'open-exchange';
       exchange.setAttribute('aria-haspopup', 'dialog');
       exchange.disabled = typeof options.onOpenExchange !== 'function';
-      actions.appendChild(exchange);
+      // The conversation is the primary action. Keep it reachable before
+      // hover, independently from task details and the overflow menu.
+      row.appendChild(exchange);
     }
     var more = element('details', 'chat-handoff-overflow');
     more.dataset.handoffMenuTask = id;
@@ -323,6 +393,117 @@
     list.appendChild(row);
   }
 
+  function recoverableTask(item, direction) {
+    var event = item && item.executionEvent;
+    var phase = event && event.schema === 1 && event.type === 'task.snapshot' ? event.phase : item.status;
+    return ['failed', 'error', 'unknown', 'interrupted', 'unmet', 'result-pending'].includes(phase) || item.resultPending === true || (direction === 'feedback' && item.status === 'done');
+  }
+
+  function mountTaskRecovery(taskList, item, options) {
+    var recoveryHost = element('li', 'chat-handoff-task-recovery');
+    var controller = root.OpenBotTaskRecovery.append(recoveryHost, Object.assign({}, options.recovery, {
+      ref: { type: 'LegacyTask', id: text(item.taskId) },
+      botId: options.botId,
+      lazy: true,
+      showUnavailable: true
+    }));
+    if (!controller) return;
+    taskList.appendChild(recoveryHost);
+    return controller;
+  }
+
+  function showTaskRecovery(row) {
+    var controllers = recoveryRows.get(row);
+    if (!controllers) return;
+    controllers.forEach(function (controller) { void controller.refresh(); });
+  }
+
+  function linePhase(item) {
+    var event = item.executionEvent;
+    var phase = event && event.schema === 1 && event.type === 'task.snapshot' ? event.phase : item.status;
+    if (phase === 'running' || phase === 'queued') {
+      if (item.cancelPending) return 'stopping';
+      if (item.approvalPending || item.paused) return 'waiting';
+    }
+    if (item.resultPending && (phase === 'done' || phase === 'completed')) return 'result-pending';
+    return phase === 'done' ? 'completed' : phase;
+  }
+
+  // One compact line per active assignment. Completed results have a separate
+  // dated entry. Keep the dispatch header without duplicating returned work.
+  function appendLines(summary, tasks, peers, source, options, direction, expanded) {
+    var rows = tasks.filter(function (item) {
+      return (direction !== 'sent' || !item.ended) && item.taskId && item.peerId;
+    });
+    if (!rows.length) return false;
+    var lines = element('div', 'chat-handoff-lines');
+    lines.hidden = !!expanded;
+    rows.slice(0, 3).forEach(function (item) {
+      var peer = peers.find(function (candidate) { return candidate.id === item.peerId; });
+      var worker = direction === 'received' ? source : peer;
+      var name = (worker && worker.name) || tr('不可用的 Bot', 'Unavailable Bot');
+      var row = element('div', 'chat-handoff-line');
+      row.dataset.phase = linePhase(item) || 'waiting';
+      if (worker) row.appendChild(avatarButton(worker, options));
+      var inspect = element('button', 'chat-handoff-inspect');
+      inspect.type = 'button';
+      inspect.disabled = typeof options.onOpenExchange !== 'function';
+      inspect.dataset.handoffAction = 'inspect';
+      inspect.dataset.handoffOpenExchangePeer = item.peerId;
+      inspect.dataset.handoffOpenExchangeTask = item.taskId;
+      inspect.dataset.handoffInspect = '';
+      if (tasks.length === 1) {
+        inspect.dataset.handoffDirectExchange = '';
+        inspect.dataset.handoffDirectExchangePeer = item.peerId;
+        inspect.dataset.handoffDirectExchangeTask = item.taskId;
+      }
+      inspect.setAttribute('aria-haspopup', 'dialog');
+      inspect.appendChild(element('span', 'chat-handoff-worker', name));
+      appendExecutionAttribution(inspect, item);
+      if (item.title) inspect.appendChild(element('span', 'chat-handoff-subject', item.title));
+      var progress = taskStatus(item);
+      if (progress) inspect.appendChild(element('span', 'chat-handoff-progress', progress));
+      var action = tr('查看交流', 'View exchange');
+      inspect.title = action + (item.title ? ' · ' + item.title : '');
+      inspect.setAttribute('aria-label', Array.from(inspect.children).map(function (child) {
+        return child.textContent.trim();
+      }).concat(action).filter(Boolean).join(' · '));
+      row.appendChild(inspect);
+      appendTaskControl(row,item,worker,options,direction,false);
+      lines.appendChild(row);
+    });
+    if (rows.length > 3) {
+      var count = rows.length - 3;
+      var rest = element('button', 'chat-handoff-rest', tr('另有 ' + count + ' 项任务', count + ' more ' + (count === 1 ? 'task' : 'tasks')));
+      rest.type = 'button';
+      rest.addEventListener('click', function () {
+        var button = summary.querySelector('[data-handoff-toggle]');
+        button.click();
+        button.focus({ preventScroll: true });
+      });
+      lines.appendChild(rest);
+    }
+    summary.appendChild(lines);
+    return true;
+  }
+
+  function updateSummary(summary, expanded) {
+    var lines = summary.querySelector('.chat-handoff-lines');
+    var live = !!lines && !expanded;
+    if (lines) lines.hidden = !live;
+    summary.classList.toggle('is-live', live);
+    summary.classList.toggle('is-history', !live);
+    var brands = summary.querySelector('.chat-handoff-brands');
+    if (brands) brands.hidden = expanded || live;
+    var label = summary.querySelector('.chat-handoff-label');
+    var direction = summary.closest('[data-direction]')?.dataset.direction || summary.dataset.flow;
+    if (label) label.textContent = !live ? directionLabel(direction)
+      : direction === 'sent' ? tr('已派单', 'Delegated')
+      : direction === 'returned' ? tr('已收到结果', 'Results received')
+      : direction === 'received' ? tr('任务来自 ', 'Task from ') + summary.dataset.sender
+      : tr('任务反馈', 'Task update');
+  }
+
   function buildRow(group, options, botMap, expanded) {
     var row = element('div', 'chat-handoff-row');
     row.dataset.chatHandoff = String(group.id);
@@ -332,8 +513,16 @@
     var sourceBot = botMap.get(text(options.botId));
     var source = sourceBot ? exchangePeer(sourceBot, options) : null;
     var tasks = tasksFor(group);
+    var canReadRecovery = row.dataset.direction !== 'sent' && options.recovery && root.OpenBotTaskRecovery &&
+      typeof options.recovery.bridge?.projectTaskRecovery === 'function';
+    var hasRecovery = canReadRecovery && tasks.some(function (item) { return recoverableTask(item, row.dataset.direction); });
     var count = taskCount(group, tasks);
-    var summary = element('div', 'chat-handoff-summary');
+    var shell = element('div', 'chat-handoff-summary');
+    shell.dataset.flow = row.dataset.direction;
+    shell.dataset.sender = peers.length === 1 ? peers[0].name : tr(peers.length + ' 位伙伴', peers.length + ' Bots');
+    var summary = element('div', 'chat-handoff-heading');
+    shell.appendChild(summary);
+    var hasLines = appendLines(shell, tasks, peers, source, options, row.dataset.direction, expanded);
     if (source) summary.appendChild(avatarButton(source, options));
     summary.appendChild(element('span', 'chat-handoff-label', directionLabel(row.dataset.direction)));
     peers.slice(0, 3).forEach(function (peer) { summary.appendChild(avatarButton(peer, options)); });
@@ -346,11 +535,23 @@
     var detailsId = 'chat-handoff-details-' + (nextId++);
     toggle.setAttribute('aria-controls', detailsId);
     toggle.appendChild(element('span', 'chat-handoff-task-count', count ? tr(count + ' 项任务', count + (count === 1 ? ' task' : ' tasks')) : tr('任务详情', 'Task details')));
+    if (hasRecovery) toggle.appendChild(element('span', 'chat-handoff-recovery-open', tr('· 查看恢复方案', '· View recovery options')));
     var chevron = element('span', 'chat-handoff-chevron', '⌄');
     chevron.setAttribute('aria-hidden', 'true');
     toggle.appendChild(chevron);
+    if (!hasLines) {
+      var seen = new Set();
+      var badges = element('span', 'chat-handoff-brands');
+      tasks.forEach(function (item) {
+        var exec = executionRecord(item);
+        if (!exec || seen.has(exec.executorId) || seen.size >= 3) return;
+        seen.add(exec.executorId);
+        appendExecutionAttribution(badges, item, true);
+      });
+      if (seen.size) summary.appendChild(badges);
+    }
     summary.appendChild(toggle);
-    if (peers.length === 1 && tasks.length === 1 && typeof options.onOpenExchange === 'function') {
+    if (!hasLines && peers.length === 1 && tasks.length === 1 && typeof options.onOpenExchange === 'function') {
       var directPeerId = text(tasks[0].peerId) || peers[0].id;
       var directTaskId = text(tasks[0].taskId);
       if (directPeerId && directTaskId) {
@@ -359,11 +560,13 @@
         direct.dataset.handoffDirectExchangePeer = directPeerId;
         direct.dataset.handoffDirectExchangeTask = directTaskId;
         direct.dataset.handoffAction = 'open-exchange';
+        direct.hidden = expanded;
         direct.setAttribute('aria-haspopup', 'dialog');
         summary.appendChild(direct);
       }
     }
-    row.appendChild(summary);
+    row.appendChild(shell);
+    updateSummary(shell, expanded);
 
     var details = element('div', 'chat-handoff-details');
     details.dataset.handoffDetails = '';
@@ -372,7 +575,18 @@
     if (tasks.length) {
       var taskList = element('ul', 'chat-handoff-task-list');
       taskList.setAttribute('aria-label', tr('BOT 与任务', 'Bots and tasks'));
-      tasks.forEach(function (item) { appendTaskDetail(taskList, item, options, peers, source, row.dataset.direction); });
+      var controllers = [];
+      tasks.forEach(function (item) {
+        appendTaskDetail(taskList, item, options, peers, source, row.dataset.direction);
+        if (hasRecovery && recoverableTask(item, row.dataset.direction)) {
+          var controller = mountTaskRecovery(taskList, item, options);
+          if (controller) controllers.push(controller);
+        }
+      });
+      if (controllers.length) {
+        recoveryRows.set(row, controllers);
+        if (expanded) queueMicrotask(function () { showTaskRecovery(row); });
+      }
       details.appendChild(taskList);
     } else {
       details.appendChild(element('p', 'chat-handoff-empty', tr('没有可显示的任务详情。', 'No task details are available.')));
@@ -409,7 +623,7 @@
     return {
       id: row.dataset.chatHandoff,
       action: active.dataset ? active.dataset.handoffAction : '',
-      taskId: active.dataset ? (active.dataset.handoffOpenTask || active.dataset.handoffCopyId || active.dataset.handoffOpenExchangeTask || active.dataset.handoffDirectExchangeTask || active.dataset.handoffMenuTask || (task && task.dataset.handoffTask) || '') : '',
+      taskId: active.dataset ? (active.dataset.handoffControlTask || active.dataset.handoffOpenTask || active.dataset.handoffCopyId || active.dataset.handoffOpenExchangeTask || active.dataset.handoffDirectExchangeTask || active.dataset.handoffMenuTask || (task && task.dataset.handoffTask) || '') : '',
       peerId: active.dataset ? (active.dataset.handoffOpenBot || active.dataset.handoffOpenExchangePeer || active.dataset.handoffDirectExchangePeer || '') : ''
     };
   }
@@ -425,11 +639,15 @@
         var candidate = candidates[j];
         if (candidate.dataset.handoffAction !== saved.action) continue;
         var task = candidate.closest('[data-handoff-task]');
-        if (saved.taskId && candidate.dataset.handoffOpenTask !== saved.taskId && candidate.dataset.handoffCopyId !== saved.taskId && candidate.dataset.handoffOpenExchangeTask !== saved.taskId && candidate.dataset.handoffDirectExchangeTask !== saved.taskId && candidate.dataset.handoffMenuTask !== saved.taskId && (!task || task.dataset.handoffTask !== saved.taskId)) continue;
+        if (saved.taskId && candidate.dataset.handoffControlTask !== saved.taskId && candidate.dataset.handoffOpenTask !== saved.taskId && candidate.dataset.handoffCopyId !== saved.taskId && candidate.dataset.handoffOpenExchangeTask !== saved.taskId && candidate.dataset.handoffDirectExchangeTask !== saved.taskId && candidate.dataset.handoffMenuTask !== saved.taskId && (!task || task.dataset.handoffTask !== saved.taskId)) continue;
         if (saved.peerId && candidate.dataset.handoffOpenBot !== saved.peerId && candidate.dataset.handoffOpenExchangePeer !== saved.peerId && candidate.dataset.handoffDirectExchangePeer !== saved.peerId) continue;
-        if (!candidate.disabled) candidate.focus({ preventScroll: true });
-        return;
+        if (!candidate.disabled && candidate.getClientRects().length) {
+          candidate.focus({ preventScroll: true });
+          return;
+        }
       }
+      row.querySelector('[data-handoff-toggle]')?.focus({ preventScroll: true });
+      return;
     }
   }
 
@@ -438,7 +656,11 @@
     var details = row.querySelector('[data-handoff-details]');
     if (!toggle || !details) return;
     details.hidden = !expanded;
+    var direct = row.querySelector('[data-handoff-direct-exchange]');
+    if (direct) direct.hidden = expanded;
+    updateSummary(row.querySelector('.chat-handoff-summary'), expanded);
     toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (expanded) showTaskRecovery(row);
   }
 
   function rememberExpanded(container, id, expanded) {
@@ -454,9 +676,9 @@
     var click = function (event) {
       var state = states.get(container);
       if (!state || !event.target || !event.target.closest) return;
-      var control = event.target.closest('[data-handoff-toggle], [data-handoff-open-task], [data-handoff-open-bot], [data-handoff-copy-id], [data-handoff-open-exchange], [data-handoff-direct-exchange]');
+      var control = event.target.closest('[data-handoff-toggle], [data-handoff-open-task], [data-handoff-open-bot], [data-handoff-copy-id], [data-handoff-open-exchange], [data-handoff-direct-exchange], [data-handoff-inspect]');
       if (!control || !container.contains(control) || control.disabled) return;
-      if (control.hasAttribute('data-handoff-direct-exchange') || control.hasAttribute('data-handoff-open-exchange')) {
+      if (control.hasAttribute('data-handoff-inspect') || control.hasAttribute('data-handoff-direct-exchange') || control.hasAttribute('data-handoff-open-exchange')) {
         if (typeof state.onOpenExchange === 'function') {
           var peerId = control.dataset.handoffDirectExchangePeer || control.dataset.handoffOpenExchangePeer;
           var taskId = control.dataset.handoffDirectExchangeTask || control.dataset.handoffOpenExchangeTask;
@@ -639,6 +861,7 @@
       var openTask = iconControl('button', 'external', tr('打开任务：', 'Open task: ') + taskId);
       openTask.classList.add('chat-handoff-exchange-open-task');
       openTask.dataset.handoffExchangeTask = taskId;
+      openTask.dataset.handoffExchangeOrigin = face.dataset.handoffExchangeOrigin;
       openTask.setAttribute('aria-label', tr('打开任务：', 'Open task: ') + taskId);
       body.appendChild(openTask);
     }
@@ -710,7 +933,8 @@
     if (!state) { pendingExchangeTrigger = null; return false; }
     exchangeState = null;
     if (state.overlay.parentNode) state.overlay.parentNode.removeChild(state.overlay);
-    var opener = state.opener && state.opener.isConnected ? state.opener : findEquivalentExchangeOpener(state.openerRef);
+    var opener = state.opener && !state.opener.disabled && state.opener.getClientRects().length
+      ? state.opener : findEquivalentExchangeOpener(state.openerRef);
     if (opener && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
     if (notify && typeof state.options.onClose === 'function') state.options.onClose();
     return true;
@@ -722,20 +946,30 @@
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
       if (row.dataset.chatHandoff !== reference.groupId) continue;
-      var candidates = row.querySelectorAll('[data-handoff-action]');
+      // A single live task can become a group while its exchange is open.
+      // Restore the exact task in the expanded list when the direct button
+      // has disappeared, even if a compact preview still has the same IDs.
+      var candidates = Array.from(row.querySelectorAll('[data-handoff-action]')).filter(function(candidate){
+        if(candidate.disabled || candidate.hidden)return false;
+        if(reference.direct)return candidate.hasAttribute('data-handoff-direct-exchange') ||
+          candidate.hasAttribute('data-handoff-open-exchange');
+        return candidate.dataset.handoffAction===reference.action ||
+          (reference.action==='inspect' && candidate.hasAttribute('data-handoff-open-exchange'));
+      });
       for (var j = 0; j < candidates.length; j++) {
         var candidate = candidates[j];
-        if (candidate.disabled || candidate.dataset.handoffAction !== reference.action) continue;
+        if (!candidate.getClientRects().length && !candidate.closest('[data-handoff-details][hidden]')) continue;
         var taskId = candidate.dataset.handoffDirectExchangeTask || candidate.dataset.handoffOpenExchangeTask || '';
         var peerId = candidate.dataset.handoffDirectExchangePeer || candidate.dataset.handoffOpenExchangePeer || '';
         if (taskId === reference.taskId && peerId === reference.peerId) {
-          if (!reference.direct) {
+          if (candidate.closest('[data-handoff-details][hidden]')) {
             setExpanded(row, true);
             rememberExpanded(reference.container, row.dataset.chatHandoff, true);
           }
           return candidate;
         }
       }
+      return row.querySelector('[data-handoff-toggle]');
     }
     return null;
   }
@@ -856,7 +1090,12 @@
         var buttons = state.dialog.querySelectorAll('[data-handoff-exchange-task]');
         var restored = false;
         for (var i = 0; i < buttons.length; i++) {
-          if (buttons[i].dataset.handoffExchangeTask === oldFocusTask) { buttons[i].focus({ preventScroll: true }); restored = true; break; }
+          if (buttons[i].dataset.handoffExchangeTask === oldFocusTask &&
+              buttons[i].dataset.handoffExchangeOrigin === oldFocusOrigin) {
+            buttons[i].focus({ preventScroll: true });
+            restored = true;
+            break;
+          }
         }
         if (!restored && !state.dialog.contains(root.document.activeElement)) state.close.focus({ preventScroll: true });
       }
@@ -897,18 +1136,23 @@
       String(group.id), text(group.direction), timestamp(group.at), uniqueValues(group.taskIds), uniqueValues(group.peerIds),
       items.map(function (item) {
         item = item || {};
+        var exec = executionRecord(item);
         return [text(item.taskId), text(item.peerId), text(item.peerName), item.deleted === true,
-          text(item.title), text(item.status), text(item.phase), taskStatus(item), timestamp(item.at),
-          typeof item.text === 'string' ? item.text : text(item.text), detailText(item.error), detailText(item.resultError), item.resultPending === true];
+          text(item.title), text(item.status), text(item.phase), taskStatus(item), timestamp(item.at), item.ended === true, item.connectionReview===true,
+          text(item.executionEvent?.runId),text(item.executionEvent?.botId),text(item.failureKind),
+          typeof item.text === 'string' ? item.text : text(item.text), detailText(item.error), detailText(item.resultError), item.resultPending === true,
+          exec ? [text(exec.runId), text(exec.executorId), exec.generation, exec.transport, text(exec.adapterVersion), text(exec.agentVersion)] : null];
       })
     ];
   }
 
   function mountFingerprint(groups, bots, options) {
     var botValues = (Array.isArray(bots) ? bots : []).filter(function (bot) { return bot && bot.id != null; }).map(function (bot) {
-      return [String(bot.id), text(bot.name), text(bot.avatar), text(bot.color), bot.deleted === true];
+      return [String(bot.id), text(bot.name), text(bot.avatar), text(bot.color), text(bot.avatarSkin), text(bot.avatarPalette), bot.deleted === true, bot.executorBinding?.executorId, bot.executorBinding?.generation, bot.executionLocation, bot.agent?.id];
     }).sort(function (a, b) { return a[0].localeCompare(b[0]); });
-    var behavior = [typeof options.onOpenTask === 'function', typeof options.onOpenBot === 'function', typeof options.onCopyId === 'function', typeof options.onOpenExchange === 'function'];
+    var scope = options.recovery?.getScope?.();
+    var behavior = [typeof options.onStopTask === 'function', typeof options.onOpenTask === 'function', typeof options.onOpenBot === 'function', typeof options.onCopyId === 'function',
+      typeof options.onOpenExchange === 'function', typeof options.recovery?.bridge?.projectTaskRecovery === 'function', scope?.spaceId, scope?.scopeRevision];
     return JSON.stringify([text(options.botId), tr('任务', 'Tasks'), groups.map(groupFingerprint), botValues, behavior]);
   }
 
@@ -920,18 +1164,31 @@
     return true;
   }
 
+  // The host can replace the entire transcript before the next mount. Keep
+  // only task identities from this mount, never a button or its callback.
+  function captureInteraction(container) {
+    var owner = states.get(container);
+    if (!owner) return null;
+    return {
+      viewToken: owner.viewToken,
+      focused: activeFocus(container),
+      openMenus: Array.prototype.map.call(container.querySelectorAll('details.chat-handoff-overflow[open]'), function (menu) {
+        return [menu.closest('[data-chat-handoff]').dataset.chatHandoff, menu.dataset.handoffMenuTask];
+      })
+    };
+  }
+
   function mount(container, options) {
     if (!container) return;
     options = options || {};
-    var oldExpanded = new Set(expandedByContainer.get(container) || []);
-    Array.prototype.forEach.call(container.querySelectorAll('[data-chat-handoff]'), function (row) {
-      var toggle = row.querySelector('[data-handoff-toggle]');
-      if (toggle && toggle.getAttribute('aria-expanded') === 'true') oldExpanded.add(row.dataset.chatHandoff);
-    });
-    var focused = activeFocus(container);
-    var openMenus = Array.prototype.map.call(container.querySelectorAll('details.chat-handoff-overflow[open]'), function (menu) {
-      return [menu.closest('[data-chat-handoff]').dataset.chatHandoff, menu.dataset.handoffMenuTask];
-    });
+    var previous = states.get(container);
+    var scope = options.recovery?.getScope?.();
+    var sameView = previous && previous.botId === options.botId && previous.spaceId === scope?.spaceId;
+    var interaction = sameView && (options.interaction || captureInteraction(container));
+    var current = interaction && interaction.viewToken === previous.viewToken;
+    var oldExpanded = new Set(sameView ? expandedByContainer.get(container) : []);
+    var focused = current && interaction.focused;
+    var openMenus = current ? interaction.openMenus : [];
     var groupList = Array.isArray(options.groups) ? options.groups : [];
     var previousOrder = new Map();
     groupList.forEach(function (group, index) { if (group && group.id != null && !previousOrder.has(String(group.id))) previousOrder.set(String(group.id), index); });
@@ -954,6 +1211,9 @@
     expandedByContainer.set(container, oldExpanded);
 
     var state = {
+      viewToken: {},
+      botId: options.botId,
+      spaceId: scope?.spaceId,
       onOpenTask: options.onOpenTask,
       onOpenBot: options.onOpenBot,
       onCopyId: options.onCopyId,
@@ -1013,7 +1273,8 @@
     Array.prototype.forEach.call(container.querySelectorAll('details.chat-handoff-overflow'), function (menu) {
       menu.open = openMenus.some(function (saved) { return saved[0] === menu.closest('[data-chat-handoff]').dataset.chatHandoff && saved[1] === menu.dataset.handoffMenuTask; });
     });
-    restoreFocus(container, focused);
+    // A concurrent dialog or a newly focused composer always owns its focus.
+    if (!root.document.activeElement || root.document.activeElement === root.document.body) restoreFocus(container, focused);
     mountSnapshots.set(container, { fingerprint: fingerprint, timeline: timeline });
   }
 
@@ -1035,6 +1296,7 @@
   }
 
   root.OpenBotChatHandoffs = {
+    captureInteraction: captureInteraction,
     mount: mount,
     clear: clear,
     openExchange: openExchange,

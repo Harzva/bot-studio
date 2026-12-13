@@ -12,7 +12,10 @@ function articles(directory) {
   })
 }
 
-export const documentRoutes = articles(source).map(file => {
+const articleRoutes = articles(source).map(file => {
   const route = '/' + relative(source, file).split(sep).join('/').replace(/\.md$/, '')
   return route === '/index' ? '/' : route.replace(/\/index$/, '/')
 }).sort((left, right) => left.localeCompare(right))
+
+// Static HTML destinations are copied from public/ and have no Markdown source.
+export const documentRoutes = [...articleRoutes, '/bot-as-anything/index']

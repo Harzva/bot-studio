@@ -115,8 +115,18 @@ class ExternalGateway {
     for (const entry of this.active.values()) if (entry.bindingId === id) entry.controller.abort();
     return { ok: true };
   }
+  cancelBindingJobs(ids) {
+    if (!this.data.jobs.some(job => ids.has(job.bindingId) && !terminal(job.status))) return;
+    this.change(() => {
+      for (const job of this.data.jobs) if (ids.has(job.bindingId) && !terminal(job.status)) {
+        Object.assign(job, { status: 'canceled', progress: '已取消', updatedAt: Date.now(),
+          error: { code: 'PUBLICATION_POLICY_CHANGED', message: '发布工具授权已变化。' } });
+      }
+    });
+    for (const entry of this.active.values()) if (ids.has(entry.bindingId)) entry.controller.abort();
+  }
   publicJob(job) {
-    return structuredClone(Object.fromEntries(['id', 'clientRequestId', 'botId', 'botName', 'status', 'progress', 'text', 'error', 'createdAt', 'updatedAt']
+    return structuredClone(Object.fromEntries(['id', 'clientRequestId', 'botId', 'botName', 'status', 'progress', 'text', 'sources', 'error', 'createdAt', 'updatedAt']
       .filter(key => job[key] !== undefined).map(key => [key, job[key]])));
   }
   submit(binding, input, options = {}) {
@@ -244,7 +254,8 @@ class ExternalGateway {
       if (typeof out?.text !== 'string' || !out.text.trim()) fail('未生成有效结果', 'EXTERNAL_TURN_INCOMPLETE');
       this.change(() => {
         const answer = out.text.slice(0, 20000);
-        Object.assign(find(), { status: 'done', progress: '完成', text: answer, updatedAt: Date.now() });
+        Object.assign(find(), { status: 'done', progress: '完成', text: answer, updatedAt: Date.now(),
+          ...(out.sources?.length ? { sources: out.sources } : {}) });
         const messages = [...history, { role: 'user', text: job.instruction, ts: job.createdAt }, { role: 'bot', text: answer, ts: Date.now() }];
         let chars = 0;
         const kept = [];

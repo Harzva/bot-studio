@@ -103,6 +103,7 @@ function runCli() {
 
 function runAcp() {
   let buf = '', sessionCount = 0, requestId = 0;
+  let authenticated = !process.env.FAKE_AGENT_AUTH_REQUIRED;
   const sessionConfigs = new Map();
   const defaults = () => ({ configOptions: [
     { id: 'provider-model', name: 'Model', category: 'model', type: 'select', currentValue: 'model-a',
@@ -151,9 +152,15 @@ function runAcp() {
     if (method === 'initialize') return reply(msg.id, {
       protocolVersion: process.env.FAKE_AGENT_BAD_VERSION ? 999 : 1,
       agentCapabilities: { loadSession: process.env.FAKE_AGENT_ACP_LOAD === '1', promptCapabilities: { image: false } },
-      authMethods: []
+      authMethods: process.env.FAKE_AGENT_AUTH_REQUIRED ? [{ id: 'browser', name: 'Browser login' }] : []
     });
+    if (method === 'authenticate') {
+      if (msg.params.methodId !== 'browser') return fail(msg.id, 'Unknown authentication method');
+      authenticated = true;
+      return reply(msg.id, {});
+    }
     if (method === 'session/new') {
+      if (!authenticated) return fail(msg.id, 'Authentication required');
       const sessionId = 'sess_fake_' + process.pid + '_' + (++sessionCount);
       turns.set(sessionId, 0);
       if (process.env.FAKE_AGENT_ACP_CONFIG) sessionConfigs.set(sessionId, defaults());

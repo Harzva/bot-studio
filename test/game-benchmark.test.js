@@ -1,10 +1,10 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const b=require('../src/game-benchmark');
-const seatsOf={doudizhu:3,mahjong:4,'sealed-bid':4};
+const seatsOf={doudizhu:3,mahjong:4,'sealed-bid':4,rails:4,tycoon:4,caravan:4,'lantern-watch':4};
 const zeroSum=new Set(b.GAMES.filter(game=>require('../src/game-registry').registry.get(game.id).benchmark.zeroSum).map(game=>game.id));
 test('simulation pool is deterministic, separate, complete and per-game scored',()=>{
-  const records=b.demoRecords();assert.deepEqual(records,b.demoRecords());assert.equal(records.length,240);
+  const records=b.demoRecords();assert.deepEqual(records,b.demoRecords());assert.equal(records.length,560);
   for(const r of records){
     assert.equal(r.source,'demo');assert.equal(r.participants.length,seatsOf[r.game]);
     // Only games whose pinned rules are zero-sum must balance exactly.
@@ -14,12 +14,12 @@ test('simulation pool is deterministic, separate, complete and per-game scored',
   }
   const games=['all',...b.GAMES.map(game=>game.id)];
   for(const dimension of ['users','harnesses','models'])for(const game of games){
-    const s=b.standings(records,{dimension,game});assert.equal(s.isSimulation,true);assert.equal(s.matches,game==='all'?240:80);
+    const s=b.standings(records,{dimension,game});assert.equal(s.isSimulation,true);assert.equal(s.matches,game==='all'?560:80);
     assert.equal(s.rows.reduce((n,r)=>n+r.played,0),s.participations);assert.equal(s.excluded,0);
     for(const r of s.rows){assert.equal(r.wins+r.losses+r.draws,r.played);assert.equal(r.winRate,r.wins/r.played);}
     assert.deepEqual(b.standings(records,{source:'local',dimension,game}).rows,[]);
   }
-  assert.deepEqual(b.GAMES.map(game=>game.id),['doudizhu','mahjong','sealed-bid']);
+  assert.deepEqual(b.GAMES.map(game=>game.id),['doudizhu','mahjong','sealed-bid','rails','tycoon','caravan','lantern-watch']);
   assert.throws(()=>b.standings(records,{dimension:'users',game:'go'}),{code:'GAME_BAD_BENCHMARK'});
   assert.equal(b.standings(records,{dimension:'users'}).rows.length,8);assert.equal(b.standings(records,{dimension:'harnesses'}).rows.length,4);assert.equal(b.standings(records,{dimension:'models'}).rows.length,5);
 });

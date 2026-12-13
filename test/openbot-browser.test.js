@@ -53,6 +53,40 @@ test('browser workbench omits default revisions before a session exists', () => 
   });
 });
 
+test('a closed browser snapshot removes stale page, artifacts and preview', () => {
+  const before = Browser.normalizeState({
+    running: true, owner: 'human', url: 'https://example.test/', embedded: true,
+    tabs: [{ id: 'tab_1', active: true }], files: [{ artifactId: 'file_1' }],
+    dialog: { message: 'Confirm?' }, previewDataUrl: 'data:image/png;base64,YQ=='
+  });
+  const closed = Browser.normalizeState({ running: false, tabs: [], files: [], dialog: null }, before);
+  assert.deepEqual(closed.tabs, []);
+  assert.deepEqual(closed.files, []);
+  assert.equal(closed.activeTabId, '');
+  assert.equal(closed.url, '');
+  assert.equal(closed.previewDataUrl, '');
+  assert.equal(closed.dialog, null);
+  assert.equal(closed.embedded, false);
+  assert.equal(closed.owner, 'agent');
+});
+
+test('partial updates preserve existing state, while explicit lists and dialog can clear', () => {
+  const before = Browser.normalizeState({
+    running: true, tabs: [{ id: 'tab_1', active: true }],
+    files: [{ artifactId: 'file_1' }], dialog: { message: 'Confirm?' }
+  });
+  const partial = Browser.normalizeState({ title: 'Updated page' }, before);
+  assert.equal(partial.activeTabId, 'tab_1');
+  assert.equal(partial.files.length, 1);
+  assert.deepEqual(partial.dialog, { message: 'Confirm?' });
+
+  const cleared = Browser.normalizeState({ status: { running: true }, tabs: [], files: [], dialog: null }, before);
+  assert.equal(cleared.tabs.length, 0);
+  assert.equal(cleared.files.length, 0);
+  assert.equal(cleared.activeTabId, '');
+  assert.equal(cleared.dialog, null);
+});
+
 test('browser workbench clips embedded bounds to the visible renderer viewport', () => {
   assert.deepEqual(Browser.clipBounds({ left: -20, top: -53, right: 678, bottom: 191 }, 980, 780), {
     x: 0, y: 0, width: 678, height: 191

@@ -246,6 +246,7 @@ function makeClient(options, context, transport, onMetric) {
   return new CodexAppServerClient({
     bin: context.binary, cwd: context.cwd, env: context.runtime.env, beforeExecute: context.guard,
     credentialStore: context.explicit?.credentialStore, mcpServers: options.mcpServers,
+    nativeSettingsSessionIdentity: options.nativeSettingsSessionIdentity,
     macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: context.authorization,
     onStatus: options.onStatus, ...(transport ? { transport } : {}), ...(onMetric ? { onMetric } : {}),
     isolatedWorkspaceOnly: context.isolatedWorkspaceOnly, isolatedWorkspaceOrigin: context.isolatedWorkspaceOrigin,
@@ -279,19 +280,60 @@ async function chooseBackend(options, context) {
   }
   return { backend: 'direct', transport: null, hostStarted: true, hostReused: false, reason: probe?.reason || 'probe-error' };
 }
-function warmCreate(options, context, { onMetric, onAttached } = {}) {
+// A model change must not create a second lock for the same native thread.
+// Keep the pool key stable and record what the owning client actually attached.
+const warmAttachments = new WeakMap();
+function warmConfigIdentity(context) {
+  // Compare metadata only. Never read the contents of user configuration.
+  const files = new Set([path.join(context.home, 'config.toml'), '/etc/codex/config.toml', '/etc/codex/requirements.toml']);
+  for (let dir = context.canonicalCwd; ; dir = path.dirname(dir)) {
+    files.add(path.join(dir, '.codex/config.toml'));
+    if (path.dirname(dir) === dir) break;
+  }
+  return sha([...files].map(file => {
+    try {
+      const s = fs.statSync(file, { bigint: true });
+      return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String);
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw Object.assign(new Error('CODEX_SOURCE_CHANGED'), { code: 'CODEX_SOURCE_CHANGED', outcomeUnknown: false });
+    }
+  }));
+}
+function checkWarmAttachment(lease, context) {
+  const { client, thread, nativeThreadId, environmentIdentity } = lease.session;
+  const proof = warmAttachments.get(client);
+  if (!proof || proof.key !== context.warmKey || lease.key !== context.warmKey ||
+      environmentIdentity !== context.environmentIdentity || proof.id !== nativeThreadId ||
+      thread?.threadId !== proof.id || thread.sessionId !== proof.id ||
+      client.thread?.threadId !== proof.id || client.thread.sessionId !== proof.id ||
+      (context.mode === 'resume' ? proof.id !== context.threadId :
+        client.everDispatched || thread.sessionMode !== context.mode || thread.sourceThreadId !== context.threadId)) {
+    throw Object.assign(new Error('CODEX_THREAD_IDENTITY_MISMATCH'), { code: 'CODEX_THREAD_IDENTITY_MISMATCH', outcomeUnknown: false });
+  }
+  if (thread.configuredModel !== proof.configuredModel || client.thread.configuredModel !== proof.configuredModel ||
+      client.modelPinned !== proof.modelPinned) {
+    throw Object.assign(new Error('CODEX_MODEL_SOURCE_MISMATCH'), { code: 'CODEX_MODEL_SOURCE_MISMATCH', outcomeUnknown: false });
+  }
+  return proof;
+}
+function warmCreate(options, context, { onMetric, onAttached, fresh = false } = {}) {
   const extraSkillRoots = resolveExtraSkillRoots(options);
   return async () => {
-    const selection = await chooseBackend(options, context);
+    const config = warmConfigIdentity(context);
+    const selection = fresh ? { backend: 'direct', transport: null, hostStarted: true, hostReused: false }
+      : await chooseBackend(options, context);
     const client = makeClient(options, context, selection.transport, onMetric);
     const abortClose = () => { client.close().catch(() => {}); };
     options.signal?.addEventListener('abort', abortClose, { once: true });
     try {
       context.guard();
       const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
-        cwd: context.cwd, ...(options.model ? { model: options.model } : {}),
+        cwd: context.cwd, ...(options.model ? { model: options.model } : {}), expectedModelProvider: options.expectedModelProvider,
         ...(extraSkillRoots.length ? { extraSkillRoots } : {}) });
       context.guard();
+      warmAttachments.set(client, { key: context.warmKey, id: attached.threadId, model: options.model || null,
+        configuredModel: attached.configuredModel, modelPinned: client.modelPinned, config });
       onAttached?.({ detachAbort: () => options.signal?.removeEventListener('abort', abortClose) });
       return {
         client, thread: attached, backend: selection.backend,
@@ -338,26 +380,43 @@ async function runCodexWorkspaceTurn(options = {}) {
   const continuation = options.continuation || null;
   const previousLink = options.previousLink || null;
   const authorization = context.authorization;
+  if (options.verifyFallbackAccount && (authorization || !options.codexHome || !options.model ||
+      options.expectedModelProvider !== 'openai' || typeof options.verifyFallbackAccount !== 'function')) {
+    fail('CODEX_MODEL_SOURCE_MISMATCH', '备用账号必须使用已确认的 Codex 模型和账号。');
+  }
   const pool = options.sessionPool && typeof options.sessionPool.acquire === 'function' ? options.sessionPool : null;
   const hasPerTurnMcpToken = normalizeMcpServers(options.mcpServers).some(
     s => s.name === 'openbot_mcp' && s.env.some(e => e.name === 'OPENBOT_DELEGATION_TOKEN')
   );
-  const usePool = !!(pool && context.warmKey && !hasPerTurnMcpToken);
+  // A pinned provider needs fresh attach evidence before the prompt is sent.
+  const usePool = !!(pool && context.warmKey && !hasPerTurnMcpToken && options.expectedModelProvider === undefined);
   let lease = null;
   let warmAbortCleanup = null;
   let client = null;
   try {
     if (usePool) {
-      const create = warmCreate(options, context, {
-        onMetric: (name, value) => lease?.note(name, value),
-        onAttached: info => { warmAbortCleanup = info.detachAbort; }
-      });
-      lease = await pool.acquire({
+      const acquire = fresh => pool.acquire({
         key: context.warmKey, homeId: context.homeId,
-        expectedNativeThreadId: options.previousLink?.nativeSessionId || null,
+        expectedNativeThreadId: context.mode === 'resume' ? context.threadId : null,
         visible: options.visible !== false,
-        meta: { ...options.warmIdentity, ...(typeof options.botId === 'string' ? { botId: options.botId } : {}) }, create
+        meta: { ...options.warmIdentity, ...(typeof options.botId === 'string' ? { botId: options.botId } : {}) },
+        create: warmCreate(options, context, {
+          fresh, onMetric: (name, value) => lease?.note(name, value),
+          onAttached: info => { warmAbortCleanup = info.detachAbort; }
+        })
       });
+      lease = await acquire(false);
+      let proof = checkWarmAttachment(lease, context);
+      const stale = () => proof.model !== (options.model || null) || proof.config !== warmConfigIdentity(context);
+      if (lease.reused && stale()) {
+        // Only reattach before admitting a prompt. A dispatched turn, even one
+        // with an unknown outcome, never enters this path for a retry.
+        await lease.release({ outcome: 'failed', bound: false });
+        lease = null;
+        context.guard();
+        lease = await acquire(true);
+        proof = checkWarmAttachment(lease, context);
+      }
       client = lease.session.client;
       // A warm client outlives the turn that created it. Its constructor guard
       // and host callbacks must not stay bound to that first turn's
@@ -370,13 +429,20 @@ async function runCodexWorkspaceTurn(options = {}) {
       let result;
       try {
         warmAbortCleanup?.(); warmAbortCleanup = null;
-        context.guard();
+        client.guard();
+        const checkSelection = () => {
+          checkWarmAttachment(lease, context);
+          if (stale() || (options.model && (proof.configuredModel !== options.model || !proof.modelPinned))) {
+            throw Object.assign(new Error('CODEX_MODEL_SOURCE_MISMATCH'), { code: 'CODEX_MODEL_SOURCE_MISMATCH', outcomeUnknown: false });
+          }
+        };
+        checkSelection();
         await onSession?.(evidence(context, lease.session.thread));
-        result = await client.runTurn({ text: prompt,
+        result = await client.runTurn({ text: prompt, nativeSettingsSessionIdentity: options.nativeSettingsSessionIdentity,
           ...(explicitSkills.length ? { skills: explicitSkills } : {}),
           ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
           signal, beforeExecute: context.guard, onDispatch, beforeTurnAdmission: options.beforeTurnAdmission,
-          beforeTurnStart: options.beforeTurnStart,
+          beforeTurnStart: () => { options.beforeTurnStart?.(); checkSelection(); },
           onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
         context.guard();
         if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
@@ -393,15 +459,22 @@ async function runCodexWorkspaceTurn(options = {}) {
     signal?.addEventListener('abort', stopAttaching, { once: true });
     try {
       context.guard();
+      if (options.verifyFallbackAccount) {
+        // Use the same App Server that will receive the turn. A directory
+        // can keep its inode across a logout and sign-in to another account.
+        options.verifyFallbackAccount((await client.readAccount()).account);
+        context.guard();
+      }
       const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
         cwd: context.cwd, ...(options.model ? { model: options.model } : {}),
+        expectedModelProvider: options.expectedModelProvider,
         ...(extraSkillRoots.length ? { extraSkillRoots } : {}) });
       context.guard();
       // Commit the native binding before turn/start; an uncertain commit prevents
       // dispatch and remains inspectable through the existing Run outbox.
       await onSession?.(evidence(context, attached));
       signal?.removeEventListener('abort', stopAttaching);
-      const result = await client.runTurn({ text: prompt,
+      const result = await client.runTurn({ text: prompt, nativeSettingsSessionIdentity: options.nativeSettingsSessionIdentity,
         ...(explicitSkills.length ? { skills: explicitSkills } : {}),
         ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
         signal, beforeExecute: context.guard, onDispatch, beforeTurnAdmission: options.beforeTurnAdmission,

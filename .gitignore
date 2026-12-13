@@ -14,3 +14,13 @@ verification/
 
 __pycache__/
 .codex/supervisor/
+
+/native/browser-ocr
+/native/app-audio-bridge
+/native/app-rpa-helper
+/native/.swift-module-cache/
+.phone-venv/
+
+# Pinned official CUA runtime is fetched/verified by the managed build.
+/vendor/cua-driver/cua-driver
+/cloud-resources/vendor/cua-driver/cua-driver

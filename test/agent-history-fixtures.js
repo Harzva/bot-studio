@@ -29,6 +29,23 @@ function makeAgentFixture(root,runtime,cwd='/owned/project') {
   db.prepare('INSERT INTO session VALUES(?,?,?,?,?,?)').run('native-1',cwd,runtime+' conversation',1700000000000,1700000001000,null);
   for(const m of messages){db.prepare('INSERT INTO message VALUES(?,?,?,?)').run(m.id,'native-1',JSON.stringify({role:m.role,modelID:'original-model'}),m.timestamp);db.prepare('INSERT INTO part VALUES(?,?,?,?,?)').run(m.id+'-text',m.id,'native-1',JSON.stringify({type:'text',text:m.role==='user'?user:answer}),m.timestamp);db.prepare('INSERT INTO part VALUES(?,?,?,?,?)').run(m.id+'-reasoning',m.id,'native-1',JSON.stringify({type:'reasoning',text:secret}),m.timestamp);}
   db.close();
+ }else if(runtime==='gemini') {
+  write('projects.json',{projects:{[cwd]:'owned-proj'}});
+  write('tmp/owned-proj/.project_root',cwd);
+  file=write('tmp/owned-proj/chats/session-2026-11-20T10-00-00-native1.jsonl',[
+   {kind:'main',sessionId:'native-1',startTime:'2026-11-20T10:00:00.000Z',lastUpdated:'2026-11-20T10:00:05.000Z'},
+   {id:'u1',type:'user',timestamp:'2026-11-20T10:00:01.000Z',content:user},
+   {$set:{lastUpdated:'2026-11-20T10:00:02.000Z'}},
+   {id:'a1',type:'gemini',timestamp:'2026-11-20T10:00:03.000Z',content:answer,thoughts:[{text:secret}],model:'gemini-2.5-pro'},
+   {id:'i1',type:'info',timestamp:'2026-11-20T10:00:04.000Z',content:secret}
+  ],true);
+ }else if(runtime==='agy') {
+  file=path.join(home,'conversation_summaries.db');db=new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,title TEXT,preview TEXT,step_count INTEGER,last_modified_time TEXT,workspace_uris TEXT,status TEXT,source TEXT,project_id TEXT,agent_name TEXT,last_user_input_time TEXT); CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED,chunk_index UNINDEXED,chunk_first_step UNINDEXED,chunk_last_step UNINDEXED,last_modified_time UNINDEXED,step_count UNINDEXED,last_step_created_at UNINDEXED,archived UNINDEXED,title,workspace,project,user_body,agent_body);');
+  const uri='file://'+cwd;
+  db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?,?,?,?,?,?,?)').run('native-1','AGY conversation',user,2,'2026-11-20T10:00:03.000Z',JSON.stringify([uri]),'COMPLETED','IDE','owned','antigravity','2026-11-20T10:00:01.000Z');
+  db.prepare('INSERT INTO conversations_fts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('native-1',0,0,1,'2026-11-20T10:00:03.000Z',2,'2026-11-20T10:00:03.000Z',0,'AGY conversation',cwd,'owned',user,answer);
+  db.close();
  }
  return {home,file,user,answer,secret,source:{runtime,path:home,label:runtime}};
 }

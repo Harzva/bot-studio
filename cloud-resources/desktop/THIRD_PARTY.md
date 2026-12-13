@@ -1,7 +1,7 @@
 # Linux desktop runtime dependencies
 
 The runtime invokes distribution packages as separate programs. Their code is
-not copied into OpenBot's JavaScript. Preserve the package copyright files under
+not copied into Bot Studio's JavaScript. Preserve the package copyright files under
 `/usr/share/doc/*/copyright` when redistributing the container, and provide the
 matching source packages as required by each package's license. The built image
 records exact installed package versions in

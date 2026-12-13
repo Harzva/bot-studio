@@ -208,8 +208,13 @@ async function run() {
       const ctx = { signal: ctrl.signal, runId: 'desktop_parent', approvalId: 'desktop_approval' };
       const out = await f.tools.dispatch(req, ctx, 'brain');
       assert.equal(out.id, 'remote_fixture'); assert.equal(f.proxied.length, 1);
-      assert.strictEqual(f.proxied[0][0], f.state.bots[1]); assert.strictEqual(f.proxied[0][1], req);
-      assert.strictEqual(f.proxied[0][2], ctx); assert.strictEqual(f.proxied[0][3], f.state.bots[0]);
+      assert.strictEqual(f.proxied[0][0], f.state.bots[1]); assert.deepStrictEqual(f.proxied[0][1], req);
+      assert.notStrictEqual(f.proxied[0][1], req);
+      req.instruction = 'changed after dispatch';
+      assert.equal(f.proxied[0][1].instruction, '请节点执行这份文字任务');
+      assert.deepStrictEqual(f.proxied[0][2], ctx);
+      assert(Object.isFrozen(f.proxied[0][2]));
+      assert.strictEqual(f.proxied[0][2].signal, ctrl.signal); assert.strictEqual(f.proxied[0][3], f.state.bots[0]);
       assert.equal(f.prepared.length, 0); assert.equal(f.queued.length, 0);
     });
     await test('桌面未连接节点时继续拒绝，不借用本机API或执行宿主回退', async () => {
@@ -225,6 +230,8 @@ async function run() {
       f.state.bots[1].toolsEnabled = true;
       await assert.rejects(f.tools.dispatch({ ...req, mode: 'browser' }, {}, 'brain'), e => e.code === 'UNKNOWN_SCREEN_DRIVER');
       f.state.bots[1].agent = { id: 'codex', transport: 'cli' };
+      await assert.rejects(f.tools.dispatch(req, {}, 'brain'), {code:'EXECUTOR_BINDING_INVALID'});
+      f.state.bots[1].agent = { id: 'claude', transport: 'cli' };
       await assert.rejects(f.tools.dispatch({ ...req, mode: 'browser' }, {}, 'brain'), e => e.code === 'BROWSER_TASK_NOT_SUPPORTED');
       await assert.rejects(f.tools.dispatch(req, {}, 'brain'), e => e.code === 'HOST_CAPABILITY_UNAVAILABLE');
       assert.equal(f.proxied.length, 0); assert.equal(f.queued.length, 0);

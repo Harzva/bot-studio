@@ -56,7 +56,8 @@ function fixture({ bots = [localBot()], report = null } = {}) {
   const context = vm.createContext({ currentState: state, hasWorkspaceBinding,
     agents: { getSpec: agents.getSpec, runAgent: forbidden('runAgent'), detectAgents: forbidden('detectAgents') },
     require(name) { assert.equal(name, './src/computer-capabilities'); return capabilityModule; },
-    remoteExecution: { status() { calls.status++; return cache; }, screen: forbidden('remote.screen'),
+    remoteExecution: { statusForBot(id) { assert(state.bots.some(b => b.id === id)); calls.status++; return cache; },
+      resolvedBotHost(id) { return state.bots.find(b => b.id === id)?.nodeHostId || cache?.host?.id || ''; }, screen: forbidden('remote.screen'),
       screens: forbidden('remote.screens'), connect: forbidden('remote.connect'), probe: forbidden('remote.probe'),
       plan: forbidden('remote.plan'), dispatch: forbidden('remote.dispatch') },
     executionHost: { describe() { calls.localDescription++; return { id: LOCAL, kind: 'local', available: true, screenDrivers: [browser(LOCAL)] }; },
@@ -115,9 +116,9 @@ test('connection loss, stale host identity and mismatched driver reports cannot 
   f.assertReadOnly();
 });
 
-test('bound Codex or Claude browser use is explicitly per-turn while tools remain off and binding data stays intact', () => {
+test('bound Claude CLI browser use is explicitly per-turn while tools remain off and binding data stays intact', () => {
   const binding = { workspaceId: 'aw_owned', botId: 'workspace_worker', agentInstanceId: 'agent_' + 'a'.repeat(24) };
-  for (const id of ['codex', 'claude']) {
+  for (const id of ['claude']) {
     const bot = { id: 'bound_' + id, toolsEnabled: false, executionLocation: 'local', workspaceBinding: binding,
       agentWorkspaceNeedsSetup: false, agent: { id, transport: 'cli' } };
     const f = fixture({ bots: [bot] }), result = f.read(bot.id);
@@ -130,10 +131,11 @@ test('bound Codex or Claude browser use is explicitly per-turn while tools remai
 
 test('fake binding metadata, migrated profiles, unsupported adapters and a public request-like flag confer no per-turn permission', () => {
   const genuineBinding = { workspaceId: 'aw_owned', botId: 'workspace_worker', agentInstanceId: 'agent_' + 'a'.repeat(24) };
-  const base = { id: 'worker', toolsEnabled: false, executionLocation: 'local', agent: { id: 'codex', transport: 'cli' } };
+  const base = { id: 'worker', toolsEnabled: false, executionLocation: 'local', agent: { id: 'claude', transport: 'cli' } };
   for (const change of [{}, { workspaceBinding: {} }, { workspaceBinding: true },
     { workspaceBinding: genuineBinding, agentWorkspaceNeedsSetup: true },
     { workspaceBinding: genuineBinding, agent: { id: 'kimi', transport: 'cli' } },
+    { workspaceBinding: genuineBinding, agent: { id: 'codex', transport: 'cli' } },
     { workspaceBinding: genuineBinding, agent: { id: 'codex', transport: 'acp' } },
     { workspaceBrowserSupported: true, computerUse: 'browser', workspaceBrowserAuthority: {} }]) {
     const f = fixture({ bots: [{ ...base, ...change }] }), value = f.read('worker');

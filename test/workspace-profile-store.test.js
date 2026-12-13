@@ -103,7 +103,7 @@ test('symlink, hardlink, public file and public directory are rejected', t => {
   assert.throws(() => openWorkspaceProfileStore({ home: dir }), { code: 'WORKSPACE_PROFILE_UNSAFE_FILE' });
   fs.unlinkSync(file); fs.linkSync(target, file);
   assert.throws(() => openWorkspaceProfileStore({ home: dir }), { code: 'WORKSPACE_PROFILE_UNSAFE_FILE' });
-  fs.unlinkSync(file); fs.writeFileSync(file, '{}', { mode: 0o644 });
+  fs.unlinkSync(file); fs.writeFileSync(file, '{}'); fs.chmodSync(file, 0o644);
   assert.throws(() => openWorkspaceProfileStore({ home: dir }), { code: 'WORKSPACE_PROFILE_UNSAFE_FILE' });
   fs.unlinkSync(file); fs.chmodSync(dir, 0o755);
   assert.throws(() => openWorkspaceProfileStore({ home: dir }), { code: 'WORKSPACE_PROFILE_UNSAFE_FILE' });

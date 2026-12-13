@@ -41,7 +41,7 @@ function createCollectionDesktop({dir,client,getBots=()=>[],homes=defaultAgentHo
     const authorization=client.authorization(),key=hash([status.nodeURL,state.account.id,member.id,teamId,principal.sessionId]);
     if(context?.key===key&&context.epoch===epoch)return context;
     clearInterval(timer);timer=null;watches.clear();previews.clear();documents.clear();await release();current(epoch);
-    const registered=await request(status.nodeURL,authorization,'registerDevice',{teamId,deviceId:localDeviceId,label:'OpenBot',platform:process.platform==='darwin'?'macOS':'unknown',operationId:'device_'+hash([localDeviceId,member.id])},epoch);
+    const registered=await request(status.nodeURL,authorization,'registerDevice',{teamId,deviceId:localDeviceId,label:'Bot Studio',platform:process.platform==='darwin'?'macOS':'unknown',operationId:'device_'+hash([localDeviceId,member.id])},epoch);
     const deviceId=registered.deviceId;
     const sync=await openSyncClient({dir:path.join(dir,'outboxes',hash([status.nodeURL,state.account.id,member.id,teamId,deviceId])),url:status.nodeURL,teamId,deviceId,atomicWrite,acquireLock:acquireNodeInstanceLock,
       getToken:()=>{current(epoch);if(client.authorization()!==authorization)throw failure('ZW_ACCOUNT_CHANGED');return authorization.replace(/^Bearer /i,'');},
@@ -57,7 +57,7 @@ function createCollectionDesktop({dir,client,getBots=()=>[],homes=defaultAgentHo
     if(v.sourceId==='openbot-native'){
       const bot=getBots().find(b=>'bot_'+hash(b.id)===v.threadId);if(!bot)throw failure('ZW_SELECTION_REQUIRED');
       const visible=(bot.messages||[]).filter(m=>['user','assistant'].includes(m.role)&&typeof (m.text??m.content)==='string'&&(m.text??m.content).trim()).slice(-200);
-      const record=normalizeRecord({schema:'openbot.company-source/1',...options,sourceId:'openbot-native',sourceType:'openbot',nativeId:v.threadId,kind:'chat',title:String(bot.name||'OpenBot').slice(0,200),messages:visible.map((m,i)=>({id:'message_'+hash([m.id||i,m.role]),role:m.role,text:(m.text??m.content).slice(0,16000),timestamp:null})),coverage:{status:'partial',reason:'Current visible BOT conversation only; attachments, tools and archived conversations omitted'}});
+      const record=normalizeRecord({schema:'openbot.company-source/1',...options,sourceId:'openbot-native',sourceType:'openbot',nativeId:v.threadId,kind:'chat',title:String(bot.name||'Bot Studio').slice(0,200),messages:visible.map((m,i)=>({id:'message_'+hash([m.id||i,m.role]),role:m.role,text:(m.text??m.content).slice(0,16000),timestamp:null})),coverage:{status:'partial',reason:'Current visible BOT conversation only; attachments, tools and archived conversations omitted'}});
       return {record,contentSha256:hash(record),readOnly:true};
     }
     if(v.documentId){const document=documents.get(v.documentId);if(!document||document.sourceId!==v.sourceId)throw failure('ZW_DOCUMENT_STALE','请重新选择资料');return sourceReader().exportDocument({...document,...options});}
@@ -86,9 +86,9 @@ function createCollectionDesktop({dir,client,getBots=()=>[],homes=defaultAgentHo
   async function run(action,v,epoch){
     const c=await scope(v.teamId,epoch);let result;
     if(action==='collectionStatus'||action==='collectionPause')result=view(c);
-    else if(action==='collectionSources')result={sources:[...(getBots().length?[{id:'openbot-native',label:'OpenBot',sourceType:'openbot',status:'available',capabilities:{browse:true},threadCount:getBots().length}]:[]),...(homes.length?sourceReader().catalog():[])]};
+    else if(action==='collectionSources')result={sources:[...(getBots().length?[{id:'openbot-native',label:'Bot Studio',sourceType:'openbot',status:'available',capabilities:{browse:true},threadCount:getBots().length}]:[]),...(homes.length?sourceReader().catalog():[])]};
     else if(action==='collectionProjects'){if(v.sourceId==='openbot-native')result={projects:[]};else{const value=sourceReader().projects(v.sourceId);result={projects:value.projects.map(p=>({id:p.id,name:p.name,threadCount:p.threadCount})),warnings:value.warnings};}}
-    else if(action==='collectionThreads'){if(v.sourceId==='openbot-native'){const bots=getBots();result={items:bots.map(b=>({id:'bot_'+hash(b.id),title:String(b.name||'OpenBot'),projectId:null})),total:bots.length,nextCursor:null};}else{const value=sourceReader().threads(v.sourceId,{projectId:v.projectId??null,cursor:v.cursor||null,limit:30});result={items:value.items.map(t=>({id:t.id,title:t.title,updatedAt:t.updatedAt,projectId:t.projectId})),total:value.total,nextCursor:value.nextCursor};}}
+    else if(action==='collectionThreads'){if(v.sourceId==='openbot-native'){const bots=getBots();result={items:bots.map(b=>({id:'bot_'+hash(b.id),title:String(b.name||'Bot Studio'),projectId:null})),total:bots.length,nextCursor:null};}else{const value=sourceReader().threads(v.sourceId,{projectId:v.projectId??null,cursor:v.cursor||null,limit:30});result={items:value.items.map(t=>({id:t.id,title:t.title,updatedAt:t.updatedAt,projectId:t.projectId})),total:value.total,nextCursor:value.nextCursor};}}
     else if(action==='collectionDocuments')result={documents:documentList(v.sourceId)};
     else if(action==='collectionPreview'){const selection={sourceId:v.sourceId,threadId:v.threadId,documentId:v.documentId,...scopeInput(v)};result=preview(c,exportSelection(c,selection),selection);}
     else if(action==='collectionReport'){

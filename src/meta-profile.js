@@ -9,6 +9,7 @@ const { effectiveBotPermissions } = require('./bot-permissions');
 const { sanitizeHost } = require('./bot-directory-context');
 const { validatePortableProfile } = require('./agent-workspace-portable');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
+const { importedHiddenBotIds } = require('./bot-import-visibility');
 
 const SCHEMA = 'openbot.meta-profile/1';
 const MAX_BOTS = 500;
@@ -18,7 +19,8 @@ const MAX_SHARED_SKILLS = 100;
 const DENIED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const PREF_DEFAULTS = Object.freeze({ orgMinimal: false, showProgress: true,
   showToolDetails: false, showBotInteractions: true, chatHistorySide: 'left',
-  companionMode: 'natural', configOpen: true, view: 'chat', boardLayout: 'grid' });
+  companionMode: 'natural', configOpen: true, view: 'chat', boardLayout: 'grid',
+  workspacePerspectiveExperiment: false });
 const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'],
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',
@@ -63,7 +65,7 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels'], '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'sidebarNavigationMode', 'botRoleLabels'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');
@@ -107,7 +109,7 @@ function bot(value) {
   if (value.agent !== null) {
     object(value.agent, ['id', 'name', 'transport', 'model'], '执行 Agent');
     id(value.agent.id, 80, '执行 Agent'); text(value.agent.name, 60, '执行 Agent 名称');
-    if (!['cli', 'acp'].includes(value.agent.transport)) fail('执行 Agent 协议无效');
+    if (!['cli', 'acp', 'appserver', 'agui'].includes(value.agent.transport)) fail('执行 Agent 协议无效');
     if (own(value.agent, 'model') && (typeof value.agent.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value.agent.model))) fail('执行 Agent 模型无效');
   }
   bool(value.toolsEnabled, '屏幕权限'); bool(value.containerEnabled, '容器权限');
@@ -126,7 +128,7 @@ function checkProfile(profile) {
   object(profile, ['schema', 'app', 'appVersion', 'exportedAt', 'mode', 'source', 'primaryBotId',
     'activeProfileId', 'bots', 'profiles', 'preferences', 'shared'], 'Meta Profile');
   if (profile.schema !== SCHEMA) fail('不支持的 Meta Profile 版本', 'UNSUPPORTED_META_PROFILE_SCHEMA');
-  if (profile.app !== 'OpenBot' || profile.mode !== 'config') fail('Meta Profile 必须为 OpenBot 配置迁移格式');
+  if (!['Bot Studio', 'OpenBot'].includes(profile.app) || profile.mode !== 'config') fail('Meta Profile 必须为 Bot Studio 配置迁移格式');
   text(profile.appVersion, 40, '应用版本');
   if (!Number.isSafeInteger(profile.exportedAt) || profile.exportedAt < 0) fail('导出时间无效');
   object(profile.source, ['platform', 'arch', 'device'], '导出设备');
@@ -172,8 +174,8 @@ function sourcePreferences(state) {
   Object.assign(result, normalizeSidebarPreferences(state));
   if (own(state,'botRoleLabels')) result.botRoleLabels = normalizeRoleLabels(state.botRoleLabels);
   result.orgMinimal = botMode(state) === 'jarvis';
-  const hiddenBotIds = normalizeHiddenBotIds(state);
-  if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
+  const hiddenBotIds = importedHiddenBotIds(state.bots, state.hiddenBotIds, state.primaryBotId);
+  if (hiddenBotIds !== undefined) result.hiddenBotIds = hiddenBotIds;
   preferences(result); return result;
 }
 function uniqueId(base, taken, cap) {
@@ -237,7 +239,7 @@ function exportProfile(state, configData, opts = {}) {
       harness: raw.harness || opts.defaultHarness || 'dsh', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
       skills: sourceSkills(raw.skills, MAX_SKILLS), agent: raw.agent == null ? null : {
         id: raw.agent.id, name: own(raw.agent, 'name') ? raw.agent.name : '', transport: raw.agent.transport,
-        ...(own(raw.agent, 'model') && raw.agent.model !== '' ? { model: raw.agent.model } : {}) },
+        ...(own(raw.agent, 'model') && raw.agent.model !== '' && raw.agent.model !== null && raw.agent.model !== undefined ? { model: raw.agent.model } : {}) },
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };
@@ -250,10 +252,10 @@ function exportProfile(state, configData, opts = {}) {
     const cleaned = exportBot({ ...selected, channels: {}, files: [], memory: {}, messages: [] }, 'config');
     const result = {};
     for (const key of BOT_FIELDS) if (own(selected, key)) result[key] = own(cleaned, key) ? cleaned[key] : selected[key];
-    result.model = selected.model; result.channels = selected.channels;
+    result.model = selected.model; result.channels = selected.channels; result.agent = selected.agent;
     return result;
   });
-  const result = { schema: SCHEMA, app: 'OpenBot', appVersion: opts.appVersion === undefined ? '' : opts.appVersion,
+  const result = { schema: SCHEMA, app: 'Bot Studio', appVersion: opts.appVersion === undefined ? '' : opts.appVersion,
     exportedAt: Date.now(), mode: 'config', source: { platform: opts.platform === undefined ? 'unknown' : opts.platform,
       arch: opts.arch === undefined ? 'unknown' : opts.arch, device: opts.device === undefined ? '' : opts.device },
     primaryBotId: state.primaryBotId === undefined || state.primaryBotId === '' ? null : state.primaryBotId,
@@ -271,7 +273,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
     const localProfiles = currentConfigData.profiles === undefined ? [] : currentConfigData.profiles;
     array(localProfiles, MAX_PROFILES, '本机 API 配置');
     if (currentState.bots.length + profile.bots.length > MAX_BOTS || localProfiles.length + profile.profiles.length > MAX_PROFILES) fail('迁移后超出 Bot 或 API 配置数量上限', 'META_PROFILE_LIMIT');
-    for (const key of ['useImportedPrimary', 'applyPreferences']) if (own(opts, key)) bool(opts[key], '导入选项');
+    for (const key of ['useImportedPrimary', 'applyPreferences', 'applyImportedVisibility']) if (own(opts, key)) bool(opts[key], '导入选项');
     const reserved = opts.reservedBotIds === undefined ? [] : opts.reservedBotIds;
     array(reserved, 100000, '保留 Bot ID'); reserved.forEach(value => id(value, 80, '保留 Bot'));
     currentState.bots.forEach(value => { object(value, null, '本机 Bot'); id(value.id, 80, '本机 Bot'); });
@@ -350,8 +352,13 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }
-    state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: receivingHiddenBotIds.concat(
-      opts.applyPreferences !== false ? (profile.preferences.hiddenBotIds || []).map(sourceId => botIdMap[sourceId]) : []) });
+    const savedHidden = profile.preferences.hiddenBotIds;
+    const requestedHidden = savedHidden !== undefined && opts.applyPreferences === false && opts.applyImportedVisibility !== true
+      ? [] : importedHiddenBotIds(profile.bots, savedHidden) || [];
+    const importedHidden = requestedHidden.map(id => botIdMap[id])
+      .filter(id => id !== state.primaryBotId);
+    state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: [...receivingHiddenBotIds, ...importedHidden] });
+    if (importedHidden.length) report.importedHiddenBotIds = importedHidden;
     if (!currentState.bots.length && profile.activeProfileId) configData.activeProfileId = providerIdMap[profile.activeProfileId];
     for (const value of report.added) {
       const permissions = effectiveBotPermissions(state, value.id);
@@ -363,4 +370,4 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
   } catch (error) { return { ok: false, code: error.code || 'INVALID_META_PROFILE', message: error.message }; }
 }
 
-module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, exportProfile, validateProfile, planImport };
+module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport };

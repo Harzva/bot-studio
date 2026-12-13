@@ -9,10 +9,7 @@ const { execFileSync } = require('node:child_process');
 const { Store } = require('../src/store');
 const viewer = require('../src/file-viewer');
 const { publishDemoArtifacts, LIMITS } = require('../src/app-demo-artifacts');
-const fixtureRoot = fs.realpathSync(process.env.OPENBOT_TEST_ARTIFACTS_DIR || require('node:os').tmpdir());
-assert(path.isAbsolute(fixtureRoot));
-const parent = path.join(fixtureRoot, 'app-demo-artifacts-fixtures');
-fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+const parent = require('./ssd-tmp-fixture')();
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(parent, 'fixture-')); fs.chmodSync(dir, 0o700);

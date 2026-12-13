@@ -35,7 +35,6 @@ env.OPENBOT_USERDATA = profile;
 let app, page, exit, child;
 const check = name => report.checks.push(name);
 const railItem = i => page.locator('.chat-history-rail-item[data-question-index="' + i + '"]');
-const directoryItem = i => page.locator('.chat-history-item[data-question-index="' + i + '"]');
 async function activeIndex(selector) {
   return page.evaluate(s => document.activeElement.matches(s) ? Number(document.activeElement.dataset.questionIndex) : -1, selector);
 }
@@ -103,19 +102,19 @@ async function selectBot(id) {
     check('Escape dismisses preview and Enter focuses the matching actual message without moving its Tab entry');
     check('The wide dark window reserves space for Back to latest outside the message viewport');
 
-    await page.locator('#chat-history-toggle').focus(); await page.keyboard.press('ArrowDown');
-    await page.locator('#chat-history-panel').waitFor({ state: 'visible' });
-    assert.equal(await activeIndex('.chat-history-item'), 40); await singleEntry('.chat-history-item', 40);
-    await directoryItem(0).focus(); await page.keyboard.press('Tab'); assert.equal(await activeIndex('.chat-history-item'), -1);
-    await page.keyboard.press('Shift+Tab'); assert.equal(await activeIndex('.chat-history-item'), 0);
-    check('The full directory has one entry and Tab/Shift-Tab can leave and return from its first question');
-    await page.keyboard.press('End'); assert.equal(await activeIndex('.chat-history-item'), 119);
-    await singleEntry('.chat-history-item', 119); await page.keyboard.press('Home');
-    await page.keyboard.press('ArrowDown'); assert.equal(await activeIndex('.chat-history-item'), 1);
-    await snapshot(); assert.equal(await activeIndex('.chat-history-item'), 1); await singleEntry('.chat-history-item', 1);
-    await shot('dark-directory'); await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#chat-history-toggle').evaluate(n => n === document.activeElement), true);
-    check('Directory keys and same-Bot snapshot preserve focus; Escape returns to the real toggle');
+    assert.equal(await page.locator('#chat-history-navigation,#chat-history-toggle,#chat-history-panel,#chat-history-list').count(),0);
+    const longRail = await page.locator('#chat-history-rail').evaluate(element => {
+      const r=element.getBoundingClientRect(),messages=document.querySelector('#messages').getBoundingClientRect();
+      return {scrollable:element.scrollHeight>element.clientHeight,centered:Math.abs((r.top+r.bottom-messages.top-messages.bottom)/2)<=3,
+        bounded:r.top>=messages.top+7&&r.bottom<=messages.bottom-7};
+    });
+    assert.deepEqual(longRail,{scrollable:true,centered:true,bounded:true});
+    await railItem(40).focus();await page.keyboard.press('Home');
+    assert.equal(await railItem(0).evaluate(element => element.getBoundingClientRect().top>=element.parentElement.getBoundingClientRect().top),true);
+    await page.keyboard.press('End');await singleEntry('.chat-history-rail-item',119);
+    assert.equal(await railItem(119).evaluate(element => element.getBoundingClientRect().bottom<=element.parentElement.getBoundingClientRect().bottom),true);
+    await railItem(40).focus();await shot('dark-centered-scrollable-rail');
+    check('The only rail is centered and bounded, with scrolling keyboard access to all 120 questions');
 
     await appAction(page, '#btn-settings'); await page.click('#set-tab-general');
     await page.selectOption('#set-theme', 'light'); await page.selectOption('#s-history-side', 'right');
@@ -130,10 +129,10 @@ async function selectBot(id) {
 
     for (const id of ['keyboard-empty', 'keyboard-single']) {
       await selectBot(id); assert.equal(await page.locator('#chat-history-rail').isVisible(), false);
-      assert.equal(await page.locator('#chat-history-navigation').isVisible(), false);
+      assert.equal(await page.locator('#chat-history-navigation').count(), 0);
     }
     await selectBot('keyboard-main'); await page.locator('#chat-history-rail').waitFor({ state: 'visible' });
-    await singleEntry('.chat-history-rail-item', 40); await singleEntry('.chat-history-item', 40);
+    await singleEntry('.chat-history-rail-item', 40);
     check('Zero/single-question Bots hide navigation; returning restores the reading-position entry');
     await latestHasSpace();
     await page.locator('#chat-history-latest').focus(); await page.keyboard.press('Enter');

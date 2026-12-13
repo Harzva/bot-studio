@@ -1,0 +1,16 @@
+{
+  "name": "@openbot/n8n-workflows",
+  "version": "0.1.0",
+  "description": "Bot Studio n8n workflow workbench",
+  "main": "./worker.cjs",
+  "files": [
+    "desktop-plugin.json",
+    "worker.cjs",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

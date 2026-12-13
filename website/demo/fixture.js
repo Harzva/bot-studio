@@ -3,7 +3,7 @@
   'use strict';
   var english = new URLSearchParams(location.search).get('uiLanguage') === 'en';
   var pairs = english ? [
-    ['Help me prepare the next OpenBot preview.', 'Start with three checks: the source version, the installation path and the documentation. Keep each result easy to verify.'],
+    ['Help me prepare the next Bot Studio preview.', 'Start with three checks: the source version, the installation path and the documentation. Keep each result easy to verify.'],
     ['How should the team divide the work?', 'HarvisBrain keeps the goal and gathers results. ScoutBot can review documentation; DesignBot can check the interface.'],
     ['Can I keep one conversation?', 'Yes. Brain mode keeps the main Bot in view. Open the workspace whenever you want to inspect the team.'],
     ['Where do models run?', 'Choose your own model and Harness for each Bot. This public preview runs the interface only; it does not call a model.'],
@@ -12,7 +12,7 @@
     ['How do I find an earlier question?', 'Hover or focus the small history marks. Open the full directory, or use the arrow keys to browse.'],
     ['Let me explore the interface.', 'Try the Bot settings, the Board or Brain mode. These are the same interface components used by the desktop app.']
   ] : [
-    ['帮我梳理 OpenBot 下一次预览的准备工作。', '先确认三件事：源码版本、安装路径和文档入口。每一项都留下可以核对的结果。'],
+    ['帮我梳理 Bot Studio 下一次预览的准备工作。', '先确认三件事：源码版本、安装路径和文档入口。每一项都留下可以核对的结果。'],
     ['我们可以怎样分工？', 'HarvisBrain 保持目标并汇总结果；ScoutBot 可以核对文档，DesignBot 可以检查界面。'],
     ['我希望平时只保留一个对话。', '可以切换到贾维斯模式，由主脑承接对话。需要时再展开工作区，查看伙伴和已有记录。'],
     ['每个 Bot 都能选择自己的模型吗？', '模型和 Harness 可以按 Bot 配置。这里是公开界面演示，不连接模型，也不会产生模型回复。'],

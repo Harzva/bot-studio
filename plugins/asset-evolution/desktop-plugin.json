@@ -1,0 +1,168 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "asset-evolution",
+  "name": "Asset Evolution",
+  "version": "0.1.1",
+  "hostApi": "^1.2.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22.13 <26",
+    "nativeAddons": false
+  },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [
+    "asset-evolution.read",
+    "asset-evolution.trace",
+    "asset-evolution.workspace"
+  ],
+  "requiredHostCapabilities": [
+    "asset-evolution.metadata.v1",
+    "asset-evolution.trace.v1",
+    "asset-evolution.workspace.v1"
+  ],
+  "contributions": {
+    "tools": [
+      {
+        "id": "asset-evolution.list",
+        "title": "查看复盘与进化候选",
+        "description": "读取当前 Bot 最新十条复盘元数据，区分观察、草案和验收。",
+        "method": "list",
+        "input": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "recheck",
+                "pending-review",
+                "reviewed-draft"
+              ]
+            },
+            "recommendation": {
+              "type": "string",
+              "enum": [
+                "new-skill",
+                "update-skill",
+                "covered",
+                "needs-review"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "asset-evolution.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      },
+      {
+        "id": "asset-evolution.report",
+        "title": "生成进化记录摘要",
+        "description": "按复盘 ID 生成 Markdown；不执行发布。",
+        "method": "report",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "asset-evolution.read"
+        ],
+        "visibility": [
+          "model",
+          "app"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "asset-evolution.trace",
+        "title": "核对复盘轨迹",
+        "description": "填写当前 Bot 的复盘 ID 或原任务 ID，核对任务结算和验收回执。",
+        "method": "trace",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "asset-evolution.trace"
+        ],
+        "visibility": [
+          "app"
+        ]
+      },
+      {
+        "id": "asset-evolution.workspace",
+        "title": "核对正式空间候选",
+        "description": "经确认后查看当前 Bot 在指定正式空间的候选、验收、发布及采用状态。可按候选 ID 定位。",
+        "method": "workspace",
+        "input": {
+          "type": "object",
+          "properties": {
+            "spaceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "candidateId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 500
+            }
+          },
+          "required": [
+            "spaceId"
+          ],
+          "additionalProperties": false
+        },
+        "capabilities": [
+          "asset-evolution.workspace"
+        ],
+        "visibility": [
+          "app"
+        ]
+      }
+    ],
+    "settings": [],
+    "panels": []
+  },
+  "nativeHelpers": []
+}

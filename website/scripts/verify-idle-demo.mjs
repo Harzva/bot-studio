@@ -74,6 +74,15 @@ async function open(page) {
 async function choose(page, scene) {
   await page.locator('.demo-scene-button[data-demo-scene="' + scene + '"]').click()
   await expectScene(page, scene)
+  // The iframe paints before it acknowledges the command. Advancing the
+  // simulated clock here can expire a real, still-pending postMessage.
+  const request = (await controls(page)).findLast(item => item.action === 'show' && item.mode === 'manual' && item.scene === scene)
+  assert(request, 'The chosen scene must have a manual command')
+  const result = await page.waitForFunction(request => window.__idleDemoTraffic
+    .map(item => item.data).find(item => item.type === 'openbot-preview-result' &&
+      item.session === request.session && item.requestId === request.requestId &&
+      item.epoch === request.epoch && item.scene === request.scene), request)
+  assert.equal((await result.jsonValue()).ok, true, 'The iframe must acknowledge the exact manual command')
 }
 async function advance(page, ms) { await page.clock.fastForward(ms); await delay(100) }
 async function screenshot(page, name) {
@@ -286,8 +295,10 @@ try {
   await runCase('A manually chosen Jarvis scope blocks idle and direct scene commands without partially leaving its Board', 'Playwright clock.fastForward; real App mode controls and fixed-protocol commands', async () => {
     const page = await newPage()
     await open(page)
-    await frame(page).locator('#btn-more').click()
-    await frame(page).locator('#btn-jarvis-toggle').click()
+    const jarvis = frame(page).locator('#btn-rail-jarvis')
+    assert.equal(await jarvis.getAttribute('aria-pressed'), 'false')
+    await jarvis.click()
+    assert.equal(await jarvis.getAttribute('aria-pressed'), 'true')
     await frame(page).locator('#bot-header .view-tab[data-view="board"]').click()
     await waitAttribute(page, 'blocked', 'true')
     assert.equal(await frame(page).locator('body').getAttribute('data-bot-mode'), 'jarvis')

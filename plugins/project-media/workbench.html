@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Id0MQdfUhQbxxs6A165Rp8U2nSRIm6SJ7/MRDuIrWkI='; style-src 'sha256-x3chaR0pAl3V97VevFym8A+SxbTr4UJhwiLpqKZVwt4='; img-src data:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Project Media · 离线工作台</title>
+  <style>
+    :root{color-scheme:light dark;--bg:#f7f7f5;--surface:#fff;--text:#222522;--muted:#737872;--line:#e5e7e2;--hover:#eff1ed;--accent:#407a61;--focus:#3577d4;--danger:#a63832;--shadow:0 12px 36px rgb(20 26 20 / 18%);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text)}
+    main{width:min(920px,100%);margin:0 auto;padding:clamp(20px,5vw,52px) clamp(16px,4vw,36px) 60px}
+    header{margin-bottom:28px}
+    h1{margin:0;font-size:clamp(22px,4vw,30px);line-height:1.25;font-weight:650;letter-spacing:-.02em;overflow-wrap:anywhere}
+    .subtitle{margin:7px 0 0;color:var(--muted);font-size:13px}
+    .created{margin:3px 0 0;color:var(--muted);font-size:12px}
+    .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px 20px;margin:0 0 12px}
+    .filter{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;color:var(--muted);font-size:12px}
+    input[type=search]{width:100%;min-width:0;min-height:42px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:14px}
+    input[type=search]:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+    .count{margin:0 0 10px;color:var(--muted);font-size:12px;white-space:nowrap}
+    #items{display:grid;gap:4px}
+    .item{display:grid;grid-template-columns:92px minmax(0,1fr) auto;align-items:center;gap:10px 16px;min-width:0;padding:12px 0}
+    .cover-button{display:grid;place-items:center;width:92px;height:68px;min-height:44px;padding:0;overflow:hidden;border:0;border-radius:8px;background:var(--hover);color:var(--muted);cursor:pointer}
+    .cover-button img{display:block;width:100%;height:100%;object-fit:cover}
+    .cover-button:hover{background:color-mix(in srgb,var(--hover) 70%,var(--accent) 10%)}
+    .item-copy{min-width:0}
+    .item h2{margin:0;font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+    .meta{display:flex;flex-wrap:wrap;gap:3px 9px;margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+    .meta span{min-width:0;overflow-wrap:anywhere}
+    .item-actions{display:flex;justify-content:flex-end;align-items:center;gap:4px}
+    button{min-width:40px;min-height:40px;padding:7px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+    button:hover{background:var(--hover)}
+    .large-preview{grid-column:1/-1;display:grid;place-items:center;min-width:0;min-height:100px;max-height:72vh;padding:8px;background:var(--hover);border-radius:8px}
+    .large-preview img{display:block;max-width:100%;max-height:70vh;object-fit:contain}
+    .empty{margin:24px 0;color:var(--muted);font-size:14px}
+    .error{margin:20px 0;color:var(--danger);font-size:14px;overflow-wrap:anywhere}
+    [hidden]{display:none!important}
+    @media(max-width:560px){
+      main{padding-top:26px}
+      .toolbar{grid-template-columns:minmax(0,1fr);gap:6px}
+      .count{margin-bottom:2px}
+      .item{grid-template-columns:70px minmax(0,1fr);gap:8px 12px;padding:10px 0}
+      .cover-button{width:70px;height:58px}
+      .item-actions{grid-column:2;justify-content:flex-start}
+      .large-preview{grid-column:1/-1}
+    }
+    @media(prefers-color-scheme:dark){
+      :root{--bg:#171a17;--surface:#202420;--text:#e7eae6;--muted:#a0a79f;--line:#343a34;--hover:#272d27;--accent:#8fc6a7;--focus:#78aef2;--danger:#ff958d;--shadow:0 12px 36px rgb(0 0 0 / 45%)}
+    }
+    @media(forced-colors:active){
+      .cover-button,button,input[type=search]{border:1px solid ButtonText}
+      button:focus-visible,input[type=search]:focus-visible{outline:2px solid Highlight}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="project-title">Project Media</h1>
+      <p class="subtitle">离线素材快照 · Offline media snapshot</p>
+      <p class="created" id="created-at"></p>
+    </header>
+    <section class="toolbar" aria-label="素材筛选">
+      <label class="filter" for="filter-items"><span>筛选素材名称、类型或分组 · Filter by name, type, or group</span><input id="filter-items" type="search" autocomplete="off" maxlength="200"></label>
+      <p class="count" id="item-count" role="status" aria-live="polite"></p>
+    </section>
+    <section id="items" aria-label="素材列表"></section>
+    <p id="empty-state" class="empty" hidden></p>
+    <p id="load-error" class="error" role="status" hidden></p>
+  </main>
+  <script id="media-snapshot" type="application/json"><!--MEDIA_SNAPSHOT--></script>
+  <script>
+    (function(){
+      'use strict';
+      var dataNode=document.getElementById('media-snapshot');
+      var titleNode=document.getElementById('project-title');
+      var createdNode=document.getElementById('created-at');
+      var filterNode=document.getElementById('filter-items');
+      var listNode=document.getElementById('items');
+      var countNode=document.getElementById('item-count');
+      var emptyNode=document.getElementById('empty-state');
+      var errorNode=document.getElementById('load-error');
+      var snapshot;
+      function text(value,limit){return typeof value==='string'?value.slice(0,limit||400):'';}
+      function labelKind(value){return ({image:'图片 · Image',video:'视频 · Video',audio:'音频 · Audio'})[value]||text(value,60)||'素材 · Media';}
+      function formatSize(value){
+        var size=Number(value);
+        if(!Number.isFinite(size)||size<0)return '';
+        if(size<1024)return size+' B';
+        var units=['KB','MB','GB','TB'];size/=1024;var i=0;
+        while(size>=1024&&i<units.length-1){size/=1024;i++;}
+        return new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(size)+' '+units[i];
+      }
+      function parseSnapshot(){
+        try{
+          var value=JSON.parse(dataNode.textContent||'{}');
+          if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('快照格式无效。');
+          return {projectTitle:text(value.projectTitle,200)||'Project Media',createdAt:text(value.createdAt,80),items:Array.isArray(value.items)?value.items.slice(0,12):[]};
+        }catch(error){throw new Error(error&&error.message?String(error.message).slice(0,200):'无法读取离线素材快照。');}
+      }
+      function safePreview(value){
+        return typeof value==='string'&&/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:'';
+      }
+      function addText(parent,tag,className,value){
+        var element=document.createElement(tag);if(className)element.className=className;element.textContent=value;parent.appendChild(element);return element;
+      }
+      function createItem(item,index){
+        var row=document.createElement('article');row.className='item';
+        var preview=safePreview(item&&item.preview);
+        if(preview){
+          var previewButton=document.createElement('button');previewButton.type='button';previewButton.className='cover-button';previewButton.dataset.previewIndex=String(index);previewButton.setAttribute('aria-expanded','false');previewButton.setAttribute('aria-label','展开封面：'+text(item.name,180));
+          var image=document.createElement('img');image.src=preview;image.alt='';image.loading='lazy';previewButton.appendChild(image);row.appendChild(previewButton);
+        }else{
+          var noPreview=document.createElement('div');noPreview.className='cover-button';noPreview.setAttribute('aria-hidden','true');noPreview.textContent='无封面';row.appendChild(noPreview);
+        }
+        var copy=document.createElement('div');copy.className='item-copy';
+        addText(copy,'h2','',text(item&&item.name,240)||'未命名素材');
+        var meta=document.createElement('p');meta.className='meta';
+        [labelKind(item&&item.kind),text(item&&item.group,100),text(item&&item.source,120),text(item&&item.folder,220),formatSize(item&&item.size)].filter(Boolean).forEach(function(value){addText(meta,'span','',value);});
+        copy.appendChild(meta);row.appendChild(copy);
+        var actions=document.createElement('div');actions.className='item-actions';
+        if(preview){var expand=document.createElement('button');expand.type='button';expand.dataset.previewIndex=String(index);expand.textContent='展开封面';expand.setAttribute('aria-expanded','false');actions.appendChild(expand);}
+        row.appendChild(actions);
+        if(preview){var large=document.createElement('div');large.className='large-preview';large.hidden=true;large.dataset.largePreview=String(index);var largeImage=document.createElement('img');largeImage.src=preview;largeImage.alt=text(item&&item.name,180)+' 封面';largeImage.loading='lazy';large.appendChild(largeImage);row.appendChild(large);}
+        return row;
+      }
+      function render(){
+        var query=String(filterNode.value||'').normalize('NFKC').toLocaleLowerCase();
+        var matched=snapshot.items.filter(function(item){
+          var fields=[item&&item.name,item&&item.kind,item&&item.folder,item&&item.source,item&&item.group].map(function(value){return text(value,240).normalize('NFKC').toLocaleLowerCase();});
+          return !query||fields.some(function(value){return value.indexOf(query)!==-1;});
+        });
+        listNode.replaceChildren();
+        matched.forEach(function(item){listNode.appendChild(createItem(item,snapshot.items.indexOf(item)));});
+        countNode.textContent='显示 '+matched.length+' / '+snapshot.items.length+' 项 · '+matched.length+' / '+snapshot.items.length+' items';
+        emptyNode.hidden=matched.length>0;
+        emptyNode.textContent=snapshot.items.length?'没有符合筛选条件的素材。 · No items match this filter.':'此离线快照没有素材。 · This snapshot has no items.';
+      }
+      try{
+        snapshot=parseSnapshot();titleNode.textContent=snapshot.projectTitle;document.title=snapshot.projectTitle+' · Project Media';
+        if(snapshot.createdAt){var stamp=new Date(snapshot.createdAt);createdNode.textContent=Number.isNaN(stamp.getTime())?snapshot.createdAt:'生成于 '+new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(stamp)+' · Created '+new Intl.DateTimeFormat('en',{dateStyle:'medium',timeStyle:'short'}).format(stamp);}
+        filterNode.addEventListener('input',render);
+        document.addEventListener('click',function(event){
+          var button=event.target&&event.target.closest?event.target.closest('[data-preview-index]'):null;if(!button)return;
+          var index=button.dataset.previewIndex;var preview=listNode.querySelector('[data-large-preview="'+index+'"]');if(!preview)return;
+          var opening=preview.hidden;preview.hidden=!opening;button.setAttribute('aria-expanded',opening?'true':'false');
+          listNode.querySelectorAll('[data-preview-index="'+index+'"]').forEach(function(control){control.setAttribute('aria-expanded',opening?'true':'false');if(!control.classList.contains('cover-button'))control.textContent=opening?'收起封面':'展开封面';});
+        });
+        render();
+      }catch(error){listNode.replaceChildren();errorNode.hidden=false;errorNode.textContent=error.message||'无法读取离线素材快照。';}
+    })();
+  </script>
+</body>
+</html>

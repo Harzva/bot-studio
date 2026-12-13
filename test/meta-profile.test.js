@@ -22,7 +22,8 @@ const bot = (extra = {}) => ({ id: 'brain', name: 'HarvisBrain', title: '组织�
 const state = (extra = {}) => ({ version: 6, bots: [bot()], primaryBotId: 'brain', activeId: 'brain', orgMinimal: true,
   showProgress: false, showToolDetails: true, showBotInteractions: false, chatHistorySide: 'right',
   companionMode: 'quiet', configOpen: false, view: 'board', boardLayout: 'stack',
-  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs',
+  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused',
+  workspacePerspectiveExperiment: false,
   boardDrafts: { brain: 'SECRET_BOARD_DRAFT' }, boardCanvas: { 'SECRET_LAYOUT': {} },
   shared: { skills: [{ id: 'shared_research', name: '共享调研', desc: '引用证据' }], files: [{ name: 'SECRET_SHARED_FILE', content: 'SECRET_SHARED_BYTES' }] }, ...extra });
 const config = (extra = {}) => ({ profiles: [api()], activeProfileId: 'api_main', apiKey: 'SECRET_LEGACY',
@@ -38,7 +39,7 @@ const frozen = value => {
 };
 
 test('optional hidden collection migrates mapped Bot IDs while preserving receiver preferences and old v1 imports', () => {
-  const source = state({ bots: [bot(), bot({ id: 'worker', name: 'Worker' })], hiddenBotIds: ['worker', 'brain', 'missing', 'worker'] });
+  const source = state({ bots: [bot(), bot({ id: 'worker', name: 'Worker', agent: null })], hiddenBotIds: ['worker', 'brain', 'missing', 'worker'] });
   const profile = exported(source);
   assert.deepEqual(profile.preferences.hiddenBotIds, ['worker']);
   assert.equal(validateProfile(profile).ok, true);
@@ -57,6 +58,49 @@ test('optional hidden collection migrates mapped Bot IDs while preserving receiv
   const legacy = planImport(oldV1, receiver, config());
   assert.equal(legacy.ok, true); assert.deepEqual(legacy.state.hiddenBotIds, ['worker']);
   assert.equal(Object.hasOwn(exported().preferences, 'hiddenBotIds'), false, 'no-hidden exports preserve the old v1 preference shape');
+});
+
+test('legacy profiles hide only new unused Claude Code and Pi executors', () => {
+  const source = exported(state({ bots: [
+    bot({ agent: null }), bot({ id: 'codex-worker', name: 'Codex', messages: [] }),
+    bot({ id: 'claude-worker', name: 'Worker', agent: { id: 'claude', name: 'Claude Code', transport: 'cli' }, messages: [], summary: null }),
+    bot({ id: 'pi-worker', name: 'Pi', agent: { id: 'pi', name: 'Pi', transport: 'cli' }, messages: [], summary: null }),
+    bot({ id: 'developer', name: 'Claude Code and Pi', agent: null, messages: [] }),
+  ] }));
+  assert.deepEqual(source.preferences.hiddenBotIds, ['claude-worker', 'pi-worker']);
+  delete source.preferences.hiddenBotIds;
+  const current = state({ bots: [bot({ agent: null }), bot({ id: 'claude-worker', name: 'Existing Claude' }),
+    bot({ id: 'hidden-local', name: 'Hidden local' })], hiddenBotIds: ['hidden-local'] });
+  const result = planImport(source, current, config(), { useImportedPrimary: false, applyPreferences: false });
+  assert.equal(result.ok, true, result.message);
+  const hidden = [result.report.botIdMap['claude-worker'], result.report.botIdMap['pi-worker']];
+  assert.notEqual(hidden[0], 'claude-worker');
+  assert.deepEqual(result.report.importedHiddenBotIds, hidden);
+  assert.deepEqual(result.state.hiddenBotIds, ['hidden-local', ...hidden]);
+  assert.equal(result.state.bots.find(b => b.id === hidden[0]).agent.id, 'claude');
+  assert.equal(result.state.primaryBotId, 'brain');
+  assert.equal(result.state.bots.length, 8);
+});
+
+test('Meta Profile records an empty visibility choice for used executors without exporting history', () => {
+  const sourceState = state({ bots: [bot(),
+    bot({ id: 'used-claude', name: 'Used Claude', agent: { id: 'claude-code', name: 'Claude Code', transport: 'cli' }, summary: null }),
+    bot({ id: 'used-pi', name: 'Used Pi', agent: { id: 'pi', name: 'Pi', transport: 'cli' }, messages: [],
+      summary: { upTo: 4, text: 'PRIVATE_COMPACTED_CHAT' } }),
+  ] });
+  const source = exported(sourceState);
+  assert.deepEqual(source.preferences.hiddenBotIds, []);
+  assert.doesNotMatch(JSON.stringify(source), /SECRET_CHAT|PRIVATE_COMPACTED_CHAT/);
+  assert.deepEqual(planImport(source, empty(), {}).state.hiddenBotIds, []);
+  sourceState.bots[1].messages = [];
+  sourceState.hiddenBotIds = [];
+  assert.deepEqual(exported(sourceState).preferences.hiddenBotIds, []);
+  sourceState.bots.push(bot({ id: 'codex-worker', name: 'Codex BOT' }));
+  sourceState.hiddenBotIds = ['codex-worker'];
+  const explicit = exported(sourceState);
+  assert.deepEqual(planImport(explicit, empty(), {}).state.hiddenBotIds, ['codex-worker']);
+  assert.deepEqual(planImport(explicit, empty(), {}, { applyPreferences: false }).state.hiddenBotIds, []);
+  assert.deepEqual(planImport(explicit, empty(), {}, { applyPreferences: false, applyImportedVisibility: true }).state.hiddenBotIds, ['codex-worker']);
 });
 
 test('hidden collection rejects malformed, unknown, duplicate and primary references before import', () => {
@@ -103,7 +147,7 @@ test('configuration round trip preserves actual Bot fields, explicit primary and
   assert.equal(result.state.activeId, result.state.primaryBotId);
   const added = result.state.bots[1], original = profile.bots[1];
   for (const key of ['name', 'title', 'section', 'avatar', 'color', 'persona', 'model', 'harness', 'temperature', 'agent', 'skills', 'toolsEnabled', 'containerEnabled']) assert.deepEqual(added[key], original[key], key);
-  for (const key of Object.keys(profile.preferences)) assert.deepEqual(result.state[key], source[key], key);
+  for (const [key, value] of Object.entries(profile.preferences)) assert.deepEqual(result.state[key], value, key);
   assert.deepEqual(result.state.shared.skills, source.shared.skills);
   assert.equal(result.configData.activeProfileId, result.report.providerIdMap.api_main);
   assert.equal(result.report.counts.screenEnabled, 2, 'primary role grants screen even with configured flag false');
@@ -421,6 +465,7 @@ test('typed Bot tags round trip as configuration, never as space authority or ta
   assert.equal(planImport(jarvis, target, config(), { applyPreferences: false }).state.botMode, 'space');
 });
 test('optional global and per-BOT bilingual labels roundtrip without importing authority',()=>{
- const source=state({botRoleLabels:{primary:{zh:'总协调',en:'Coordinator'}},bots:[bot({roleLabelOverrides:{member:{en:'Specialist'}}})]});const profile=exported(source);assert.equal(validateProfile(profile).ok,true);assert.deepEqual(profile.preferences.botRoleLabels,source.botRoleLabels);assert.deepEqual(profile.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
+ const source=state({botRoleLabels:{primary:{zh:'总协调',en:'Coordinator'}},bots:[bot({roleLabelOverrides:{member:{en:'Specialist'}}})]});const profile=exported(source);assert.equal(profile.app,'Bot Studio');assert.equal(validateProfile(profile).ok,true);assert.deepEqual(profile.preferences.botRoleLabels,source.botRoleLabels);assert.deepEqual(profile.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
  const imported=planImport(profile,empty(),{profiles:[]});assert.equal(imported.ok,true);assert.deepEqual(imported.state.botRoleLabels,source.botRoleLabels);assert.deepEqual(imported.state.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
+ const legacyAppProfile=copy(profile);legacyAppProfile.app='OpenBot';assert.equal(validateProfile(legacyAppProfile).ok,true);assert.equal(planImport(legacyAppProfile,empty(),{profiles:[]}).ok,true);
 });

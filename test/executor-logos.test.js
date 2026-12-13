@@ -5,12 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { CATALOG } = require('../src/agents');
+const AgentBrand = require('../renderer/openbot-agent-brand');
 const dir = path.join(__dirname, '../renderer/assets/agent-logos');
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 
-test('every built-in executor brand has a traceable local asset with the recorded original bytes', () => {
-  const expected = new Set(['dsh', 'pi', 'legacy', ...CATALOG.map(row => row.id)]);
-  assert.equal(manifest.schema, 1); assert.equal(manifest.sources.length, expected.size);
+test('licensed executor marks have traceable assets and missing marks never use Bot avatar artwork', () => {
+  const expected = new Set(['dsh', 'pi', 'legacy', 'openai', ...CATALOG.map(row => row.id)]);
+  assert.equal(manifest.schema, 1);
+  // Bot avatar artwork is not an executor brand. Until licensed product marks
+  // are available, these catalog rows intentionally use the neutral fallback.
+  for (const missingBrand of ['zcode']) {
+    assert(expected.delete(missingBrand));
+    assert.equal(AgentBrand.brandId(missingBrand), 'generic');
+  }
+  assert.equal(manifest.sources.length, expected.size);
   for (const entry of manifest.sources) {
     assert(expected.delete(entry.brandId), 'unknown or duplicated asset ' + entry.brandId);
     assert.match(entry.file, /^[a-z][a-z0-9-]*\.(?:svg|png)$/);
@@ -35,7 +43,7 @@ test('Pi and Antigravity are identified from their actual projects rather than u
   const pi = manifest.sources.find(row => row.brandId === 'pi');
   assert.match(pi.source, /earendil-works\/pi-website/);
   const agy = CATALOG.find(row => row.id === 'agy');
-  assert.equal(agy.name, 'Antigravity CLI'); assert.equal(agy.vendor, 'Google');
+  assert.equal(agy.name, 'Antigravity'); assert.equal(agy.vendor, 'Google');
   assert.equal(agy.bin, 'agy'); assert.match(agy.site, /google-antigravity\/antigravity-cli/);
   assert.match(manifest.sources.find(row => row.brandId === 'codex').source, /codex-color\.svg/);
 });

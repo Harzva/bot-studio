@@ -8,6 +8,7 @@
     return (root.document.documentElement.lang || '').toLowerCase().indexOf('en') === 0 ? en : zh;
   }
   function str(value, fallback) { return value === undefined || value === null ? (fallback === undefined ? '' : String(fallback)) : String(value); }
+  function numericField(value) { return str(value).trim() ? Number(value) : NaN; }
   function idOf(value) { return typeof value === 'string' ? value : value && (value.id || value.botId || value.instanceId) ? String(value.id || value.botId || value.instanceId) : ''; }
   function el(tag, className, value) {
     var node = root.document.createElement(tag);
@@ -150,26 +151,30 @@
     function validBudget() {
       var defaults = context && context.rootBudget;
       if (!defaults || !Number.isSafeInteger(Number(defaults.modelRequests)) || !Number.isSafeInteger(Number(defaults.toolCalls))) return false;
-      var requests = Number(draft && draft.modelRequests), tools = Number(draft && draft.toolCalls);
+      var requests = numericField(draft && draft.modelRequests), tools = numericField(draft && draft.toolCalls);
       return Number.isSafeInteger(requests) && requests >= 0 && requests <= Number(defaults.modelRequests) &&
         Number.isSafeInteger(tools) && tools >= 0 && tools <= Number(defaults.toolCalls);
     }
     function formValid() {
-      if (!hasCommandApi() || !draft || !draft.objective.trim() || !draft.supervisorBotId || state.busy) return false;
+      if (!hasCommandApi() || !draft || !draft.objective.trim() || state.busy || state.loading || state.readFailed) return false;
+      if (!eligibleSupervisors().some(function (bot) { return String(bot.botId) === draft.supervisorBotId; })) return false;
       if (draft.mode === 'advance') {
-        if (!selectedTasks().length || !draft.memberBotIds.length || !validBudget()) return false;
+        if (!draft.taskIds.length || selectedTasks().length !== draft.taskIds.length || !draft.memberBotIds.length || !validBudget()) return false;
         if (!draft.memberBotIds.every(function (id) { return eligibleMembers().some(function (bot) { return String(bot.botId) === String(id); }); })) return false;
       }
       if (!Number.isSafeInteger(Number(draft.expiresDays)) || Number(draft.expiresDays) < 1 ||
           !Number.isSafeInteger(Number(draft.intervalMinutes)) || Number(draft.intervalMinutes) < 1 ||
           !Number.isSafeInteger(Number(draft.stalledMinutes)) || Number(draft.stalledMinutes) < 1) return false;
-      if (draft.quietEnabled && (!Number.isInteger(Number(draft.quietStart)) || !Number.isInteger(Number(draft.quietEnd)) || Number(draft.quietStart) < 0 || Number(draft.quietStart) > 23 || Number(draft.quietEnd) < 0 || Number(draft.quietEnd) > 23 || Number(draft.quietStart) === Number(draft.quietEnd))) return false;
+      if (draft.quietEnabled) {
+        var quietStart = numericField(draft.quietStart), quietEnd = numericField(draft.quietEnd);
+        if (!Number.isInteger(quietStart) || !Number.isInteger(quietEnd) || quietStart < 0 || quietStart > 23 || quietEnd < 0 || quietEnd > 23 || quietStart === quietEnd) return false;
+      }
       return true;
     }
     function syncSubmitAvailability() {
       if (!mountNode) return;
       var submit = mountNode.querySelector('[data-pw-focus="start-project-watch"]');
-      if (submit) submit.disabled = !formValid() || state.loading || !eligibleSupervisors().length;
+      if (submit) submit.disabled = !formValid();
     }
     function stateReply(value, key) {
       if (!value || typeof value !== 'object') throw new Error(tr('宿主没有返回工程关注状态。', 'The host returned no project watch state.'));
@@ -186,6 +191,12 @@
       if (value.allowedScope !== undefined) hostOptions.allowedScope = value.allowedScope;
       Object.assign(context, hostOptions);
       if (draft) {
+        var taskIds = new Set(availableTasks().map(function (task) { return String(task.id); }));
+        var stillSelected = draft.taskIds.filter(function (id) { return taskIds.has(id); });
+        if (stillSelected.length !== draft.taskIds.length) {
+          draft.taskIds = stillSelected;
+          draft.tasksChanged = true;
+        }
         var supervisor = eligibleSupervisors()[0];
         if (!draft.supervisorBotId && supervisor) draft.supervisorBotId = String(supervisor.botId);
         if (context.rootBudget) {
@@ -199,17 +210,19 @@
       if (!context || destroyed) return;
       if (!hasStateApi()) { state.loading = false; state.unsupported = true; state.error = ''; render(); return; }
       var ticket = nowTicket(), epoch = ++readEpoch, scope;
-      state.loading = true; state.error = ''; render();
+      if (!state.data && !state.watch || state.readFailed) {
+        state.loading = true; state.error = ''; render();
+      }
       try {
         scope = scopeForCall();
         var reply = await bridge.projectWatchState({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: context.projectId });
         if (!live(ticket) || epoch !== readEpoch) return;
-        if (!reply || reply.ok !== true) throw new Error(reply && (reply.message || reply.error) || tr('读取工程关注状态失败。', 'Could not read project watch state.'));
+        if (!reply || reply.ok !== true) throw Object.assign(new Error(reply && (reply.message || reply.error) || tr('读取工程关注状态失败。', 'Could not read project watch state.')), { code: reply && reply.code });
         stateReply(reply.value, contextKey);
         state.loading = false; state.unsupported = false; state.error = ''; state.readFailed = false;
       } catch (error) {
         if (!live(ticket) || epoch !== readEpoch) return;
-        state.loading = false; state.readFailed = true; state.error = error && error.message ? String(error.message) : tr('读取工程关注状态失败。', 'Could not read project watch state.');
+        state.loading = false; state.readFailed = true; state.error = messageForError(error, tr('读取工程关注状态失败。', 'Could not read project watch state.'));
       }
       render();
     }
@@ -219,12 +232,41 @@
       return value && typeof value === 'object' ? value : null;
     }
     function isTerminal(watch) { return !!watch && ['stopped', 'completed'].indexOf(watch.status) >= 0; }
-    function messageForError(error) {
-      var code = error && error.code ? String(error.code) : '';
+    function messageForCode(code) {
       if (code === 'PW_STALE' || code === 'WATCH_STALE') return tr('关注状态已更新，请检查后重试。', 'The watch changed. Review its current state and try again.');
       if (code === 'PW_SUPERVISOR_FORBIDDEN' || code === 'PW_SUPERVISOR_UNAVAILABLE') return tr('所选 Supervisor 已不可用，请重新选择。', 'The selected Supervisor is no longer available. Choose another.');
       if (code === 'PW_TASK_NOT_ADOPTABLE' || code === 'PW_TASK_CHANGED') return tr('所选任务已变化，请重新选择任务。', 'A selected task changed. Review the task selection.');
-      return error && error.message ? String(error.message) : tr('请求未完成。输入已保留。', 'The request did not complete. Your input is still here.');
+      if (code === 'WATCH_CLOSED' || code === 'WATCH_FENCED') return tr('工程关注服务当前未开放或正在关闭，请稍后重试。', 'Project watch is currently closed or fenced. Try again shortly.');
+      if (code === 'TA_SPACE_REQUIRED') return tr('请在组织工作空间内查看工程关注。', 'Open an organization workspace to use project watch.');
+      if (code === 'UW_INVALID_SCOPE') return tr('当前工程范围不可用，请刷新后重试。', 'The current project scope is unavailable. Refresh and try again.');
+      if (code === 'WATCH_EXISTS') return tr('当前工程已有进行中的关注。', 'This project already has an active watch.');
+      if (code === 'WATCH_UNRESOLVED') return tr('请先核对既有关注任务的执行状态，再继续操作。', 'Reconcile existing watch tasks before continuing.');
+      if (code === 'WATCH_DENIED') return tr('当前工程关注的授权不可用，请检查配置后重试。', 'Project watch authorization is unavailable. Check settings and try again.');
+      if (code === 'WATCH_NOT_FOUND') return tr('未找到对应的工程关注记录，请刷新核对。', 'Project watch record was not found. Refresh to check.');
+      if (code === 'WATCH_BUDGET') return tr('本关注期的执行预算已用尽。', 'Execution budget for this watch period is exhausted.');
+      if (code === 'WATCH_ATTENTION_UNAVAILABLE') return tr('关注提醒通道当前不可用，请稍后重试。', 'Watch attention channel is currently unavailable. Try again shortly.');
+      if (code === 'WATCH_INVALID' || code === 'WATCH_INVALID_FIELD' || code === 'WATCH_INVALID_ACTION') return tr('关注参数无效或当前状态不支持此操作，请刷新后重试。', 'The watch parameters are invalid or unavailable for the current state. Refresh and try again.');
+      return '';
+    }
+    function sanitizeErrorText(raw) {
+      return String(raw == null ? '' : raw)
+        .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
+        .replace(/^Error:\s*/i, '')
+        .trim();
+    }
+    function messageForError(error, fallback) {
+      var defaultCopy = fallback || tr('请求未完成。输入已保留。', 'The request did not complete. Your input is still here.');
+      var code = error && error.code ? String(error.code).trim() : '';
+      var mapped = messageForCode(code);
+      if (mapped) return mapped;
+      var raw = error && typeof error === 'object' && error.message != null ? error.message : (typeof error === 'string' ? error : '');
+      var cleaned = sanitizeErrorText(raw);
+      if (!cleaned) return defaultCopy;
+      if (/^[A-Z][A-Z0-9_]{2,}$/.test(cleaned)) return messageForCode(cleaned) || defaultCopy;
+      return cleaned;
+    }
+    function isCurrentCommand(ticket, epoch, commandEventEpoch) {
+      return live(ticket) && epoch === commandEpoch && commandEventEpoch === eventEpoch;
     }
     async function command(action, fields) {
       if (!hasCommandApi() || state.busy || !context) return;
@@ -238,10 +280,7 @@
       state.busy = true; state.error = ''; state.notice = ''; render();
       try {
         var reply = await bridge.projectWatchCommand(payload);
-        if (!live(ticket) || epoch !== commandEpoch || commandEventEpoch !== eventEpoch) {
-          if (live(ticket)) { state.busy = false; render(); }
-          return;
-        }
+        if (!isCurrentCommand(ticket, epoch, commandEventEpoch)) return;
         if (!reply || reply.ok !== true) throw Object.assign(new Error(reply && (reply.message || reply.error) || tr('请求未完成。', 'The request did not complete.')), { code: reply && reply.code });
         var next = unwrapWatch(reply.value);
         if (!next || !next.status || next.projectId && String(next.projectId) !== String(context.projectId)) throw new Error(tr('宿主没有确认工程关注状态。', 'The host did not confirm the project watch state.'));
@@ -256,14 +295,14 @@
         render();
         await refresh();
       } catch (error) {
-        if (!live(ticket) || epoch !== commandEpoch || commandEventEpoch !== eventEpoch) {
-          if (live(ticket)) { state.busy = false; render(); }
-          return;
+        if (!isCurrentCommand(ticket, epoch, commandEventEpoch)) return;
+        state.error = messageForError(error);
+      } finally {
+        if (isCurrentCommand(ticket, epoch, commandEventEpoch)) {
+          state.busy = false;
+          render();
         }
-        state.busy = false; state.error = messageForError(error); render();
-        return;
       }
-      state.busy = false; render();
     }
     function unknownActionCount(watch) {
       var actions = watch && watch.actions && typeof watch.actions === 'object' ? Object.values(watch.actions) : [];
@@ -311,6 +350,8 @@
     function replaceContent(next) {
       if (!mountNode) return;
       var focus = focusRecord(mountNode);
+      var advanced = next.querySelector('.pw-advanced');
+      if (advanced && mountNode.querySelector('.pw-advanced[open]')) advanced.open = true;
       mountNode.replaceChildren(next);
       restoreFocus(mountNode, focus);
     }
@@ -354,11 +395,13 @@
     function renderTaskPicker(form) {
       var section = el('fieldset', 'pw-choice-group'); section.append(el('legend', '', tr('选择已有可执行任务', 'Choose existing executable tasks')));
       var tasks = availableTasks();
+      if (draft.tasksChanged) section.append(el('p', 'pw-hint', tr('部分所选任务已不可用，已从计划移除。请核对剩余步骤。', 'Some selected tasks are no longer eligible and were removed. Review the remaining steps.')));
       if (!tasks.length) section.append(el('p', 'pw-muted', tr('当前没有可按计划推进的已有任务。', 'No existing tasks are currently eligible for plan advancement.')));
       tasks.forEach(function (task) {
         var label = el('label', 'pw-choice-row'); var input = el('input'); input.type = 'checkbox'; input.checked = draft.taskIds.indexOf(String(task.id)) >= 0; input.dataset.pwFocus = 'task-' + task.id;
         input.addEventListener('change', function () {
           addSelection(input, draft.taskIds, String(task.id));
+          draft.tasksChanged = false;
           draft.memberBotIds = draft.memberBotIds.filter(function (id) { return eligibleMembers().some(function (bot) { return String(bot.botId) === String(id); }); });
           saveDraft(); render();
         });
@@ -397,8 +440,9 @@
     function renderAdvanced(form) {
       var details = el('details', 'pw-advanced');
       var summary = el('summary', '', tr('周期、重启与提醒', 'Schedule, restart and notifications'));
+      summary.dataset.pwFocus = 'watch-advanced';
       details.append(summary);
-      details.append(el('p', 'pw-hint', tr('仅在 OpenBot 运行时持续检查；重新打开后，按重启授权恢复自动推进。', 'Checks run only while OpenBot is open. After reopening, automatic advancement resumes according to its restart authorization.')));
+      details.append(el('p', 'pw-hint', tr('仅在 Bot Studio 运行时持续检查；重新打开后，按重启授权恢复自动推进。', 'Checks run only while Bot Studio is open. After reopening, automatic advancement resumes according to its restart authorization.')));
       var schedule = el('div', 'pw-inline-fields');
       schedule.append(fieldLabel(tr('检查间隔（分钟）', 'Check interval (minutes)'), textControl('intervalMinutes', draft.intervalMinutes, { type: 'number', min: 1, step: 1 })));
       schedule.append(fieldLabel(tr('无进展后重新评估（分钟）', 'Reassess after no progress (minutes)'), textControl('stalledMinutes', draft.stalledMinutes, { type: 'number', min: 1, step: 1 })));
@@ -438,9 +482,12 @@
       var supervisor = el('select', 'pw-control'); supervisor.id = 'project-watch-supervisor'; supervisor.dataset.pwFocus = 'supervisorBotId';
       var placeholder = el('option', '', tr('选择工程内可用的 Supervisor BOT', 'Choose an available Supervisor BOT')); placeholder.value = ''; supervisor.append(placeholder);
       supervisors.forEach(function (bot) { var option = el('option', '', bot.name || bot.botId); option.value = String(bot.botId); supervisor.append(option); });
-      supervisor.value = draft.supervisorBotId; supervisor.addEventListener('change', function () { setDraft('supervisorBotId', supervisor.value); draft.memberBotIds = []; saveDraft(); render(); });
+      var supervisorEligible = supervisors.some(function (bot) { return String(bot.botId) === draft.supervisorBotId; });
+      supervisor.value = supervisorEligible ? draft.supervisorBotId : '';
+      supervisor.addEventListener('change', function () { setDraft('supervisorBotId', supervisor.value); draft.memberBotIds = []; saveDraft(); render(); });
       form.append(fieldLabel(tr('Supervisor BOT', 'Supervisor BOT'), supervisor));
       if (!supervisors.length) form.append(el('p', 'pw-error-copy', tr('当前工程没有满足 Supervisor 条件的 BOT。', 'No BOT in this project currently meets the Supervisor requirements.')));
+      else if (!supervisorEligible && draft.supervisorBotId) form.append(el('p', 'pw-error-copy', tr('原先选择的 Supervisor 暂不可用，请重新选择。', 'The selected Supervisor is no longer available. Choose another.')));
       form.append(fieldLabel(tr('关注目标', 'Watch objective'), textControl('objective', draft.objective, { multiline: true, placeholder: tr('描述希望 Supervisor 持续关注的工程结果', 'Describe the project outcome for the Supervisor to watch'), maxLength: 8000 })));
       var modes = el('fieldset', 'pw-mode-group'); modes.append(el('legend', '', tr('授权方式', 'Permission mode')));
       modes.append(makeRadio(tr('关注并提醒', 'Watch and notify'), tr('读取已授权的工程状态并提醒；不启动执行 BOT。', 'Read authorized project state and notify you; no execution BOT is started.'), 'observe'));
@@ -462,7 +509,7 @@
       renderAdvanced(form);
       var actions = el('div', 'pw-form-actions');
       var submit = makeButton(draft.mode === 'advance' ? tr('开启并授权按计划推进', 'Start and authorize approved plan advancement') : tr('开启关注并提醒', 'Start watching and notifying'), 'pw-button pw-primary', null, 'start-project-watch');
-      submit.disabled = !formValid() || state.loading || !supervisors.length;
+      submit.disabled = !formValid();
       submit.addEventListener('click', function () { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); });
       actions.append(submit); form.append(actions);
       form.addEventListener('submit', function (event) {
@@ -492,12 +539,13 @@
         return wrap;
       }
       var watch = state.watch;
-      if (state.loading && !watch) { wrap.append(el('p', 'pw-muted', tr('正在读取关注状态…', 'Loading watch state…'))); return wrap; }
+      if (state.loading && !watch && !state.showForm) { wrap.append(el('p', 'pw-muted', tr('正在读取关注状态…', 'Loading watch state…'))); return wrap; }
       if (!watch) {
         var empty = el('div', 'pw-summary-row');
-        var copy = el('div', 'pw-summary-copy'); copy.append(el('strong', '', state.readFailed ? tr('关注状态暂不可用', 'Watch state unavailable') : tr('Supervisor 持续关注', 'Supervisor project watch')), el('span', '', state.readFailed ? tr('读取失败前不会假定关注已关闭。', 'The watch is not assumed off when its state cannot be read.') : state.loading ? tr('正在核对工程状态…', 'Checking project state…') : tr('当前工程尚未开启关注。', 'This project is not being watched.')));
+        var unavailableReason = !state.readFailed && !state.loading && state.data && state.data.unavailableReason ? String(state.data.unavailableReason) : '';
+        var copy = el('div', 'pw-summary-copy'); copy.append(el('strong', '', state.readFailed ? tr('关注状态暂不可用', 'Watch state unavailable') : tr('Supervisor 持续关注', 'Supervisor project watch')), el('span', '', state.readFailed ? tr('读取失败前不会假定关注已关闭。', 'The watch is not assumed off when its state cannot be read.') : state.loading ? tr('正在核对工程状态…', 'Checking project state…') : unavailableReason || tr('当前工程尚未开启关注。', 'This project is not being watched.')));
         var start = makeButton(tr('开启', 'Start'), 'pw-button pw-primary', function () { state.showForm = true; state.error = ''; draft = draftForContext(); render(); }, 'open-watch-form');
-        start.disabled = state.loading || state.readFailed || !hasCommandApi() || state.busy; empty.append(copy, start);
+        start.disabled = state.loading || state.readFailed || !hasCommandApi() || state.busy || Boolean(state.data && state.data.unavailableReason); empty.append(copy, start);
         if (state.readFailed) empty.append(makeButton(tr('重试读取', 'Retry'), 'pw-button', refresh, 'retry-watch-state'));
         wrap.append(empty);
       } else {
@@ -515,6 +563,11 @@
           Array.prototype.forEach.call(buttons.querySelectorAll('button'), function (button) { button.disabled = state.busy; });
         }
         buttons.append(makeButton(state.expanded ? tr('收起详情', 'Hide details') : tr('关注详情', 'Watch details'), 'pw-text-button', function () { state.expanded = !state.expanded; render(); }, 'toggle-watch-details'));
+        if (state.readFailed) {
+          var retry = makeButton(tr('重试读取', 'Retry'), 'pw-button', refresh, 'retry-watch-state');
+          retry.disabled = state.loading;
+          buttons.append(retry);
+        }
         summary.append(identity, buttons); wrap.append(summary);
         var metadata = el('div', 'pw-meta');
         metadata.append(el('span', '', tr('最近检查：', 'Last check: ') + showDate(watch.lastObservedAt)));
@@ -532,7 +585,7 @@
           wrap.append(restartRow);
         }
       }
-      if (state.showForm && (!watch || isTerminal(watch)) && !state.readFailed) wrap.append(renderForm());
+      if (state.showForm && (!watch || isTerminal(watch))) wrap.append(renderForm());
       if (state.error) { var error = el('p', 'pw-error', state.error); error.setAttribute('role', 'alert'); wrap.append(error); }
       if (state.notice) { var notice = el('p', 'pw-notice' + (state.noticeTone === 'warning' ? ' is-warning' : ''), state.notice); notice.setAttribute('role', 'status'); wrap.append(notice); }
       return wrap;

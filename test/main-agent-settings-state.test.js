@@ -18,9 +18,12 @@ const { createSettingsCommitContext } = require('../src/agent-settings-commit-co
 const { createOwnerSettingsActions } = require('../src/agent-settings-owner-actions');
 const { createAgentSettingsService } = require('../src/agent-settings-service');
 const { createAgentSettingsHost } = require('../src/agent-settings-host');
+const { MemorySummaryReceipts } = require('../src/memory-summary');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+const lifecycle = fs.readFileSync(path.join(__dirname, '../src/main-domains/window-lifecycle.js'), 'utf8');
+const { registerSettingsModelsIpc } = require('../src/main-domains/ipc-settings-models');
 const renderer = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
 function segment(source, from, until) {
   const start = source.indexOf(from), end = source.indexOf(until, start);
@@ -44,6 +47,7 @@ function mainFixture(t, startingState = initialState()) {
   let writable = true, handler, humanPrimaryCalls = 0;
   const settingsCommitContext = createSettingsCommitContext();
   const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext, profileWriteBlocked:false,
+    JSON, require: require('node:module').createRequire(path.join(__dirname, '../main.js')), memorySummaryReceipts: new MemorySummaryReceipts(),
     protectExecutorState: require('../src/executor-state').protectExecutorState,
     pruneMarketInstalled: require('../src/market-installed').pruneMarketInstalled,
     app: { getPath: () => home }, assertExecutionOpen() {}, assertOrgWorkspaceCompatibility() {},
@@ -55,7 +59,7 @@ function mainFixture(t, startingState = initialState()) {
     sendWorkbench(channel, state) { pushed.push({ channel, state: copy(state) }); },
     toolHistory: { record(event) { audits.push(copy(event)); } },
     desktopTools: { setPrimary(id) { humanPrimaryCalls++; return { ok: true, primaryBotId: id, human: true }; } },
-    handle(channel, fn) { assert.equal(channel, 'primary:set'); handler = fn; }
+    handle(channel, fn) { if (channel === 'primary:set') { assert(!handler); handler = fn; } }
   });
   context.botById = id => context.currentState.bots.find(bot => bot.id === id);
   context.replaceCurrentState = next => {
@@ -74,22 +78,21 @@ function mainFixture(t, startingState = initialState()) {
     load: () => rawStore.load()
   };
   // Run the actual app's store gate, commit adapter and renderer-save path.
-  vm.runInContext(segment(main, '  const saveBotState = store.save.bind(store);', '  agentPluginManager = await'), context);
-  vm.runInContext(segment(main, 'function commitAgentSettingsState(', '\nfunction getOrgWorkspaceService('), context);
+  context.mainCtx = context;
+  vm.runInContext(segment(lifecycle, 'const saveBotState = mainCtx.store.save.bind(mainCtx.store);', 'mainCtx.agentPluginManager = await'), context);
+  vm.runInContext(segment(main, 'function commitAgentSettingsState(', '\nfunction isEmptyStudioVault('), context);
   vm.runInContext(segment(main, 'function saveRendererState(', '\nfunction changeScreenControl('), context);
-  vm.runInContext(segment(main, "  handle('primary:set',", "  handle('tool:audit',"), context);
-  const invoke = (channel, ...args) => { assert.equal(channel, 'primary:set'); return handler({}, ...args); };
-  invoke.supports = channel => channel === 'primary:set';
-  invoke.withContext = (ctx, ...args) => settingsCommitContext.run(ctx, () => invoke(...args));
-  Object.assign(context, { invokeOwnerSetting: invoke, createOwnerSettingsActions, createAgentSettingsHost,
+  Object.assign(context, require('../src/optional-market-desktop'));
+  registerSettingsModelsIpc({ ctx: context, handle: context.handle, ipcMain: { handle: context.handle } });
+  assert.equal(typeof handler, 'function');
+  Object.assign(context, { ownerSettingHandlers: new Map([['primary:set', handler]]), createOwnerSettingsActions, createAgentSettingsHost,
+    readExistingDashboardOrganization: require('../src/bot-dashboard-host').readExistingDashboardOrganization,
     config: null, agentWorkspace: null, desktopCompanion: null, getVault: () => null });
-  // Evaluate the production owner adapter binding too. Unlike profile edits,
-  // owner actions need a collection revision so old snapshots cannot reverse
-  // additions, deletion, private files, hidden state or memory changes.
-  const ownerAction = vm.runInContext(segment(main,
-    '  const ownerAction = createOwnerSettingsActions(', '  agentSettings = createAgentSettingsHost(') + '\nownerAction', context);
-  const settingsHost = vm.runInContext(segment(main,
-    '  agentSettings = createAgentSettingsHost(', ', getWorkspaceService: getOrgWorkspaceService') + ' });\nagentSettings', context);
+  // Execute the production adapter with the same commit context and store
+  // revision guard that a running desktop uses.
+  const ownerAction = vm.runInContext(segment(lifecycle, 'const invokeOwnerSetting = (channel, ...args) => {',
+    "const { createCliBridgeSettings } = require('../cli-bridge-settings');") + '\nownerAction', context);
+  const settingsHost = context.agentSettings;
   const approvals = [];
   const service = createAgentSettingsService({ getState: () => context.currentState, ownerAction,
     approve: async detail => { approvals.push(copy(detail)); return true; } });
@@ -198,13 +201,13 @@ test('real renderer applySnapshot and snapshot round-trip both revision fields w
   vm.runInContext(segment(renderer, 'function applySnapshot(d){', '\nfunction ensureData(){'), context);
   vm.runInContext(segment(renderer, 'function snapshot(){', '\nfunction save(){'), context);
   const state = { ...initialState(), ownerSettingsRevision: 23, settingsPreferencesRevision: 17, botMode: 'all',
-    sidebarViews: ['files', 'bots'], sidebarSwitchStyle: 'dropdown' };
+    sidebarViews: ['projects', 'files', 'bots'], sidebarSwitchStyle: 'dropdown' };
   assert.equal(context.applySnapshot(state), true);
   context.state.bots[1].messages.push({ id: 'renderer-chat', text: 'New input after load' });
   const next = context.snapshot();
   assert.equal(next.ownerSettingsRevision, 23);
   assert.equal(next.settingsPreferencesRevision, 17);
-  assert.deepEqual(copy(next.sidebarViews), ['bots', 'files']);
+  assert.deepEqual(copy(next.sidebarViews), ['bots', 'projects'], 'canonical order retains current views and drops the retired files view');
   assert.equal(next.sidebarSwitchStyle, 'dropdown');
   assert.equal(next.bots[1].messages.at(-1).id, 'renderer-chat');
   for (const invalid of [undefined, -1, 1.5, '23', Number.MAX_SAFE_INTEGER + 1]) {
@@ -269,3 +272,14 @@ test('actual primary:set human branch keeps its existing explicit UI route outsi
 });
 
 require('./role-label-renderer.test');
+
+test('fresh renderer snapshot cannot move an AG-UI Bot to cloud or rewrite its retained host pin', t => {
+  const initial = initialState(), bot = initial.bots.find(value => value.id === 'worker');
+  Object.assign(bot, { executionLocation: 'local', nodeHostId: 'retained-pin', harness: 'agui:0123456789abcdef', model: '', agent: null,
+    executorBinding: { schema: 1, executorId: 'agui:0123456789abcdef', transport: 'agui', model: '', connectionId: '0123456789abcdef', connectionRevision: 1, revision: 0, generation: 0 } });
+  const f = mainFixture(t, initial), incoming = copy(f.context.currentState);
+  incoming.bots.find(value => value.id === 'worker').executionLocation = 'node';
+  incoming.bots.find(value => value.id === 'worker').nodeHostId = 'injected-host';
+  const result = f.context.saveRendererState(incoming); assert.equal(result.ok, true);
+  const after = f.context.botById('worker'); assert.equal(after.executionLocation, 'local'); assert.equal(after.nodeHostId, 'retained-pin');
+});

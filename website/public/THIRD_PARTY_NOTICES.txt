@@ -1,6 +1,6 @@
-OpenBot documentation — third-party notices
+Bot Studio documentation — third-party notices
 
-OpenBot uses its own text and brand assets. The documentation theme is powered by the following open-source projects.
+Bot Studio uses its own text and brand assets. The documentation theme is powered by the following open-source projects.
 
 VitePress
 =========

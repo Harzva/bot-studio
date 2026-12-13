@@ -45,7 +45,7 @@ const blogPosts = [
   ['multi-engine-mesh-os', '视觉与工程实践', 'real-executor-switch', '打破单模型孤岛：让 Claude Code、Codex、Antigravity 与 Mika 手机端协同织网'],
   ['bot-as-anything', '底层架构', 'real-bot-as-anything-mcp', 'Bot as Anything 协议抽象：当桌面上的每个 Bot 都能变身 Subagent、Chat API、MCP 与 Tool'],
 ]
-const macDownload = 'https://github.com/Harzva/bot-studio/releases/download/v1.0.36/Bot.Studio-1.0.36-arm64.dmg'
+const macDownload = 'https://github.com/Harzva/bot-studio/releases/download/v1.0.39/Bot.Studio-1.0.39-arm64.dmg'
 const windowsDownload = 'https://wave.sh.cn/openbot/downloads/Bot-Studio-1.0.34-win-x64-preview-setup.exe'
 const report = {
   base: base.href,

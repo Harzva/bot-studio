@@ -42,6 +42,10 @@
     grid.querySelectorAll('.apps-card[data-app]').forEach(function (card) {
       var appId = card.dataset.app, accounts = [], config = { appId: appId, available: false, accounts: accounts,
         loading: false, error: '', onOpenAccount: undefined, onAdd: undefined };
+      if (appId === 'github' && root.OpenBotGitHubAccounts) {
+        root.OpenBotGitHubAccounts.update({ card: card, bots: snapshot.bots, activeBotId: snapshot.activeBotId });
+        return;
+      }
       if (appId === 'telegram') {
         config.available = Boolean(snapshot.bridge && snapshot.bridge.channelStatus);
         config.accounts = telegramAccounts(snapshot.bots, snapshot.channelStatus);

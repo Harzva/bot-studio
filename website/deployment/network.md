@@ -35,7 +35,7 @@ ssh -N -T   -o ExitOnForwardFailure=yes   -o ServerAliveInterval=30   -L 127.0.0
 | 自己的云服务器有可达公网地址 | 当前优先 SSH；后续 Hub 可提供 HTTPS/WSS 入口 |
 | 节点处于 NAT 后 | 可选私有组网或经可达 Hub 主动建立连接；后者尚未实现 |
 
-Tailscale 可以作为连接底座，现有 Node 可通过已配置的私网访问。OpenBot 不会自动安装 Tailscale、建立 tailnet 或接管其账户权限。公网不要直接暴露当前明文节点端口。
+Tailscale 可以作为连接底座，现有 Node 可通过已配置的私网访问。Bot Studio 不会自动安装 Tailscale、建立 tailnet 或接管其账户权限。公网不要直接暴露当前明文节点端口。
 
 ## 断线、重连与接管
 
@@ -63,6 +63,6 @@ Node 重启后的未完任务标为中断。取消请求不撤销已经发生的
 
 如果要让全新设备仅登录账号就自动发现服务器，还需要可选的账号与节点目录。官方目录可以只保存归属和 Hub 地址，计算与数据继续留在用户服务器。
 
-微信、支付宝、GitHub 或 Google 登录只负责身份验证。服务器归属、设备授权、Bot 权限和逐次执行审批仍需由 OpenBot 单独处理。
+微信、支付宝、GitHub 或 Google 登录只负责身份验证。服务器归属、设备授权、Bot 权限和逐次执行审批仍需由 Bot Studio 单独处理。
 
 继续阅读：[官方托管规划](/deployment/hosted) · [身份与执行架构](/concepts/architecture)。

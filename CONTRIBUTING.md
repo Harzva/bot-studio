@@ -1,4 +1,4 @@
-# 参与 OpenBot 共创
+# 参与 Bot Studio 共创
 
 通过 [GitHub Issues](https://github.com/Harzva/openbot/issues) 讨论问题和具体需求，使用 Pull Request 提交改进。当前是开发预览；一次改动先解决一个可复现的问题，不以补齐所有功能作为贡献门槛。
 
@@ -6,7 +6,7 @@
 
 一次改动解决一个具体问题，描述触发条件、修改后的行为和适用验证结果。优先修复现有主线：对话交办、浏览器执行、人工接管与持久记录。新增能力先确认能否复用已有实现，避免同时扩展市场、渠道或复杂设置。
 
-模型、Harness、执行主机和屏幕通过薄 Adapter 接入。Bot 身份、记忆、授权、动作预算和责任记录由 OpenBot 持有；Adapter 不另建一套队列或权限状态。未知结果不自动重试，隐藏界面也不能放宽授权。低频配置按需展开，供 Agent 使用的内部能力不必增加用户按钮。
+模型、Harness、执行主机和屏幕通过薄 Adapter 接入。Bot 身份、记忆、授权、动作预算和责任记录由 Bot Studio 持有；Adapter 不另建一套队列或权限状态。未知结果不自动重试，隐藏界面也不能放宽授权。低频配置按需展开，供 Agent 使用的内部能力不必增加用户按钮。
 
 ## 本地运行与验证
 
@@ -23,7 +23,7 @@ Web 测试需要本机浏览器，必要时用 `OPENBOT_CHROME_PATH` 指定 Chro
 对最终安装包验证升级时，显式指定该包的可执行文件：
 
 ```sh
-OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgrade
+OPENBOT_E2E_APP="/path/to/Bot Studio.app/Contents/MacOS/Bot Studio" npm run test:upgrade
 ```
 
 未指定 `OPENBOT_E2E_APP` 时测试源码 Electron，这不能替代安装包验收。可用 `OPENBOT_E2E_OUT` 指定证据目录；每次验收使用新目录，保留失败记录。
@@ -40,6 +40,6 @@ OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgra
 
 反馈问题时提供版本、操作系统、模型/Harness 类型、最小复现步骤及脱敏结果。不要在代码、提交、截图、日志或问题描述中放 API Key、Token、会话凭据或私人对话；用占位符替代，真实测试凭据留在仓库外。
 
-新增依赖需说明用途，更新 `package-lock.json`，记录上游来源与版本，并保留其许可和 NOTICE；必要时更新 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。参考其他项目时区分行为借鉴和代码引入，保留实际引入文件的归属。OpenBot 自有代码许可见 [LICENSE](LICENSE)。
+新增依赖需说明用途，更新 `package-lock.json`，记录上游来源与版本，并保留其许可和 NOTICE；必要时更新 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。参考其他项目时区分行为借鉴和代码引入，保留实际引入文件的归属。Bot Studio 自有代码许可见 [LICENSE](LICENSE)。
 
 安全问题请按 [SECURITY.md](SECURITY.md) 协调，公开 Issue 只保留脱敏后的复现信息。

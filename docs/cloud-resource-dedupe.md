@@ -1,0 +1,7 @@
+# Cloud installer vendor layout
+
+The macOS App already includes `vendor/` for its own runtime. Cloud onboarding now reads that same tree when preparing the Linux installation archive. This removes the redundant `cloud-resources/vendor/` mirror from the App. The archive still contains the same files under `vendor/`, including the locked `file:vendor/*.tgz` packages, other runtime resources and licenses. The Linux installer, npm lockfile format, and remote archive verification are unchanged.
+
+`node scripts/sync-cloud-resources.js` refreshes the package and lockfile snapshots, deploy scripts and schema 1 `cloud-resources/vendor-layout.json`. Run it when a package, deploy script or vendor resource changes. The marker pins the count and aggregate SHA-256 of the sorted required vendor file inventory. The Git-ignored macOS CUA executable is prepared by the managed build. If present, it must match its existing provenance pin and is carried into the archive unchanged. Its absence in a clean source checkout does not alter the generated marker.
+
+Onboarding validates the layout, referenced local archives and actual staged bytes before running tar. A missing or unknown marker, obsolete mirror, inventory mismatch, symbolic link, or non-regular file aborts the payload and removes its local staging directory. App versions shipped with the former mirror keep their own onboarding code; the current code does not fall back to a legacy mirror from a mismatched build.

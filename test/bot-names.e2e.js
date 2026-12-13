@@ -6,6 +6,8 @@ const appPath=process.argv[2],out=process.env.OPENBOT_NAMES_EVIDENCE||fs.mkdtemp
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-names-')),statePath=path.join(data,'bots.json');
 fs.mkdirSync(out,{recursive:true});
 const bots=[['门门','peek'],['莓莓','strawberry'],['蕉蕉','banana'],['菇菇','mushroom'],['冻冻','jelly'],['墨墨','ink']].map(([name,avatar],i)=>({id:'names_'+i,name,avatar:'pal-'+avatar,color:'#5b8cff',model:'',temperature:.7,toolsEnabled:false,messages:i===0?[{role:'user',text:'这是一条用于界面验收的消息。'},{role:'bot',text:'可以直接给伙伴起个自己喜欢的名字，聊天记录会保留在这里。'}]:[],files:[],skills:[],persona:'',channels:{},memory:{profile:'',journal:[]}}));
+// Start with exactly the six supplied Bots, without automatic sample Bots.
+fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({studioVaultInitialization:'empty',profiles:[]}));
 fs.writeFileSync(statePath,JSON.stringify({version:6,bots,activeId:bots[0].id,primaryBotId:bots[0].id,configOpen:false,view:'chat',companionMode:'natural',boardDrafts:{names_0:'矩阵里尚未发送的草稿'},shared:{files:[],skills:[]}}));
 const env={...process.env,OPENBOT_USERDATA:data};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
 const checks=[],errors=[],requests=[];let app,page,win;
@@ -24,7 +26,17 @@ async function launch(){
 }
 (async()=>{
   await launch();await page.mouse.move(1100,500);
-  check('Rename controls stay quiet before hover or keyboard focus',await sidebar('names_1').locator('.bot-rename').evaluate(e=>getComputedStyle(e).opacity==='0'));
+  await sidebar('names_1').waitFor({state:'visible'});
+  await page.waitForFunction(()=>{
+    const row=document.querySelector('#bot-list .bot-item[data-id="names_1"]');
+    const edit=row?.querySelector('.bot-rename');
+    return edit&&!row.matches(':hover,:focus-within')&&edit.getAnimations().every(item=>item.playState!=='running');
+  });
+  const still=await sidebar('names_1').locator('.bot-rename').evaluate(e=>({
+    opacity:getComputedStyle(e).opacity,hovered:e.closest('.bot-item').matches(':hover,:focus-within'),
+    hover:matchMedia('(hover: hover)').matches,coarse:matchMedia('(pointer: coarse)').matches}));
+  console.log('Rename idle state',JSON.stringify(still));
+  check('Rename controls stay quiet before hover or keyboard focus',still.opacity==='0'&&!still.hovered);
   await page.fill('#chat-input','不要丢失这段聊天草稿。');
   await sidebar('names_1').hover();await sidebar('names_1').locator('.bot-rename').click();
   check('One click edits a different Bot without changing the current conversation',await input().inputValue()==='莓莓' && await sidebar('names_0').evaluate(e=>e.classList.contains('active')) && await page.locator('#chat-input').inputValue()==='不要丢失这段聊天草稿。');
@@ -50,10 +62,12 @@ async function launch(){
   await page.fill('#cfg-name','小管家');await page.locator('#cfg-name').press('Enter');await savedName('names_0','小管家');
   await page.click('#btn-more');await page.click('#toggle-config');
   await page.click('#btn-organize');
-  check('The work list immediately uses the customized name',await page.locator('[data-org-bot-open="names_0"] .org-row-title').textContent()==='小管家主 bot');
+  await page.click('[data-org-tab="bots"]');
+  check('The work list immediately uses the customized name',await page.locator('[data-org-bot-open="names_0"] .org-row-title').textContent()==='小管家主 BOT');
   await page.click('#org-close');
   await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('show'));await page.locator('.header-identity').hover();await shot('chat-names');
   await page.click('[data-view="board"]');await page.waitForSelector('.ob-board-panel');
+  await page.locator('.ob-board-mode-controls [data-board-mode="canvas"]').click();
   await page.locator('.ob-board-toolbar').hover();await page.click('[data-canvas="fit"]');
   const before=read(),positions=await page.locator('.ob-board-panel').evaluateAll(es=>es.map(e=>({id:e.dataset.botId,left:e.style.left,top:e.style.top,width:e.offsetWidth,height:e.offsetHeight})));
   const names=['小管家','小番茄','灵感蕉','菇问','冻冻','墨宝'];

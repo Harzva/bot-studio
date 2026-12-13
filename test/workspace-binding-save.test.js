@@ -11,9 +11,11 @@ const { AgentWorkspaceService } = require('../src/agent-workspace-service');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
 const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
+const { protectExecutorState } = require('../src/executor-state');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
 const { normalizePrimary } = require('../src/desktop-tools');
 const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
+const { MemorySummaryReceipts } = require('../src/memory-summary');
 
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const renderer = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
@@ -27,15 +29,16 @@ function fixture() {
   const initial = { ownerSettingsRevision: 0, agentWorkspaceRevision: 4, settingsPreferencesRevision: 0,
     activeId: 'worker', primaryBotId: 'brain', hiddenBotIds: [], bots: [] };
   const ordinary = id => ({ id, name: id, avatar: 'pal-ink', model: '', providerId: '', harness: '',
-    persona: '', toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
+    persona: '', toolsEnabled: false, containerEnabled: false, supervisionEnabled: false, desktopEnabled: false,
+    permissionRevision: 0, settingsRevision: 0,
     executionLocation: 'local', messages: [], files: [], skills: [],
     channels: { telegram: { connected: false, token: '' } }, memory: { profile: '', journal: [] }, agent: null });
   // Generate the authoritative agent projection with the real workspace
   // service, then serialize its renderer-normalized echo through the real
   // renderer function. Their property insertion order is intentionally real.
   const bound = AgentWorkspaceService.prototype._hostBot.call({ runtime: agents }, {
-    id: 'workspace_core', name: 'Codex', model: 'owned-model', reasoningEffort: null, specialties: [],
-    binding: { agentId: 'codex', agentInstanceId: 'agent_0123456789abcdef01234567' }
+    id: 'workspace_core', name: 'Claude Code', model: 'owned-model', reasoningEffort: null, specialties: [],
+    binding: { agentId: 'claude', agentInstanceId: 'agent_0123456789abcdef01234567' }
   }, { id: 'aw_owned-save-fixture' }, ordinary('worker'));
   initial.bots = [ordinary('brain'), bound];
   const rendererContext = vm.createContext({ window: { OpenBotAvatars: { normalize: value => value } } });
@@ -50,7 +53,8 @@ function fixture() {
   };
   const saves = [], pushes = [];
   const context = vm.createContext({ currentState: copy(initial), isDeepStrictEqual, mergeTaskResults,
-    validBotId, protectWorkspaceBindings, protectRendererBotSettings, protectRendererPreferences,
+    JSON, memorySummaryReceipts: new MemorySummaryReceipts(),
+    validBotId, protectExecutorState, protectWorkspaceBindings, protectRendererBotSettings, protectRendererPreferences,
     normalizeHiddenBotIds, normalizePrimary,
     store: { save(state) { saves.push(copy(state)); return { ok: true }; }, ensureSpace() {} },
     screenManager: { sessions: new Map() }, screens: { close() { throw new Error('No screen is open'); } },
@@ -84,7 +88,7 @@ test('nested binding key order also has no authority change or corrective notifi
 
 test('one real binding correction converges after the renderer echo instead of scheduling an endless save loop', () => {
   const f = fixture(), incoming = f.normalized(f.context.currentState);
-  incoming.bots[1].agent.id = 'claude';
+  incoming.bots[1].agent.id = 'kimi';
   assert.equal(f.save(incoming).ok, true);
   assert.equal(f.pushes.length, 1, 'an actual executor correction still refreshes the UI');
   // state:changed → renderer normalizeBot → save. Bound the feedback pump so
@@ -98,12 +102,12 @@ test('one real binding correction converges after the renderer echo instead of s
   assert.equal(delivered, 1, 'only the actual correction should cause one renderer redraw/save');
   assert.equal(f.pushes.length, 1, 'the acknowledged, normalized echo must reach a stable state');
   assert.equal(f.saves.length, 2);
-  assert.equal(f.context.currentState.bots[1].agent.id, 'codex');
+  assert.equal(f.context.currentState.bots[1].agent.id, 'claude');
 });
 
 test('renderer attempts to change binding, execution mode or permissions remain corrected and notified', () => {
   const f = fixture(), before = copy(f.context.currentState.bots[1]), incoming = f.normalized(f.context.currentState);
-  Object.assign(incoming.bots[1], { agent: { id: 'claude', name: 'wrong executor', transport: 'acp' },
+  Object.assign(incoming.bots[1], { agent: { id: 'kimi', name: 'wrong executor', transport: 'acp' },
     workspaceBinding: { workspaceId: 'aw_wrong', botId: 'other', agentInstanceId: 'agent_' + 'b'.repeat(24) },
     toolsEnabled: true, executionLocation: 'node', nodeHostId: 'wrong-node' });
   assert.equal(f.save(incoming).ok, true);

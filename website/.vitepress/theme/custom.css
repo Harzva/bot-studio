@@ -33,6 +33,15 @@
 .VPHome .vp-doc > p > img { width: 100%; height: auto; border-radius: 8px; }
 .VPHome a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 4px; }
 ::selection { background: var(--vp-c-brand-soft); color: var(--vp-c-text-1); }
+@media (min-width: 768px) and (max-width: 959px) {
+  .VPNavBarMenuLink {
+    padding: 0 7px !important;
+    font-size: 13px !important;
+  }
+  .VPNavBarSearch {
+    padding-left: 10px !important;
+  }
+}
 @media (max-width: 639px) {
   .VPHome .VPHero { padding-top: 40px; }
   .VPHome .VPHero .tagline { font-size: 18px; }
