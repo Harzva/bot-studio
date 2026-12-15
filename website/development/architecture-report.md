@@ -3,11 +3,21 @@ title: BotStudio 架构与协议
 description: BotStudio 的宿主与运行时架构、实际集成的开源项目，以及对外发表的规范和工具。
 ---
 
+<script setup>
+import ArchitectureExplorer from '../.vitepress/theme/ArchitectureExplorer.vue'
+</script>
+
 # BotStudio 架构与协议
 
 BotStudio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑定自己的执行器和工作空间，宿主负责受理、审批、停止和记录结果。模型、执行器、消息渠道与发布目标沿各自的接口接入。
 
 本文覆盖 OpenBot 试点，以及后续已安装验收的 BotStudio 1.0.33 桌面能力。仓库源码、桌面安装版和网站分别发布，功能可用性以相应版本为准。 [支持范围](../guide/status.md)
+
+## 架构交互总览
+
+下图从现有文档抽取宿主、Bot、执行器与任务回执的逻辑关系。选择路径并逐步回放，或点击任意节点打开右侧 Inspector，查看职责、接口、边界和内容依据。图中场景均为逻辑演练，不执行真实任务。
+
+<ArchitectureExplorer diagram="runtime" />
 
 ## Bot Studio Meta-Harness 研究报告
 
@@ -16,6 +26,8 @@ BotStudio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑
 报告保留了 1.0.33 的历史实测。公开版 1.0.36 的 35 项机制测试覆盖实例隔离、可选发布和显式采用。跨工作空间泛化与任务质量提升需要单独验证。
 
 [阅读 Bot Studio 论文（PDF）](/research/bot-studio-meta-harness.pdf) · [MetaRSI / RSI² 相关论文](https://arxiv.org/abs/2609.06396v2)
+
+<ArchitectureExplorer diagram="evolution" />
 
 ## 运行架构
 
@@ -46,7 +58,15 @@ BotStudio 为常驻 Bot 管理身份、记忆、权限和任务。每个 Bot 绑
 
 [设置和使用步骤](/guide/using-bot-studio#任务复盘与-rsibot) · [支持范围](/guide/status)
 
+<ArchitectureExplorer diagram="review" />
+
 ## 采用的协议
+
+### Bot as Anything 的五种调用形态
+
+从 [官方博客](/blog/#bot-as-anything) 公布的五类形态出发，下面的逻辑图展示独立调用凭据、授权入口、目标 Bot 和回执之间的关系。各调用方的独立会话与授权语义保持不变；跨协议共享会话不能仅凭 Session ID 实现。
+
+<ArchitectureExplorer diagram="invocation" />
 
 | 协议或接口 | 在 BotStudio 中的用途 | 依据 |
 | --- | --- | --- |
@@ -85,3 +105,13 @@ AstrBot 的引用限于 AgentApp Connector README 的展示方式。微信渠道
 | **Codex Workbench Market** | DSH 工作台转为 Codex 工作台，提供独立页面、插件目录和离线分发包。目录和插件格式为 `openbot.codex-workbench-market/1` 与 `openbot.codex-workbench-plugin/1`。 | 1.1.0 已生成本地离线包，并集成到桌面安装版。独立仓库及发行包的公开发布尚未验证。 |
 
 桌面可以发布单个已配置的本机 API Bot，通过 HTTP 或 MCP 为每个调用方设置独立权限、会话和回执。桌面的内部执行契约 `openbot.bot-service.v1` 和 `openbot.execution.v1` 服务于宿主与执行器之间的协作。配置客户端、验证接入和准备市场材料的实际步骤见接入指南。 [接入与发布](integrate-and-publish.md)
+
+## 后续架构设计：Universal Session Bridge（拟议）
+
+本节独立于上述已发布与已验证能力。原报告描述了获准记忆在执行器切换时的复用、原生接口运行及各自的资料目录；它并不证明不同 Agent 已能双向原生会话转换。
+
+拟议的 Universal Session Bridge 参考 [Magpie 的 sessions 实现](https://github.com/yetone/magpie/tree/main/internal/sessions)，将有效历史读取、统一表示、目标格式验证、原生恢复与宿主执行权交接组织成可审计事务。Bot ID、原有 ClassBot / Instance Bot 边界、Vault 与发布授权保持不变；目标原生会话独立创建，源记录只读。实际支持范围必须逐个适配器验证，摘要注入或历史检索不能标为原生接力。
+
+<ArchitectureExplorer diagram="bridge" />
+
+异常结果必须明确阻断或进入人工核验，不自动重放历史工具、不复制账号凭据、不在结果未知时盲目重试。图示是拟议状态机，不能替代本机真实客户端恢复、权限回归与持久化测试。正式交付后再更新 [支持范围](../guide/status.md)。
